@@ -6,6 +6,7 @@ import { api } from "../../lib/api";
 import { SuiteHeader } from "../../shell/SuiteHeader";
 import { tl } from "../../lib/i18n";
 import { WelcomeCard } from "../../shell/onduraWelcome";
+import { RecentCard } from "./RecentCard";
 
 const useStyles = makeStyles({
   root: { height: "100vh", display: "flex", flexDirection: "column", backgroundColor: tokens.colorNeutralBackground2 },
@@ -74,6 +75,7 @@ export function Launcher() {
             </button>
           ))}
         </div>
+        <RecentCard />
       </main>
     </div>
   );
