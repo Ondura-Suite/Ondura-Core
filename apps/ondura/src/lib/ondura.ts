@@ -101,8 +101,8 @@ export async function onduraBlob(key: string, path: string, type = ""): Promise<
 }
 
 /** Saves a download at `target` (a path the user picked). */
-export async function onduraDownloadTo(key: string, path: string, target: string): Promise<void> {
-  await invoke("ondura_download_to", { key, path, target });
+export async function onduraDownloadTo(key: string, path: string, target: string, query?: string): Promise<void> {
+  await invoke("ondura_download_to", { key, path, target, query: query ?? null });
 }
 
 /** A binary upload (the file is the body); the server's JSON answer. */
