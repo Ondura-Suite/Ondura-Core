@@ -27,6 +27,7 @@ import {
 } from "@fluentui/react-icons";
 import { errorMessage, isTauri } from "../../lib/api";
 import { LOCALE, tl, tlc } from "../../lib/i18n";
+import { onduraAccounts } from "../../lib/ondura";
 import { ConsentRequired, grantAccess, microsoftAccounts, newId, storeDelete, storeList, storeRead, storeWrite, type CloudAccountInfo, type StoredDoc } from "../../lib/graphApps";
 import { setWindowTitle } from "../../lib/office";
 import { SuiteHeader } from "../../shell/SuiteHeader";
@@ -35,6 +36,8 @@ import { openContextMenu } from "../../shell/contextMenu";
 import { splashDone } from "../../shell/splash";
 import { LABEL_COLORS, PRIORITIES, PROGRESS, byOrder, emptyPlan, isLate, newTask, orderBetween, samplePlan, today, type Bucket, type Plan, type Progress, type Task } from "./model";
 import * as ms from "./msplanner";
+import * as ond from "./ondplanner";
+import { backend } from "./backend";
 import { TaskDialog } from "./TaskDialog";
 import { PlannerCharts } from "./PlannerCharts";
 
@@ -184,7 +187,7 @@ export function PlannerApp() {
   const loadMsPlans = useCallback(async (account: string) => {
     setMsPlans((m) => ({ ...m, [account]: "loading" }));
     try {
-      const list = await ms.plans(account);
+      const list = await backend(account).plans(account);
       setMsPlans((m) => ({ ...m, [account]: list }));
     } catch (e) {
       // Planner does not exist for personal Microsoft accounts: hide them.
@@ -211,10 +214,11 @@ export function PlannerApp() {
       try {
         if (r.source === "local") setPlan(await storeRead<Plan>("planner", r.id));
         else {
-          const p = await ms.loadPlan(r.source, r.id);
+          const p = await backend(r.source).loadPlan(r.source, r.id);
+          if (r.source.startsWith("u-")) ond.setCurrentPlan(r.id);
           setPlan(p);
           const ids = [...new Set(p.tasks.flatMap((t) => t.assignees))];
-          ms.resolvePeople(r.source, ids).then((m) => setPeople(new Map(m)), () => {});
+          backend(r.source).resolvePeople(r.source, ids).then((m) => setPeople(new Map(m)), () => {});
         }
       } catch (e) {
         if (e instanceof ConsentRequired) setConsent(r.source);
@@ -230,7 +234,9 @@ export function PlannerApp() {
     void (async () => {
       setTimeout(splashDone, 50);
       const list = await refreshLocal();
-      const accs = (await microsoftAccounts()).filter((a) => !a.personal);
+      // Plans of the Ondura Server first, then Microsoft Planner.
+      const ondura = (await onduraAccounts()).filter((a) => a.cloud).map((a) => ({ key: a.key, email: a.email, name: a.name, personal: false, fromMail: false, ondura: true }));
+      const accs = [...ondura, ...(await microsoftAccounts()).filter((a) => !a.personal)];
       setAccounts(accs);
       accs.forEach((a) => void loadMsPlans(a.key));
       let last: PlanRef | null = null;
@@ -288,7 +294,7 @@ export function PlannerApp() {
       replaceTask(fixed);
       if (!isMs || !ref) return;
       try {
-        replaceTask(await ms.updateTask(ref.source, before, fixed));
+        replaceTask(await backend(ref.source).updateTask(ref.source, before, fixed));
       } catch (e) {
         replaceTask(before);
         notify(tl("Änderung nicht gespeichert"), errorMessage(e), "error");
@@ -306,7 +312,7 @@ export function PlannerApp() {
     const t: Task = { ...newTask(bucketId, title.trim(), orderBetween(undefined, first?.order)), ...extra };
     if (!isMs) return setAndPersist((p) => ({ ...p, tasks: [...p.tasks, t] }));
     try {
-      const created = await ms.createTask(ref!.source, plan.id, t);
+      const created = await backend(ref!.source).createTask(ref!.source, plan.id, t);
       setAndPersist((p) => ({ ...p, tasks: [...p.tasks, created] }));
     } catch (e) {
       notify(tl("Aufgabe konnte nicht erstellt werden"), errorMessage(e), "error");
@@ -318,7 +324,7 @@ export function PlannerApp() {
     setAndPersist((p) => ({ ...p, tasks: p.tasks.filter((x) => x.id !== t.id) }));
     if (!isMs) return;
     try {
-      await ms.deleteTask(ref!.source, t);
+      await backend(ref!.source).deleteTask(ref!.source, t);
     } catch (e) {
       setAndPersist((p) => ({ ...p, tasks: [...p.tasks, t] }));
       notify(tl("Löschen fehlgeschlagen"), errorMessage(e), "error");
@@ -331,7 +337,7 @@ export function PlannerApp() {
     const last = [...plan.buckets].sort(byOrder).at(-1);
     if (!isMs) return setAndPersist((p) => ({ ...p, buckets: [...p.buckets, { id: newId("b"), name: name.trim(), order: orderBetween(last?.order, undefined) }] }));
     try {
-      const b = await ms.createBucket(ref!.source, plan.id, name.trim());
+      const b = await backend(ref!.source).createBucket(ref!.source, plan.id, name.trim());
       setAndPersist((p) => ({ ...p, buckets: [...p.buckets, b] }));
     } catch (e) {
       notify(tl("Bucket konnte nicht erstellt werden"), errorMessage(e), "error");
@@ -343,7 +349,7 @@ export function PlannerApp() {
     if (!name?.trim() || name === b.name) return;
     if (!isMs) return setAndPersist((p) => ({ ...p, buckets: p.buckets.map((x) => (x.id === b.id ? { ...x, name: name.trim() } : x)) }));
     try {
-      const nb = await ms.renameBucket(ref!.source, b, name.trim());
+      const nb = await backend(ref!.source).renameBucket(ref!.source, b, name.trim());
       setAndPersist((p) => ({ ...p, buckets: p.buckets.map((x) => (x.id === b.id ? nb : x)) }));
     } catch (e) {
       notify(tl("Umbenennen fehlgeschlagen"), errorMessage(e), "error");
@@ -355,7 +361,7 @@ export function PlannerApp() {
     if (!confirm(n ? tl("Bucket „{0}“ mit {1} Aufgaben löschen?", b.name, n) : tl("Bucket „{0}“ löschen?", b.name))) return;
     if (isMs) {
       try {
-        await ms.deleteBucket(ref!.source, b);
+        await backend(ref!.source).deleteBucket(ref!.source, b);
       } catch (e) {
         return notify(tl("Löschen fehlgeschlagen"), errorMessage(e), "error");
       }
@@ -367,7 +373,7 @@ export function PlannerApp() {
     if (!plan) return;
     if (!isMs) return setAndPersist((p) => ({ ...p, labels }));
     try {
-      const etag = await ms.setLabels(ref!.source, plan, labels);
+      const etag = await backend(ref!.source).setLabels(ref!.source, plan, labels);
       setAndPersist((p) => ({ ...p, labels, detailsEtag: etag }));
     } catch (e) {
       notify(tl("Bezeichnungen nicht gespeichert"), errorMessage(e), "error");
@@ -384,6 +390,18 @@ export function PlannerApp() {
       await openPlan({ source: "local", id: p.id, name: p.name });
       return;
     }
+    if (source.startsWith("u-")) {
+      const name = prompt(tl("Name des Plans"), tl("Neuer Plan"));
+      if (!name?.trim()) return;
+      try {
+        const created = await backend(source).createPlan(source, ref?.source === source ? (ref.groupId ?? "") : "", name.trim());
+        await loadMsPlans(source);
+        await openPlan({ source, id: created.id, name: created.name, groupId: created.groupId });
+      } catch (e) {
+        notify(tl("Plan konnte nicht erstellt werden"), errorMessage(e) === "no library" ? tl("Pläne gehören zu einer Bibliothek. Legen Sie zuerst eine Bibliothek in der Ondura-Web-App an.") : errorMessage(e), "error");
+      }
+      return;
+    }
     // Planner plans belong to a Microsoft 365 group: offer the groups of existing plans.
     const plans = msPlans[source];
     const groups = Array.isArray(plans) ? [...new Map(plans.filter((p) => p.groupId).map((p) => [p.groupId!, p.name])).entries()] : [];
@@ -391,7 +409,7 @@ export function PlannerApp() {
     const name = prompt(tl("Name des Plans"), tl("Neuer Plan"));
     if (!name?.trim()) return;
     try {
-      const created = await ms.createPlan(source, ref?.groupId && groups.some(([g]) => g === ref.groupId) ? ref.groupId : groups[0][0], name.trim());
+      const created = await backend(source).createPlan(source, ref?.groupId && groups.some(([g]) => g === ref.groupId) ? ref.groupId : groups[0][0], name.trim());
       await loadMsPlans(source);
       await openPlan({ source, id: created.id, name: created.name, groupId: created.groupId });
     } catch (e) {
@@ -486,7 +504,7 @@ export function PlannerApp() {
       const i = beforeId ? list.findIndex((x) => x.id === beforeId) : list.length;
       const prev = list[i - 1];
       const nextT = list[i];
-      next = { ...next, bucketId: colId, order: isMs ? ms.hintBetween(prev?.order, nextT?.order) : orderBetween(prev?.order, nextT?.order) };
+      next = { ...next, bucketId: colId, order: isMs ? backend(ref!.source).hintBetween(prev?.order, nextT?.order) : orderBetween(prev?.order, nextT?.order) };
     } else if (groupBy === "progress") next.progress = Number(colId.slice(1)) as Progress;
     else if (groupBy === "priority") next.priority = Number(colId.slice(1)) as Task["priority"];
     else if (groupBy === "label" && colId.startsWith("l:")) next.labels = colId === "l:" ? [] : [...new Set([...t.labels, colId.slice(2)])];
@@ -860,7 +878,7 @@ export function PlannerApp() {
             <div key={a.key}>
               <div className={s.railHead}>
                 <span className={s.ellipsis} title={a.email}>
-                  {tl("Planner – {0}", a.email)}
+                  {(a as { ondura?: boolean }).ondura ? tl("Ondura – {0}", a.email) : tl("Planner – {0}", a.email)}
                 </span>
                 <Tooltip content={tl("Neu laden")} relationship="label">
                   <Button size="small" appearance="subtle" icon={<ArrowClockwise20Regular />} onClick={() => void loadMsPlans(a.key)} />
@@ -890,7 +908,7 @@ export function PlannerApp() {
                     </Text>
                   )}
                   <Button appearance="subtle" size="small" icon={<Add20Regular />} onClick={() => void newPlan(a.key)} style={{ margin: "2px 6px" }}>
-                    {tl("Neuer Plan in Planner")}
+                    {(a as { ondura?: boolean }).ondura ? tl("Neuer Plan") : tl("Neuer Plan in Planner")}
                   </Button>
                 </>
               )}
@@ -939,7 +957,7 @@ export function PlannerApp() {
 
   return (
     <div className={s.root}>
-      <SuiteHeader appName={tlc("app", "Planer")} logo="/planner.svg" center={plan ? `${plan.name}${isMs ? " – Microsoft Planner" : ""}` : undefined} />
+      <SuiteHeader appName={tlc("app", "Planer")} logo="/planner.svg" center={plan ? `${plan.name}${isMs ? (ref!.source.startsWith("u-") ? " – Ondura" : " – Microsoft Planner") : ""}` : undefined} />
       <div className={s.main}>
         {rail}
         <div className={s.content}>

@@ -35,6 +35,7 @@ import { newId } from "../../lib/graphApps";
 import { useNotify } from "../../shell/notify";
 import { LABEL_COLORS, LABEL_IDS, PRIORITIES, PROGRESS, byOrder, type Plan, type Priority, type Progress, type Task } from "./model";
 import * as ms from "./msplanner";
+import { backend } from "./backend";
 
 const useStyles = makeStyles({
   surface: { maxWidth: "760px", width: "92vw" },
@@ -84,7 +85,7 @@ export function TaskDialog(p: {
   // Planner: description and checklist are loaded when the task is opened.
   useEffect(() => {
     if (!p.account || t.detailsLoaded) return;
-    ms.loadDetails(p.account, t).then(
+    backend(p.account).loadDetails(p.account, t).then(
       (d) => {
         p.onDetails(d);
         setNotes(d.notes);
@@ -105,7 +106,7 @@ export function TaskDialog(p: {
     searchTimer.current = window.setTimeout(async () => {
       setSearching(true);
       try {
-        setFound(await ms.searchPeople(p.account!, q.trim()));
+        setFound(await backend(p.account!).searchPeople(p.account!, q.trim()));
       } catch (e) {
         notify(tl("Personensuche fehlgeschlagen"), errorMessage(e), "error");
       } finally {
@@ -120,14 +121,14 @@ export function TaskDialog(p: {
     change({ assignees: [...t.assignees, id] });
     setPerson("");
     setFound([]);
-    if (p.account) p.onPeople(await ms.resolvePeople(p.account, [id]));
+    if (p.account) p.onPeople(await backend(p.account).resolvePeople(p.account, [id]));
   };
 
   const assignMe = async () => {
     if (!p.account) return;
     try {
-      const me = await ms.me(p.account);
-      p.onPeople(await ms.resolvePeople(p.account, [me.id]));
+      const me = await backend(p.account).me(p.account);
+      p.onPeople(await backend(p.account).resolvePeople(p.account, [me.id]));
       void assign(me.id);
     } catch (e) {
       notify(tl("Das hat nicht geklappt"), errorMessage(e), "error");
