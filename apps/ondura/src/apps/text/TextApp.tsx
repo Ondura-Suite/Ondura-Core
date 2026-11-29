@@ -662,6 +662,19 @@ export function TextApp() {
     [load, path],
   );
 
+  // The caret goes into the text whenever the document shows: a new
+  // window, the backstage closed, a document or template loaded.
+  const wasHidden = useRef(true);
+  useEffect(() => {
+    const hidden = !!backstage || loading || !!toolDialog;
+    if (wasHidden.current && !hidden && editor && !editor.isDestroyed) {
+      const t = requestAnimationFrame(() => !editor.isDestroyed && !editor.isFocused && editor.commands.focus());
+      wasHidden.current = false;
+      return () => cancelAnimationFrame(t);
+    }
+    wasHidden.current = hidden;
+  }, [backstage, loading, toolDialog, editor]);
+
   useEffect(() => guardClose(() => dirtyRef.current, () => unsaved.ask(withoutExt(name)), save), [name, save, unsaved]);
 
   // --------------------------------------------------------------- print --
