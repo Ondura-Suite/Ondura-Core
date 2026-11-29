@@ -23,7 +23,9 @@ import {
   MenuPopover,
   MenuTrigger,
   MessageBar,
+  MessageBarActions,
   MessageBarBody,
+  MessageBarTitle,
   Spinner,
   Switch,
   Text,
@@ -98,6 +100,8 @@ export interface DriveStatus {
   files: number;
   used?: number | null;
   quota?: number | null;
+  /** Files deleted here in bulk, waiting for a decision. */
+  pendingDeletes?: number | null;
 }
 
 export interface DriveInfo {
@@ -265,6 +269,15 @@ function DriveMain() {
     return () => clearInterval(t);
   }, []);
 
+  const massDelete = async (yes: boolean) => {
+    try {
+      if (isTauri) await invoke("drive_mass_delete", { delete: yes });
+      setInfo((i) => (i ? { ...i, status: { ...i.status, pendingDeletes: null } } : i));
+    } catch (e) {
+      setError(errorMessage(e));
+    }
+  };
+
   const save = async (config: DriveConfig) => {
     try {
       await configure(config);
@@ -291,6 +304,22 @@ function DriveMain() {
       {error && (
         <MessageBar intent="error">
           <MessageBarBody>{error}</MessageBarBody>
+        </MessageBar>
+      )}
+      {!!info?.status.pendingDeletes && (
+        <MessageBar intent="warning" layout="multiline">
+          <MessageBarBody>
+            <MessageBarTitle>{tl("{0} Dateien gelöscht", info.status.pendingDeletes)}</MessageBarTitle>
+            {tl("Sie haben auf diesem Computer viele Dateien gelöscht. Sollen sie auch im Ondura Drive gelöscht werden? Bis Sie entscheiden, bleiben sie dort.")}
+          </MessageBarBody>
+          <MessageBarActions>
+            <Button size="small" onClick={() => void massDelete(false)}>
+              {tl("Dateien wiederherstellen")}
+            </Button>
+            <Button size="small" appearance="primary" onClick={() => void massDelete(true)}>
+              {tl("Löschen")}
+            </Button>
+          </MessageBarActions>
         </MessageBar>
       )}
       {content}

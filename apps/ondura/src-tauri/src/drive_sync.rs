@@ -112,6 +112,51 @@ pub struct Status {
     /// Bytes in the drive and the quota (`0`: unlimited), when known.
     pub used: Option<u64>,
     pub quota: Option<u64>,
+    /// Many files deleted on the computer at once: how many, while they
+    /// wait for the user to confirm (like OneDrive's "You deleted many files").
+    pub pending_deletes: Option<usize>,
+}
+
+/// Deleting this many files in the drive at once (and at least a fifth of
+/// the folder) needs a confirmation.
+const MASS_DELETE: usize = 50;
+
+/// Deletions held back until the user decides.
+#[derive(Debug, Clone)]
+struct MassDelete {
+    pair: String,
+    paths: Vec<String>,
+    allowed: bool,
+}
+
+static MASS: Mutex<Option<MassDelete>> = Mutex::new(None);
+
+fn holding_deletes(pair: &str) -> bool {
+    MASS.lock().unwrap().as_ref().is_some_and(|m| m.pair == pair && !m.allowed)
+}
+
+/// "Delete them" or "Restore them" for files deleted on the computer in bulk.
+#[tauri::command]
+pub fn drive_mass_delete(delete: bool) -> CmdResult<()> {
+    let h = hub()?;
+    let Some(mut m) = MASS.lock().unwrap().take() else { return Ok(()) };
+    if delete {
+        m.allowed = true;
+        *MASS.lock().unwrap() = Some(m);
+    } else {
+        // Forgetting them makes the next pass download them again.
+        let c = config();
+        if let Some(pair) = pairs(&c).into_iter().find(|p| p.id == m.pair) {
+            let mut seen = load_state(&h.dir, &pair);
+            for p in &m.paths {
+                seen.remove(p);
+            }
+            save_state(&h.dir, &pair, &seen);
+        }
+    }
+    set_status(|s| s.pending_deletes = None);
+    h.wake.notify_one();
+    Ok(())
 }
 
 struct Hub {
@@ -556,6 +601,31 @@ async fn sync_pair(remote: &Remote<'_>, pair: &Pair, skip: &HashSet<String>, dir
     let mut paths: Vec<String> = r.keys().chain(l.keys()).chain(seen.keys()).cloned().collect::<HashSet<_>>().into_iter().collect();
     // Parents before their contents.
     paths.sort();
+    // Files deleted here that are still in the drive: many at once wait for
+    // a confirmation (a folder moved away or deleted by mistake).
+    let doomed: Vec<String> = seen.iter().filter(|(p, s)| !s.folder && !l.contains_key(*p) && r.get(*p).is_some_and(|n| !n.folder)).map(|(p, _)| p.clone()).collect();
+    let files = seen.values().filter(|s| !s.folder).count();
+    if doomed.len() >= MASS_DELETE && doomed.len() * 5 >= files {
+        let mut mass = MASS.lock().unwrap();
+        match mass.as_ref() {
+            Some(m) if m.pair == pair.id && m.allowed => *mass = None,
+            Some(m) if m.pair == pair.id => {}
+            _ => {
+                *mass = Some(MassDelete { pair: pair.id.clone(), paths: doomed.clone(), allowed: false });
+                drop(mass);
+                let n = doomed.len();
+                set_status(|s| s.pending_deletes = Some(n));
+                if let Some(app) = HUB.get().and_then(|h| h.app.lock().unwrap().clone()) {
+                    use ondura_i18n::tr;
+                    crate::notify::show(&app, &tr!("{0} Dateien gelöscht", n), &tr!("Sollen sie auch im Ondura Drive gelöscht werden? Bis Sie entscheiden, bleiben sie dort."), crate::notify::Target::App("drive"));
+                }
+            }
+        }
+    } else if MASS.lock().unwrap().as_ref().is_some_and(|m| m.pair == pair.id) {
+        // Restored on the computer meanwhile.
+        *MASS.lock().unwrap() = None;
+        set_status(|s| s.pending_deletes = None);
+    }
     let mut gone: Vec<String> = Vec::new();
     let now = now();
     let mut errors: Vec<String> = Vec::new();
@@ -754,6 +824,9 @@ async fn sync_path(remote: &Remote<'_>, pair: &Pair, path: &str, l: &BTreeMap<St
                 Some(s) if rn.folder => !changed_below(path, r, seen, remote_changed) && s.folder,
                 Some(s) => !remote_changed(rn, s),
             };
+            if deleted && holding_deletes(&pair.id) {
+                return Ok(None);
+            }
             if deleted {
                 // Deleted on the computer: into the drive's recycle bin.
                 remote.delete(rn.id).await?;
@@ -1604,6 +1677,53 @@ mod live {
         assert_eq!(std::fs::read(local.join(&name)).unwrap(), b"changed");
 
         remote.delete(t[&name].id).await.unwrap();
+        let _ = std::fs::remove_dir_all(&tmp);
+    }
+
+    #[tokio::test]
+    #[ignore]
+    async fn holds_back_mass_deletions() {
+        let Ok(spec) = std::env::var("ONDURA_SERVER_TEST") else { return };
+        let (rest, password) = spec.rsplit_once(':').unwrap();
+        let (server, email) = rest.rsplit_once(':').unwrap();
+        let store = Arc::new(Store::open_in_memory().unwrap());
+        let secrets: Arc<dyn ondura_mail_core::SecretStore> = Arc::new(ondura_mail_core::secrets::MemorySecretStore::default());
+        crate::ondura_account::init(store, secrets);
+        let key = crate::ondura_account::test_account(server, email, password);
+        let (account, password) = request(&key).unwrap();
+        let req = Request { account: &account, password };
+        let drive = personal_drive(&req).await.unwrap();
+        let remote = Remote { req, drive };
+        let tmp = std::env::temp_dir().join(format!("ondura-drive-mass-{}", std::process::id()));
+        let local = tmp.join("Ordner");
+        let state = tmp.join("state");
+        std::fs::create_dir_all(local.join("Viele")).unwrap();
+        for i in 0..60 {
+            let f = local.join(format!("Viele/{i}.txt"));
+            std::fs::write(&f, b"x").unwrap();
+            age(&f);
+        }
+        let name = format!("MassTest {}", std::process::id());
+        let pair = Pair { id: format!("mass-{}", std::process::id()), drive: None, local: local.clone(), remote: Some(name.clone()), virt: false };
+        let none = HashSet::new();
+        sync_pair(&remote, &pair, &none, &state).await.unwrap();
+        assert_eq!(tree(&remote, &name).await.1.len(), 61);
+
+        // The folder goes on the computer: nothing goes in the drive yet.
+        std::fs::remove_dir_all(local.join("Viele")).unwrap();
+        sync_pair(&remote, &pair, &none, &state).await.unwrap();
+        assert_eq!(tree(&remote, &name).await.1.len(), 61);
+        assert_eq!(MASS.lock().unwrap().as_ref().map(|m| m.paths.len()), Some(60));
+
+        // Confirmed: deleted.
+        MASS.lock().unwrap().as_mut().unwrap().allowed = true;
+        sync_pair(&remote, &pair, &none, &state).await.unwrap();
+        assert_eq!(tree(&remote, &name).await.1.len(), 0);
+        assert!(MASS.lock().unwrap().is_none());
+        let (base, _) = tree(&remote, &name).await;
+        if let Some(b) = base {
+            remote.delete(b).await.unwrap();
+        }
         let _ = std::fs::remove_dir_all(&tmp);
     }
 
