@@ -375,9 +375,8 @@ pub fn open_document_window(app: &AppHandle, app_id: &str, file: Option<&str>) -
     let window = WebviewWindowBuilder::new(app, &label, WebviewUrl::App("index.html".into()))
         .initialization_script(script)
         .title(ondura_i18n::translate(title))
-        .inner_size(1440.0, 900.0)
-        .min_inner_size(760.0, 520.0);
-    let window = chrome(window).center().build()?;
+        ;
+    let window = chrome(sized(app, window, (1440.0, 900.0), (760.0, 520.0))).center().build()?;
     watch_dropped_files(&window);
     set_app_identity(&window, id, title);
     Ok(())
@@ -398,9 +397,8 @@ pub fn open_message_window(app: &AppHandle, message_id: &str, title: &str) -> ta
     let window = WebviewWindowBuilder::new(app, &label, WebviewUrl::App("index.html".into()))
         .initialization_script(script)
         .title(title)
-        .inner_size(1040.0, 820.0)
-        .min_inner_size(640.0, 480.0);
-    let window = chrome(window).center().build()?;
+        ;
+    let window = chrome(sized(app, window, (1040.0, 820.0), (640.0, 480.0))).center().build()?;
     watch_dropped_files(&window);
     set_app_identity(&window, "mail", "Ondura Mail");
     Ok(())
@@ -442,12 +440,34 @@ fn open_app_window_with(app: &AppHandle, app_id: &str, extra_script: &str) -> ta
         // The frontend routes on this value (see `useRoute` in main.tsx).
         .initialization_script(script)
         .title(ondura_i18n::translate(title))
-        .inner_size(width, height)
-        .min_inner_size(900.0, 560.0);
-    let window = chrome(window).center().build()?;
+        ;
+    let window = chrome(sized(app, window, (width, height), (900.0, 560.0))).center().build()?;
     watch_dropped_files(&window);
     set_app_identity(&window, id, title);
     Ok(())
+}
+
+/// Window size (logical pixels) that fits the screen the pointer is on. A
+/// window larger than the work area (a laptop with 150 % scaling has about
+/// 1280 × 690) would reach under the taskbar, out of sight: the caret goes
+/// out of view while typing and the status bar is hidden. Such windows open
+/// maximized, like Office does on small screens.
+fn sized<'a>(app: &AppHandle, builder: WebviewWindowBuilder<'a, tauri::Wry, AppHandle>, (width, height): (f64, f64), (min_w, min_h): (f64, f64)) -> WebviewWindowBuilder<'a, tauri::Wry, AppHandle> {
+    let monitor = app.cursor_position().ok().and_then(|p| app.monitor_from_point(p.x, p.y).ok().flatten()).or_else(|| app.primary_monitor().ok().flatten());
+    let Some(m) = monitor else { return builder.inner_size(width, height).min_inner_size(min_w, min_h) };
+    let scale = m.scale_factor().max(0.1);
+    let area = m.work_area().size;
+    let (aw, ah) = (f64::from(area.width) / scale, f64::from(area.height) / scale);
+    let (w, h, maximize) = fit((width, height), (aw, ah));
+    builder.inner_size(w, h).min_inner_size(min_w.min(aw), min_h.min(ah)).maximized(maximize)
+}
+
+/// `(width, height, maximize)` for a window of `want` on a work area of `area`.
+fn fit(want: (f64, f64), area: (f64, f64)) -> (f64, f64, bool) {
+    if want.0 <= area.0 * 0.95 && want.1 <= area.1 * 0.95 {
+        return (want.0, want.1, false);
+    }
+    (want.0.min(area.0 * 0.92), want.1.min(area.1 * 0.92), true)
 }
 
 /// Window frame: the frontend draws its own title bar
@@ -622,6 +642,15 @@ fn set_taskbar_identity(window: &tauri::WebviewWindow, app_id: &str, title: &str
 
 #[cfg(test)]
 mod tests {
+    #[test]
+    fn windows_fit_the_screen() {
+        // 1920 × 1080 at 100 %: fits.
+        assert_eq!(super::fit((1440.0, 900.0), (1920.0, 1040.0)), (1440.0, 900.0, false));
+        // The same laptop at 150 %: maximized, and smaller when restored.
+        let (w, h, max) = super::fit((1440.0, 900.0), (1280.0, 693.0));
+        assert!(max && w < 1280.0 && h < 693.0);
+    }
+
     use super::app_from_args;
 
     #[test]
