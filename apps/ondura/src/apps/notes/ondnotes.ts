@@ -8,7 +8,7 @@
 
 import { invoke } from "@tauri-apps/api/core";
 import { onduraApi, onduraBlob, onduraUpload } from "../../lib/ondura";
-import { drawingPng, isDrawing, parseDrawing } from "./drawing";
+import { drawingPng, isDrawing, parseDrawing, type Drawing } from "./drawing";
 import { htmlToMarkdown, markdownToHtml } from "./markdown";
 import type { OneNotebook, OnePageInfo, OneSection, PageContent } from "./onenote";
 
@@ -105,7 +105,7 @@ export async function pageContent(account: string, id: string): Promise<PageCont
   return { title: page?.title ?? doc.name, created: page ? iso(page.created) : "", blocks: [{ id: "", html: markdownToHtml(doc.content) }] };
 }
 
-/** Pictures of the server shown through blob URLs; `data-src` keeps where they come from. */
+/** Pictures of the server shown through blob URLs; `data-src` keeps where they come from. Drawings (a PNG with its strokes) become drawing areas again. */
 export async function inlineImages(account: string, html: string): Promise<string> {
   const doc = new DOMParser().parseFromString(`<body>${html}</body>`, "text/html");
   await Promise.all(
@@ -114,7 +114,17 @@ export async function inlineImages(account: string, html: string): Promise<strin
       const m = /^\/mail\/api\/image\/([A-Za-z0-9_-]+)/.exec(src);
       if (!m) return;
       try {
-        img.setAttribute("src", URL.createObjectURL(await onduraBlob(account, `/image/${m[1]}`)));
+        const blob = await onduraBlob(account, `/image/${m[1]}`);
+        const ink = blob.type === "image/png" || !blob.type ? pngText(new Uint8Array(await blob.arrayBuffer()), INK_KEY) : null;
+        const drawing = ink ? fromServerInk(ink, src) : null;
+        const block = img.parentElement?.tagName === "P" && img.parentElement.childNodes.length === 1 ? img.parentElement : null;
+        if (drawing && block) {
+          const div = doc.createElement("div");
+          div.setAttribute("data-ink", JSON.stringify(drawing));
+          block.replaceWith(div);
+          return;
+        }
+        img.setAttribute("src", URL.createObjectURL(blob));
         img.setAttribute("data-src", src);
       } catch {
         /* stays a broken picture */
@@ -122,6 +132,96 @@ export async function inlineImages(account: string, html: string): Promise<strin
     }),
   );
   return doc.body.innerHTML;
+}
+
+// Drawings are stored as pictures that carry their strokes (a PNG tEXt
+// chunk, as the server's web app writes them), so either side can change
+// them again. The web app draws on a 1000 × 560 canvas; its highlighter
+// strokes are four times as wide as their stored width.
+const INK_KEY = "ondura-ink";
+const WEB_W = 1000;
+const WEB_H = 560;
+
+interface WebStroke {
+  c: string;
+  w: number;
+  m?: boolean;
+  p: number[];
+}
+
+/** A drawing of the server's format, as a drawing area. */
+export function fromServerInk(text: string, src: string): Drawing | null {
+  try {
+    const strokes = (JSON.parse(text) as { strokes?: WebStroke[] }).strokes;
+    if (!Array.isArray(strokes) || !strokes.length) return null;
+    const s = strokes.filter((x) => x && Array.isArray(x.p) && typeof x.c === "string").map((x) => ({ c: x.c, w: x.m ? (Number(x.w) || 3) * 4 : Number(x.w) || 3, hl: !!x.m, p: x.p.map(Number) }));
+    let bottom = 0;
+    for (const x of s) for (let i = 1; i < x.p.length; i += 2) bottom = Math.max(bottom, x.p[i] + x.w);
+    return { w: WEB_W, h: Math.min(WEB_H, Math.ceil(bottom + 24)), s, src };
+  } catch {
+    return null;
+  }
+}
+
+/** The strokes of a drawing in the server's format (scaled into its canvas). */
+export function toServerInk(d: Drawing): string {
+  let bottom = 1;
+  for (const x of d.s) for (let i = 1; i < x.p.length; i += 2) bottom = Math.max(bottom, x.p[i] + x.w);
+  const k = Math.min(WEB_W / d.w, WEB_H / bottom);
+  const r = (v: number) => Math.round(v * k);
+  return JSON.stringify({ v: 1, strokes: d.s.map((x) => ({ c: x.c, w: Math.max(1, Math.round((x.hl ? x.w / 4 : x.w) * k)), ...(x.hl ? { m: true } : {}), p: x.p.map(r) })) });
+}
+
+const crcTable = (() => {
+  const t = new Uint32Array(256);
+  for (let n = 0; n < 256; n++) {
+    let c = n;
+    for (let k = 0; k < 8; k++) c = c & 1 ? 0xedb88320 ^ (c >>> 1) : c >>> 1;
+    t[n] = c >>> 0;
+  }
+  return t;
+})();
+
+function crc32(bytes: Uint8Array): number {
+  let c = 0xffffffff;
+  for (const b of bytes) c = crcTable[(c ^ b) & 0xff] ^ (c >>> 8);
+  return (c ^ 0xffffffff) >>> 0;
+}
+
+/** A PNG with a tEXt chunk added before its end (Latin-1 text). */
+export function pngWithText(png: Uint8Array, key: string, text: string): Uint8Array {
+  const data = new Uint8Array([...new TextEncoder().encode(key), 0, ...Array.from(text, (ch) => ch.charCodeAt(0) & 0xff)]);
+  const chunk = new Uint8Array(12 + data.length);
+  const dv = new DataView(chunk.buffer);
+  dv.setUint32(0, data.length);
+  chunk.set(new TextEncoder().encode("tEXt"), 4);
+  chunk.set(data, 8);
+  dv.setUint32(8 + data.length, crc32(chunk.subarray(4, 8 + data.length)));
+  // Before IEND (the last 12 bytes).
+  const end = png.length - 12;
+  const out = new Uint8Array(png.length + chunk.length);
+  out.set(png.subarray(0, end));
+  out.set(chunk, end);
+  out.set(png.subarray(end), end + chunk.length);
+  return out;
+}
+
+/** The text of a PNG's tEXt chunk with this key. */
+export function pngText(png: Uint8Array, key: string): string | null {
+  if (png.length < 8 || png[0] !== 0x89 || png[1] !== 0x50) return null;
+  const dv = new DataView(png.buffer, png.byteOffset, png.byteLength);
+  for (let p = 8; p + 8 <= png.length; ) {
+    const len = dv.getUint32(p);
+    const type = String.fromCharCode(...png.subarray(p + 4, p + 8));
+    if (type === "tEXt" && p + 8 + len <= png.length) {
+      const d = png.subarray(p + 8, p + 8 + len);
+      const z = d.indexOf(0);
+      if (z > 0 && String.fromCharCode(...d.subarray(0, z)) === key) return Array.from(d.subarray(z + 1), (x) => String.fromCharCode(x)).join("");
+    }
+    if (type === "IEND") break;
+    p += 12 + len;
+  }
+  return null;
 }
 
 export async function attachment(): Promise<Uint8Array> {
@@ -145,8 +245,12 @@ async function uploadPictures(account: string, html: string): Promise<string> {
       el.remove();
       continue;
     }
-    const { png } = await drawingPng(d);
-    const url = await upload(new Blob([png as BlobPart], { type: "image/png" }));
+    // Unchanged drawings keep their picture; changed ones are a new one.
+    let url = d.src;
+    if (!url) {
+      const { png } = await drawingPng(d);
+      url = await upload(new Blob([pngWithText(png, INK_KEY, toServerInk(d)) as BlobPart], { type: "image/png" }));
+    }
     const p = doc.createElement("p");
     const img = doc.createElement("img");
     img.setAttribute("src", url);
