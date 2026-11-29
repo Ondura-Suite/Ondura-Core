@@ -251,6 +251,7 @@ pub fn run() -> i32 {
             drive_sync::drive_open_activity,
             drive_sync::drive_is_synced,
             drive_sync::drive_share_link,
+            drive_sync::drive_mass_delete,
             drive_sync::drive_quit,
             drive_sync::drive_folders,
             cloud::cloud_accounts,
