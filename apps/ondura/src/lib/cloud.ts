@@ -13,6 +13,8 @@ export interface CloudAccount {
   personal: boolean;
   /** A Microsoft 365 mail account (own OneDrive only). */
   fromMail: boolean;
+  /** An Ondura account: the files and libraries of its Ondura Server. */
+  ondura?: boolean;
 }
 
 export interface DriveInfo {
@@ -44,6 +46,9 @@ export interface CloudVersion {
 }
 
 export const CLOUD_SCHEME = "onedrive://";
+
+/** A file on an Ondura Server (an Ondura account's cloud path). */
+export const isOnduraPath = (path: string | null | undefined): boolean => !!path && path.startsWith(`${CLOUD_SCHEME}u-`);
 
 export const isCloudPath = (path: string | null | undefined): path is string => !!path && path.startsWith(CLOUD_SCHEME);
 

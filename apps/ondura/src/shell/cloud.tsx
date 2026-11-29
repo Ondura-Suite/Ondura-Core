@@ -3,6 +3,8 @@
 // cloud documents.
 
 import { useCallback, useEffect, useMemo, useRef, useState } from "react";
+import { onduraSignIn } from "../lib/ondura";
+import { isOnduraPath } from "../lib/cloud";
 import {
   Button,
   Dialog,
@@ -121,55 +123,88 @@ const matchesApp = (app: OfficeApp, name: string) => {
 const dateText = (iso?: string | null) => (iso ? new Date(iso).toLocaleDateString(LOCALE, { day: "2-digit", month: "2-digit", year: "numeric" }) : "");
 
 /** Sign-in dialog for OneDrive (work/school or personal account). */
-export function CloudSignInDialog({ open, onClose, onSignedIn }: { open: boolean; onClose: () => void; onSignedIn: (a: CloudAccount) => void }) {
-  const [kind, setKind] = useState<"work" | "personal">("work");
+/**
+ * Sign-in for files and the suite: the Ondura account first (the primary
+ * account, address and password of an Ondura Server), a Microsoft account
+ * (OneDrive, SharePoint; sign-in in the browser) besides.
+ */
+export function CloudSignInDialog({ open, onClose, onSignedIn, initial = "ondura" }: { open: boolean; onClose: () => void; onSignedIn: (a: CloudAccount) => void; initial?: "ondura" | "work" | "personal" }) {
+  const [kind, setKind] = useState<"ondura" | "work" | "personal">(initial);
   const [busy, setBusy] = useState(false);
   const [error, setError] = useState<string | null>(null);
+  const [server, setServer] = useState("");
+  const [email, setEmail] = useState("");
+  const [password, setPassword] = useState("");
   useEffect(() => {
-    if (open) setError(null);
-  }, [open]);
+    if (open) {
+      setError(null);
+      setKind(initial);
+      setPassword("");
+    }
+  }, [open, initial]);
+  const ondura = kind === "ondura";
+  const submit = async () => {
+    setBusy(true);
+    setError(null);
+    try {
+      if (ondura) {
+        const a = await onduraSignIn(server, email, password);
+        onSignedIn({ key: a.key, email: a.email, name: a.name, personal: false, fromMail: false, ondura: true });
+      } else onSignedIn(await cloud.signIn(kind === "personal"));
+      accountsChanged();
+      onClose();
+    } catch (e) {
+      setError(errorMessage(e));
+    } finally {
+      setBusy(false);
+    }
+  };
   return (
     <Dialog open={open} onOpenChange={(_, d) => !d.open && !busy && onClose()}>
-      <DialogSurface style={{ maxWidth: 460 }}>
-        <DialogBody>
-          <DialogTitle>{tl("Speicherort hinzufügen")}</DialogTitle>
-          <DialogContent>
-            <Text block style={{ marginBottom: 12 }}>
-              {tl("Melden Sie sich bei Microsoft an, um Dateien in OneDrive und SharePoint zu öffnen und zu speichern. Die Anmeldung öffnet sich im Browser.")}
-            </Text>
-            <RadioGroup value={kind} onChange={(_, d) => setKind(d.value as "work" | "personal")}>
-              <Radio value="work" label={tl("Geschäfts-, Schul- oder Unikonto (OneDrive for Business, SharePoint)")} />
-              <Radio value="personal" label={tl("Privates Microsoft-Konto (OneDrive, Outlook.com, Hotmail)")} />
-            </RadioGroup>
-            {error && (
-              <MessageBar intent="error" style={{ marginTop: 12 }}>
-                <MessageBarBody>{error}</MessageBarBody>
-              </MessageBar>
-            )}
-          </DialogContent>
-          <DialogActions>
-            <Button onClick={onClose} disabled={busy}>{tl("Abbrechen")}</Button>
-            <Button
-              appearance="primary"
-              disabled={busy}
-              onClick={async () => {
-                setBusy(true);
-                setError(null);
-                try {
-                  onSignedIn(await cloud.signIn(kind === "personal"));
-                  accountsChanged();
-                  onClose();
-                } catch (e) {
-                  setError(errorMessage(e));
-                } finally {
-                  setBusy(false);
-                }
-              }}
-            >
-              {busy ? <Spinner size="tiny" label={tl("Warte auf Anmeldung…")} /> : tl("Anmelden")}
-            </Button>
-          </DialogActions>
-        </DialogBody>
+      <DialogSurface style={{ maxWidth: 480 }}>
+        <form
+          onSubmit={(e) => {
+            e.preventDefault();
+            void submit();
+          }}
+        >
+          <DialogBody>
+            <DialogTitle>{tl("Anmelden")}</DialogTitle>
+            <DialogContent style={{ display: "flex", flexDirection: "column", gap: 12 }}>
+              <RadioGroup value={kind} onChange={(_, d) => setKind(d.value as "ondura" | "work" | "personal")}>
+                <Radio value="ondura" label={tl("Ondura-Konto (Ondura Server: Mail, Dateien, Meet)")} />
+                <Radio value="work" label={tl("Microsoft: Geschäfts-, Schul- oder Unikonto (OneDrive for Business, SharePoint)")} />
+                <Radio value="personal" label={tl("Microsoft: privates Konto (OneDrive, Outlook.com, Hotmail)")} />
+              </RadioGroup>
+              {ondura ? (
+                <>
+                  <Field label={tl("E-Mail-Adresse")} required>
+                    <Input type="email" value={email} onChange={(_, d) => setEmail(d.value)} autoFocus autoComplete="username" />
+                  </Field>
+                  <Field label={tl("Passwort")} required hint={tl("Mit Bestätigung in zwei Schritten: ein App-Kennwort aus den Einstellungen der Ondura-Web-App.")}>
+                    <Input type="password" value={password} onChange={(_, d) => setPassword(d.value)} autoComplete="current-password" />
+                  </Field>
+                  <Field label={tl("Server")} hint={tl("Leer lassen: Ondura sucht den Server zur Adresse.")}>
+                    <Input value={server} onChange={(_, d) => setServer(d.value)} placeholder="mail.example.com" />
+                  </Field>
+                </>
+              ) : (
+                <Text block>{tl("Melden Sie sich bei Microsoft an, um Dateien in OneDrive und SharePoint zu öffnen und zu speichern. Die Anmeldung öffnet sich im Browser.")}</Text>
+              )}
+              {error && (
+                <MessageBar intent="error">
+                  <MessageBarBody>{error}</MessageBarBody>
+                </MessageBar>
+              )}
+            </DialogContent>
+            <DialogActions>
+              <Button onClick={onClose} disabled={busy}>{tl("Abbrechen")}</Button>
+              <Button appearance="primary" type="submit" disabled={busy || (ondura && (!email.includes("@") || !password))}>
+                {busy ? <Spinner size="tiny" label={ondura ? tl("Anmelden…") : tl("Warte auf Anmeldung…")} /> : tl("Anmelden")}
+              </Button>
+            </DialogActions>
+          </DialogBody>
+        </form>
       </DialogSurface>
     </Dialog>
   );
@@ -243,7 +278,7 @@ export function CloudPlaces(p: CloudPlacesProps) {
     setItems(null);
     try {
       let list: CloudEntry[] = [];
-      if (place.kind === "drive") list = query.trim() && place.drive.name === "OneDrive" ? await cloud.search(place.account.key, query.trim()) : await cloud.list(place.account.key, place.drive.id, folderId);
+      if (place.kind === "drive") list = query.trim() && (place.drive.name === "OneDrive" || (place.account.ondura && !place.drive.site)) ? await cloud.search(place.account.key, query.trim()) : await cloud.list(place.account.key, place.drive.id, folderId);
       else if (place.kind === "shared") list = await cloud.shared(place.account.key);
       if (id === loadId.current) setItems(list);
     } catch (e) {
@@ -308,9 +343,11 @@ export function CloudPlaces(p: CloudPlacesProps) {
         {p.mode === "open" && placeButton({ kind: "recent" }, <Clock24Regular />, tl("Zuletzt verwendet"))}
         {accounts?.map((a) => (
           <div key={a.key} style={{ display: "contents" }}>
-            <div className={s.group}>{a.personal ? tl("Privat") : a.email.split("@")[1] ?? tl("Microsoft 365")}</div>
+            <div className={s.group}>{a.ondura ? tl("Ondura · {0}", a.email.split("@")[1] ?? "") : a.personal ? tl("Privat") : (a.email.split("@")[1] ?? tl("Microsoft 365"))}</div>
             {(drives[a.key] ?? []).map((d) =>
-              placeButton({ kind: "drive", account: a, drive: d }, d.site ? <Globe24Regular /> : <Cloud24Regular style={{ color: "#0364b8" }} />, d.site ? d.name : `OneDrive – ${a.personal ? tl("Privat") : a.email.split("@")[1]}`, d.site ?? a.email),
+              a.ondura
+                ? placeButton({ kind: "drive", account: a, drive: d }, d.site ? <Globe24Regular /> : <Cloud24Regular style={{ color: tokens.colorBrandForeground1 }} />, d.name, d.site ? tl("Bibliothek") : a.email)
+                : placeButton({ kind: "drive", account: a, drive: d }, d.site ? <Globe24Regular /> : <Cloud24Regular style={{ color: "#0364b8" }} />, d.site ? d.name : `OneDrive – ${a.personal ? tl("Privat") : a.email.split("@")[1]}`, d.site ?? a.email),
             )}
             {!a.fromMail && p.mode === "open" && placeButton({ kind: "shared", account: a }, <PeopleTeam24Regular />, tl("Für mich freigegeben"), a.email)}
           </div>
@@ -513,7 +550,7 @@ export function AccountPage() {
   const [error, setError] = useState<string | null>(null);
   return (
     <div style={{ display: "flex", flexDirection: "column", gap: 12 }}>
-      <Text>{tl("Mit einem Microsoft-Konto öffnen und speichern Sie Dateien direkt in OneDrive und SharePoint – mit privaten Konten ebenso wie mit Geschäfts- oder Schulkonten.")}</Text>
+      <Text>{tl("Mit dem Ondura-Konto öffnen und speichern Sie Dateien auf Ihrem Ondura Server, mit einem Microsoft-Konto zusätzlich in OneDrive und SharePoint.")}</Text>
       {accounts === null ? (
         <Spinner size="small" />
       ) : accounts.length === 0 ? (
@@ -529,7 +566,7 @@ export function AccountPage() {
                 {a.name}
               </Text>
               <Text block className={s.muted} truncate wrap={false}>
-                {a.email} · {a.personal ? tl("Privates Microsoft-Konto") : tl("Geschäfts- oder Schulkonto")}
+                {a.email} · {a.ondura ? tl("Ondura-Konto") : a.personal ? tl("Privates Microsoft-Konto") : tl("Geschäfts- oder Schulkonto")}
                 {a.fromMail ? tl(" · aus Ondura Mail") : ""}
               </Text>
             </span>
@@ -579,16 +616,17 @@ export function SharePage({ path, onSaveToCloud }: { path: string | null; onSave
   const s = useStyles();
   const [edit, setEdit] = useState(true);
   const [scope, setScope] = useState<"organization" | "anonymous">("organization");
+  const onServer = isOnduraPath(path);
   const [link, setLink] = useState<string | null>(null);
   const [busy, setBusy] = useState(false);
   const [error, setError] = useState<string | null>(null);
   if (!isCloudPath(path)) {
     return (
       <div style={{ display: "flex", flexDirection: "column", gap: 12, maxWidth: 560 }}>
-        <Text>{tl("Um das Dokument mit anderen zu teilen, speichern Sie es zuerst in OneDrive oder SharePoint.")}</Text>
+        <Text>{tl("Um das Dokument mit anderen zu teilen, speichern Sie es zuerst auf dem Ondura Server oder in OneDrive.")}</Text>
         <div>
           <Button appearance="primary" icon={<CloudArrowUp20Regular />} onClick={onSaveToCloud}>
-            {tl("In OneDrive speichern")}
+            {tl("In der Cloud speichern")}
           </Button>
         </div>
       </div>
@@ -596,15 +634,17 @@ export function SharePage({ path, onSaveToCloud }: { path: string | null; onSave
   }
   return (
     <div style={{ display: "flex", flexDirection: "column", gap: 12, maxWidth: 560 }}>
-      <Text>{tl("Erstellen Sie einen Link, über den andere das Dokument in OneDrive öffnen können.")}</Text>
+      <Text>{onServer ? tl("Erstellen Sie einen Link, über den andere das Dokument öffnen können, auch ohne Konto.") : tl("Erstellen Sie einen Link, über den andere das Dokument in OneDrive öffnen können.")}</Text>
       <RadioGroup value={edit ? "edit" : "view"} onChange={(_, d) => setEdit(d.value === "edit")}>
         <Radio value="edit" label={tl("Bearbeiten erlauben")} />
         <Radio value="view" label={tl("Nur anzeigen")} />
       </RadioGroup>
-      <RadioGroup value={scope} onChange={(_, d) => setScope(d.value as "organization" | "anonymous")}>
-        <Radio value="organization" label={tl("Personen in meiner Organisation")} />
-        <Radio value="anonymous" label={tl("Jeder mit dem Link")} />
-      </RadioGroup>
+      {!onServer && (
+        <RadioGroup value={scope} onChange={(_, d) => setScope(d.value as "organization" | "anonymous")}>
+          <Radio value="organization" label={tl("Personen in meiner Organisation")} />
+          <Radio value="anonymous" label={tl("Jeder mit dem Link")} />
+        </RadioGroup>
+      )}
       <div>
         <Button
           appearance="primary"
@@ -639,7 +679,7 @@ export function SharePage({ path, onSaveToCloud }: { path: string | null; onSave
           <MessageBarBody>{error}</MessageBarBody>
         </MessageBar>
       )}
-      <Text className={s.muted}>{tl("„Personen in meiner Organisation“ gibt es nur bei Geschäfts- und Schulkonten; bei privaten Konten wird ein Link für jeden erstellt.")}</Text>
+      {!onServer && <Text className={s.muted}>{tl("„Personen in meiner Organisation“ gibt es nur bei Geschäfts- und Schulkonten; bei privaten Konten wird ein Link für jeden erstellt.")}</Text>}
     </div>
   );
 }
@@ -806,7 +846,7 @@ export function DocumentTitle({ name, dirty, path, autoSave }: { name: string; d
     </span>
   ) : (
     <span className={s.titleState}>
-      <CloudCheckmark20Regular /> {tl("In OneDrive gespeichert")}
+      <CloudCheckmark20Regular /> {isOnduraPath(path) ? tl("Auf dem Ondura Server gespeichert") : tl("In OneDrive gespeichert")}
     </span>
   );
   return (

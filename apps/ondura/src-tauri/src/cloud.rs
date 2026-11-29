@@ -49,6 +49,9 @@ pub struct CloudAccount {
     pub personal: bool,
     /// `true` for a Microsoft 365 mail account (own OneDrive only).
     pub from_mail: bool,
+    /// `true` for an Ondura account (its server's files and libraries).
+    #[serde(default)]
+    pub ondura: bool,
 }
 
 struct Hub {
@@ -101,17 +104,16 @@ fn personal_graph_account(tenant: &str, email: &str) -> bool {
 }
 
 fn list_accounts(h: &Hub) -> Vec<CloudAccount> {
-    let office = stored(&h.store);
-    let mut out: Vec<CloudAccount> = office
-        .iter()
-        .map(|a| CloudAccount { key: a.key.clone(), email: a.email.clone(), name: a.name.clone(), personal: a.personal, from_mail: false })
-        .collect();
+    // The Ondura account is the primary one: first.
+    let mut out: Vec<CloudAccount> =
+        crate::ondura_account::accounts().into_iter().map(|a| CloudAccount { key: a.key, email: a.email, name: a.name, personal: false, from_mail: false, ondura: true }).collect();
+    out.extend(stored(&h.store).iter().map(|a| CloudAccount { key: a.key.clone(), email: a.email.clone(), name: a.name.clone(), personal: a.personal, from_mail: false, ondura: false }));
     for acc in h.store.list_accounts().unwrap_or_default() {
         if let AccountKind::Graph(cfg) = &acc.kind
             && cfg.mailbox.is_none()
             && !out.iter().any(|o| o.email.eq_ignore_ascii_case(&acc.email))
         {
-            out.push(CloudAccount { key: format!("m-{}", acc.id), email: acc.email.clone(), name: acc.display_name.clone(), personal: personal_graph_account(&cfg.tenant, &acc.email), from_mail: true });
+            out.push(CloudAccount { key: format!("m-{}", acc.id), email: acc.email.clone(), name: acc.display_name.clone(), personal: personal_graph_account(&cfg.tenant, &acc.email), from_mail: true, ondura: false });
         }
     }
     out
@@ -151,6 +153,18 @@ pub fn account_auth(key: &str) -> CmdResult<(String, String, String, bool, Strin
     }
 }
 
+/// Whether a cloud account key is an Ondura account's.
+fn ondura(key: &str) -> bool {
+    key.starts_with(crate::ondura_account::PREFIX)
+}
+
+/// Drops a cached client (the account signed out).
+pub fn forget(key: &str) {
+    if let Some(h) = HUB.get() {
+        h.clients.lock().unwrap().remove(key);
+    }
+}
+
 pub fn secrets() -> CmdResult<Arc<dyn SecretStore>> {
     Ok(Arc::clone(&hub()?.secrets))
 }
@@ -183,12 +197,18 @@ pub fn is_cloud(path: &str) -> bool {
 /// Content of a cloud file (used by `office.rs`).
 pub async fn read(path: &str) -> CmdResult<Vec<u8>> {
     let (key, drive, item, _) = parse(path).ok_or_else(|| ondura_i18n::tr!("Ungültige OneDrive-Adresse"))?;
+    if ondura(&key) {
+        return crate::ondura_drive::download(&key, &item).await;
+    }
     client(&key)?.download(&drive, &item).await.map_err(err)
 }
 
 /// Replace the content of a cloud file (used by `office.rs`).
 pub async fn write(path: &str, data: Vec<u8>) -> CmdResult<()> {
-    let (key, drive, item, _) = parse(path).ok_or_else(|| ondura_i18n::tr!("Ungültige OneDrive-Adresse"))?;
+    let (key, drive, item, name) = parse(path).ok_or_else(|| ondura_i18n::tr!("Ungültige OneDrive-Adresse"))?;
+    if ondura(&key) {
+        return crate::ondura_drive::upload(&key, &drive, &item, &name, data).await;
+    }
     client(&key)?.upload(&drive, &item, data).await.map(|_| ()).map_err(err)
 }
 
@@ -227,11 +247,14 @@ pub async fn cloud_sign_in(app: AppHandle, state: State<'_, AppState>, personal:
     list.push(StoredAccount { key: key.clone(), email: email.clone(), name: name.clone(), tenant, personal });
     save_stored(&h.store, &list)?;
     h.clients.lock().unwrap().insert(key.clone(), Arc::new(c));
-    Ok(CloudAccount { key, email, name, personal, from_mail: false })
+    Ok(CloudAccount { key, email, name, personal, from_mail: false, ondura: false })
 }
 
 #[tauri::command]
 pub fn cloud_sign_out(key: String) -> CmdResult<()> {
+    if ondura(&key) {
+        return crate::ondura_account::ondura_sign_out(key);
+    }
     let h = hub()?;
     if key.starts_with("m-") {
         return Err(ondura_i18n::tr!("Dieses Konto gehört zu Ondura Mail und wird dort entfernt."));
@@ -247,6 +270,9 @@ pub fn cloud_sign_out(key: String) -> CmdResult<()> {
 /// OneDrive and, for work accounts, the SharePoint libraries the user follows.
 #[tauri::command]
 pub async fn cloud_locations(key: String) -> CmdResult<Vec<DriveInfo>> {
+    if ondura(&key) {
+        return crate::ondura_drive::locations(&key).await;
+    }
     let c = client(&key)?;
     let mut out = vec![c.my_drive().await.map_err(err)?];
     if !key.starts_with("m-") && !stored(&hub()?.store).iter().any(|a| a.key == key && a.personal) {
@@ -271,27 +297,42 @@ fn entries(key: &str, items: Vec<DriveItem>) -> Vec<CloudEntry> {
 
 #[tauri::command]
 pub async fn cloud_list(key: String, drive_id: String, folder_id: Option<String>) -> CmdResult<Vec<CloudEntry>> {
+    if ondura(&key) {
+        return Ok(entries(&key, crate::ondura_drive::children(&key, &drive_id, folder_id.as_deref()).await?));
+    }
     let items = client(&key)?.children(&drive_id, folder_id.as_deref()).await.map_err(err)?;
     Ok(entries(&key, items))
 }
 
 #[tauri::command]
 pub async fn cloud_recent(key: String) -> CmdResult<Vec<CloudEntry>> {
+    if ondura(&key) {
+        return Ok(entries(&key, crate::ondura_drive::recent(&key).await?));
+    }
     Ok(entries(&key, client(&key)?.recent().await.map_err(err)?))
 }
 
 #[tauri::command]
 pub async fn cloud_shared(key: String) -> CmdResult<Vec<CloudEntry>> {
+    if ondura(&key) {
+        return Ok(entries(&key, crate::ondura_drive::shared_with_me(&key).await?));
+    }
     Ok(entries(&key, client(&key)?.shared_with_me().await.map_err(err)?))
 }
 
 #[tauri::command]
 pub async fn cloud_search(key: String, query: String) -> CmdResult<Vec<CloudEntry>> {
+    if ondura(&key) {
+        return Ok(entries(&key, crate::ondura_drive::search(&key, &query).await?));
+    }
     Ok(entries(&key, client(&key)?.search(&query).await.map_err(err)?))
 }
 
 #[tauri::command]
 pub async fn cloud_create_folder(key: String, drive_id: String, parent_id: Option<String>, name: String) -> CmdResult<DriveItem> {
+    if ondura(&key) {
+        return crate::ondura_drive::create_folder(&key, &drive_id, parent_id.as_deref(), name.trim()).await;
+    }
     let c = client(&key)?;
     let parent = match parent_id {
         Some(p) => p,
@@ -305,6 +346,15 @@ pub async fn cloud_create_folder(key: String, drive_id: String, parent_id: Optio
 /// error is `exists`, unless `replace` is set.
 #[tauri::command]
 pub async fn cloud_reserve(key: String, drive_id: String, folder_id: Option<String>, name: String, replace: bool) -> CmdResult<String> {
+    if ondura(&key) {
+        if let Some(existing) = crate::ondura_drive::child_by_name(&key, &drive_id, folder_id.as_deref(), &name).await? {
+            if existing.folder || !replace {
+                return Err("exists".into());
+            }
+            return Ok(path_of(&key, &existing));
+        }
+        return Ok(path_of(&key, &crate::ondura_drive::create(&key, &drive_id, folder_id.as_deref(), &name).await?));
+    }
     let c = client(&key)?;
     let folder = match folder_id {
         Some(f) => f,
@@ -324,6 +374,9 @@ pub async fn cloud_reserve(key: String, drive_id: String, folder_id: Option<Stri
 #[tauri::command]
 pub async fn cloud_info(path: String) -> CmdResult<DriveItem> {
     let (key, drive, item, _) = parse(&path).ok_or_else(|| ondura_i18n::tr!("Ungültige OneDrive-Adresse"))?;
+    if ondura(&key) {
+        return crate::ondura_drive::info(&key, &drive, &item).await;
+    }
     client(&key)?.item(&drive, &item).await.map_err(err)
 }
 
@@ -331,7 +384,7 @@ pub async fn cloud_info(path: String) -> CmdResult<DriveItem> {
 #[tauri::command]
 pub async fn cloud_photo(key: String) -> CmdResult<Option<String>> {
     use base64::Engine;
-    let photo = client(&key)?.photo().await.map_err(err)?;
+    let photo = if ondura(&key) { crate::ondura_drive::photo(&key).await? } else { client(&key)?.photo().await.map_err(err)? };
     Ok(photo.map(|(mime, data)| format!("data:{mime};base64,{}", base64::engine::general_purpose::STANDARD.encode(data))))
 }
 
@@ -339,6 +392,9 @@ pub async fn cloud_photo(key: String) -> CmdResult<Option<String>> {
 #[tauri::command]
 pub async fn cloud_versions(path: String) -> CmdResult<Vec<DriveVersion>> {
     let (key, drive, item, _) = parse(&path).ok_or_else(|| ondura_i18n::tr!("Ungültige OneDrive-Adresse"))?;
+    if ondura(&key) {
+        return crate::ondura_drive::versions(&key, &item).await;
+    }
     client(&key)?.versions(&drive, &item).await.map_err(err)
 }
 
@@ -346,6 +402,9 @@ pub async fn cloud_versions(path: String) -> CmdResult<Vec<DriveVersion>> {
 #[tauri::command]
 pub async fn cloud_restore_version(path: String, version: String) -> CmdResult<()> {
     let (key, drive, item, _) = parse(&path).ok_or_else(|| ondura_i18n::tr!("Ungültige OneDrive-Adresse"))?;
+    if ondura(&key) {
+        return crate::ondura_drive::restore_version(&key, &item, &version).await;
+    }
     client(&key)?.restore_version(&drive, &item, &version).await.map_err(err)
 }
 
@@ -353,7 +412,7 @@ pub async fn cloud_restore_version(path: String, version: String) -> CmdResult<(
 #[tauri::command]
 pub async fn cloud_version_copy(path: String, version: String, label: String) -> CmdResult<String> {
     let (key, drive, item, name) = parse(&path).ok_or_else(|| ondura_i18n::tr!("Ungültige OneDrive-Adresse"))?;
-    let data = client(&key)?.version_content(&drive, &item, &version).await.map_err(err)?;
+    let data = if ondura(&key) { crate::ondura_drive::version_content(&key, &version).await? } else { client(&key)?.version_content(&drive, &item, &version).await.map_err(err)? };
     let (stem, ext) = name.rsplit_once('.').unwrap_or((&name, ""));
     let safe: String = format!("{stem} ({label})").chars().map(|c| if r#"\/:*?"<>|"#.contains(c) { '_' } else { c }).collect();
     let dir = std::env::temp_dir().join("ondura-versions");
@@ -368,6 +427,9 @@ pub async fn cloud_version_copy(path: String, version: String, label: String) ->
 #[tauri::command]
 pub async fn cloud_share(path: String, edit: bool, organization: bool) -> CmdResult<String> {
     let (key, drive, item, _) = parse(&path).ok_or_else(|| ondura_i18n::tr!("Ungültige OneDrive-Adresse"))?;
+    if ondura(&key) {
+        return crate::ondura_drive::share_link(&key, &item, edit).await;
+    }
     client(&key)?.share_link(&drive, &item, if edit { "edit" } else { "view" }, if organization { "organization" } else { "anonymous" }).await.map_err(err)
 }
 
