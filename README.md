@@ -209,9 +209,10 @@ The user interface is available in German, English and French.
 ### Ondura Drive
 
 - The **Ondura folder** (`Ondura` in your user folder, can be moved) holds the files of your personal drive on the server. Changes on either side are synced both ways every 30 seconds and on *Sync now*; works offline and catches up later.
-- **Folder backup** like OneDrive: Desktop, Documents and Pictures stay where they are and are synced with folders of the same name in your drive – the same on every computer you sign in on.
+- **Windows, like OneDrive:** the Ondura folder has its own entry in the navigation pane of the Explorer and every file shows its state (only in the cloud, on this device, always on this device). With **Files On-Demand** files are downloaded when you open them; *Always keep on this device* and *Free up space* in the Explorer's context menu work as with OneDrive. *Copy Ondura link* and *View online* are in the context menu too. Ondura Drive lives in the tray: its icon shows the state, a click opens the panel with the recent activity.
+- **Folder backup:** Desktop, Documents and Pictures are saved in your drive – the same on every computer you sign in on. On Windows they are moved into the Ondura folder, as OneDrive does (turning it off leaves the files there); on Linux and macOS they are synced where they are.
 - Deleted files go to the recycle bin on both sides; a file changed on both sides is kept twice (the computer's copy with the computer's name added). Office lock and temp files are left out; files over 100 MB are skipped.
-- Runs in the tray and starts when you sign in to the computer (can be turned off). Pause and resume, recent activity, change the folder location.
+- Starts when you sign in to the computer (can be turned off). On Linux the Ondura folder is in the sidebar of the file manager.
 
 ## Getting started
 

@@ -1,0 +1,532 @@
+//! How Ondura Drive is built into the system, like OneDrive.
+//!
+//! Windows: the Ondura folder is a cloud sync root (Cloud Files API). It has
+//! its own entry in the navigation pane of the Explorer, files show their
+//! state (cloud only, on this device, always on this device, syncing), and
+//! files are only downloaded when they are opened ("Files On-Demand").
+//! "Always keep on this device" and "Free up space" of the Explorer set the
+//! pin state; the sync passes download or drop the content. Desktop,
+//! Documents and Pictures are moved into the Ondura folder (known folder
+//! redirection, as OneDrive's folder backup does). Files in the Ondura folder
+//! get "Copy Ondura link" and "View online" in their context menu.
+//!
+//! Linux: the Ondura folder is a bookmark in the sidebar of the file
+//! managers (GTK bookmarks); everything is downloaded.
+
+#![allow(dead_code)]
+
+use std::path::Path;
+
+/// What the system knows of a local file of the Ondura folder.
+#[derive(Debug, Clone, Copy, Default, PartialEq, Eq)]
+pub struct LocalState {
+    /// A placeholder of the sync root (Windows).
+    pub placeholder: bool,
+    /// Its content is not on this device ("cloud only").
+    pub dehydrated: bool,
+    /// "Always keep on this device".
+    pub pinned: bool,
+    /// "Free up space".
+    pub unpinned: bool,
+}
+
+/// Downloads the content of drive item `id` (for a file opened while only in
+/// the cloud). Set by drive_sync.
+pub type Fetcher = dyn Fn(i64) -> Result<Vec<u8>, String> + Send + Sync;
+
+#[cfg(windows)]
+pub use imp::*;
+
+#[cfg(not(windows))]
+pub use other::*;
+
+#[cfg(not(windows))]
+mod other {
+    use super::*;
+
+    pub fn supported() -> bool {
+        false
+    }
+    pub fn state(_meta: &std::fs::Metadata) -> LocalState {
+        LocalState::default()
+    }
+    pub fn register(_root: &Path, _key: &str, _email: &str, _fetch: std::sync::Arc<Fetcher>) -> Result<(), String> {
+        Ok(())
+    }
+    pub fn unregister(_root: &Path, _key: &str) {}
+    pub fn create_file(_dir: &Path, _name: &str, _id: i64, _size: u64, _mtime: i64) -> Result<(), String> {
+        Err("unsupported".into())
+    }
+    pub fn create_folder(_dir: &Path, _name: &str, _id: i64) -> Result<(), String> {
+        Err("unsupported".into())
+    }
+    pub fn mark_in_sync(_path: &Path, _id: i64) -> Result<(), String> {
+        Ok(())
+    }
+    pub fn replace_content(_path: &Path, _id: i64, _size: u64, _mtime: i64) -> Result<(), String> {
+        Err("unsupported".into())
+    }
+    pub fn hydrate(_path: &Path) -> Result<(), String> {
+        Ok(())
+    }
+    pub fn dehydrate(_path: &Path) -> Result<(), String> {
+        Ok(())
+    }
+    pub fn redirect_known_folder(_id: &str, _target: &Path) -> Result<(), String> {
+        Err("unsupported".into())
+    }
+    pub fn restore_known_folder(_id: &str) -> Result<(), String> {
+        Ok(())
+    }
+    pub fn known_folder_redirected(_id: &str, _root: &Path) -> bool {
+        false
+    }
+
+    /// The Ondura folder in the sidebar of the file managers (GTK
+    /// bookmarks: Nautilus, Nemo, Thunar, Caja, file dialogs).
+    pub fn sidebar(root: &Path, on: bool) {
+        #[cfg(target_os = "linux")]
+        {
+            let Some(base) = directories::BaseDirs::new() else { return };
+            let file = base.config_dir().join("gtk-3.0").join("bookmarks");
+            let Ok(uri) = url::Url::from_directory_path(root) else { return };
+            let entry = format!("{} Ondura", uri.as_str().trim_end_matches('/'));
+            let old = std::fs::read_to_string(&file).unwrap_or_default();
+            let mut lines: Vec<&str> = old.lines().filter(|l| !l.ends_with(" Ondura") || !l.starts_with("file://")).collect();
+            if on {
+                lines.push(&entry);
+            }
+            let text = lines.join("\n") + "\n";
+            if text != old {
+                if let Some(dir) = file.parent() {
+                    let _ = std::fs::create_dir_all(dir);
+                }
+                let _ = std::fs::write(&file, text);
+            }
+        }
+        #[cfg(not(target_os = "linux"))]
+        let _ = (root, on);
+    }
+    pub fn context_menu(_root: &Path, _on: bool) {}
+}
+
+#[cfg(windows)]
+mod imp {
+    use super::*;
+    use std::os::windows::ffi::OsStrExt;
+    use std::os::windows::fs::MetadataExt;
+    use std::sync::{Arc, Mutex, OnceLock};
+
+    use windows::Win32::Foundation::{HANDLE, NTSTATUS};
+    use windows::Win32::Storage::CloudFilters::*;
+    use windows::Win32::Storage::FileSystem::{FILE_ATTRIBUTE_DIRECTORY, FILE_ATTRIBUTE_NORMAL, FILE_BASIC_INFO};
+    use windows::core::{HSTRING, PCWSTR};
+
+    const FILE_ATTRIBUTE_PINNED: u32 = 0x0008_0000;
+    const FILE_ATTRIBUTE_UNPINNED: u32 = 0x0010_0000;
+    const FILE_ATTRIBUTE_RECALL_ON_OPEN: u32 = 0x0004_0000;
+    const FILE_ATTRIBUTE_RECALL_ON_DATA_ACCESS: u32 = 0x0040_0000;
+    const FILE_ATTRIBUTE_REPARSE_POINT: u32 = 0x0000_0400;
+    const FILE_ATTRIBUTE_OFFLINE: u32 = 0x0000_1000;
+    const STATUS_SUCCESS: NTSTATUS = NTSTATUS(0);
+    const STATUS_UNSUCCESSFUL: NTSTATUS = NTSTATUS(0xC000_0001_u32 as i32);
+    /// Data is handed to Windows in pieces of this size (a multiple of 4 KiB).
+    const CHUNK: usize = 1 << 20;
+
+    struct Connection {
+        key: CF_CONNECTION_KEY,
+        root: std::path::PathBuf,
+    }
+
+    static CONNECTION: Mutex<Option<Connection>> = Mutex::new(None);
+    static FETCH: OnceLock<Mutex<Option<Arc<Fetcher>>>> = OnceLock::new();
+
+    fn wide(s: &std::ffi::OsStr) -> Vec<u16> {
+        s.encode_wide().chain(std::iter::once(0)).collect()
+    }
+
+    fn err(e: windows::core::Error) -> String {
+        e.message().to_string()
+    }
+
+    pub fn supported() -> bool {
+        windows::Storage::Provider::StorageProviderSyncRootManager::IsSupported().unwrap_or(false)
+    }
+
+    pub fn state(meta: &std::fs::Metadata) -> LocalState {
+        let a = meta.file_attributes();
+        LocalState {
+            placeholder: a & FILE_ATTRIBUTE_REPARSE_POINT != 0 || a & (FILE_ATTRIBUTE_RECALL_ON_DATA_ACCESS | FILE_ATTRIBUTE_RECALL_ON_OPEN) != 0,
+            dehydrated: a & (FILE_ATTRIBUTE_RECALL_ON_DATA_ACCESS | FILE_ATTRIBUTE_OFFLINE) != 0,
+            pinned: a & FILE_ATTRIBUTE_PINNED != 0,
+            unpinned: a & FILE_ATTRIBUTE_UNPINNED != 0,
+        }
+    }
+
+    fn sync_root_id(key: &str) -> String {
+        let user = std::env::var("USERNAME").unwrap_or_else(|_| "user".into());
+        let clean = |s: &str| s.chars().map(|c| if c.is_ascii_alphanumeric() || c == '-' { c } else { '_' }).collect::<String>();
+        format!("Ondura!{}!{}", clean(&user), clean(key))
+    }
+
+    /// Registers the Ondura folder as a sync root (navigation pane entry,
+    /// state icons) and connects to it for downloads on demand.
+    pub fn register(root: &Path, key: &str, email: &str, fetch: Arc<Fetcher>) -> Result<(), String> {
+        use windows::Storage::Provider::*;
+        std::fs::create_dir_all(root).map_err(|e| e.to_string())?;
+        *FETCH.get_or_init(|| Mutex::new(None)).lock().unwrap() = Some(fetch);
+        let id = HSTRING::from(sync_root_id(key));
+        // Registering again updates the entry (name, icon, version).
+        {
+            let folder = windows::Storage::StorageFolder::GetFolderFromPathAsync(&HSTRING::from(root.as_os_str())).map_err(err)?.join().map_err(err)?;
+            let info = StorageProviderSyncRootInfo::new().map_err(err)?;
+            info.SetId(&id).map_err(err)?;
+            info.SetPath(&folder).map_err(err)?;
+            info.SetDisplayNameResource(&HSTRING::from(format!("Ondura - {email}"))).map_err(err)?;
+            let exe = std::env::current_exe().map_err(|e| e.to_string())?;
+            let icon_exe = Some(exe.with_file_name("ondura-drive.exe")).filter(|p| p.exists()).unwrap_or(exe);
+            info.SetIconResource(&HSTRING::from(format!("{},0", icon_exe.display()))).map_err(err)?;
+            info.SetHydrationPolicy(StorageProviderHydrationPolicy::Full).map_err(err)?;
+            info.SetHydrationPolicyModifier(StorageProviderHydrationPolicyModifier::AutoDehydrationAllowed).map_err(err)?;
+            info.SetPopulationPolicy(StorageProviderPopulationPolicy::AlwaysFull).map_err(err)?;
+            info.SetInSyncPolicy(StorageProviderInSyncPolicy::FileLastWriteTime | StorageProviderInSyncPolicy::DirectoryLastWriteTime).map_err(err)?;
+            info.SetHardlinkPolicy(StorageProviderHardlinkPolicy::None).map_err(err)?;
+            info.SetShowSiblingsAsGroup(false).map_err(err)?;
+            info.SetVersion(&HSTRING::from(env!("CARGO_PKG_VERSION"))).map_err(err)?;
+            info.SetAllowPinning(true).map_err(err)?;
+            StorageProviderSyncRootManager::Register(&info).map_err(err)?;
+        }
+        connect(root)
+    }
+
+    fn connect(root: &Path) -> Result<(), String> {
+        let mut conn = CONNECTION.lock().unwrap();
+        if conn.as_ref().is_some_and(|c| c.root == root) {
+            return Ok(());
+        }
+        if let Some(c) = conn.take() {
+            unsafe {
+                let _ = CfDisconnectSyncRoot(c.key);
+            }
+        }
+        let callbacks = [
+            CF_CALLBACK_REGISTRATION { Type: CF_CALLBACK_TYPE_FETCH_DATA, Callback: Some(on_fetch_data) },
+            CF_CALLBACK_REGISTRATION { Type: CF_CALLBACK_TYPE_CANCEL_FETCH_DATA, Callback: Some(on_cancel) },
+            CF_CALLBACK_REGISTRATION { Type: CF_CALLBACK_TYPE_NONE, Callback: None },
+        ];
+        let path = wide(root.as_os_str());
+        let key = unsafe { CfConnectSyncRoot(PCWSTR(path.as_ptr()), callbacks.as_ptr(), None, CF_CONNECT_FLAG_REQUIRE_FULL_FILE_PATH | CF_CONNECT_FLAG_BLOCK_SELF_IMPLICIT_HYDRATION) }.map_err(err)?;
+        *conn = Some(Connection { key, root: root.to_path_buf() });
+        Ok(())
+    }
+
+    pub fn unregister(root: &Path, key: &str) {
+        if let Some(c) = CONNECTION.lock().unwrap().take() {
+            unsafe {
+                let _ = CfDisconnectSyncRoot(c.key);
+            }
+        }
+        // Files that are only in the cloud can't stay behind as empty
+        // placeholders: they are dropped (they are in the drive).
+        drop_cloud_only(root);
+        let _ = windows::Storage::Provider::StorageProviderSyncRootManager::Unregister(&HSTRING::from(sync_root_id(key)));
+    }
+
+    fn drop_cloud_only(dir: &Path) {
+        let Ok(entries) = std::fs::read_dir(dir) else { return };
+        for e in entries.flatten() {
+            let Ok(meta) = std::fs::symlink_metadata(e.path()) else { continue };
+            if meta.is_dir() {
+                drop_cloud_only(&e.path());
+            } else if state(&meta).dehydrated {
+                let _ = std::fs::remove_file(e.path());
+            }
+        }
+    }
+
+    /// Windows asks for the content of a file that is only in the cloud.
+    unsafe extern "system" fn on_fetch_data(info: *const CF_CALLBACK_INFO, _params: *const CF_CALLBACK_PARAMETERS) {
+        let info = unsafe { &*info };
+        let (conn, transfer, request) = (info.ConnectionKey, info.TransferKey, info.RequestKey);
+        let id = if info.FileIdentityLength as usize >= 8 && !info.FileIdentity.is_null() {
+            let bytes = unsafe { std::slice::from_raw_parts(info.FileIdentity as *const u8, 8) };
+            i64::from_le_bytes(bytes.try_into().unwrap_or([0; 8]))
+        } else {
+            0
+        };
+        let size = info.FileSize;
+        let fetch = FETCH.get().and_then(|f| f.lock().unwrap().clone());
+        // The download happens on its own thread; Windows waits for the data.
+        std::thread::spawn(move || {
+            let data = match fetch {
+                Some(f) if id > 0 => f(id),
+                _ => Err("no provider".into()),
+            };
+            match data {
+                Ok(data) => {
+                    let total = (data.len() as i64).min(size.max(0)).max(0) as usize;
+                    let mut offset = 0usize;
+                    if total == 0 {
+                        let _ = transfer_data(conn, transfer, request, &[], 0, STATUS_SUCCESS);
+                    }
+                    while offset < total {
+                        let end = (offset + CHUNK).min(total);
+                        if transfer_data(conn, transfer, request, &data[offset..end], offset as i64, STATUS_SUCCESS).is_err() {
+                            break;
+                        }
+                        offset = end;
+                    }
+                }
+                Err(e) => {
+                    tracing::warn!(error = %e, id, "download on demand failed");
+                    let _ = transfer_data(conn, transfer, request, &[], 0, STATUS_UNSUCCESSFUL);
+                }
+            }
+        });
+    }
+
+    unsafe extern "system" fn on_cancel(_info: *const CF_CALLBACK_INFO, _params: *const CF_CALLBACK_PARAMETERS) {}
+
+    fn transfer_data(conn: CF_CONNECTION_KEY, transfer: i64, request: i64, data: &[u8], offset: i64, status: NTSTATUS) -> windows::core::Result<()> {
+        let op = CF_OPERATION_INFO {
+            StructSize: std::mem::size_of::<CF_OPERATION_INFO>() as u32,
+            Type: CF_OPERATION_TYPE_TRANSFER_DATA,
+            ConnectionKey: conn,
+            TransferKey: transfer,
+            CorrelationVector: std::ptr::null(),
+            SyncStatus: std::ptr::null(),
+            RequestKey: request,
+        };
+        let mut params = CF_OPERATION_PARAMETERS {
+            ParamSize: (std::mem::offset_of!(CF_OPERATION_PARAMETERS, Anonymous) + std::mem::size_of::<CF_OPERATION_PARAMETERS_0_0>()) as u32,
+            Anonymous: CF_OPERATION_PARAMETERS_0 {
+                TransferData: CF_OPERATION_PARAMETERS_0_0 { Flags: CF_OPERATION_TRANSFER_DATA_FLAG_NONE, CompletionStatus: status, Buffer: data.as_ptr() as *const _, Offset: offset, Length: data.len() as i64 },
+            },
+        };
+        unsafe { CfExecute(&op, &mut params) }
+    }
+
+    /// Unix seconds → FILETIME (100 ns since 1601).
+    fn filetime(t: i64) -> i64 {
+        (t + 11_644_473_600) * 10_000_000
+    }
+
+    fn metadata(size: u64, mtime: i64, folder: bool) -> CF_FS_METADATA {
+        let t = filetime(mtime.max(0));
+        CF_FS_METADATA {
+            BasicInfo: FILE_BASIC_INFO { CreationTime: t, LastAccessTime: t, LastWriteTime: t, ChangeTime: t, FileAttributes: if folder { FILE_ATTRIBUTE_DIRECTORY.0 } else { FILE_ATTRIBUTE_NORMAL.0 } },
+            FileSize: if folder { 0 } else { size as i64 },
+        }
+    }
+
+    fn create(dir: &Path, name: &str, id: i64, meta: CF_FS_METADATA, flags: CF_PLACEHOLDER_CREATE_FLAGS) -> Result<(), String> {
+        std::fs::create_dir_all(dir).map_err(|e| e.to_string())?;
+        let identity = id.to_le_bytes();
+        let wname = wide(std::ffi::OsStr::new(name));
+        let mut info = [CF_PLACEHOLDER_CREATE_INFO {
+            RelativeFileName: PCWSTR(wname.as_ptr()),
+            FsMetadata: meta,
+            FileIdentity: identity.as_ptr() as *const _,
+            FileIdentityLength: identity.len() as u32,
+            Flags: flags,
+            Result: windows::core::HRESULT(0),
+            CreateUsn: 0,
+        }];
+        let base = wide(dir.as_os_str());
+        unsafe { CfCreatePlaceholders(PCWSTR(base.as_ptr()), &mut info, CF_CREATE_FLAG_NONE, None) }.map_err(err)?;
+        info[0].Result.ok().map_err(err)
+    }
+
+    /// A file of the drive as a placeholder: listed, but only downloaded
+    /// when it is opened.
+    pub fn create_file(dir: &Path, name: &str, id: i64, size: u64, mtime: i64) -> Result<(), String> {
+        create(dir, name, id, metadata(size, mtime, false), CF_PLACEHOLDER_CREATE_FLAG_MARK_IN_SYNC)
+    }
+
+    pub fn create_folder(dir: &Path, name: &str, id: i64) -> Result<(), String> {
+        create(dir, name, id, metadata(0, crate::drive_sync::unix_now(), true), CF_PLACEHOLDER_CREATE_FLAG_MARK_IN_SYNC | CF_PLACEHOLDER_CREATE_FLAG_DISABLE_ON_DEMAND_POPULATION)
+    }
+
+    struct Handle(HANDLE);
+    impl Drop for Handle {
+        fn drop(&mut self) {
+            unsafe { CfCloseHandle(self.0) };
+        }
+    }
+
+    fn open(path: &Path, flags: CF_OPEN_FILE_FLAGS) -> Result<Handle, String> {
+        let p = wide(path.as_os_str());
+        let h = unsafe { CfOpenFileWithOplock(PCWSTR(p.as_ptr()), flags) }.map_err(err)?;
+        Ok(Handle(h))
+    }
+
+    /// After an upload (or for a file that was there before the Ondura folder
+    /// became a sync root): the file is the drive item `id`, in sync.
+    pub fn mark_in_sync(path: &Path, id: i64) -> Result<(), String> {
+        let meta = std::fs::symlink_metadata(path).map_err(|e| e.to_string())?;
+        let h = open(path, CF_OPEN_FILE_FLAG_WRITE_ACCESS)?;
+        let win = unsafe { CfGetWin32HandleFromProtectedHandle(h.0) };
+        let identity = id.to_le_bytes();
+        if state(&meta).placeholder {
+            unsafe { CfUpdatePlaceholder(win, None, Some(identity.as_ptr() as *const _), identity.len() as u32, None, CF_UPDATE_FLAG_MARK_IN_SYNC, None, None) }.map_err(err)
+        } else {
+            unsafe { CfConvertToPlaceholder(win, Some(identity.as_ptr() as *const _), identity.len() as u32, CF_CONVERT_FLAG_MARK_IN_SYNC, None, None) }.map_err(err)
+        }
+    }
+
+    /// The file changed in the drive: the local content is dropped and the
+    /// placeholder takes the new size and date (downloaded again when opened,
+    /// or right away when it is to be kept on this device).
+    pub fn replace_content(path: &Path, id: i64, size: u64, mtime: i64) -> Result<(), String> {
+        let h = open(path, CF_OPEN_FILE_FLAG_WRITE_ACCESS | CF_OPEN_FILE_FLAG_EXCLUSIVE)?;
+        let win = unsafe { CfGetWin32HandleFromProtectedHandle(h.0) };
+        let meta = metadata(size, mtime, false);
+        let identity = id.to_le_bytes();
+        let all = [CF_FILE_RANGE { StartingOffset: 0, Length: -1 }];
+        unsafe { CfUpdatePlaceholder(win, Some(&meta as *const CF_FS_METADATA), Some(identity.as_ptr() as *const _), identity.len() as u32, Some(&all), CF_UPDATE_FLAG_MARK_IN_SYNC | CF_UPDATE_FLAG_DEHYDRATE, None, None) }.map_err(err)
+    }
+
+    /// "Always keep on this device": download now.
+    pub fn hydrate(path: &Path) -> Result<(), String> {
+        let h = open(path, CF_OPEN_FILE_FLAG_NONE)?;
+        let win = unsafe { CfGetWin32HandleFromProtectedHandle(h.0) };
+        unsafe { CfHydratePlaceholder(win, 0, -1, CF_HYDRATE_FLAG_NONE, None) }.map_err(err)
+    }
+
+    /// "Free up space": drop the content, keep the file listed.
+    pub fn dehydrate(path: &Path) -> Result<(), String> {
+        let h = open(path, CF_OPEN_FILE_FLAG_WRITE_ACCESS | CF_OPEN_FILE_FLAG_EXCLUSIVE)?;
+        let win = unsafe { CfGetWin32HandleFromProtectedHandle(h.0) };
+        unsafe { CfDehydratePlaceholder(win, 0, -1, CF_DEHYDRATE_FLAG_NONE, None) }.map_err(err)
+    }
+
+    // ---------------------------------------------------- known folders --
+
+    fn folder_id(id: &str) -> Option<windows::core::GUID> {
+        use windows::Win32::UI::Shell::*;
+        Some(match id {
+            "desktop" => FOLDERID_Desktop,
+            "documents" => FOLDERID_Documents,
+            "pictures" => FOLDERID_Pictures,
+            _ => return None,
+        })
+    }
+
+    pub fn known_folder(id: &str) -> Option<std::path::PathBuf> {
+        use windows::Win32::UI::Shell::*;
+        let guid = folder_id(id)?;
+        unsafe {
+            let p = SHGetKnownFolderPath(&guid, KF_FLAG_DONT_VERIFY, None).ok()?;
+            let path = p.to_string().ok();
+            windows::Win32::System::Com::CoTaskMemFree(Some(p.0 as *const _));
+            path.map(std::path::PathBuf::from)
+        }
+    }
+
+    pub fn known_folder_redirected(id: &str, root: &Path) -> bool {
+        known_folder(id).is_some_and(|p| p.starts_with(root))
+    }
+
+    /// Moves Desktop, Documents or Pictures into the Ondura folder, the way
+    /// OneDrive's folder backup does: the contents go to `target` and
+    /// Windows uses `target` as that folder from now on.
+    pub fn redirect_known_folder(id: &str, target: &Path) -> Result<(), String> {
+        use windows::Win32::UI::Shell::*;
+        let guid = folder_id(id).ok_or("unknown folder")?;
+        let current = known_folder(id).ok_or("unknown folder")?;
+        if current == target {
+            return Ok(());
+        }
+        std::fs::create_dir_all(target).map_err(|e| e.to_string())?;
+        if current.exists() {
+            move_contents(&current, target)?;
+        }
+        let t = wide(target.as_os_str());
+        unsafe { SHSetKnownFolderPath(&guid, 0, None, PCWSTR(t.as_ptr())) }.map_err(err)?;
+        let _ = std::fs::remove_dir(&current);
+        notify_shell();
+        Ok(())
+    }
+
+    /// Ends the backup of a folder: Windows uses the folder in the user
+    /// profile again; the files stay in the Ondura folder (like OneDrive).
+    pub fn restore_known_folder(id: &str) -> Result<(), String> {
+        use windows::Win32::UI::Shell::*;
+        let guid = folder_id(id).ok_or("unknown folder")?;
+        let home = directories::UserDirs::new().map(|d| d.home_dir().to_path_buf()).ok_or("no home folder")?;
+        let name = match id {
+            "desktop" => "Desktop",
+            "documents" => "Documents",
+            _ => "Pictures",
+        };
+        let original = home.join(name);
+        std::fs::create_dir_all(&original).map_err(|e| e.to_string())?;
+        let t = wide(original.as_os_str());
+        unsafe { SHSetKnownFolderPath(&guid, 0, None, PCWSTR(t.as_ptr())) }.map_err(err)?;
+        notify_shell();
+        Ok(())
+    }
+
+    fn move_contents(from: &Path, to: &Path) -> Result<(), String> {
+        for e in std::fs::read_dir(from).map_err(|e| e.to_string())?.flatten() {
+            let name = e.file_name();
+            if name.to_string_lossy().eq_ignore_ascii_case("desktop.ini") {
+                continue;
+            }
+            let mut dest = to.join(&name);
+            if dest.exists() {
+                if e.path().is_dir() && dest.is_dir() {
+                    move_contents(&e.path(), &dest)?;
+                    let _ = std::fs::remove_dir(e.path());
+                    continue;
+                }
+                dest = to.join(crate::drive_sync::conflict_name(&name.to_string_lossy(), &std::env::var("COMPUTERNAME").unwrap_or_else(|_| "PC".into())));
+            }
+            std::fs::rename(e.path(), &dest).map_err(|err| format!("{}: {err}", e.path().display()))?;
+        }
+        Ok(())
+    }
+
+    fn notify_shell() {
+        use windows::Win32::UI::Shell::*;
+        unsafe { SHChangeNotify(SHCNE_ASSOCCHANGED, SHCNF_IDLIST, None, None) };
+    }
+
+    // ------------------------------------------------------ context menu --
+
+    /// "Copy Ondura link" and "View online" for files and folders in the
+    /// Ondura folder (Explorer context menu; on Windows 11 under "Show more
+    /// options").
+    pub fn context_menu(root: &Path, on: bool) {
+        let exe = std::env::current_exe().unwrap_or_default();
+        let program = Some(exe.with_file_name("ondura-drive.exe")).filter(|p| p.exists()).unwrap_or(exe);
+        let applies = format!("System.ItemPathDisplay:~<\"{}\\\"", root.display());
+        let verbs = [("OnduraShare", ondura_i18n::tr!("Ondura-Link kopieren"), "--share"), ("OnduraOnline", ondura_i18n::tr!("Im Browser anzeigen"), "--online")];
+        for class in ["*", "Directory"] {
+            for (verb, label, arg) in &verbs {
+                let key = format!(r"HKCU\Software\Classes\{class}\shell\{verb}");
+                if on {
+                    let reg = |args: &[&str]| {
+                        let _ = hidden("reg").args(args).output();
+                    };
+                    reg(&["add", &key, "/ve", "/t", "REG_SZ", "/d", label, "/f"]);
+                    reg(&["add", &key, "/v", "Icon", "/t", "REG_SZ", "/d", &format!("{},0", program.display()), "/f"]);
+                    reg(&["add", &key, "/v", "AppliesTo", "/t", "REG_SZ", "/d", &applies, "/f"]);
+                    reg(&["add", &format!(r"{key}\command"), "/ve", "/t", "REG_SZ", "/d", &format!("\"{}\" --app drive {arg} \"%1\"", program.display()), "/f"]);
+                } else {
+                    let _ = hidden("reg").args(["delete", &key, "/f"]).output();
+                }
+            }
+        }
+    }
+
+    pub fn sidebar(_root: &Path, _on: bool) {}
+
+    /// A console program started without a console window.
+    pub fn hidden(program: &str) -> std::process::Command {
+        use std::os::windows::process::CommandExt;
+        let mut c = std::process::Command::new(program);
+        c.creation_flags(0x0800_0000);
+        c
+    }
+}
