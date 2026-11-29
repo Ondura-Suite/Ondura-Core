@@ -80,6 +80,7 @@ The source code is public, but you don't need it to use Ondura – just install 
 | **Ondura Planner** | Plans with buckets and task cards – on your computer or in Microsoft Planner |
 | **Ondura Diagrams** | Flowcharts, org charts and network plans; saved as `.drawio` |
 | **Ondura Forms** | Surveys, registrations and polls with charts of the responses – no server needed |
+| **Ondura Meet** | Chats, audio and video calls and meetings with the people of your Ondura Server |
 
 The user interface is available in German, English and French.
 
@@ -188,7 +189,17 @@ The user interface is available in German, English and French.
 - Collect answers **without a server**: fill in on this computer (kiosk mode), send a **fillable PDF form** and import the returned PDFs, or send a **web form** (one HTML file for any browser) whose answers come back by e-mail – Ondura picks them up from your mailbox.
 - Responses as **charts per question**, one by one, and as an `.xlsx` or CSV table.
 
+### Ondura Meet
+
+- **Chats** one to one, in groups and in the channels of your sites, with files and pictures, reactions, replies, editing, @mentions, "is typing" and read receipts. New messages arrive right away and as system notifications.
+- **Audio and video calls** with the people of a conversation (up to 8): mute, camera, **screen sharing**, raise hand, a chat beside the call, and a small window while you keep working. Calls ring in Ondura and in the Ondura web app.
+- **Meetings**: start one with a link to share, join from a link, see today's meetings with *Join*; guests wait in the lobby until someone lets them in.
+- Needs an Ondura account (an [Ondura Server](https://github.com/Ondura-Suite/Ondura-Server)); calls connect the computers directly.
+
 ## Getting started
+
+**Sign in with your Ondura account** (start page, or the account button at the top right): address and password of your Ondura Server account – with two-step sign-in an app password. Ondura finds the server from your address. Your mailbox is added to Ondura Mail, the server's files and libraries appear under *Open* and *Save as* in the office apps, and Ondura Meet is ready. A Microsoft account can be signed in besides, for OneDrive, SharePoint, OneNote and Planner. Without any account Ondura works on your computer alone.
+
 
 1. Open **Ondura Mail**, choose *Add account* and enter your e-mail address. Ondura finds the right settings itself – from your provider, the Thunderbird database of mail providers or your domain's DNS records, otherwise by trying the usual server names – and checks the servers before it fills them in. Addresses hosted at Microsoft 365, on an Exchange server or on an [Ondura Server](https://github.com/Ondura-Suite/Ondura-Server) are recognised, and Ondura switches to the matching account type.
 2. Or pick the account type yourself:
@@ -218,7 +229,7 @@ If your company's IT has to approve Ondura first, Microsoft shows a message duri
 | CalDAV / CardDAV | – | ✅ | ✅ | ✅ |
 | On this computer | – | ✅ | ✅ | ✅ |
 
-Documents: OneDrive (personal), OneDrive for Business and SharePoint (work or school accounts), and files on your computer. Notes: OneNote (personal and work or school accounts). Planner: Microsoft Planner (work or school accounts). Both also work without an account, on your computer.
+Documents: your Ondura Server's files and libraries (Ondura account), OneDrive (personal), OneDrive for Business and SharePoint (work or school accounts), and files on your computer. Notes: OneNote (personal and work or school accounts). Planner: Microsoft Planner (work or school accounts). Both also work without an account, on your computer.
 
 ## Your data
 

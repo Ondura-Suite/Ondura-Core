@@ -30,6 +30,7 @@ pub const APPS: &[(&str, &str)] = &[
     ("planner", "Ondura Planer"),
     ("diagram", "Ondura Diagramme"),
     ("forms", "Ondura Formulare"),
+    ("meet", "Ondura Meet"),
 ];
 
 /// Whether an app is installed. The Windows installer writes
@@ -79,7 +80,8 @@ pub fn parse_components(text: &str) -> Vec<&'static str> {
     APPS.iter()
         .map(|(id, _)| *id)
         .filter(|id| match *id {
-            "home" => true,
+            // Ondura Meet comes with every installation of the suite.
+            "home" | "meet" => true,
             "mail" => mail,
             _ => office,
         })
@@ -443,6 +445,9 @@ fn open_app_window_with(app: &AppHandle, app_id: &str, extra_script: &str) -> ta
         ;
     let window = chrome(sized(app, window, (width, height), (900.0, 560.0))).center().build()?;
     watch_dropped_files(&window);
+    if *id == "meet" {
+        allow_calls(&window);
+    }
     set_app_identity(&window, id, title);
     Ok(())
 }
@@ -468,6 +473,34 @@ fn fit(want: (f64, f64), area: (f64, f64)) -> (f64, f64, bool) {
         return (want.0, want.1, false);
     }
     (want.0.min(area.0 * 0.92), want.1.min(area.1 * 0.92), true)
+}
+
+/// Ondura Meet uses the camera and microphone (WebRTC). WebView2 asks the
+/// user itself; WebKitGTK has both turned off and denies by default, so on
+/// Linux they are turned on and the page's requests are allowed (the
+/// system still shows that the camera is in use).
+fn allow_calls(window: &tauri::WebviewWindow) {
+    #[cfg(target_os = "linux")]
+    {
+        let _ = window.with_webview(|pw| {
+            use webkit2gtk::{PermissionRequestExt, SettingsExt, WebViewExt};
+            let wv = pw.inner();
+            if let Some(settings) = WebViewExt::settings(&wv) {
+                settings.set_enable_media_stream(true);
+                settings.set_enable_webrtc(true);
+            }
+            wv.connect_permission_request(|_, req| {
+                use gtk::glib::prelude::Cast;
+                if req.clone().downcast::<webkit2gtk::UserMediaPermissionRequest>().is_ok() {
+                    req.allow();
+                    return true;
+                }
+                false
+            });
+        });
+    }
+    #[cfg(not(target_os = "linux"))]
+    let _ = window;
 }
 
 /// Window frame: the frontend draws its own title bar
@@ -595,6 +628,7 @@ fn app_icon(app_id: &str) -> Option<tauri::image::Image<'static>> {
         "planner" => include_bytes!("../icons/apps/planner.png"),
         "diagram" => include_bytes!("../icons/apps/diagram.png"),
         "forms" => include_bytes!("../icons/apps/forms.png"),
+        "meet" => include_bytes!("../icons/apps/meet.png"),
         _ => return None,
     };
     tauri::image::Image::from_bytes(bytes).ok()
@@ -657,7 +691,7 @@ mod tests {
     fn parses_installer_components() {
         use super::parse_components;
         let all: Vec<_> = super::APPS.iter().map(|(id, _)| *id).collect();
-        assert_eq!(parse_components("[Apps]\r\nmail=1\r\noffice=0\r\n"), vec!["home", "mail"]);
+        assert_eq!(parse_components("[Apps]\r\nmail=1\r\noffice=0\r\n"), vec!["home", "mail", "meet"]);
         assert_eq!(parse_components("[Apps]\nmail=0\noffice=1\n"), all.iter().copied().filter(|id| *id != "mail").collect::<Vec<_>>());
         assert_eq!(parse_components("mail=0\noffice=0"), all);
         assert_eq!(parse_components(""), all);

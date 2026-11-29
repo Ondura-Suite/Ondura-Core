@@ -1,0 +1,175 @@
+// Ondura Meet over the Ondura account: conversations, messages, files,
+// calls and meetings of the Ondura Server (its web app's chat and call API,
+// see the server's docs/webmail.md, "Ondura Meet").
+
+import { onduraApi, onduraBlob, onduraUpload } from "../../lib/ondura";
+
+export interface Member {
+  userId: number;
+  email: string;
+  name: string;
+  /** Id of the newest message the member has read. */
+  lastRead: number;
+}
+
+export interface ChatFile {
+  id: number;
+  name: string;
+  contentType: string;
+  size: number;
+}
+
+export interface Quote {
+  id: number;
+  author: string;
+  text: string;
+  deleted: boolean;
+  file: boolean;
+}
+
+export interface Reaction {
+  emoji: string;
+  users: number[];
+}
+
+export interface Message {
+  id: number;
+  chatId: number;
+  userId: number;
+  author: string;
+  body: string;
+  /** Unix seconds. */
+  created: number;
+  edited: number;
+  deleted: boolean;
+  file?: ChatFile;
+  reply?: Quote;
+  reactions?: Reaction[];
+}
+
+export interface Chat {
+  id: number;
+  /** `direct` (two people), `group` or `channel` (of a site). */
+  kind: "direct" | "group" | "channel";
+  name: string;
+  createdBy: number;
+  created: number;
+  members: Member[];
+  last?: Message | null;
+  unread: number;
+  site?: { id: number; name: string };
+}
+
+export interface CallPerson {
+  id: number;
+  name: string;
+  email: string;
+  guest?: boolean;
+}
+
+export interface Call {
+  id: number;
+  chat: number;
+  video: boolean;
+  started: number;
+  startedBy: number;
+  members: CallPerson[];
+  ringing: CallPerson[];
+  lobby: CallPerson[];
+}
+
+/** What the server tells about calls, typing and reading (`/call/wait`). */
+export interface Signal {
+  seq: number;
+  call: number;
+  chat: number;
+  from: number;
+  kind: "ring" | "ring-end" | "joined" | "left" | "declined" | "ended" | "signal" | "typing" | "read" | "lobby" | "lobby-done" | "admitted" | "denied";
+  data: Record<string, unknown> & { video?: boolean; name?: string };
+  name?: string;
+}
+
+export interface Meeting {
+  subject: string;
+  start: number;
+  end: number;
+  meetUrl: string;
+}
+
+export const REACTIONS = ["👍", "❤️", "😂", "😮", "😢", "🙏"];
+
+/** Most people in a call (every two connect directly). */
+export const MAX_IN_CALL = 8;
+
+export function meetApi(key: string) {
+  const call = <T>(method: string, path: string, query: Record<string, string | number | undefined> = {}, body?: unknown) => onduraApi<T>(key, method, path, query, body);
+  return {
+    key,
+    chats: () => call<{ chats: Chat[]; unread: number; seq: number; me: number }>("GET", "/chats"),
+    /** Returns when something changed (or after 25 s). */
+    waitChats: (seq: number) => call<{ seq: number }>("GET", "/chat/wait", { seq }),
+    chat: (id: number, before?: number) => call<{ chat: Chat; members: Member[]; messages: Message[]; more: boolean }>("GET", "/chat", { id, before }),
+    open: (emails: string[], name: string) => call<{ id: number }>("POST", "/chat", {}, emails.length === 1 && !name ? { email: emails[0] } : { emails, name }),
+    send: (chat: number, body: string, replyTo?: number) => call<{ message: Message }>("POST", "/chat/message", {}, { chat, body, reply_to: replyTo ?? null }),
+    edit: (id: number, body: string) => call("POST", "/chat/message/edit", {}, { id, body }),
+    remove: (id: number) => call("POST", "/chat/message/delete", {}, { id }),
+    react: (id: number, emoji: string) => call("POST", "/chat/react", {}, { id, emoji }),
+    read: (chat: number) => call("POST", "/chat/read", {}, { chat }),
+    typing: (chat: number) => call("POST", "/chat/typing", {}, { chat }),
+    addMember: (chat: number, email: string) => call("POST", "/chat/member", {}, { chat, email }),
+    rename: (chat: number, name: string) => call("POST", "/chat/rename", {}, { chat, name }),
+    leave: (chat: number) => call("POST", "/chat/leave", {}, { chat }),
+    sendFile: (chat: number, file: File, text: string) => onduraUpload<{ message: Message }>(key, "/chat/file", { chat: String(chat), name: file.name, text }, file),
+    file: (f: ChatFile) => onduraBlob(key, `/chat/file/${f.id}`, f.contentType),
+    fileUrl: (f: ChatFile) => `/chat/file/${f.id}`,
+    // Calls.
+    ice: () => call<{ iceServers: RTCIceServer[] }>("GET", "/call/ice"),
+    activeCall: (chat: number) => call<{ call: Call | null }>("GET", "/call", { chat }),
+    startCall: (chat: number, video: boolean) => call<{ call: Call }>("POST", "/call/start", {}, { chat, video }),
+    joinCall: (id: number) => call<{ call: Call }>("POST", "/call/join", {}, { call: id }),
+    declineCall: (id: number) => call("POST", "/call/decline", {}, { call: id }),
+    leaveCall: (id: number) => call("POST", "/call/leave", {}, { call: id }),
+    signal: (id: number, to: number, data: unknown) => call("POST", "/call/signal", {}, { call: id, to, data }),
+    /** `after = -1`: the counter and the calls ringing now. */
+    waitCalls: (after: number) => call<{ signals: Signal[]; seq: number; ringing: Call[] }>("GET", "/call/wait", { after }),
+    // Meetings.
+    newMeeting: (title: string) => call<{ token: string; url: string }>("POST", "/meet", {}, { title }),
+    meeting: (token: string) => call<{ title: string; owner: string; running: boolean; people: number }>("GET", `/meet/${token}`),
+    joinMeeting: (token: string, video: boolean) => call<{ call: Call }>("POST", `/meet/${token}/join`, {}, { video }),
+    admit: (token: string, guest: number, admit: boolean) => call("POST", `/meet/${token}/admit`, {}, { guest, admit }),
+    todaysMeetings: async (): Promise<Meeting[]> => {
+      const now = Math.floor(Date.now() / 1000);
+      const end = new Date();
+      end.setHours(23, 59, 59, 0);
+      const r = await call<{ events?: (Meeting & { cancelled?: boolean })[] }>("GET", "/calendar", { from: now - 3600, to: Math.floor(end.getTime() / 1000) });
+      return (r.events ?? [])
+        .filter((e) => e.meetUrl && e.end > now && !e.cancelled)
+        .sort((a, b) => a.start - b.start)
+        .slice(0, 5);
+    },
+  };
+}
+
+export type MeetApi = ReturnType<typeof meetApi>;
+
+/** The meeting token of a link like `https://host/meet/join/<token>`. */
+export function meetingToken(link: string): string | null {
+  const m = /\/meet\/join\/([A-Za-z0-9_-]+)/.exec(link.trim()) ?? /^([A-Za-z0-9_-]{8,})$/.exec(link.trim());
+  return m ? m[1] : null;
+}
+
+/** Title of a conversation as the signed-in person sees it. */
+export function chatTitle(c: Chat, me: number, noName: string): string {
+  if (c.kind === "channel") return c.name || noName;
+  if (c.kind === "group")
+    return (
+      c.name ||
+      c.members
+        .filter((m) => m.userId !== me)
+        .map((m) => (m.name || m.email).split(" ")[0])
+        .join(", ") ||
+      noName
+    );
+  const o = c.members.find((m) => m.userId !== me) ?? c.members[0];
+  return o?.name || o?.email || noName;
+}

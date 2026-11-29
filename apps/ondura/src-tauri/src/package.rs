@@ -51,7 +51,7 @@ pub fn application_id(app_id: &str) -> Option<&'static str> {
         "pdf" => "Pdf",
         "notes" => "Notes",
         "diagram" => "Diagram",
-        "planner" | "forms" => return None,
+        "planner" | "forms" | "meet" => return None,
         _ => "Ondura",
     })
 }

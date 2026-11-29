@@ -1,0 +1,106 @@
+// Demo data of Ondura Meet for the browser preview (no Ondura Server).
+
+import { setOnduraMock } from "../../lib/ondura";
+import type { Chat, Message } from "./api";
+
+const ME = 1;
+const now = Math.floor(Date.now() / 1000);
+const people = {
+  me: { userId: ME, email: "niklas@mirranet.de", name: "Niklas Linz", lastRead: 0 },
+  anna: { userId: 2, email: "anna@mirranet.de", name: "Anna Becker", lastRead: 0 },
+  max: { userId: 3, email: "max@mirranet.de", name: "Max Schmidt", lastRead: 0 },
+  sophie: { userId: 4, email: "sophie@mirranet.de", name: "Sophie Berger", lastRead: 0 },
+};
+let nextId = 100;
+const msg = (chat: number, who: { userId: number; name: string }, ago: number, body: string, extra: Partial<Message> = {}): Message => ({ id: nextId++, chatId: chat, userId: who.userId, author: who.name, body, created: now - ago, edited: 0, deleted: false, ...extra });
+
+const messages: Record<number, Message[]> = {
+  1: [msg(1, people.anna, 7200, "Hallo Niklas, hast du die Folien für morgen schon gesehen?"), msg(1, people.me, 7000, "Ja, sieht gut aus. Ich ergänze noch die Zahlen aus Q3."), msg(1, people.anna, 600, "Super, danke! 👍", { reactions: [{ emoji: "❤️", users: [ME] }] })],
+  2: [
+    msg(2, people.max, 86_400 + 3600, "Der neue Server läuft, Mail und Dateien sind umgezogen."),
+    msg(2, people.sophie, 86_400 + 3000, "@Niklas kannst du die Freigaben für die Bibliothek prüfen?"),
+    msg(2, people.me, 3600, "Mache ich heute Nachmittag."),
+    msg(2, people.max, 900, "Hier ist das Protokoll vom Umzug.", { file: { id: 9, name: "Umzug-Protokoll.pdf", contentType: "application/pdf", size: 184_320 } }),
+  ],
+};
+people.anna.lastRead = messages[1][1].id;
+const chats: Chat[] = [
+  { id: 1, kind: "direct", name: "", createdBy: ME, created: now - 90_000, members: [people.me, people.anna], last: null, unread: 1 },
+  { id: 2, kind: "group", name: "IT-Team", createdBy: 3, created: now - 900_000, members: [people.me, people.max, people.sophie], last: null, unread: 2 },
+  { id: 3, kind: "channel", name: "Allgemein", createdBy: 3, created: now - 900_000, members: [people.me, people.max, people.sophie, people.anna], last: null, unread: 0, site: { id: 1, name: "MirraNET" } },
+];
+messages[3] = [msg(3, people.sophie, 2 * 86_400, "Willkommen im Kanal von MirraNET!")];
+
+let seq = 1;
+const sync = () => {
+  for (const c of chats) c.last = messages[c.id]?.[messages[c.id].length - 1] ?? null;
+};
+const forever = () => new Promise(() => {});
+
+export function installDemo() {
+  sync();
+  setOnduraMock((method, path, query, body) => {
+    const q = new URLSearchParams(query);
+    const b = (body ?? {}) as Record<string, unknown>;
+    const key = `${method} ${path}`;
+    switch (key) {
+      case "GET /chats":
+        sync();
+        return { chats: structuredClone(chats), unread: chats.reduce((n, c) => n + c.unread, 0), seq, me: ME };
+      case "GET /chat": {
+        const id = Number(q.get("id"));
+        const c = chats.find((x) => x.id === id)!;
+        c.unread = 0;
+        return { chat: c, members: c.members, messages: structuredClone(messages[id] ?? []), more: false };
+      }
+      case "GET /chat/wait":
+      case "GET /call/wait":
+        // The first call answers right away; later ones wait forever.
+        return Number(q.get("seq") ?? q.get("after")) < 0 ? { seq, signals: [], ringing: [] } : forever();
+      case "POST /chat/message": {
+        const m = msg(Number(b.chat), people.me, 0, String(b.body));
+        if (b.reply_to) {
+          const r = messages[Number(b.chat)].find((x) => x.id === b.reply_to);
+          if (r) m.reply = { id: r.id, author: r.author, text: r.body.slice(0, 200), deleted: false, file: !!r.file };
+        }
+        (messages[Number(b.chat)] ??= []).push(m);
+        seq++;
+        return { message: m };
+      }
+      case "POST /chat/react": {
+        for (const list of Object.values(messages))
+          for (const m of list)
+            if (m.id === b.id) {
+              const r = (m.reactions ??= []).find((x) => x.emoji === b.emoji);
+              if (!r) m.reactions.push({ emoji: String(b.emoji), users: [ME] });
+              else r.users = r.users.includes(ME) ? r.users.filter((u) => u !== ME) : [...r.users, ME];
+              m.reactions = m.reactions.filter((x) => x.users.length);
+            }
+        return { ok: true };
+      }
+      case "POST /chat/message/edit":
+      case "POST /chat/message/delete":
+        for (const list of Object.values(messages))
+          for (const m of list)
+            if (m.id === b.id) {
+              if (path.endsWith("delete")) m.deleted = true;
+              else ((m.body = String(b.body)), (m.edited = now));
+            }
+        return { ok: true };
+      case "POST /chat": {
+        const id = Math.max(...chats.map((c) => c.id)) + 1;
+        const emails = (b.emails as string[] | undefined) ?? [String(b.email)];
+        chats.unshift({ id, kind: emails.length > 1 ? "group" : "direct", name: String(b.name ?? ""), createdBy: ME, created: now, members: [people.me, ...emails.map((e, i) => ({ userId: 50 + i, email: e, name: e.split("@")[0], lastRead: 0 }))], last: null, unread: 0 });
+        messages[id] = [];
+        return { id };
+      }
+      case "GET /calendar":
+        return { events: [{ subject: "Projekt-Jour-fixe", start: now + 1800, end: now + 5400, meetUrl: "https://mail.mirranet.de/meet/join/demo-room-token" }] };
+      case "GET /call":
+        return { call: null };
+      default:
+        if (method === "POST") return { ok: true };
+        throw new Error("Im Browser-Vorschaumodus nicht verfügbar.");
+    }
+  });
+}

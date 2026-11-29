@@ -326,9 +326,26 @@ pub async fn ondura_upload(request: tauri::ipc::Request<'_>) -> CmdResult<Value>
     Request { account: &a, password: pw }.upload(&path, &query, &ct, data.clone()).await
 }
 
+/// A system notification of Ondura Meet (new message, call); a click
+/// opens Ondura Meet.
+#[tauri::command]
+pub fn ondura_notify(app: tauri::AppHandle, title: String, body: String) {
+    crate::notify::show(&app, &title, &body, crate::notify::Target::App("meet"));
+}
+
 /// Header values carry non-ASCII text percent-encoded.
 fn urlencoding_decode(s: &str) -> String {
     url::form_urlencoded::parse(format!("v={}", s.replace('+', "%2B")).as_bytes()).next().map(|(_, v)| v.into_owned()).unwrap_or_default()
+}
+
+/// Stores an account without asking the server (tests).
+#[cfg(test)]
+pub fn test_account(server: &str, email: &str, password: &str) -> String {
+    let key = format!("{PREFIX}test");
+    let acc = OnduraAccount { key: key.clone(), server: server.to_string(), email: email.to_string(), name: email.to_string(), user_id: 1, mail: true, cloud: true, collab: true };
+    save(&[acc]).unwrap();
+    hub().unwrap().secrets.set(&secret_key(&key), password).unwrap();
+    key
 }
 
 #[cfg(test)]

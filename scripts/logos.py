@@ -115,6 +115,14 @@ def forms(ink, soft):
     <path d="M29.5 35h13" stroke="{ink}" stroke-opacity="0.55" stroke-width="2.2" stroke-linecap="round"/>
     <rect x="20.5" y="41.5" width="22" height="6" rx="1.5" fill="none" stroke="{ink}" stroke-opacity="0.6" stroke-width="1.5"/>'''
 
+def meet(ink, soft):
+    return f'''    <path d="M13 19.5a5 5 0 0 1 5-5h20a5 5 0 0 1 5 5v12a5 5 0 0 1-5 5H25l-7 6v-6a5 5 0 0 1-5-5z" fill="url(#p)"/>
+    <circle cx="21.5" cy="25.5" r="2.1" fill="{ink}"/>
+    <circle cx="28" cy="25.5" r="2.1" fill="{ink}"/>
+    <circle cx="34.5" cy="25.5" r="2.1" fill="{ink}"/>
+    <rect x="30" y="34" width="15" height="12" rx="3" fill="{ink}" stroke="#fff" stroke-width="1.6"/>
+    <path d="m45 37.5 6-3.5v12l-6-3.5z" fill="#fff"/>'''
+
 tile('#2b5bd7', text, 'text')
 tile('#107c41', sheets, 'sheets')
 tile('#c43e1c', slides, 'slides')
@@ -125,3 +133,4 @@ tile('#7719aa', notes, 'notes')
 tile('#0b7a75', planner, 'planner')
 tile('#4f52b2', diagram, 'diagram')
 tile('#c27c0e', forms, 'forms')
+tile('#5b5fc7', meet, 'meet')

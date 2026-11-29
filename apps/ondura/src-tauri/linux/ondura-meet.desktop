@@ -1,0 +1,15 @@
+[Desktop Entry]
+Type=Application
+Name=Ondura Meet
+GenericName=Chat and Video Calls
+GenericName[de]=Chat und Videoanrufe
+GenericName[fr]=Discussion et appels vidéo
+Comment=Chat, calls and meetings with your Ondura Server
+Comment[de]=Chats, Anrufe und Besprechungen mit Ihrem Ondura Server
+Comment[fr]=Discussions, appels et réunions avec votre Ondura Server
+Exec=ondura-meet --app meet
+Icon=ondura-meet
+Terminal=false
+Categories=Network;Chat;VideoConference;
+Keywords=meet;chat;call;anruf;video;besprechung;meeting;
+StartupWMClass=ondura-meet
