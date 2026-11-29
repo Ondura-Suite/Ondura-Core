@@ -103,7 +103,10 @@ const useStyles = makeStyles({
   ellipsis: { overflow: "hidden", textOverflow: "ellipsis", whiteSpace: "nowrap" },
   muted: { color: tokens.colorNeutralForeground3, fontSize: tokens.fontSizeBase200 },
   unread: { fontWeight: tokens.fontWeightSemibold, color: tokens.colorNeutralForeground1 },
-  pane: { flex: 1, display: "flex", flexDirection: "column", minWidth: 0 },
+  pane: { flex: 1, display: "flex", flexDirection: "column", minWidth: 0, position: "relative" },
+  threadButton: { marginTop: "4px", border: "none", background: "none", color: tokens.colorBrandForeground1, fontSize: tokens.fontSizeBase200, cursor: "pointer", padding: "2px 4px", borderRadius: "6px", fontFamily: "inherit", ":hover": { backgroundColor: tokens.colorNeutralBackground1Hover } },
+  thread: { position: "absolute", top: 0, right: 0, bottom: 0, width: "380px", maxWidth: "100%", display: "flex", flexDirection: "column", borderLeft: `1px solid ${tokens.colorNeutralStroke2}`, backgroundColor: tokens.colorNeutralBackground1, backdropFilter: "blur(30px) saturate(1.2)", boxShadow: tokens.shadow16, zIndex: 10 },
+  threadHead: { display: "flex", alignItems: "center", gap: "8px", padding: "10px 12px", borderBottom: `1px solid ${tokens.colorNeutralStroke2}` },
   paneHead: { display: "flex", alignItems: "center", gap: "10px", padding: "10px 16px", borderBottom: `1px solid ${tokens.colorNeutralStroke2}`, backgroundColor: tokens.colorNeutralBackground1 },
   paneTitle: { flex: 1, minWidth: 0, display: "flex", flexDirection: "column" },
   messages: { flex: 1, overflowY: "auto", padding: "12px 24px", display: "flex", flexDirection: "column", gap: "2px" },
@@ -831,6 +834,11 @@ function Conversation(p: {
   const [text, setText] = useState(() => sessionStorage.getItem(`ondura.meet.draft.${chat.id}`) ?? "");
   const [reply, setReply] = useState<Message | null>(null);
   const [editing, setEditing] = useState<Message | null>(null);
+  // Channels: the thread open beside the channel (its first post).
+  const [thread, setThread] = useState<number | null>(null);
+  const [threadText, setThreadText] = useState("");
+  const threadInput = useRef<HTMLTextAreaElement>(null);
+  useEffect(() => setThread(null), [chat.id]);
   const [sending, setSending] = useState(false);
   const [rename, setRename] = useState<string | null>(null);
   const [add, setAdd] = useState<string | null>(null);
@@ -875,6 +883,23 @@ function Conversation(p: {
       input.current?.focus();
     }
   };
+  /** An answer in the open thread: a reply to its newest post. */
+  const sendInThread = async () => {
+    const body = threadText.trim();
+    if (!body || sending || thread === null) return;
+    setSending(true);
+    try {
+      const last = (threads.get(thread) ?? []).slice(-1)[0];
+      await api.send(chat.id, body, last?.id ?? thread);
+      setThreadText("");
+      p.onChanged();
+    } catch (e) {
+      p.report(e);
+    } finally {
+      setSending(false);
+      threadInput.current?.focus();
+    }
+  };
   const sendFile = async (file: File) => {
     if (file.size > 25 * 1024 * 1024) return p.report(tl("Dateien können höchstens 25 MB groß sein."));
     setSending(true);
@@ -900,114 +925,144 @@ function Conversation(p: {
     }
   };
 
+  // Channels show replies as threads under the post they answer.
+  const isChannel = chat.kind === "channel";
+  const byId = new Map(p.messages.map((m) => [m.id, m]));
+  const rootOf = (m: Message) => {
+    let x = m;
+    for (let k = 0; k < 50 && x.reply && byId.has(x.reply.id); k++) x = byId.get(x.reply.id)!;
+    return x;
+  };
+  const threads = new Map<number, Message[]>();
+  if (isChannel)
+    for (const m of p.messages) {
+      if (!m.reply) continue;
+      const r = rootOf(m);
+      if (r !== m) threads.set(r.id, [...(threads.get(r.id) ?? []), m]);
+    }
+  const inThread = (m: Message) => isChannel && !!m.reply && rootOf(m) !== m;
+  const openThread = (id: number) => {
+    setThread(id);
+    setTimeout(() => threadInput.current?.focus(), 50);
+  };
+  const row = (m: Message, head: boolean, inThreadView: boolean) => {
+    const mine = m.userId === me;
+    return (
+        <div key={m.id} id={inThreadView ? undefined : `meet-msg-${m.id}`} className={mergeClasses(s.row, mine && s.mine)} style={{ marginTop: head ? 10 : 0 }}>
+          {!mine && (head ? <Avatar name={m.author} size={32} color="colorful" /> : <span style={{ width: 32, flexShrink: 0 }} />)}
+          <div className={mergeClasses(s.bubble, mine && s.bubbleMine)}>
+            {head && (
+              <div className={s.meta}>
+                {!mine && <b style={{ color: tokens.colorNeutralForeground1 }}>{m.author}</b>}
+                <span>{time(m.created)}</span>
+                {m.edited > 0 && !m.deleted && <span>{tl("bearbeitet")}</span>}
+              </div>
+            )}
+            {m.reply && !inThreadView && (
+              <div className={s.quote} onClick={() => document.getElementById(`meet-msg-${m.reply!.id}`)?.scrollIntoView({ behavior: "smooth", block: "center" })}>
+                <b>{m.reply.author}</b> {m.reply.deleted ? tl("Nachricht gelöscht") : m.reply.text || (m.reply.file ? tl("Datei") : "")}
+              </div>
+            )}
+            {m.deleted ? (
+              <span className={s.deleted}>{tl("Diese Nachricht wurde gelöscht.")}</span>
+            ) : (
+              <>
+                {m.body && <RichText text={m.body} mentionOf={mentionOf} />}
+                {m.file &&
+                  (m.file.contentType.startsWith("image/") && !m.file.contentType.includes("svg") ? (
+                    <Picture api={api} file={m.file} onOpen={p.onPicture} />
+                  ) : (
+                    <div className={s.fileCard}>
+                      <Document20Regular />
+                      <span style={{ flex: 1, minWidth: 0 }}>
+                        <Text block truncate wrap={false}>
+                          {m.file.name}
+                        </Text>
+                        <Text size={200} className={s.muted}>
+                          {formatSize(m.file.size)}
+                        </Text>
+                      </span>
+                      {isTauri && (
+                        <Tooltip content={tl("Speichern unter …")} relationship="label">
+                          <Button size="small" appearance="subtle" icon={<ArrowDownload16Regular />} onClick={() => void saveFile(m.file!)} />
+                        </Tooltip>
+                      )}
+                    </div>
+                  ))}
+              </>
+            )}
+            {!!m.reactions?.length && (
+              <div className={s.reactions}>
+                {m.reactions.map((r) => (
+                  <Tooltip
+                    key={r.emoji}
+                    relationship="label"
+                    content={
+                      r.users
+                        .map((u) => chat.members.find((x) => x.userId === u)?.name ?? "")
+                        .filter(Boolean)
+                        .join(", ") || r.emoji
+                    }
+                  >
+                    <button className={mergeClasses(s.reaction, r.users.includes(me) && s.reactionMine)} onClick={() => void api.react(m.id, r.emoji).then(p.onChanged, p.report)}>
+                      {r.emoji} {r.users.length}
+                    </button>
+                  </Tooltip>
+                ))}
+              </div>
+            )}
+            {!inThreadView && threads.has(m.id) && (
+              <button className={s.threadButton} onClick={() => openThread(m.id)}>
+                💬 {threads.get(m.id)!.length === 1 ? tl("1 Antwort") : tl("{0} Antworten", threads.get(m.id)!.length)} · {time(threads.get(m.id)!.slice(-1)[0].created)}
+              </button>
+            )}
+          </div>
+          {!m.deleted && (
+            <div className={mergeClasses(s.actions, "meet-actions")}>
+              <Popover positioning="above" withArrow>
+                <PopoverTrigger disableButtonEnhancement>
+                  <Button size="small" appearance="subtle" icon={<Emoji16Regular />} aria-label={tl("Reagieren")} />
+                </PopoverTrigger>
+                <PopoverSurface style={{ padding: 4, display: "flex", gap: 2 }}>
+                  {REACTIONS.map((e) => (
+                    <Button key={e} size="small" appearance="subtle" onClick={() => void api.react(m.id, e).then(p.onChanged, p.report)}>
+                      {e}
+                    </Button>
+                  ))}
+                </PopoverSurface>
+              </Popover>
+              <Tooltip content={tl("Antworten")} relationship="label">
+                <Button size="small" appearance="subtle" icon={<ArrowReply16Regular />} onClick={() => (isChannel ? openThread(rootOf(m).id) : (setEditing(null), setReply(m), input.current?.focus()))} />
+              </Tooltip>
+              {mine && (
+                <>
+                  <Tooltip content={tl("Bearbeiten")} relationship="label">
+                    <Button size="small" appearance="subtle" icon={<Edit16Regular />} onClick={() => (setReply(null), setEditing(m), setText(m.body), input.current?.focus())} />
+                  </Tooltip>
+                  <Tooltip content={tl("Löschen")} relationship="label">
+                    <Button size="small" appearance="subtle" icon={<Delete16Regular />} onClick={() => void api.remove(m.id).then(p.onChanged, p.report)} />
+                  </Tooltip>
+                </>
+              )}
+            </div>
+          )}
+        </div>
+    );
+  };
+
   let prev: Message | null = null;
   const items: ReactNode[] = [];
   for (const m of p.messages) {
+    if (inThread(m)) continue;
     if (!prev || dayOf(prev.created) !== dayOf(m.created))
       items.push(
         <div key={`d${m.id}`} className={s.day}>
           {dayLabel(m.created)}
         </div>,
       );
-    const mine = m.userId === me;
     const head = !prev || prev.userId !== m.userId || m.created - prev.created > 300 || dayOf(prev.created) !== dayOf(m.created);
     prev = m;
-    items.push(
-      <div key={m.id} id={`meet-msg-${m.id}`} className={mergeClasses(s.row, mine && s.mine)} style={{ marginTop: head ? 10 : 0 }}>
-        {!mine && (head ? <Avatar name={m.author} size={32} color="colorful" /> : <span style={{ width: 32, flexShrink: 0 }} />)}
-        <div className={mergeClasses(s.bubble, mine && s.bubbleMine)}>
-          {head && (
-            <div className={s.meta}>
-              {!mine && <b style={{ color: tokens.colorNeutralForeground1 }}>{m.author}</b>}
-              <span>{time(m.created)}</span>
-              {m.edited > 0 && !m.deleted && <span>{tl("bearbeitet")}</span>}
-            </div>
-          )}
-          {m.reply && (
-            <div className={s.quote} onClick={() => document.getElementById(`meet-msg-${m.reply!.id}`)?.scrollIntoView({ behavior: "smooth", block: "center" })}>
-              <b>{m.reply.author}</b> {m.reply.deleted ? tl("Nachricht gelöscht") : m.reply.text || (m.reply.file ? tl("Datei") : "")}
-            </div>
-          )}
-          {m.deleted ? (
-            <span className={s.deleted}>{tl("Diese Nachricht wurde gelöscht.")}</span>
-          ) : (
-            <>
-              {m.body && <RichText text={m.body} mentionOf={mentionOf} />}
-              {m.file &&
-                (m.file.contentType.startsWith("image/") && !m.file.contentType.includes("svg") ? (
-                  <Picture api={api} file={m.file} onOpen={p.onPicture} />
-                ) : (
-                  <div className={s.fileCard}>
-                    <Document20Regular />
-                    <span style={{ flex: 1, minWidth: 0 }}>
-                      <Text block truncate wrap={false}>
-                        {m.file.name}
-                      </Text>
-                      <Text size={200} className={s.muted}>
-                        {formatSize(m.file.size)}
-                      </Text>
-                    </span>
-                    {isTauri && (
-                      <Tooltip content={tl("Speichern unter …")} relationship="label">
-                        <Button size="small" appearance="subtle" icon={<ArrowDownload16Regular />} onClick={() => void saveFile(m.file!)} />
-                      </Tooltip>
-                    )}
-                  </div>
-                ))}
-            </>
-          )}
-          {!!m.reactions?.length && (
-            <div className={s.reactions}>
-              {m.reactions.map((r) => (
-                <Tooltip
-                  key={r.emoji}
-                  relationship="label"
-                  content={
-                    r.users
-                      .map((u) => chat.members.find((x) => x.userId === u)?.name ?? "")
-                      .filter(Boolean)
-                      .join(", ") || r.emoji
-                  }
-                >
-                  <button className={mergeClasses(s.reaction, r.users.includes(me) && s.reactionMine)} onClick={() => void api.react(m.id, r.emoji).then(p.onChanged, p.report)}>
-                    {r.emoji} {r.users.length}
-                  </button>
-                </Tooltip>
-              ))}
-            </div>
-          )}
-        </div>
-        {!m.deleted && (
-          <div className={mergeClasses(s.actions, "meet-actions")}>
-            <Popover positioning="above" withArrow>
-              <PopoverTrigger disableButtonEnhancement>
-                <Button size="small" appearance="subtle" icon={<Emoji16Regular />} aria-label={tl("Reagieren")} />
-              </PopoverTrigger>
-              <PopoverSurface style={{ padding: 4, display: "flex", gap: 2 }}>
-                {REACTIONS.map((e) => (
-                  <Button key={e} size="small" appearance="subtle" onClick={() => void api.react(m.id, e).then(p.onChanged, p.report)}>
-                    {e}
-                  </Button>
-                ))}
-              </PopoverSurface>
-            </Popover>
-            <Tooltip content={tl("Antworten")} relationship="label">
-              <Button size="small" appearance="subtle" icon={<ArrowReply16Regular />} onClick={() => (setEditing(null), setReply(m), input.current?.focus())} />
-            </Tooltip>
-            {mine && (
-              <>
-                <Tooltip content={tl("Bearbeiten")} relationship="label">
-                  <Button size="small" appearance="subtle" icon={<Edit16Regular />} onClick={() => (setReply(null), setEditing(m), setText(m.body), input.current?.focus())} />
-                </Tooltip>
-                <Tooltip content={tl("Löschen")} relationship="label">
-                  <Button size="small" appearance="subtle" icon={<Delete16Regular />} onClick={() => void api.remove(m.id).then(p.onChanged, p.report)} />
-                </Tooltip>
-              </>
-            )}
-          </div>
-        )}
-      </div>,
-    );
+    items.push(row(m, head, false));
     if (myLast && m.id === myLast.id && seen.length > 0)
       items.push(
         <div key="seen" className={s.seen}>
@@ -1070,6 +1125,7 @@ function Conversation(p: {
       )}
       <div
         className={s.messages}
+        style={thread !== null ? { paddingRight: 404 } : undefined}
         ref={list}
         onScroll={(e) => {
           const el = e.currentTarget;
@@ -1146,6 +1202,42 @@ function Conversation(p: {
           </Tooltip>
         </div>
       </div>
+      {thread !== null && byId.has(thread) && (
+        <aside className={s.thread} aria-label={tl("Unterhaltung")}>
+          <div className={s.threadHead}>
+            <Text weight="semibold" style={{ flex: 1 }}>
+              {tl("Unterhaltung")}
+            </Text>
+            <Button size="small" appearance="subtle" icon={<Dismiss16Regular />} aria-label={tl("Schließen")} onClick={() => setThread(null)} />
+          </div>
+          <div className={s.messages} style={{ padding: "12px" }}>
+            {[byId.get(thread)!, ...(threads.get(thread) ?? [])].map((m, i, all) => row(m, i === 0 || all[i - 1].userId !== m.userId || m.created - all[i - 1].created > 300, true))}
+          </div>
+          <div className={s.composer}>
+            <div className={s.composeBox}>
+              <Textarea
+                ref={threadInput}
+                value={threadText}
+                resize="none"
+                appearance="filled-lighter"
+                style={{ flex: 1, minHeight: 36, maxHeight: 160 }}
+                textarea={{ style: { maxHeight: 150 } }}
+                placeholder={tl("In der Unterhaltung antworten")}
+                onChange={(_, d) => setThreadText(d.value)}
+                onKeyDown={(e) => {
+                  if (e.key === "Enter" && !e.shiftKey && !e.nativeEvent.isComposing) {
+                    e.preventDefault();
+                    void sendInThread();
+                  } else if (e.key === "Escape") setThread(null);
+                }}
+              />
+              <Tooltip content={tl("Senden")} relationship="label">
+                <Button appearance="subtle" icon={<Send20Filled />} disabled={!threadText.trim() || sending} onClick={() => void sendInThread()} />
+              </Tooltip>
+            </div>
+          </div>
+        </aside>
+      )}
       <Dialog open={rename !== null} onOpenChange={(_, d) => !d.open && setRename(null)}>
         <DialogSurface style={{ maxWidth: 420 }}>
           <DialogBody>

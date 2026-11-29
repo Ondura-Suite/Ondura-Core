@@ -7,7 +7,8 @@
 //   { sdp, state? }        offer or answer (`restart: true` reconnects)
 //   { ice }                a network candidate
 //   { state }              mic, camera, screen, raised hand
-//   { say }                a line in the chat beside the call
+//   { say, sid }           a line in the chat beside the call
+//   { history }            the call's chat so far, for someone who joins
 //
 // The side that called first offers; a dropped connection (new network,
 // sleep) is reconnected by it with fresh candidates.
@@ -35,6 +36,8 @@ export interface TalkLine {
   name: string;
   text: string;
   at: number;
+  /** Set by the sender, so a line handed on twice shows once. */
+  id?: string;
 }
 
 interface PeerConn {
@@ -192,6 +195,21 @@ export class CallSession {
     p.pc.addTransceiver(this.video ?? "video", { direction: "sendrecv" });
     await p.pc.setLocalDescription(await p.pc.createOffer());
     this.send(uid, { sdp: p.pc.localDescription!.toJSON(), state: this.myState });
+    this.sendHistory(uid);
+  }
+
+  /** Someone (re)joining gets the call's chat so far, as much of the newest as fits a message. */
+  private sendHistory(uid: number) {
+    if (!this.talk.length) return;
+    const items: TalkLine[] = [];
+    let size = 0;
+    for (const m of [...this.talk].reverse()) {
+      const x = { from: m.from, name: m.name, text: m.text, at: m.at, id: m.id };
+      size += JSON.stringify(x).length;
+      if (size > 40000) break;
+      items.unshift(x);
+    }
+    this.send(uid, { history: items });
   }
 
   private async flush(uid: number) {
@@ -203,12 +221,25 @@ export class CallSession {
   }
 
   /** A message of another person in the call. */
-  async onMessage(uid: number, d: { sdp?: RTCSessionDescriptionInit; restart?: boolean; ice?: RTCIceCandidateInit; state?: PeerState; say?: string }, onHand: (name: string) => void) {
+  async onMessage(uid: number, d: { sdp?: RTCSessionDescriptionInit; restart?: boolean; ice?: RTCIceCandidateInit; state?: PeerState; say?: string; sid?: string; history?: Partial<TalkLine>[] }, onHand: (name: string) => void) {
     if (d.state) {
       if (d.state.hand && !this.states[uid]?.hand) onHand(this.names[uid] ?? "");
       this.states[uid] = d.state;
     }
-    if (typeof d.say === "string" && d.say.trim()) this.talk.push({ from: uid, name: this.names[uid] ?? "", text: d.say.slice(0, 2000), at: Date.now() });
+    const sid = typeof d.sid === "string" ? d.sid.slice(0, 40) : undefined;
+    if (typeof d.say === "string" && d.say.trim() && !(sid && this.talk.some((m) => m.id === sid))) this.talk.push({ from: uid, name: this.names[uid] ?? "", text: d.say.slice(0, 2000), at: Date.now(), id: sid });
+    // What was said before one joined, from those already in the call.
+    if (Array.isArray(d.history)) {
+      let added = 0;
+      for (const m of d.history.slice(-200)) {
+        if (!m || typeof m.text !== "string" || !m.text.trim()) continue;
+        const id = typeof m.id === "string" ? m.id.slice(0, 40) : undefined;
+        if (id ? this.talk.some((x) => x.id === id) : this.talk.some((x) => x.from === Number(m.from) && x.text === m.text)) continue;
+        this.talk.push({ from: Number(m.from) || 0, name: String(m.name ?? "").slice(0, 80), text: m.text.slice(0, 2000), at: Number(m.at) || Date.now(), id });
+        added++;
+      }
+      if (added) this.talk.sort((a, b) => a.at - b.at);
+    }
     if (d.sdp?.type === "offer" && d.restart && this.peers[uid]) {
       const pc = this.peers[uid].pc;
       await pc.setRemoteDescription(d.sdp);
@@ -226,6 +257,7 @@ export class CallSession {
       }
       await p.pc.setLocalDescription(await p.pc.createAnswer());
       this.send(uid, { sdp: p.pc.localDescription!.toJSON(), state: this.myState });
+      this.sendHistory(uid);
       this.answered = true;
       await this.flush(uid);
     } else if (d.sdp && this.peers[uid]) {
@@ -319,8 +351,9 @@ export class CallSession {
   say(text: string, myName: string) {
     const t = text.trim().slice(0, 2000);
     if (!t) return;
-    this.talk.push({ from: this.me, name: myName, text: t, at: Date.now() });
-    for (const uid of Object.keys(this.peers)) this.send(+uid, { say: t });
+    const sid = Date.now().toString(36) + Math.random().toString(36).slice(2, 8);
+    this.talk.push({ from: this.me, name: myName, text: t, at: Date.now(), id: sid });
+    for (const uid of Object.keys(this.peers)) this.send(+uid, { say: t, sid });
     this.changed();
   }
 
