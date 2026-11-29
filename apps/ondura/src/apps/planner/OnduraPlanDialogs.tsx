@@ -1,19 +1,22 @@
 // Dialogs for plans of an Ondura Server: a new plan (in which library, empty
 // or from a saved template) and saving a plan as a template.
 
-import { useEffect, useState } from "react";
-import { Button, Dialog, DialogActions, DialogBody, DialogContent, DialogSurface, DialogTitle, Dropdown, Field, Input, MessageBar, MessageBarBody, Option, Spinner, Text } from "@fluentui/react-components";
+import { useEffect, useMemo, useState } from "react";
+import { Button, Dialog, DialogActions, DialogBody, DialogContent, DialogSurface, DialogTitle, Dropdown, Field, Input, MessageBar, MessageBarBody, Option, OptionGroup, Spinner, Text } from "@fluentui/react-components";
 import { Delete20Regular } from "@fluentui/react-icons";
 import { errorMessage } from "../../lib/api";
 import { tl } from "../../lib/i18n";
 import * as ond from "./ondplanner";
 import { today } from "./model";
+import { builtinTemplates } from "./planTemplates";
 
 export function NewOnduraPlanDialog({ account, library, onClose }: { account: string; library: string | null; onClose: (created: ond.PlanRef | null) => void }) {
   const [libs, setLibs] = useState<{ id: number; name: string }[] | null>(null);
   const [templates, setTemplates] = useState<ond.PlanTemplate[]>([]);
   const [drive, setDrive] = useState<number>(0);
-  const [template, setTemplate] = useState<number>(0);
+  // 0: blank, a number: saved template, "b:<id>": built-in one.
+  const [template, setTemplate] = useState<string>("0");
+  const builtin = useMemo(() => builtinTemplates(), []);
   const [name, setName] = useState(tl("Neuer Plan"));
   const [start, setStart] = useState(today());
   const [busy, setBusy] = useState(false);
@@ -28,11 +31,13 @@ export function NewOnduraPlanDialog({ account, library, onClose }: { account: st
       (e) => setError(errorMessage(e)),
     );
   }, [account, library]);
-  const chosen = templates.find((t) => t.id === template) ?? null;
+  const chosen = templates.find((t) => String(t.id) === template) ?? null;
+  const chosenBuiltin = builtin.find((t) => `b:${t.id}` === template) ?? null;
   const create = async () => {
     setBusy(true);
     try {
-      onClose(await ond.createPlanIn(account, drive, name.trim(), template || null, chosen?.hasDates ? start : null));
+      const spec = chosenBuiltin ? chosenBuiltin.spec : chosen ? chosen.id : null;
+      onClose(await ond.createPlanIn(account, drive, name.trim(), spec, chosen?.hasDates || chosenBuiltin ? start : null));
     } catch (e) {
       setError(errorMessage(e));
       setBusy(false);
@@ -43,7 +48,7 @@ export function NewOnduraPlanDialog({ account, library, onClose }: { account: st
     try {
       await ond.deleteTemplate(account, t.id);
       setTemplates((l) => l.filter((x) => x.id !== t.id));
-      if (template === t.id) setTemplate(0);
+      if (template === String(t.id)) setTemplate("0");
     } catch (e) {
       setError(errorMessage(e));
     }
@@ -75,20 +80,44 @@ export function NewOnduraPlanDialog({ account, library, onClose }: { account: st
                     ))}
                   </Dropdown>
                 </Field>
-                <Field label={tl("Vorlage")} hint={chosen ? tl("{0} Buckets, {1} Aufgaben · aus „{2}“", chosen.buckets, chosen.tasks, chosen.library) : undefined}>
+                <Field
+                  label={tl("Vorlage")}
+                  hint={
+                    chosen
+                      ? tl("{0} Buckets, {1} Aufgaben · aus „{2}“", chosen.buckets, chosen.tasks, chosen.library)
+                      : chosenBuiltin
+                        ? tl(
+                            "{0} Buckets, {1} Aufgaben",
+                            chosenBuiltin.spec.buckets.length,
+                            chosenBuiltin.spec.buckets.reduce((n, b) => n + b.cards.length, 0),
+                          )
+                        : undefined
+                  }
+                >
                   <div style={{ display: "flex", gap: 6 }}>
-                    <Dropdown style={{ flex: 1, minWidth: 0 }} value={chosen?.name ?? tl("Leerer Plan")} selectedOptions={[String(template)]} onOptionSelect={(_, d) => setTemplate(Number(d.optionValue))}>
+                    <Dropdown style={{ flex: 1, minWidth: 0 }} value={chosen?.name ?? chosenBuiltin?.name ?? tl("Leerer Plan")} selectedOptions={[template]} onOptionSelect={(_, d) => setTemplate(d.optionValue ?? "0")}>
                       <Option value="0">{tl("Leerer Plan")}</Option>
-                      {templates.map((t) => (
-                        <Option key={t.id} value={String(t.id)} text={t.name}>
-                          {t.name}
-                        </Option>
-                      ))}
+                      <OptionGroup label={tl("Vorlagen von Ondura")}>
+                        {builtin.map((t) => (
+                          <Option key={t.id} value={`b:${t.id}`} text={t.name}>
+                            {t.name}
+                          </Option>
+                        ))}
+                      </OptionGroup>
+                      {templates.length > 0 && (
+                        <OptionGroup label={tl("Gespeicherte Vorlagen")}>
+                          {templates.map((t) => (
+                            <Option key={t.id} value={String(t.id)} text={t.name}>
+                              {t.name}
+                            </Option>
+                          ))}
+                        </OptionGroup>
+                      )}
                     </Dropdown>
                     {chosen?.canDelete && <Button icon={<Delete20Regular />} aria-label={tl("Vorlage löschen")} title={tl("Vorlage löschen")} onClick={() => void remove(chosen)} />}
                   </div>
                 </Field>
-                {chosen?.hasDates && (
+                {(chosen?.hasDates || chosenBuiltin) && (
                   <Field label={tl("Beginn des Plans")} hint={tl("Die Termine der Vorlage werden ab diesem Tag gerechnet.")}>
                     <Input type="date" value={start} onChange={(_, d) => setStart(d.value)} />
                   </Field>
