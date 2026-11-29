@@ -92,6 +92,18 @@ export interface SiteDetails {
   pages: PageSummary[];
 }
 
+/** A site kept as a template (its libraries, lists, notebooks and pages). */
+export interface SavedSiteTemplate {
+  id: number;
+  name: string;
+  description: string;
+  createdByName: string;
+  created: number;
+  /** Libraries, lists, notebooks, pages. */
+  counts: [number, number, number, number];
+  canDelete: boolean;
+}
+
 /** A conversation of the site (a chat of kind `channel`). */
 export interface SiteChannel {
   id: number;
@@ -268,6 +280,9 @@ export function sitesApi(key: string) {
     saveSite: (site: { id?: number; name: string; description: string }) => post<{ id: number }>("/site", site).then((r) => r.id),
     fromTemplate: (template: string, name: string, description: string, lang: string) => post<{ id: number }>("/site/from-template", { template, name, description, lang }).then((r) => r.id),
     deleteSite: (id: number) => post("/site/delete", { id }),
+    siteTemplates: () => get<{ templates: SavedSiteTemplate[] }>("/site/templates").then((r) => r.templates),
+    saveSiteTemplate: (site: number, name: string, description: string, notebookPages: boolean) => post<{ id: number }>("/site/save-template", { site, name, description, notebookPages }),
+    deleteSiteTemplate: (id: number) => post("/site/template/delete", { id }),
     setMember: (site: number, email: string, role: Role) => post<{ members: Member[] }>("/site/member", { site, email, role }).then((r) => r.members),
     removeMember: (site: number, user: number) => post<{ members: Member[] }>("/site/member/delete", { site, user }).then((r) => r.members),
     addLibrary: (site: number, name: string) => post<{ drive: number }>("/site/library", { site, name }).then((r) => r.drive),

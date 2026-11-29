@@ -32,6 +32,7 @@ import {
   Text,
   Textarea,
   Tooltip,
+  tokens,
 } from "@fluentui/react-components";
 import {
   Add20Regular,
@@ -50,6 +51,7 @@ import {
   Folder20Regular,
   ArrowLeft20Regular,
   Document20Regular,
+  Save20Regular,
 } from "@fluentui/react-icons";
 import { SuiteHeader } from "../../shell/SuiteHeader";
 import { splashDone } from "../../shell/splash";
@@ -57,7 +59,7 @@ import { CloudSignInDialog } from "../../shell/cloud";
 import { errorMessage, isTauri } from "../../lib/api";
 import { LANG, LOCALE, tl } from "../../lib/i18n";
 import { onduraAccounts, onduraApi, type OnduraAccount } from "../../lib/ondura";
-import { canWrite, sitesApi, type DriveEntry, type Member, type Page, type Role, type SiteDetails, type SiteEvent, type SitesApi, type SiteSummary } from "./api";
+import { canWrite, sitesApi, type SavedSiteTemplate, type DriveEntry, type Member, type Page, type Role, type SiteDetails, type SiteEvent, type SitesApi, type SiteSummary } from "./api";
 import { installDemo } from "./demo";
 import { OPEN_DOC_KEY } from "../../lib/cloud";
 import { ChannelsView } from "./Channels";
@@ -267,6 +269,7 @@ function SiteView({ api, account, siteId, onSitesChanged, onDeleted }: { api: Si
   const [view, setView] = useState<View>({ kind: "home" });
   const [error, setError] = useState<string | null>(null);
   const [edit, setEdit] = useState(false);
+  const [saveTemplate, setSaveTemplate] = useState(false);
   const [newList, setNewList] = useState(false);
   const [newLibrary, setNewLibrary] = useState(false);
   const [ask, setAsk] = useState<{ text: string; then: () => void } | null>(null);
@@ -373,6 +376,11 @@ function SiteView({ api, account, siteId, onSitesChanged, onDeleted }: { api: Si
                   </MenuItem>
                 )}
                 {owner && (
+                  <MenuItem icon={<Save20Regular />} onClick={() => setSaveTemplate(true)}>
+                    {tl("Als Vorlage speichern …")}
+                  </MenuItem>
+                )}
+                {owner && (
                   <MenuItem icon={<Delete20Regular />} onClick={() => setAsk({ text: tl("Die Website „{0}“ mit allen Seiten und Listen löschen? Die Bibliotheken bleiben erhalten.", site.site.name), then: () => void api.deleteSite(site.site.id).then(onDeleted, (e) => setError(errorMessage(e))) })}>
                     {tl("Website löschen")}
                   </MenuItem>
@@ -438,6 +446,7 @@ function SiteView({ api, account, siteId, onSitesChanged, onDeleted }: { api: Si
         {view.kind === "calendar" && <CalendarView api={api} site={site} server={account.server} writable={writable} onChanged={() => void load()} />}
         {view.kind === "members" && <MembersView api={api} site={site} onChanged={(members) => setSite({ ...site, members })} />}
       </div>
+      {saveTemplate && <SaveSiteTemplateDialog api={api} site={site.site} onClose={() => setSaveTemplate(false)} />}
       {edit && <SiteDialog api={api} site={site.site} onClose={(id) => (setEdit(false), id && (void load(), onSitesChanged()))} />}
       {newList && <ListEditor api={api} site={site.site.id} list={null} onClose={(changed, id) => (setNewList(false), changed && (void load(), id && setView({ kind: "list", id })))} />}
       {newLibrary && <LibraryDialog api={api} site={site.site.id} onClose={(id) => (setNewLibrary(false), id && (void load(), setView({ kind: "library", id })))} />}
@@ -944,6 +953,67 @@ function MembersView({ api, site, onChanged }: { api: SitesApi; site: SiteDetail
 
 // --------------------------------------------------------------- dialogs --
 
+/** "Save as template": the site's structure for new sites (owners). */
+function SaveSiteTemplateDialog({ api, site, onClose }: { api: SitesApi; site: SiteDetails["site"]; onClose: () => void }) {
+  const [name, setName] = useState(site.name);
+  const [description, setDescription] = useState(site.description);
+  const [pages, setPages] = useState(true);
+  const [error, setError] = useState<string | null>(null);
+  const [done, setDone] = useState(false);
+  const [busy, setBusy] = useState(false);
+  const save = async () => {
+    setBusy(true);
+    try {
+      await api.saveSiteTemplate(site.id, name.trim(), description.trim(), pages);
+      setDone(true);
+    } catch (e) {
+      setError(errorMessage(e));
+    } finally {
+      setBusy(false);
+    }
+  };
+  return (
+    <Dialog open onOpenChange={(_, d) => !d.open && onClose()}>
+      <DialogSurface style={{ maxWidth: 480 }}>
+        <DialogBody>
+          <DialogTitle>{tl("Als Vorlage speichern")}</DialogTitle>
+          <DialogContent style={{ display: "flex", flexDirection: "column", gap: 10 }}>
+            {error && (
+              <MessageBar intent="error">
+                <MessageBarBody>{error}</MessageBarBody>
+              </MessageBar>
+            )}
+            {done ? (
+              <MessageBar intent="success">
+                <MessageBarBody>{tl("Die Vorlage „{0}“ steht jetzt allen beim Erstellen einer Website zur Auswahl.", name.trim())}</MessageBarBody>
+              </MessageBar>
+            ) : (
+              <>
+                <Text>{tl("Bibliotheken mit ihren Ordnern, Listen mit Spalten und geteilten Ansichten, Notizbücher und Seiten werden übernommen – Dateien, Einträge, Neuigkeiten und Mitglieder nicht.")}</Text>
+                <Field label={tl("Name der Vorlage")} required>
+                  <Input value={name} autoFocus onChange={(_, d) => setName(d.value)} />
+                </Field>
+                <Field label={tl("Beschreibung")}>
+                  <Input value={description} onChange={(_, d) => setDescription(d.value)} />
+                </Field>
+                <Checkbox checked={pages} onChange={(_, d) => setPages(!!d.checked)} label={tl("Text der Notizbuchseiten übernehmen")} />
+              </>
+            )}
+          </DialogContent>
+          <DialogActions>
+            {!done && (
+              <Button appearance="primary" disabled={!name.trim() || busy} onClick={() => void save()}>
+                {tl("Speichern")}
+              </Button>
+            )}
+            <Button onClick={onClose}>{done ? tl("Schließen") : tl("Abbrechen")}</Button>
+          </DialogActions>
+        </DialogBody>
+      </DialogSurface>
+    </Dialog>
+  );
+}
+
 const TEMPLATES: [string, () => string, () => string][] = [
   ["team", () => tl("Team"), () => tl("Dokumente, Aufgabenliste, Teamnotizen und eine Startseite")],
   ["project", () => tl("Projekt"), () => tl("Projektdokumente, Meilensteine, Risiken, Notizen und eine Übersicht")],
@@ -957,6 +1027,20 @@ function SiteDialog({ api, site, onClose }: { api: SitesApi; site: SiteDetails["
   const [template, setTemplate] = useState("team");
   const [error, setError] = useState<string | null>(null);
   const [busy, setBusy] = useState(false);
+  const [saved, setSaved] = useState<SavedSiteTemplate[]>([]);
+  useEffect(() => {
+    if (!site) void api.siteTemplates().then(setSaved, () => {});
+  }, [api, site]);
+  const removeTemplate = async (t: SavedSiteTemplate) => {
+    if (!confirm(tl("Vorlage „{0}“ löschen?", t.name))) return;
+    try {
+      await api.deleteSiteTemplate(t.id);
+      setSaved((l) => l.filter((x) => x.id !== t.id));
+      if (template === `saved:${t.id}`) setTemplate("team");
+    } catch (e) {
+      setError(errorMessage(e));
+    }
+  };
   const save = async () => {
     setBusy(true);
     try {
@@ -994,6 +1078,19 @@ function SiteDialog({ api, site, onClose }: { api: SitesApi; site: SiteDetails["
                       label={
                         <span>
                           <b>{label()}</b> – {hint()}
+                        </span>
+                      }
+                    />
+                  ))}
+                  {saved.map((t) => (
+                    <Radio
+                      key={`saved:${t.id}`}
+                      value={`saved:${t.id}`}
+                      label={
+                        <span>
+                          <b>{t.name}</b> – {t.description || tl("{0} Bibliotheken, {1} Listen, {2} Seiten", t.counts[0], t.counts[1], t.counts[3])}
+                          <span style={{ color: tokens.colorNeutralForeground3 }}> · {tl("von {0}", t.createdByName)}</span>
+                          {t.canDelete && <Button size="small" appearance="transparent" icon={<Dismiss16Regular />} aria-label={tl("Vorlage löschen")} title={tl("Vorlage löschen")} onClick={(e) => (e.preventDefault(), void removeTemplate(t))} />}
                         </span>
                       }
                     />
