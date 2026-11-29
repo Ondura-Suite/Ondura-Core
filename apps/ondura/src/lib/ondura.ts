@@ -131,3 +131,28 @@ export function onduraImageUrl(key: string, path: string): Promise<string | null
     );
   return blobUrls.get(id)!;
 }
+
+/** Key in the local storage that hands a meeting link to Ondura Meet. */
+export const JOIN_MEETING_KEY = "ondura.meet.join";
+
+/** A link to an Ondura Meet meeting in a text (event description, location). */
+export function meetingLink(text: string | null | undefined): string | null {
+  return /https?:\/\/\S+\/meet\/join\/[A-Za-z0-9_-]+/.exec(text ?? "")?.[0] ?? null;
+}
+
+/** Joins an Ondura Meet meeting in the Ondura Meet app. */
+export async function joinInMeet(link: string) {
+  try {
+    localStorage.setItem(JOIN_MEETING_KEY, JSON.stringify({ link, at: Date.now() }));
+  } catch {
+    /* storage unavailable */
+  }
+  const { api } = await import("./api");
+  await api.openApp("meet");
+}
+
+/** The Ondura account of a mail account on an Ondura Server, if signed in. */
+export async function onduraFor(email: string | undefined): Promise<OnduraAccount | null> {
+  if (!email) return null;
+  return (await onduraAccounts()).find((a) => a.email.toLowerCase() === email.toLowerCase()) ?? null;
+}

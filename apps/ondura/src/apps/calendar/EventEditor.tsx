@@ -1,4 +1,5 @@
 import { useEffect, useMemo, useState } from "react";
+import { joinInMeet, meetingLink, onduraApi, onduraFor, type OnduraAccount } from "../../lib/ondura";
 import {
   Button,
   Combobox,
@@ -271,6 +272,8 @@ export function EventEditor({ target, calendars, onClose, onSaved, onNotify, ann
   const [error, setError] = useState<string | null>(null);
   const [categories, setCategories] = useState("");
   const [teams, setTeams] = useState(false);
+  const [ondMeet, setOndMeet] = useState(false);
+  const [ondAccount, setOndAccount] = useState<OnduraAccount | null>(null);
   const [isPrivate, setIsPrivate] = useState(false);
   const [zone, setZone] = useState(localZone());
   const [showZone, setShowZone] = useState(false);
@@ -382,6 +385,13 @@ export function EventEditor({ target, calendars, onClose, onSaved, onNotify, ann
   const account = mailAccounts.find((a) => a.id === calendar?.accountId);
   const isTeamsAccount = account?.kind.type === "graph";
   const meetingUrl = editing?.onlineMeetingUrl ?? null;
+  // Mail accounts of an Ondura Server: meetings in Ondura Meet.
+  const isOndura = account?.kind.type === "ews" && account.kind.product === "ondura-server";
+  useEffect(() => {
+    if (!isOndura) return setOndAccount(null);
+    void onduraFor(account?.email).then(setOndAccount);
+  }, [isOndura, account?.email]);
+  const ondLink = meetingLink(body) ?? meetingLink(location);
 
   // Moving the start keeps the duration.
   const changeStart = (date: string, time: string) => {
@@ -474,11 +484,22 @@ export function EventEditor({ target, calendars, onClose, onSaved, onNotify, ann
     if (!range?.valid || busy) return;
     setBusy(true);
     setError(null);
+    let text = body;
+    if (ondMeet && ondAccount && !ondLink) {
+      try {
+        const r = await onduraApi<{ token: string; url: string }>(ondAccount.key, "POST", "/meet", "", { title: title.trim() || tl("Besprechung") });
+        text = `${body.trimEnd()}${body.trim() ? "\n\n" : ""}${tl("Ondura Meet-Besprechung")}: ${r.url}`;
+      } catch (e) {
+        setError(errorMessage(e));
+        setBusy(false);
+        return;
+      }
+    }
     const input: EventInput = {
       title: title.trim(),
       location: location.trim(),
       // Only send the description when it changed (keeps HTML from Exchange intact).
-      body: editing && body === editing.body ? null : body,
+      body: editing && text === editing.body ? null : text,
       start: range.start,
       end: range.end,
       allDay,
@@ -559,6 +580,13 @@ export function EventEditor({ target, calendars, onClose, onSaved, onNotify, ann
                   <Tooltip content={tl("Fügt beim Senden einen Teams-Teilnahmelink hinzu")} relationship="description">
                     <ToggleButton appearance="subtle" icon={<Video20Regular />} checked={teams} onClick={() => setTeams((v) => !v)}>
                       {tl("Teams-Besprechung")}
+                    </ToggleButton>
+                  </Tooltip>
+                )}
+                {ondAccount && !ondLink && (
+                  <Tooltip content={tl("Fügt beim Speichern einen Link zu einer Ondura Meet-Besprechung hinzu")} relationship="description">
+                    <ToggleButton appearance="subtle" icon={<Video20Regular />} checked={ondMeet} onClick={() => setOndMeet((v) => !v)}>
+                      {tl("Ondura Meet-Besprechung")}
                     </ToggleButton>
                   </Tooltip>
                 )}
@@ -771,6 +799,22 @@ export function EventEditor({ target, calendars, onClose, onSaved, onNotify, ann
                         aria-label={tl("Ort")}
                         contentAfter={<Button size="small" appearance="transparent" icon={<Building20Regular />} title={tl("Raum suchen")} aria-label={tl("Raum suchen")} onClick={() => setRoomsOpen(true)} />}
                       />
+                      {(ondLink || (ondMeet && ondAccount)) && (
+                        <div className={s.teams}>
+                          <Video20Regular />
+                          <div className={s.teamsText}>
+                            <Text weight="semibold">{tl("Ondura Meet-Besprechung")}</Text>
+                            {ondLink ? <span className={s.link}>{ondLink}</span> : <span className={s.hint}>{tl("Der Teilnahmelink wird beim Speichern in die Beschreibung geschrieben.")}</span>}
+                          </div>
+                          {ondLink ? (
+                            <Button size="small" appearance="primary" onClick={() => void joinInMeet(ondLink)}>
+                              {tl("Teilnehmen")}
+                            </Button>
+                          ) : (
+                            <Button size="small" appearance="subtle" icon={<Dismiss20Regular />} aria-label={tl("Entfernen")} onClick={() => setOndMeet(false)} />
+                          )}
+                        </div>
+                      )}
                       {(meetingUrl || (teams && isTeamsAccount)) && (
                         <div className={s.teams}>
                           <Video20Regular />
