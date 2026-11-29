@@ -63,6 +63,14 @@ export async function onduraSignIn(server: string, email: string, password: stri
   return a;
 }
 
+/** Signs in through the browser (single sign-on, two-step sign-in); resolves when the person has allowed it. */
+export async function onduraSignInBrowser(server: string, email: string): Promise<OnduraAccount> {
+  if (!isTauri) return onduraSignIn(server, email, "browser");
+  const a = await invoke<OnduraAccount>("ondura_sign_in_browser", { server, email });
+  onduraChanged();
+  return a;
+}
+
 export async function onduraSignOut(key: string): Promise<void> {
   if (!isTauri) sessionStorage.setItem(DEMO_KEY, "0");
   else await invoke("ondura_sign_out", { key });

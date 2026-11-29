@@ -243,6 +243,44 @@ pub async fn ondura_sign_in(state: State<'_, AppState>, server: String, email: S
     Ok(acc)
 }
 
+/// Signs in through the browser (`/api/v1/login/start`): the server's page
+/// confirms with the web session (single sign-on, two-step sign-in) or asks
+/// for the password; the app gets an app password of its own. Waits up to
+/// ten minutes.
+#[tauri::command]
+pub async fn ondura_sign_in_browser(app: tauri::AppHandle, state: State<'_, AppState>, server: String, email: String) -> CmdResult<OnduraAccount> {
+    use tauri_plugin_opener::OpenerExt;
+    let email = email.trim().to_string();
+    let origin = if !server.trim().is_empty() {
+        crate::ondura_server::origin(&server).ok_or_else(|| ondura_i18n::tr!("Bitte den Namen des Servers eingeben, z. B. mail.example.com."))?
+    } else if email.contains('@') {
+        let domain = email.rsplit('@').next().unwrap_or_default().to_string();
+        let found = crate::ondura_server::find_for_domain(&domain, None).await.ok_or_else(|| ondura_i18n::tr!("Für {0} wurde kein Ondura Server gefunden. Bitte die Adresse des Servers eingeben.", domain))?;
+        crate::ondura_server::origin(&found.ews_url).ok_or_else(|| "server".to_string())?
+    } else {
+        return Err(ondura_i18n::tr!("Bitte die E-Mail-Adresse oder den Server eingeben."));
+    };
+    let client = concat!("Ondura/", env!("CARGO_PKG_VERSION"));
+    let start: Value = http().post(format!("{origin}/api/v1/login/start")).header("X-Ondura-Client", client).send().await.map_err(|e| e.to_string())?.error_for_status().map_err(|_| ondura_i18n::tr!("Dieser Ondura Server bietet die Anmeldung im Browser noch nicht an."))?.json().await.map_err(|e| e.to_string())?;
+    let (path, poll) = (start["path"].as_str().unwrap_or_default().to_string(), start["poll"].as_str().unwrap_or_default().to_string());
+    if !path.starts_with("/app-login/") || poll.is_empty() {
+        return Err("unexpected answer".into());
+    }
+    app.opener().open_url(format!("{origin}{path}"), None::<&str>).map_err(|e| e.to_string())?;
+    let deadline = std::time::Instant::now() + std::time::Duration::from_secs(600);
+    while std::time::Instant::now() < deadline {
+        tokio::time::sleep(std::time::Duration::from_secs(2)).await;
+        let r = http().post(format!("{origin}/api/v1/login/poll")).header("X-Ondura-Client", client).json(&json!({ "poll": poll })).send().await;
+        let Ok(r) = r else { continue };
+        if r.status().is_success() {
+            let v: Value = r.json().await.map_err(|e| e.to_string())?;
+            let (email, password) = (v["email"].as_str().unwrap_or_default().to_string(), v["appPassword"].as_str().unwrap_or_default().to_string());
+            return ondura_sign_in(state, origin, email, password).await;
+        }
+    }
+    Err(ondura_i18n::tr!("Die Anmeldung im Browser wurde nicht abgeschlossen."))
+}
+
 /// Adds the account's mailbox to Ondura Mail (an Ondura Server account), if
 /// it isn't there yet. A failure leaves the sign-in as it is: mail can still
 /// be added by hand.
