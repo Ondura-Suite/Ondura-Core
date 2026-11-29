@@ -794,6 +794,47 @@ export function VersionHistory({ path, app, dirty }: { path: string; app: Office
 }
 
 /**
+ * Version history of a file in the Ondura folder (kept by the server,
+ * reached through Ondura Drive): a button that opens the versions dialog
+ * of the libraries.
+ */
+export function SyncedVersionHistory({ path }: { path: string }) {
+  const [found, setFound] = useState<{ key: string; item: number; name: string } | null>(null);
+  const [open, setOpen] = useState(false);
+  const [VersionsDlg, setVersionsDlg] = useState<null | typeof import("../apps/sites/LibraryDialogs").VersionsDialog>(null);
+  const [api, setApi] = useState<null | import("../apps/sites/api").SitesApi>(null);
+  useEffect(() => {
+    setFound(null);
+    if (!isTauri) return;
+    let live = true;
+    void invoke<boolean>("drive_is_synced", { path })
+      .then((yes) => (yes ? invoke<{ key: string; item: number; name: string }>("drive_item_of", { path }) : null))
+      .then((f) => live && setFound(f))
+      .catch(() => {});
+    return () => {
+      live = false;
+    };
+  }, [path]);
+  if (!found) return null;
+  const show = async () => {
+    const [{ VersionsDialog }, { sitesApi }] = await Promise.all([import("../apps/sites/LibraryDialogs"), import("../apps/sites/api")]);
+    setVersionsDlg(() => VersionsDialog);
+    setApi(sitesApi(found.key));
+    setOpen(true);
+  };
+  return (
+    <div style={{ display: "flex", flexDirection: "column", gap: 6, alignItems: "flex-start" }}>
+      <Text weight="semibold">{tl("Versionsverlauf")}</Text>
+      <Text size={200}>{tl("Das Dokument liegt im Ondura-Ordner. Frühere Fassungen hebt der Ondura Server auf.")}</Text>
+      <Button size="small" onClick={() => void show()}>
+        {tl("Versionen anzeigen …")}
+      </Button>
+      {open && VersionsDlg && api && <VersionsDlg api={api} entry={{ id: found.item, drive: 0, parent: null, kind: "file", name: found.name, size: 0, updated: 0 }} writable onClose={() => setOpen(false)} onChanged={() => {}} />}
+    </div>
+  );
+}
+
+/**
  * Changes saved by someone else since the document was opened (polled
  * every minute), so co-authors notice each other's edits.
  */
