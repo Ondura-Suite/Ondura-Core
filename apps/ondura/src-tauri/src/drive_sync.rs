@@ -1042,7 +1042,17 @@ pub fn start(app: AppHandle, store: Arc<Store>, data_dir: PathBuf) {
     tauri::async_runtime::spawn(async move {
         loop {
             let c = config();
-            let folders: Vec<(String, String)> = pairs(&c).iter().map(|p| (p.remote.clone().unwrap_or_else(|| "Ondura".into()), p.local.to_string_lossy().into_owned())).collect();
+            let folders: Vec<(String, String)> = pairs(&c)
+                .iter()
+                .map(|p| {
+                    let name = match (&p.remote, p.drive) {
+                        (Some(r), _) => r.clone(),
+                        (None, Some(_)) => p.local.file_name().map(|n| n.to_string_lossy().into_owned()).unwrap_or_default(),
+                        (None, None) => "Ondura".into(),
+                    };
+                    (name, p.local.to_string_lossy().into_owned())
+                })
+                .collect();
             if c.account.is_none() || crate::ondura_account::account(c.account.as_deref().unwrap_or_default()).is_err() {
                 set_status(|s| {
                     s.state = "off";

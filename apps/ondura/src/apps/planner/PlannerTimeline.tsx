@@ -121,7 +121,7 @@ export function PlannerTimeline({ plan, tasks, onOpen, onChange }: { plan: Plan;
         </Text>
         {undated > 0 && (
           <Text size={200} className={s.muted}>
-            {tl("{0} Aufgaben ohne Datum", undated)}
+            {undated === 1 ? tl("1 Aufgabe ohne Datum") : tl("{0} Aufgaben ohne Datum", undated)}
           </Text>
         )}
       </div>

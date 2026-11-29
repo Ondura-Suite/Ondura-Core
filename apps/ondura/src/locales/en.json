@@ -40,6 +40,7 @@
  ". Zertifikate werden bekannt, sobald Ihnen die Person eine signierte Nachricht schickt.": ". Certificates become known as soon as the person sends you a signed message.",
  "0 = automatisch": "0 = automatic",
  "1 Abfrage aktualisiert.": "1 query refreshed.",
+ "1 Aufgabe ohne Datum": "1 task without a date",
  "1 Aufgabe ohne Fälligkeitsdatum": "1 task without a due date",
  "1 Blatt": "1 sheet",
  "1 Datei gehört nicht zu diesem Formular.": "1 file does not belong to this form.",

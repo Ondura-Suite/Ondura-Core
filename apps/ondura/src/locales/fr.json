@@ -40,6 +40,7 @@
  ". Zertifikate werden bekannt, sobald Ihnen die Person eine signierte Nachricht schickt.": ". Les certificats sont connus dès que la personne vous envoie un message signé.",
  "0 = automatisch": "0 = automatique",
  "1 Abfrage aktualisiert.": "1 requête actualisée.",
+ "1 Aufgabe ohne Datum": "1 tâche sans date",
  "1 Aufgabe ohne Fälligkeitsdatum": "1 tâche sans échéance",
  "1 Blatt": "1 feuille",
  "1 Datei gehört nicht zu diesem Formular.": "1 fichier n'appartient pas à ce formulaire.",
