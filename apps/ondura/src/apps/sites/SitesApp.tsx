@@ -403,7 +403,7 @@ function SiteView({ api, account, siteId, onSitesChanged, onDeleted }: { api: Si
         {view.kind === "library" &&
           (() => {
             const lib = site.libraries.find((l) => l.id === view.id);
-            return lib ? <LibraryPage api={api} account={account} drive={lib.id} name={lib.name} role={lib.role} onOpenDoc={ctx.onOpenDoc} /> : null;
+            return lib ? <LibraryPage api={api} account={account} drive={lib.id} name={lib.name} role={lib.role} onOpenDoc={ctx.onOpenDoc} syncName={`${site.site.name} - ${lib.name}`} /> : null;
           })()}
         {view.kind === "doc" && <DocEditor key={view.entry.id} api={api} account={account} entry={view.entry} onClose={() => setView(view.back)} />}
         {view.kind === "channels" && <ChannelsView api={api} site={site} />}

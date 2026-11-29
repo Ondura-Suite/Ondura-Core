@@ -70,11 +70,22 @@ pub struct Config {
     /// Folders at the top of the drive that stay online only ("Choose
     /// folders" of OneDrive).
     pub excluded: Vec<String>,
+    /// Libraries of sites synced too ("Sync" in SharePoint), each in its
+    /// own folder under "Ondura Sites" next to the Ondura folder.
+    pub libraries: Vec<SyncedLibrary>,
+}
+
+#[derive(Debug, Clone, Serialize, Deserialize, PartialEq)]
+#[serde(rename_all = "camelCase")]
+pub struct SyncedLibrary {
+    pub drive: i64,
+    /// The local folder's name ("Site - Library").
+    pub name: String,
 }
 
 impl Default for Config {
     fn default() -> Self {
-        Config { account: None, root: None, desktop: false, documents: false, pictures: false, paused: false, autostart: true, names: BTreeMap::new(), on_demand: true, excluded: Vec::new() }
+        Config { account: None, root: None, desktop: false, documents: false, pictures: false, paused: false, autostart: true, names: BTreeMap::new(), on_demand: true, excluded: Vec::new(), libraries: Vec::new() }
     }
 }
 
@@ -171,8 +182,11 @@ fn note(path: &str, kind: &'static str) {
 /// A local folder and its folder in the drive.
 #[derive(Debug, Clone)]
 struct Pair {
-    /// `root`, `desktop`, `documents`, `pictures` (name of the state file).
-    id: &'static str,
+    /// `root`, `desktop`, `documents`, `pictures`, `lib-<drive>` (name of
+    /// the state file).
+    id: String,
+    /// A library (`None`: the personal drive).
+    drive: Option<i64>,
     local: PathBuf,
     /// Folder at the top of the drive (`None`: the drive itself).
     remote: Option<String>,
@@ -215,7 +229,11 @@ fn profile_on(c: &Config, id: &str) -> bool {
 }
 
 fn pairs(c: &Config) -> Vec<Pair> {
-    let mut out = vec![Pair { id: "root", local: root_of(c), remote: None, virt: virtualized(c) }];
+    let mut out = vec![Pair { id: "root".into(), drive: None, local: root_of(c), remote: None, virt: virtualized(c) }];
+    let libs = libraries_root(c);
+    for l in &c.libraries {
+        out.push(Pair { id: format!("lib-{}", l.drive), drive: Some(l.drive), local: libs.join(safe_name(&l.name)), remote: None, virt: false });
+    }
     if redirects() {
         return out;
     }
@@ -226,10 +244,24 @@ fn pairs(c: &Config) -> Vec<Pair> {
             && let Some(p) = path
         {
             let name = c.names.get(id).cloned().unwrap_or(name);
-            out.push(Pair { id, local: p.to_path_buf(), remote: Some(name), virt: false });
+            out.push(Pair { id: id.to_string(), drive: None, local: p.to_path_buf(), remote: Some(name), virt: false });
         }
     }
     out
+}
+
+/// Where synced site libraries go: "Ondura Sites" next to the Ondura folder
+/// (not inside it: that is the cloud sync root on Windows).
+fn libraries_root(c: &Config) -> PathBuf {
+    let root = root_of(c);
+    root.parent().map(|p| p.join("Ondura Sites")).unwrap_or_else(|| root.with_file_name("Ondura Sites"))
+}
+
+/// A folder name without characters Windows doesn't allow.
+fn safe_name(name: &str) -> String {
+    let s: String = name.chars().map(|c| if matches!(c, '<' | '>' | ':' | '"' | '/' | '\\' | '|' | '?' | '*') || c.is_control() { '_' } else { c }).collect();
+    let s = s.trim().trim_end_matches('.').to_string();
+    if s.is_empty() { "Library".into() } else { s }
 }
 
 // --------------------------------------------------------------- trees --
@@ -349,13 +381,10 @@ impl Remote<'_> {
 
     /// Waits (long poll) until the drive changes; the new change number,
     /// `None` when the server doesn't offer it.
+    #[cfg(test)]
     async fn wait(&self, known: Option<u64>) -> CmdResult<Option<u64>> {
-        let mut q = vec![("drives", self.drive.to_string())];
-        if let Some(k) = known {
-            q.push(("known", format!("{}:{k}", self.drive)));
-        }
-        let v = self.req.json("GET", "/cloud/wait", &query(&q), None).await?;
-        Ok(v["seq"][self.drive.to_string()].as_u64())
+        let known: BTreeMap<i64, u64> = known.map(|k| (self.drive, k)).into_iter().collect();
+        Ok(wait_drives(&self.req, &[self.drive], &known).await?.and_then(|m| m.get(&self.drive).copied()))
     }
 
     async fn folder(&self, parent: Option<i64>, name: &str) -> CmdResult<i64> {
@@ -380,6 +409,20 @@ impl Remote<'_> {
     async fn delete(&self, id: i64) -> CmdResult<()> {
         self.req.json("POST", "/cloud/delete", "", Some(&json!({ "item": id }))).await.map(|_| ())
     }
+}
+
+/// Waits (long poll) until one of the drives changes; their change numbers,
+/// `None` when the server doesn't offer this.
+async fn wait_drives(req: &Request<'_>, drives: &[i64], known: &BTreeMap<i64, u64>) -> CmdResult<Option<BTreeMap<i64, u64>>> {
+    let list = drives.iter().map(i64::to_string).collect::<Vec<_>>().join(",");
+    let mut q = vec![("drives", list)];
+    if !known.is_empty() {
+        q.push(("known", known.iter().map(|(d, s)| format!("{d}:{s}")).collect::<Vec<_>>().join(",")));
+    }
+    let v = req.json("GET", "/cloud/wait", &query(&q), None).await?;
+    let Some(seq) = v["seq"].as_object() else { return Ok(None) };
+    let out: BTreeMap<i64, u64> = seq.iter().filter_map(|(k, v)| Some((k.parse().ok()?, v.as_u64()?))).collect();
+    Ok(if out.is_empty() { None } else { Some(out) })
 }
 
 /// Paths (below `base`) of the flat item list of `/cloud/tree`.
@@ -748,12 +791,21 @@ async fn sync_all(dir: &Path) -> CmdResult<usize> {
     let list = pairs(&c);
     // The Ondura folder leaves out the folders that are synced elsewhere and
     // those kept online only.
-    let skip: HashSet<String> = list.iter().filter_map(|p| p.remote.clone()).chain(c.excluded.iter().cloned()).collect();
+    let skip: HashSet<String> = list.iter().filter(|p| p.drive.is_none()).filter_map(|p| p.remote.clone()).chain(c.excluded.iter().cloned()).collect();
     let mut files = 0;
     let mut error = None;
     for pair in &list {
-        let s = if pair.remote.is_none() { skip.clone() } else { HashSet::new() };
-        match sync_pair(&remote, pair, &s, dir).await {
+        let result = match pair.drive {
+            Some(lib) => {
+                let other = Remote { req: Request { account: &account, password: remote.req.password.clone() }, drive: lib };
+                sync_pair(&other, pair, &HashSet::new(), dir).await.map_err(|e| format!("{}: {e}", name_of(&pair.local.to_string_lossy())))
+            }
+            None => {
+                let s = if pair.remote.is_none() { skip.clone() } else { HashSet::new() };
+                sync_pair(&remote, pair, &s, dir).await
+            }
+        };
+        match result {
             Ok(n) => files += n,
             Err(e) => error = error.or(Some(e)),
         }
@@ -795,7 +847,7 @@ fn drop_local_folder(dir: &Path, root: &Path, name: &str) -> CmdResult<()> {
     if !local.exists() {
         return Ok(());
     }
-    let pair = Pair { id: "root", local: root.to_path_buf(), remote: None, virt: false };
+    let pair = Pair { id: "root".into(), drive: None, local: root.to_path_buf(), remote: None, virt: false };
     let mut seen = load_state(dir, &pair);
     let prefix = format!("{name}/");
     for (rel, n) in walk_local(&local) {
@@ -938,7 +990,8 @@ fn watch_local(hub: Arc<Hub>) {
 /// apps) start a pass: the server answers the long poll when they happen.
 fn watch_remote(hub: Arc<Hub>) {
     tauri::async_runtime::spawn(async move {
-        let mut known: Option<(String, i64, u64)> = None;
+        // The account and drives waited for, and their last change numbers.
+        let mut known: Option<(String, Vec<i64>, BTreeMap<i64, u64>)> = None;
         loop {
             let c = config();
             let Some(key) = c.account.clone().filter(|_| !c.paused) else {
@@ -949,18 +1002,18 @@ fn watch_remote(hub: Arc<Hub>) {
             let result = async {
                 let (account, password) = request(&key)?;
                 let req = Request { account: &account, password };
-                let drive = personal_drive(&req).await?;
-                let remote = Remote { req, drive };
-                let k = known.as_ref().filter(|(k, d, _)| *k == key && *d == drive).map(|(_, _, s)| *s);
-                let seq = remote.wait(k).await?;
-                Ok::<_, String>((drive, seq))
+                let mut drives = vec![personal_drive(&req).await?];
+                drives.extend(c.libraries.iter().map(|l| l.drive));
+                let k = known.as_ref().filter(|(k, d, _)| *k == key && *d == drives).map(|(_, _, s)| s.clone()).unwrap_or_default();
+                let seq = wait_drives(&req, &drives, &k).await?;
+                Ok::<_, String>((drives, seq))
             }
             .await;
             match result {
-                Ok((drive, Some(seq))) => {
-                    let first = known.as_ref().is_none_or(|(k, d, _)| *k != key || *d != drive);
+                Ok((drives, Some(seq))) => {
+                    let first = known.as_ref().is_none_or(|(k, d, _)| *k != key || *d != drives);
                     let changed = known.as_ref().is_some_and(|(_, _, s)| *s != seq);
-                    known = Some((key, drive, seq));
+                    known = Some((key, drives, seq));
                     if changed && !first {
                         hub.wake.notify_one();
                     }
@@ -1128,6 +1181,53 @@ pub fn online_url(path: &Path) -> CmdResult<String> {
     })
 }
 
+/// Starts syncing a site library ("Sync" in Ondura Sites); its local folder.
+fn add_library(key: &str, drive: i64, name: &str) -> CmdResult<PathBuf> {
+    use ondura_i18n::tr;
+    let mut c = config();
+    match &c.account {
+        None => return Err(tr!("Richten Sie zuerst Ondura Drive ein, dann können Bibliotheken synchronisiert werden.")),
+        Some(k) if k != key => return Err(tr!("Ondura Drive synchronisiert ein anderes Ondura-Konto.")),
+        _ => {}
+    }
+    if !c.libraries.iter().any(|l| l.drive == drive) {
+        let mut folder = name.trim().to_string();
+        // Two libraries can't share a folder.
+        let taken = |f: &str| c.libraries.iter().any(|l| safe_name(&l.name).eq_ignore_ascii_case(&safe_name(f)));
+        let mut n = 2;
+        while taken(&folder) {
+            folder = format!("{} ({n})", name.trim());
+            n += 1;
+        }
+        c.libraries.push(SyncedLibrary { drive, name: folder });
+        save_config(&c)?;
+        hub()?.wake.notify_one();
+    }
+    let lib = c.libraries.iter().find(|l| l.drive == drive).ok_or("no library")?;
+    let path = libraries_root(&c).join(safe_name(&lib.name));
+    std::fs::create_dir_all(&path).map_err(|e| e.to_string())?;
+    Ok(path)
+}
+
+/// "Sync" of a site library: handed to the Ondura Drive process.
+#[tauri::command]
+pub fn drive_sync_library(app: AppHandle, key: String, drive: i64, name: String) -> CmdResult<()> {
+    let args = vec!["--sync-library".to_string(), drive.to_string(), "--account".into(), key, "--name".into(), name];
+    if crate::windows::process_app() == "drive" {
+        let mut all = vec!["ondura".to_string()];
+        all.extend(args);
+        handle_args(&app, &all);
+        return Ok(());
+    }
+    crate::windows::open_elsewhere("drive", &args).map_err(|e| e.to_string())
+}
+
+/// The folders of the synced libraries (for the settings).
+fn library_folders(c: &Config) -> Vec<(i64, String, String)> {
+    let root = libraries_root(c);
+    c.libraries.iter().map(|l| (l.drive, l.name.clone(), root.join(safe_name(&l.name)).to_string_lossy().into_owned())).collect()
+}
+
 /// The item behind a file in the Ondura folder, for the version history
 /// window of the Explorer's context menu.
 #[tauri::command]
@@ -1154,6 +1254,24 @@ pub fn handle_args(app: &AppHandle, args: &[String]) -> bool {
                     crate::notify::show(&app, &tr!("Link kopiert"), &tr!("Der Link zu „{0}“ ist in der Zwischenablage.", name), crate::notify::Target::App("drive"));
                 }
                 Err(e) => crate::notify::show(&app, &tr!("Ondura Drive"), &e, crate::notify::Target::App("drive")),
+            }
+        });
+        return true;
+    }
+    if let Some(drive) = find("--sync-library").and_then(|d| d.parse::<i64>().ok()) {
+        let (key, name) = (find("--account").unwrap_or_default(), find("--name").unwrap_or_default());
+        let app = app.clone();
+        tauri::async_runtime::spawn(async move {
+            use ondura_i18n::tr;
+            match add_library(&key, drive, &name) {
+                Ok(path) => {
+                    crate::notify::show(&app, &tr!("Ondura Drive"), &tr!("„{0}“ wird jetzt mit diesem Computer synchronisiert.", name), crate::notify::Target::App("drive"));
+                    let _ = drive_open(app.clone(), Some(path.to_string_lossy().into_owned()));
+                }
+                Err(e) => {
+                    crate::notify::show(&app, &tr!("Ondura Drive"), &e, crate::notify::Target::App("drive"));
+                    let _ = crate::windows::open_app_window(&app, "drive");
+                }
             }
         });
         return true;
@@ -1193,6 +1311,8 @@ pub struct DriveInfo {
     redirects: bool,
     /// The profile folders of this computer: `(id, name in the drive, local path)`.
     profile: Vec<(String, String, String)>,
+    /// Synced site libraries: `(drive, folder name, local path)`.
+    libraries: Vec<(i64, String, String)>,
 }
 
 #[tauri::command]
@@ -1209,6 +1329,7 @@ pub fn drive_info() -> CmdResult<DriveInfo> {
         on_demand_supported: cloud::supported(),
         redirects: redirects(),
         profile,
+        libraries: library_folders(&c),
         config: c,
     })
 }
@@ -1228,6 +1349,14 @@ pub async fn drive_configure(mut config: Config) -> CmdResult<()> {
     let root = root_of(&config);
     let old_root = root_of(&old);
     let moved = old.account != config.account || old_root != root || old.on_demand != config.on_demand;
+    // Libraries belong to the account; one no longer synced keeps its folder
+    // (like "Stop sync" of OneDrive) but forgets what was seen.
+    if old.account != config.account {
+        config.libraries.clear();
+    }
+    for l in old.libraries.iter().filter(|l| !config.libraries.iter().any(|n| n.drive == l.drive)) {
+        let _ = std::fs::remove_file(h.dir.join(format!("lib-{}.json", l.drive)));
+    }
     if moved && let Some(key) = &old.account {
         if virtualized(&old) {
             let (r, k) = (old_root.clone(), key.clone());
@@ -1356,6 +1485,58 @@ mod live {
 
     #[tokio::test]
     #[ignore]
+    async fn syncs_a_site_library() {
+        let Ok(spec) = std::env::var("ONDURA_SERVER_TEST") else { return };
+        let (rest, password) = spec.rsplit_once(':').unwrap();
+        let (server, email) = rest.rsplit_once(':').unwrap();
+        let store = Arc::new(Store::open_in_memory().unwrap());
+        let secrets: Arc<dyn ondura_mail_core::SecretStore> = Arc::new(ondura_mail_core::secrets::MemorySecretStore::default());
+        crate::ondura_account::init(store, secrets);
+        let key = crate::ondura_account::test_account(server, email, password);
+        let (account, password) = request(&key).unwrap();
+        let req = Request { account: &account, password };
+        let drives = req.json("GET", "/cloud/drives", "", None).await.unwrap();
+        let lib = drives["drives"].as_array().unwrap().iter().find(|d| d["kind"] == "library" && d["role"] != "viewer").and_then(|d| d["id"].as_i64()).expect("a library");
+        let personal = personal_drive(&req).await.unwrap();
+        let remote = Remote { req, drive: lib };
+
+        let tmp = std::env::temp_dir().join(format!("ondura-drive-lib-{}", std::process::id()));
+        let local = tmp.join("Team - Dokumente");
+        let state = tmp.join("state");
+        let name = format!("LibTest {}.txt", std::process::id());
+        std::fs::create_dir_all(&local).unwrap();
+        std::fs::write(local.join(&name), b"team").unwrap();
+        age(&local.join(&name));
+        let pair = Pair { id: format!("lib-{lib}"), drive: Some(lib), local: local.clone(), remote: None, virt: false };
+        sync_pair(&remote, &pair, &HashSet::new(), &state).await.unwrap();
+        let t = remote.walk(None, &HashSet::new()).await.unwrap();
+        assert_eq!(t[&name].size, 4);
+
+        // One long poll covers the personal drive and the library.
+        let known = wait_drives(&remote.req, &[personal, lib], &BTreeMap::new()).await.unwrap().unwrap();
+        assert!(known.contains_key(&lib) && known.contains_key(&personal));
+        tokio::time::sleep(Duration::from_millis(1100)).await;
+        remote.upload(None, &name, b"changed".to_vec()).await.unwrap();
+        let now = wait_drives(&remote.req, &[personal, lib], &known).await.unwrap().unwrap();
+        assert_ne!(now[&lib], known[&lib]);
+        assert_eq!(now[&personal], known[&personal]);
+        sync_pair(&remote, &pair, &HashSet::new(), &state).await.unwrap();
+        assert_eq!(std::fs::read(local.join(&name)).unwrap(), b"changed");
+
+        remote.delete(t[&name].id).await.unwrap();
+        let _ = std::fs::remove_dir_all(&tmp);
+    }
+
+    #[test]
+    fn library_folder_names() {
+        assert_eq!(safe_name("Team: Dokumente/2026"), "Team_ Dokumente_2026");
+        assert_eq!(safe_name("  Projekt. "), "Projekt");
+        assert_eq!(safe_name("???"), "___");
+        assert_eq!(safe_name(""), "Library");
+    }
+
+    #[tokio::test]
+    #[ignore]
     async fn syncs_a_folder_both_ways() {
         let Ok(spec) = std::env::var("ONDURA_SERVER_TEST") else { return };
         let (rest, password) = spec.rsplit_once(':').unwrap();
@@ -1378,7 +1559,7 @@ mod live {
         age(&local.join("Plan.txt"));
         age(&local.join("Projekt/Notiz.txt"));
         let name = format!("SyncTest {}", std::process::id());
-        let pair = Pair { id: "documents", local: local.clone(), remote: Some(name.clone()), virt: false };
+        let pair = Pair { id: "documents".into(), drive: None, local: local.clone(), remote: Some(name.clone()), virt: false };
         let none = HashSet::new();
 
         // 1. Local files go up.

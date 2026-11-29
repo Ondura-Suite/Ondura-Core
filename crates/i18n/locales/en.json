@@ -205,6 +205,7 @@
  "Ondura Diagramme": "Ondura Diagrams",
  "Ondura Drive": "Ondura Drive",
  "Ondura Drive beenden": "Quit Ondura Drive",
+ "Ondura Drive synchronisiert ein anderes Ondura-Konto.": "Ondura Drive syncs a different Ondura account.",
  "Ondura Drive öffnen": "Open Ondura Drive",
  "Ondura Drive – Fehler": "Ondura Drive – error",
  "Ondura Drive – angehalten": "Ondura Drive – paused",
@@ -234,6 +235,7 @@
  "Postfach {0} lässt sich nicht öffnen: {1}": "Can't open mailbox {0}: {1}",
  "Präsentation fehlt": "Presentation missing",
  "RSASSA-PSS-Signaturen werden nicht unterstützt": "RSASSA-PSS signatures aren't supported",
+ "Richten Sie zuerst Ondura Drive ein, dann können Bibliotheken synchronisiert werden.": "Set up Ondura Drive first, then libraries can be synced.",
  "Seitenrahmen und Seitenfarbe": "Page border and page colour",
  "Sie haben sich mit {0} angemeldet, das Konto ist aber {1}.": "You signed in as {0}, but the account is {1}.",
  "Signatur nicht lesbar: {0}": "Signature unreadable: {0}",
@@ -278,5 +280,6 @@
  "{0} neue E-Mails": "{0} new e-mails",
  "{0}: wurde zwischenzeitlich geändert ({1})": "{0}: was changed in the meantime ({1})",
  "Über Ondura": "About Ondura",
+ "„{0}“ wird jetzt mit diesem Computer synchronisiert.": "“{0}” is now synced with this computer.",
  "„{0}“ wurde hier und im Ondura Drive geändert. Beide Fassungen sind erhalten.": "“{0}” was changed here and in Ondura Drive. Both versions are kept."
 }

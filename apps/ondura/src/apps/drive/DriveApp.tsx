@@ -48,6 +48,8 @@ import {
   FolderOpen20Regular,
   Globe20Regular,
   Image20Regular,
+  Library20Regular,
+  Dismiss16Regular,
   Pause20Regular,
   Play20Regular,
   Power20Regular,
@@ -77,6 +79,8 @@ export interface DriveConfig {
   onDemand: boolean;
   /** Folders at the top of the drive kept online only. */
   excluded: string[];
+  /** Site libraries synced too ("Sync" in Ondura Sites). */
+  libraries: { drive: number; name: string }[];
 }
 
 export interface DriveActivity {
@@ -107,6 +111,8 @@ export interface DriveInfo {
   redirects: boolean;
   /** `[id, name in the drive, local path]` */
   profile: [string, string, string][];
+  /** `[drive, folder name, local path]` of the synced site libraries. */
+  libraries: [number, string, string][];
 }
 
 type ProfileId = "desktop" | "documents" | "pictures";
@@ -115,7 +121,7 @@ const PANEL = !!(window as { __ONDURA_PANEL__?: boolean }).__ONDURA_PANEL__ || n
 
 // Browser preview: a drive that syncs nothing.
 let demo: DriveInfo = {
-  config: { account: null, root: null, desktop: false, documents: true, pictures: false, paused: false, autostart: true, names: {}, onDemand: true, excluded: [] },
+  config: { account: null, root: null, desktop: false, documents: true, pictures: false, paused: false, autostart: true, names: {}, onDemand: true, excluded: [], libraries: [{ drive: 2, name: "Team - Dokumente" }] },
   status: {
     state: "idle",
     lastSync: Math.floor(Date.now() / 1000) - 40,
@@ -139,12 +145,13 @@ let demo: DriveInfo = {
     ["documents", "Dokumente", "C:\\Users\\Niklas\\Documents"],
     ["pictures", "Bilder", "C:\\Users\\Niklas\\Pictures"],
   ],
+  libraries: [[2, "Team - Dokumente", "C:\\Users\\Niklas\\Ondura Sites\\Team - Dokumente"]],
 };
 
 const driveInfo = (): Promise<DriveInfo> => (isTauri ? invoke<DriveInfo>("drive_info") : Promise.resolve(structuredClone(demo)));
 async function configure(config: DriveConfig) {
   if (isTauri) await invoke("drive_configure", { config });
-  else demo = { ...demo, config };
+  else demo = { ...demo, config, libraries: demo.libraries.filter(([d]) => config.libraries.some((l) => l.drive === d)) };
 }
 const syncNow = () => (isTauri ? invoke("drive_sync_now") : Promise.resolve());
 const openFolder = (path?: string) => (isTauri ? invoke("drive_open", { path: path ?? null }) : Promise.resolve());
@@ -485,6 +492,26 @@ function SettingsView({ info, onSave }: { info: DriveInfo; onSave: (c: DriveConf
             />
           );
         })}
+      </section>
+      <section className={s.card}>
+        <Text className={s.heading}>{tl("Bibliotheken von Websites")}</Text>
+        <Text className={s.muted} size={200}>
+          {info.libraries.length ? tl("Diese Bibliotheken werden zusätzlich synchronisiert, jede in einem eigenen Ordner unter „Ondura Sites“.") : tl("Öffnen Sie eine Bibliothek in Ondura Sites und wählen Sie „Synchronisieren“, um sie auf diesem Computer zu haben.")}
+        </Text>
+        {info.libraries.map(([drive, name, path]) => (
+          <FolderRow
+            key={drive}
+            icon={<Library20Regular />}
+            name={name}
+            path={path}
+            onOpen={() => void openFolder(path)}
+            action={
+              <Tooltip content={tl("Synchronisierung beenden (die Dateien bleiben auf diesem Computer)")} relationship="label">
+                <Button size="small" appearance="subtle" icon={<Dismiss16Regular />} onClick={() => void onSave({ ...config, libraries: (config.libraries ?? []).filter((l) => l.drive !== drive) })} />
+              </Tooltip>
+            }
+          />
+        ))}
       </section>
       <section className={s.card}>
         <Text className={s.heading}>{tl("Einstellungen")}</Text>
