@@ -189,6 +189,8 @@ const useStyles = makeStyles({
   activity: { display: "flex", alignItems: "center", gap: "10px", padding: "6px 0", borderBottom: `1px solid ${tokens.colorNeutralStroke3}`, ":last-child": { borderBottom: "none" } },
   activityIcon: { fontSize: "16px", flexShrink: 0, color: tokens.colorNeutralForeground3 },
   activityText: { flex: 1, minWidth: 0, display: "flex", flexDirection: "column" },
+  activityLink: { cursor: "pointer", borderRadius: tokens.borderRadiusMedium, ":hover": { background: tokens.colorNeutralBackground1Hover }, ":hover .reveal": { opacity: 1 } },
+  reveal: { opacity: 0, ":focus-visible": { opacity: 1 } },
   ellipsis: { overflow: "hidden", textOverflow: "ellipsis", whiteSpace: "nowrap" },
   empty: { flex: 1, display: "flex", flexDirection: "column", alignItems: "center", justifyContent: "center", gap: "14px", padding: "24px", textAlign: "center" },
   setup: { display: "flex", flexDirection: "column", gap: "6px" },
@@ -423,16 +425,28 @@ function StatusCard({ info, account, onSave, onError }: { info: DriveInfo; accou
 
 function ActivityCard({ info, flat }: { info: DriveInfo; flat?: boolean }) {
   const s = useStyles();
+  const [error, setError] = useState<string | null>(null);
   const items = info.status.activity.slice(0, flat ? 30 : 20);
+  const openable = (a: DriveActivity) => a.kind === "upload" || a.kind === "download" || a.kind === "conflict";
+  const open = (a: DriveActivity, reveal: boolean) => {
+    if (!isTauri) return;
+    setError(null);
+    invoke("drive_open_activity", { path: a.path, reveal }).catch((e) => setError(errorMessage(e)));
+  };
   return (
     <section className={mergeClasses(s.card, flat && s.flat)}>
       <Text className={s.heading}>{tl("Letzte Aktivität")}</Text>
+      {error && (
+        <MessageBar intent="warning">
+          <MessageBarBody>{error}</MessageBarBody>
+        </MessageBar>
+      )}
       {items.length === 0 ? (
         <Text className={s.muted}>{tl("Noch keine Änderungen.")}</Text>
       ) : (
         <div>
           {items.map((a, i) => (
-            <div key={`${a.at}-${i}`} className={s.activity}>
+            <div key={`${a.at}-${i}`} className={mergeClasses(s.activity, openable(a) && s.activityLink)} onClick={() => openable(a) && open(a, false)} title={openable(a) ? tl("Öffnen") : undefined}>
               <ActivityIcon kind={a.kind} />
               <div className={s.activityText}>
                 <Tooltip content={a.path} relationship="description">
@@ -442,6 +456,20 @@ function ActivityCard({ info, flat }: { info: DriveInfo; flat?: boolean }) {
                   {ACTIVITY[a.kind]()} · {ago(a.at)}
                 </Text>
               </div>
+              {openable(a) && (
+                <Tooltip content={tl("Speicherort öffnen")} relationship="label">
+                  <Button
+                    className={mergeClasses(s.reveal, "reveal")}
+                    size="small"
+                    appearance="subtle"
+                    icon={<FolderOpen20Regular />}
+                    onClick={(e) => {
+                      e.stopPropagation();
+                      open(a, true);
+                    }}
+                  />
+                </Tooltip>
+              )}
             </div>
           ))}
         </div>

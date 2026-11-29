@@ -1454,6 +1454,19 @@ pub fn drive_open(app: AppHandle, path: Option<String>) -> CmdResult<()> {
     app.opener().open_path(p.to_string_lossy(), None::<&str>).map_err(|e| e.to_string())
 }
 
+/// A file of the recent activity: opened, or shown in its folder.
+#[tauri::command]
+pub fn drive_open_activity(app: AppHandle, path: String, reveal: bool) -> CmdResult<()> {
+    use tauri_plugin_opener::OpenerExt;
+    let c = config();
+    let full = pairs(&c).into_iter().map(|p| p.local.join(&path)).find(|p| p.exists()).ok_or_else(|| ondura_i18n::tr!("„{0}“ gibt es auf diesem Computer nicht mehr.", name_of(&path)))?;
+    if reveal {
+        app.opener().reveal_item_in_dir(&full).map_err(|e| e.to_string())
+    } else {
+        app.opener().open_path(full.to_string_lossy(), None::<&str>).map_err(|e| e.to_string())
+    }
+}
+
 /// "Quit Ondura Drive" of the panel.
 #[tauri::command]
 pub fn drive_quit(app: AppHandle) {
