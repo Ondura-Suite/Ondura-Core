@@ -48,6 +48,7 @@ tracing-subscriber.workspace = true
 uuid.workspace = true
 directories = "6"
 reqwest.workspace = true
+url.workspace = true
 futures.workspace = true
 quick-xml.workspace = true
 base64.workspace = true

@@ -1,6 +1,7 @@
-// Account button in the title bar: profile picture of the
-// Microsoft account, a card with name and address, links to the account
-// and OneDrive, switching between accounts, adding and signing out.
+// Account button in the title bar: profile picture of the account (the
+// Ondura account first, Microsoft accounts besides), a card with name and
+// address, links to the account and its files, switching between accounts,
+// adding and signing out.
 
 import { useCallback, useEffect, useState } from "react";
 import { Avatar, Button, Divider, Popover, PopoverSurface, PopoverTrigger, Text, Tooltip, makeStyles, tokens } from "@fluentui/react-components";
@@ -8,6 +9,7 @@ import { Add20Regular, Cloud20Regular, Open16Regular, PersonCircle20Regular } fr
 import { accountsChanged, cloud, type CloudAccount } from "../lib/cloud";
 import { api, errorMessage, isTauri } from "../lib/api";
 import { CloudSignInDialog } from "./cloud";
+import { onduraAccounts } from "../lib/ondura";
 import { useNotify } from "./notify";
 import { tl } from "../lib/i18n";
 
@@ -82,15 +84,21 @@ function useAccounts() {
 /** Title bar button; `fallbackName` is shown when no Microsoft account is signed in (e.g. IMAP in Mail). */
 export function AccountButton({ fallbackName }: { fallbackName?: string }) {
   const s = useStyles();
+  const [onduraServers, setOnduraServers] = useState<Record<string, string>>({});
   const notify = useNotify();
   const { accounts, current, setActive, reload } = useAccounts();
   const [open, setOpen] = useState(false);
   const [signIn, setSignIn] = useState(false);
+  useEffect(() => {
+    void onduraAccounts().then((l) => setOnduraServers(Object.fromEntries(l.map((a) => [a.key, a.server]))));
+  }, [accounts]);
   if (accounts === null) return null;
   const others = (accounts ?? []).filter((a) => a.key !== current?.key);
-  const accountUrl = (a: CloudAccount) => (a.personal ? "https://account.microsoft.com" : "https://myaccount.microsoft.com");
+  const server = (a: CloudAccount) => onduraServers[a.key] ?? "";
+  const accountUrl = (a: CloudAccount) => (a.ondura ? `${server(a)}/mail` : a.personal ? "https://account.microsoft.com" : "https://myaccount.microsoft.com");
   const openUrl = (url: string) => void (isTauri ? api.openExternal(url) : window.open(url, "_blank"));
   const openDrive = async (a: CloudAccount) => {
+    if (a.ondura) return openUrl(`${server(a)}/files`);
     // Personal OneDrive: Graph reports a storage address
     // (my.microsoftpersonalcontent.com) that is no web page; the web
     // OneDrive is onedrive.live.com.
@@ -128,7 +136,7 @@ export function AccountButton({ fallbackName }: { fallbackName?: string }) {
           {current ? (
             <>
               <div className={s.top}>
-                <span>{current.personal ? tl("Microsoft-Konto") : tl("Geschäfts- oder Schulkonto")}</span>
+                <span>{current.ondura ? tl("Ondura-Konto") : current.personal ? tl("Microsoft-Konto") : tl("Geschäfts- oder Schulkonto")}</span>
                 {current.fromMail ? (
                   <Text size={200} title={tl("Dieses Konto gehört zu Ondura Mail und wird dort entfernt.")}>{tl("Ondura Mail")}</Text>
                 ) : (
@@ -146,7 +154,7 @@ export function AccountButton({ fallbackName }: { fallbackName?: string }) {
                     {tl("Konto anzeigen")}
                   </Button>
                   <Button appearance="transparent" size="small" className={s.link} icon={<Cloud20Regular style={{ fontSize: 16 }} />} onClick={() => void openDrive(current)}>
-                    {tl("OneDrive öffnen")}
+                    {current.ondura ? tl("Dateien öffnen") : tl("OneDrive öffnen")}
                   </Button>
                 </div>
               </div>
@@ -156,7 +164,7 @@ export function AccountButton({ fallbackName }: { fallbackName?: string }) {
               {fallbackName ? <Avatar name={fallbackName} size={48} color="colorful" /> : <PersonCircle20Regular style={{ fontSize: 48 }} />}
               <div className={s.meText}>
                 {fallbackName && <Text weight="semibold">{fallbackName}</Text>}
-                <Text size={200}>{tl("Melden Sie sich mit einem Microsoft-Konto an, um Dokumente in OneDrive und SharePoint zu öffnen und zu speichern.")}</Text>
+                <Text size={200}>{tl("Melden Sie sich mit Ihrem Ondura-Konto an: Mail, Dateien und Meet Ihres Ondura Servers. Ein Microsoft-Konto für OneDrive können Sie zusätzlich anmelden.")}</Text>
               </div>
             </div>
           )}
@@ -169,7 +177,7 @@ export function AccountButton({ fallbackName }: { fallbackName?: string }) {
                   <AccountAvatar a={a} size={32} />
                   <span className={s.meText}>
                     <Text size={300} className={s.ellipsis}>{a.name || a.email}</Text>
-                    <Text size={200} className={s.ellipsis}>{a.email}</Text>
+                    <Text size={200} className={s.ellipsis}>{a.ondura ? tl("Ondura-Konto · {0}", a.email) : a.email}</Text>
                   </span>
                 </button>
               ))}

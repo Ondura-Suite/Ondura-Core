@@ -10,6 +10,8 @@ mod package;
 mod pdf;
 mod printing;
 mod cloud;
+mod ondura_account;
+mod ondura_drive;
 mod appdata;
 mod autoconfig;
 mod legal;
@@ -130,6 +132,7 @@ pub fn run() -> i32 {
             let pim = PimEngine::new(Arc::new(PimStore::open(data_dir.join("pim.sqlite"))?))?;
             smime::load(&store, secrets.as_ref());
             cloud::init(Arc::clone(&store), Arc::clone(&secrets));
+            ondura_account::init(Arc::clone(&store), Arc::clone(&secrets));
             appdata::init(data_dir.clone());
             app.manage(AppState { engine: Arc::clone(&engine), pim, secrets, keyring_available, quitting: AtomicBool::new(false) });
 
@@ -207,6 +210,14 @@ pub fn run() -> i32 {
             commands::add_shared_mailbox,
             commands::get_auto_reply,
             smime::smime_identities,
+            ondura_account::ondura_accounts,
+            ondura_account::ondura_sign_in,
+            ondura_account::ondura_sign_out,
+            ondura_account::ondura_make_primary,
+            ondura_account::ondura_api,
+            ondura_account::ondura_download,
+            ondura_account::ondura_download_to,
+            ondura_account::ondura_upload,
             cloud::cloud_accounts,
             cloud::cloud_sign_in,
             cloud::cloud_sign_out,

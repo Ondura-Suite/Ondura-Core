@@ -53,7 +53,7 @@ fn redact(mut account: Account) -> Account {
 
 const ACCOUNT_COLORS: [&str; 6] = ["#4f54d4", "#107c41", "#c239b3", "#ca5010", "#0e7a8a", "#6b4fbb"];
 
-fn next_color(state: &AppState) -> String {
+pub(crate) fn next_color(state: &AppState) -> String {
     let n = state.store().list_accounts().map(|a| a.len()).unwrap_or(0);
     ACCOUNT_COLORS[n % ACCOUNT_COLORS.len()].to_string()
 }

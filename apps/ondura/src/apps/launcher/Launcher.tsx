@@ -5,6 +5,7 @@ import { AppTile, SUITE_APPS, suiteApp } from "../../suite";
 import { api } from "../../lib/api";
 import { SuiteHeader } from "../../shell/SuiteHeader";
 import { tl } from "../../lib/i18n";
+import { WelcomeCard } from "../../shell/onduraWelcome";
 
 const useStyles = makeStyles({
   root: { height: "100vh", display: "flex", flexDirection: "column", backgroundColor: tokens.colorNeutralBackground2 },
@@ -56,6 +57,7 @@ export function Launcher() {
       <SuiteHeader appName={tl("Ondura")} logo="/ondura.svg" />
       <main className={s.main}>
         <Text className={s.hello}>{greeting}</Text>
+        <WelcomeCard />
         <div className={s.grid}>
           {apps.map((app) => (
             <button key={app.id} className={s.card} disabled={!app.available} onClick={() => api.openApp(app.id)}>

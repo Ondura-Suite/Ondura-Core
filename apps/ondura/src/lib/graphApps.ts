@@ -93,11 +93,15 @@ export interface CloudAccountInfo {
   name: string;
   personal: boolean;
   fromMail: boolean;
+  ondura?: boolean;
 }
 
+/** Microsoft accounts (Ondura accounts have no OneNote or Planner). */
 export async function microsoftAccounts(): Promise<CloudAccountInfo[]> {
   if (!isTauri) return [];
-  return invoke<CloudAccountInfo[]>("cloud_accounts").catch(() => []);
+  return invoke<CloudAccountInfo[]>("cloud_accounts")
+    .then((l) => l.filter((a) => !a.ondura))
+    .catch(() => []);
 }
 
 // --------------------------------------------------------- local store --
