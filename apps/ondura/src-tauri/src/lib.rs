@@ -245,6 +245,7 @@ pub fn run() -> i32 {
             drive_sync::drive_sync_now,
             drive_sync::drive_open,
             drive_sync::drive_open_online,
+            drive_sync::drive_item_of,
             drive_sync::drive_quit,
             drive_sync::drive_folders,
             cloud::cloud_accounts,

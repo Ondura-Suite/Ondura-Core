@@ -461,6 +461,21 @@ fn open_app_window_with(app: &AppHandle, app_id: &str, extra_script: &str) -> ta
     Ok(())
 }
 
+/// The version history of a file in the Ondura folder (Explorer context
+/// menu): a small window of Ondura Drive.
+pub fn open_drive_versions(app: &AppHandle, path: &str) -> tauri::Result<()> {
+    if let Some(old) = app.get_webview_window("drive-versions") {
+        let _ = old.destroy();
+    }
+    let script = format!("window.__ONDURA_APP__ = \"drive\"; window.__ONDURA_VERSIONS__ = {};", serde_json::to_string(path).unwrap_or_default());
+    let window = WebviewWindowBuilder::new(app, "drive-versions", WebviewUrl::App("index.html".into()))
+        .initialization_script(script)
+        .title(ondura_i18n::tr!("Versionsverlauf"));
+    let window = chrome(sized(app, window, (520.0, 560.0), (400.0, 360.0))).center().build()?;
+    set_app_identity(&window, "drive", "Ondura Drive");
+    window.set_focus()
+}
+
 /// Ondura Drive on Windows: a panel above the tray icon, like OneDrive's
 /// (no taskbar button, closes when something else is clicked). `near`: the
 /// tray icon; otherwise the corner of the screen above the clock.

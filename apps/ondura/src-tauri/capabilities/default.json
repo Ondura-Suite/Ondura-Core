@@ -13,6 +13,9 @@
     "planner",
     "diagram",
     "forms",
+    "meet",
+    "drive",
+    "sites",
     "text-*",
     "sheets-*",
     "slides-*",
@@ -21,6 +24,9 @@
     "planner-*",
     "diagram-*",
     "forms-*",
+    "meet-*",
+    "drive-*",
+    "sites-*",
     "message-*"
   ],
   "permissions": [
