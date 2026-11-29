@@ -50,7 +50,7 @@ mod other {
     pub fn state(_meta: &std::fs::Metadata) -> LocalState {
         LocalState::default()
     }
-    pub fn register(_root: &Path, _key: &str, _email: &str, _fetch: std::sync::Arc<Fetcher>) -> Result<(), String> {
+    pub fn register(_root: &Path, _key: &str, _display: &str, _fetch: std::sync::Arc<Fetcher>) -> Result<(), String> {
         Ok(())
     }
     pub fn unregister(_root: &Path, _key: &str) {}
@@ -107,7 +107,7 @@ mod other {
         #[cfg(not(target_os = "linux"))]
         let _ = (root, on);
     }
-    pub fn context_menu(_root: &Path, _on: bool) {}
+    pub fn context_menu(_roots: &[&Path], _on: bool) {}
 }
 
 #[cfg(windows)]
@@ -138,7 +138,8 @@ mod imp {
         root: std::path::PathBuf,
     }
 
-    static CONNECTION: Mutex<Option<Connection>> = Mutex::new(None);
+    /// One per sync root: the Ondura folder and each synced site library.
+    static CONNECTIONS: Mutex<Vec<Connection>> = Mutex::new(Vec::new());
     static FETCH: OnceLock<Mutex<Option<Arc<Fetcher>>>> = OnceLock::new();
 
     fn wide(s: &std::ffi::OsStr) -> Vec<u16> {
@@ -169,9 +170,10 @@ mod imp {
         format!("Ondura!{}!{}", clean(&user), clean(key))
     }
 
-    /// Registers the Ondura folder as a sync root (navigation pane entry,
-    /// state icons) and connects to it for downloads on demand.
-    pub fn register(root: &Path, key: &str, email: &str, fetch: Arc<Fetcher>) -> Result<(), String> {
+    /// Registers a folder (the Ondura folder, a synced site library) as a
+    /// sync root (navigation pane entry, state icons) and connects to it for
+    /// downloads on demand. `key` makes the root's id unique.
+    pub fn register(root: &Path, key: &str, display: &str, fetch: Arc<Fetcher>) -> Result<(), String> {
         use windows::Storage::Provider::*;
         std::fs::create_dir_all(root).map_err(|e| e.to_string())?;
         *FETCH.get_or_init(|| Mutex::new(None)).lock().unwrap() = Some(fetch);
@@ -182,7 +184,7 @@ mod imp {
             let info = StorageProviderSyncRootInfo::new().map_err(err)?;
             info.SetId(&id).map_err(err)?;
             info.SetPath(&folder).map_err(err)?;
-            info.SetDisplayNameResource(&HSTRING::from(format!("Ondura - {email}"))).map_err(err)?;
+            info.SetDisplayNameResource(&HSTRING::from(display)).map_err(err)?;
             let exe = std::env::current_exe().map_err(|e| e.to_string())?;
             let icon_exe = Some(exe.with_file_name("ondura-drive.exe")).filter(|p| p.exists()).unwrap_or(exe);
             info.SetIconResource(&HSTRING::from(format!("{},0", icon_exe.display()))).map_err(err)?;
@@ -200,14 +202,9 @@ mod imp {
     }
 
     fn connect(root: &Path) -> Result<(), String> {
-        let mut conn = CONNECTION.lock().unwrap();
-        if conn.as_ref().is_some_and(|c| c.root == root) {
+        let mut conns = CONNECTIONS.lock().unwrap();
+        if conns.iter().any(|c| c.root == root) {
             return Ok(());
-        }
-        if let Some(c) = conn.take() {
-            unsafe {
-                let _ = CfDisconnectSyncRoot(c.key);
-            }
         }
         let callbacks = [
             CF_CALLBACK_REGISTRATION { Type: CF_CALLBACK_TYPE_FETCH_DATA, Callback: Some(on_fetch_data) },
@@ -216,14 +213,18 @@ mod imp {
         ];
         let path = wide(root.as_os_str());
         let key = unsafe { CfConnectSyncRoot(PCWSTR(path.as_ptr()), callbacks.as_ptr(), None, CF_CONNECT_FLAG_REQUIRE_FULL_FILE_PATH | CF_CONNECT_FLAG_BLOCK_SELF_IMPLICIT_HYDRATION) }.map_err(err)?;
-        *conn = Some(Connection { key, root: root.to_path_buf() });
+        conns.push(Connection { key, root: root.to_path_buf() });
         Ok(())
     }
 
     pub fn unregister(root: &Path, key: &str) {
-        if let Some(c) = CONNECTION.lock().unwrap().take() {
-            unsafe {
-                let _ = CfDisconnectSyncRoot(c.key);
+        {
+            let mut conns = CONNECTIONS.lock().unwrap();
+            if let Some(i) = conns.iter().position(|c| c.root == root) {
+                let c = conns.remove(i);
+                unsafe {
+                    let _ = CfDisconnectSyncRoot(c.key);
+                }
             }
         }
         // Files that are only in the cloud can't stay behind as empty
@@ -497,10 +498,10 @@ mod imp {
     /// "Copy Ondura link" and "View online" for files and folders in the
     /// Ondura folder (Explorer context menu; on Windows 11 under "Show more
     /// options").
-    pub fn context_menu(root: &Path, on: bool) {
+    pub fn context_menu(roots: &[&Path], on: bool) {
         let exe = std::env::current_exe().unwrap_or_default();
         let program = Some(exe.with_file_name("ondura-drive.exe")).filter(|p| p.exists()).unwrap_or(exe);
-        let applies = format!("System.ItemPathDisplay:~<\"{}\\\"", root.display());
+        let applies = roots.iter().map(|root| format!("System.ItemPathDisplay:~<\"{}\\\"", root.display())).collect::<Vec<_>>().join(" OR ");
         let verbs = [
             ("OnduraShare", ondura_i18n::tr!("Ondura-Link kopieren"), "--share", false),
             ("OnduraOnline", ondura_i18n::tr!("Im Browser anzeigen"), "--online", false),
