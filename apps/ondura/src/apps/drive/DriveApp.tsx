@@ -380,7 +380,13 @@ function DriveMain() {
       <Tooltip content={tl("Im Browser anzeigen")} relationship="label">
         <Button appearance="subtle" icon={<Globe20Regular />} onClick={() => void openOnline().catch((e) => setError(errorMessage(e)))} />
       </Tooltip>
-      <span style={{ flex: 1 }} />
+      <span style={{ flex: 1, textAlign: "center", minWidth: 0 }}>
+        {info.status.used != null && (
+          <Text size={200} className={s.muted} style={{ cursor: "pointer", color: info.status.quota && info.status.used / info.status.quota >= 0.9 ? tokens.colorPaletteRedForeground1 : undefined }} onClick={() => setSettings(true)}>
+            {info.status.quota ? tl("{0} von {1} belegt", size(info.status.used), size(info.status.quota)) : tl("{0} belegt", size(info.status.used))}
+          </Text>
+        )}
+      </span>
       <Menu>
         <MenuTrigger>
           <Button appearance="subtle" icon={<Settings20Regular />} aria-label={tl("Hilfe und Einstellungen")} />
