@@ -287,6 +287,7 @@
  "{0}: wurde zwischenzeitlich geändert ({1})": "{0}: was changed in the meantime ({1})",
  "Über Ondura": "About Ondura",
  "„{0}“ gibt es auf diesem Computer nicht mehr.": "“{0}” is no longer on this computer.",
+ "„{0}“ ist jetzt im Ondura-Ordner.": "“{0}” is now in the Ondura folder.",
  "„{0}“ wird jetzt mit diesem Computer synchronisiert.": "“{0}” is now synced with this computer.",
  "„{0}“ wurde hier und im Ondura Drive geändert. Beide Fassungen sind erhalten.": "“{0}” was changed here and in Ondura Drive. Both versions are kept."
 }
