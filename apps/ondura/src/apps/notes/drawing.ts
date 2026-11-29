@@ -24,6 +24,8 @@ export interface Drawing {
   w: number;
   h: number;
   s: InkStroke[];
+  /** The stored picture it came from (Ondura Server), while unchanged. */
+  src?: string;
 }
 
 export type DrawTool = "pen" | "highlighter" | "eraser";
@@ -91,7 +93,8 @@ export function parseDrawing(json: string | null): Drawing {
   try {
     const d = JSON.parse(json ?? "") as Partial<Drawing>;
     const s = Array.isArray(d.s) ? d.s.filter((x): x is InkStroke => !!x && Array.isArray(x.p) && x.p.every((n) => typeof n === "number") && typeof x.c === "string").map((x) => ({ c: /^#[0-9a-f]{3,8}$/i.test(x.c) ? x.c : "#000000", w: Number(x.w) || 3, hl: !!x.hl, p: x.p })) : [];
-    return { w: Number(d.w) > 0 ? Number(d.w) : 640, h: Number(d.h) > 0 ? Number(d.h) : DEFAULT_HEIGHT, s };
+    const src = typeof d.src === "string" && /^\/mail\/api\/image\/[A-Za-z0-9_-]+$/.test(d.src) ? d.src : undefined;
+    return { w: Number(d.w) > 0 ? Number(d.w) : 640, h: Number(d.h) > 0 ? Number(d.h) : DEFAULT_HEIGHT, s, ...(src ? { src } : {}) };
   } catch {
     return { w: 640, h: DEFAULT_HEIGHT, s: [] };
   }
@@ -295,7 +298,8 @@ class InkView {
 
   /** Writes the drawing into the document (one undo step). */
   private commit(d: Drawing) {
-    const next = { ...d, h: neededHeight(d) };
+    // Changed: no longer the stored picture.
+    const next: Drawing = { w: d.w, s: d.s, h: neededHeight(d) };
     const pos = this.getPos();
     if (typeof pos !== "number") return;
     this.editor.view.dispatch(this.editor.state.tr.setNodeAttribute(pos, "drawing", JSON.stringify(next)));
