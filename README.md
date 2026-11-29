@@ -221,7 +221,7 @@ The user interface is available in German, English and French.
 
 ## Getting started
 
-**Sign in with your Ondura account** (start page, or the account button at the top right): address and password of your Ondura Server account – with two-step sign-in an app password. Ondura finds the server from your address. Your mailbox is added to Ondura Mail, the server's files and libraries appear under *Open* and *Save as* in the office apps, and Ondura Meet is ready. A Microsoft account can be signed in besides, for OneDrive, SharePoint, OneNote and Planner. Without any account Ondura works on your computer alone.
+**Sign in with your Ondura account** (start page, or the account button at the top right): address and password of your Ondura Server account, or *Sign in with the browser* for single sign-on and two-step sign-in (Ondura then gets an app password of its own). Ondura finds the server from your address. Your mailbox is added to Ondura Mail, the server's files and libraries appear under *Open* and *Save as* in the office apps, and Ondura Meet is ready. A Microsoft account can be signed in besides, for OneDrive, SharePoint, OneNote and Planner. Without any account Ondura works on your computer alone.
 
 
 1. Open **Ondura Mail**, choose *Add account* and enter your e-mail address. Ondura finds the right settings itself – from your provider, the Thunderbird database of mail providers or your domain's DNS records, otherwise by trying the usual server names – and checks the servers before it fills them in. Addresses hosted at Microsoft 365, on an Exchange server or on an [Ondura Server](https://github.com/Ondura-Suite/Ondura-Server) are recognised, and Ondura switches to the matching account type.
