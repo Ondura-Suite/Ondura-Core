@@ -52,6 +52,9 @@ const useStyles = makeStyles({
 
 type PageChoice = "all" | "current" | "custom";
 
+/** How long the print button stays busy at most while a job is sent. */
+const RELEASE_MS = 2000;
+
 export function PrintView({ support, documentName }: { support: PrintSupport; documentName: string }) {
   const s = useStyles();
   const notify = useNotify();
@@ -184,18 +187,24 @@ export function PrintView({ support, documentName }: { support: PrintSupport; do
   const pages = choice === "current" ? String(pinned) : choice === "custom" ? range : "";
   const rangeInvalid = choice === "custom" && (!range.trim() || (pageCount > 0 && !parsePageRanges(range, pageCount)?.length));
 
-  const print = useCallback(async () => {
+  const print = useCallback(() => {
     const job: PrintJob = isTauri ? { kind: "printer", settings: { ...settings, pages } } : { kind: "dialog" };
     savePrintSettings(settings);
     setBusy(tl("Wird gedruckt …"));
-    try {
-      await run(job);
-      if (isTauri) notify(tl("An den Drucker gesendet"), `${documentName} → ${settings.printer || tl("Standarddrucker")}`);
-    } catch (e) {
-      notify(tl("Drucken fehlgeschlagen"), errorMessage(e), "error");
-    } finally {
-      setBusy(null);
-    }
+    // Windows reports a job as done only when the printer has taken it,
+    // which can take many seconds (a printer waking up, a slow driver).
+    // The view is free again once the job is under way; the result comes
+    // as a notification. Further jobs wait in the queue.
+    const release = setTimeout(() => setBusy(null), RELEASE_MS);
+    run(job)
+      .then(() => {
+        if (isTauri) notify(tl("An den Drucker gesendet"), `${documentName} → ${settings.printer || tl("Standarddrucker")}`);
+      })
+      .catch((e) => notify(tl("Drucken fehlgeschlagen"), errorMessage(e), "error"))
+      .finally(() => {
+        clearTimeout(release);
+        setBusy(null);
+      });
   }, [settings, pages, run, notify, documentName]);
 
   const systemDialog = () => void run({ kind: "dialog" }).catch((e) => notify(tl("Drucken fehlgeschlagen"), errorMessage(e), "error"));
@@ -207,7 +216,7 @@ export function PrintView({ support, documentName }: { support: PrintSupport; do
     <div className={s.root}>
       <div className={s.settings}>
         <div className={s.printRow}>
-          <Button appearance="primary" className={s.printBtn} icon={<Print24Regular />} onClick={() => void print()} disabled={!!busy || rangeInvalid || (isTauri && printers !== null && printers.length === 0)}>
+          <Button appearance="primary" className={s.printBtn} icon={<Print24Regular />} onClick={print} disabled={!!busy || rangeInvalid || (isTauri && printers !== null && printers.length === 0)}>
             {tl("Drucken")}
           </Button>
           <Field label={tl("Exemplare")} style={{ width: 110 }}>
