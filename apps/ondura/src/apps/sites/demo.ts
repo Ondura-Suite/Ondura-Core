@@ -160,6 +160,8 @@ export function installDemo() {
         ],
       };
     if (path === "/site/feed") return { path: "/mail/api/site/feed/demo.ics" };
+    if (path === "/cloud/recent") return { items: files.filter((f) => f.kind !== "folder").map((f) => ({ ...f, driveId: f.drive, driveName: "Dokumente", driveKind: "library" })) };
+    if (path === "/cloud/favorites" || path === "/cloud/shared-with-me") return { items: [] };
     if (path === "/cloud/drives")
       return {
         drives: [
