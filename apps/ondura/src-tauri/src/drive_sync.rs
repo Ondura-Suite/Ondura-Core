@@ -67,11 +67,14 @@ pub struct Config {
     pub names: BTreeMap<String, String>,
     /// Files On-Demand (Windows): files are downloaded when opened.
     pub on_demand: bool,
+    /// Folders at the top of the drive that stay online only ("Choose
+    /// folders" of OneDrive).
+    pub excluded: Vec<String>,
 }
 
 impl Default for Config {
     fn default() -> Self {
-        Config { account: None, root: None, desktop: false, documents: false, pictures: false, paused: false, autostart: true, names: BTreeMap::new(), on_demand: true }
+        Config { account: None, root: None, desktop: false, documents: false, pictures: false, paused: false, autostart: true, names: BTreeMap::new(), on_demand: true, excluded: Vec::new() }
     }
 }
 
@@ -95,6 +98,9 @@ pub struct Status {
     /// The folders synced (for the window): `(name, local path)`.
     pub folders: Vec<(String, String)>,
     pub files: usize,
+    /// Bytes in the drive and the quota (`0`: unlimited), when known.
+    pub used: Option<u64>,
+    pub quota: Option<u64>,
 }
 
 struct Hub {
@@ -470,7 +476,8 @@ async fn sync_pair(remote: &Remote<'_>, pair: &Pair, skip: &HashSet<String>, dir
         }
     };
     let r = remote.walk(base, skip).await?;
-    let l = walk_local(&pair.local);
+    // Left out at the top: on both sides.
+    let l: BTreeMap<String, LocalNode> = walk_local(&pair.local).into_iter().filter(|(p, _)| !skip.contains(p.split('/').next().unwrap_or(p))).collect();
     let mut seen = load_state(dir, pair);
     let mut ids: HashMap<String, i64> = r.iter().map(|(p, n)| (p.clone(), n.id)).collect();
     let mut paths: Vec<String> = r.keys().chain(l.keys()).chain(seen.keys()).cloned().collect::<HashSet<_>>().into_iter().collect();
@@ -739,8 +746,9 @@ async fn sync_all(dir: &Path) -> CmdResult<usize> {
     let drive = personal_drive(&req).await?;
     let remote = Remote { req, drive };
     let list = pairs(&c);
-    // The Ondura folder leaves out the folders that are synced elsewhere.
-    let skip: HashSet<String> = list.iter().filter_map(|p| p.remote.clone()).collect();
+    // The Ondura folder leaves out the folders that are synced elsewhere and
+    // those kept online only.
+    let skip: HashSet<String> = list.iter().filter_map(|p| p.remote.clone()).chain(c.excluded.iter().cloned()).collect();
     let mut files = 0;
     let mut error = None;
     for pair in &list {
@@ -750,7 +758,56 @@ async fn sync_all(dir: &Path) -> CmdResult<usize> {
             Err(e) => error = error.or(Some(e)),
         }
     }
+    // Storage in use, now and then.
+    static LAST: Mutex<i64> = Mutex::new(0);
+    let due = {
+        let mut last = LAST.lock().unwrap();
+        let due = now() - *last > 300;
+        if due {
+            *last = now();
+        }
+        due
+    };
+    if due && let Ok(v) = remote.req.json("GET", "/storage", "", None).await {
+        let (used, quota) = (v["files"].as_u64(), v["quota"].as_u64());
+        set_status(|s| (s.used, s.quota) = (used, quota));
+    }
     error.map_or(Ok(files), Err)
+}
+
+/// Folders at the top of the drive (for "Choose folders").
+#[tauri::command]
+pub async fn drive_folders() -> CmdResult<Vec<String>> {
+    let key = config().account.ok_or("not signed in")?;
+    let (account, password) = request(&key)?;
+    let req = Request { account: &account, password };
+    let drive = personal_drive(&req).await?;
+    let remote = Remote { req, drive };
+    let mut names: Vec<String> = remote.items(None).await?.iter().filter(|i| i["kind"].as_str() == Some("folder")).filter_map(|i| i["name"].as_str().map(str::to_string)).filter(|n| !ignored(n)).collect();
+    names.sort_by_key(|n| n.to_lowercase());
+    Ok(names)
+}
+
+/// A folder that is to stay online only: its local copy goes, unless
+/// something in it hasn't been uploaded yet.
+fn drop_local_folder(dir: &Path, root: &Path, name: &str) -> CmdResult<()> {
+    let local = root.join(name);
+    if !local.exists() {
+        return Ok(());
+    }
+    let pair = Pair { id: "root", local: root.to_path_buf(), remote: None, virt: false };
+    let mut seen = load_state(dir, &pair);
+    let prefix = format!("{name}/");
+    for (rel, n) in walk_local(&local) {
+        let path = format!("{prefix}{rel}");
+        if !n.folder && seen.get(&path).is_none_or(|s| local_changed(&n, s)) {
+            return Err(ondura_i18n::tr!("Im Ordner „{0}“ gibt es Änderungen, die noch nicht hochgeladen sind. Bitte zuerst synchronisieren.", name));
+        }
+    }
+    std::fs::remove_dir_all(&local).map_err(|e| e.to_string())?;
+    seen.retain(|p, _| p != name && !p.starts_with(&prefix));
+    save_state(dir, &pair, &seen);
+    Ok(())
 }
 
 /// Downloads a file opened while only in the cloud (Windows callback thread).
@@ -1161,6 +1218,12 @@ pub async fn drive_configure(mut config: Config) -> CmdResult<()> {
             let _ = tokio::task::spawn_blocking(move || cloud::unregister(&r, &k)).await;
         }
         let _ = std::fs::remove_dir_all(&h.dir);
+    }
+    // Folders now kept online only lose their local copy.
+    if !moved && config.account.is_some() {
+        for name in config.excluded.iter().filter(|n| !old.excluded.contains(n)) {
+            drop_local_folder(&h.dir, &root, name)?;
+        }
     }
     // Windows: Desktop, Documents and Pictures move into the Ondura folder
     // (and back to the profile when their backup ends).

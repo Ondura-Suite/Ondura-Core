@@ -6,7 +6,32 @@
 // tray icon (`__ONDURA_PANEL__`), like OneDrive's.
 
 import { useEffect, useState, type ReactNode } from "react";
-import { Button, Checkbox, Link, Menu, MenuDivider, MenuItem, MenuList, MenuPopover, MenuTrigger, MessageBar, MessageBarBody, Spinner, Switch, Text, Tooltip, makeStyles, mergeClasses, tokens } from "@fluentui/react-components";
+import {
+  Button,
+  Checkbox,
+  Dialog,
+  DialogActions,
+  DialogBody,
+  DialogContent,
+  DialogSurface,
+  DialogTitle,
+  Link,
+  Menu,
+  MenuDivider,
+  MenuItem,
+  MenuList,
+  MenuPopover,
+  MenuTrigger,
+  MessageBar,
+  MessageBarBody,
+  Spinner,
+  Switch,
+  Text,
+  Tooltip,
+  makeStyles,
+  mergeClasses,
+  tokens,
+} from "@fluentui/react-components";
 import {
   ArrowLeft20Regular,
   ArrowSwap16Regular,
@@ -49,6 +74,8 @@ export interface DriveConfig {
   names: Record<string, string>;
   /** Files On-Demand (Windows). */
   onDemand: boolean;
+  /** Folders at the top of the drive kept online only. */
+  excluded: string[];
 }
 
 export interface DriveActivity {
@@ -64,6 +91,8 @@ export interface DriveStatus {
   activity: DriveActivity[];
   folders: [string, string][];
   files: number;
+  used?: number | null;
+  quota?: number | null;
 }
 
 export interface DriveInfo {
@@ -85,12 +114,14 @@ const PANEL = !!(window as { __ONDURA_PANEL__?: boolean }).__ONDURA_PANEL__ || n
 
 // Browser preview: a drive that syncs nothing.
 let demo: DriveInfo = {
-  config: { account: null, root: null, desktop: false, documents: true, pictures: false, paused: false, autostart: true, names: {}, onDemand: true },
+  config: { account: null, root: null, desktop: false, documents: true, pictures: false, paused: false, autostart: true, names: {}, onDemand: true, excluded: [] },
   status: {
     state: "idle",
     lastSync: Math.floor(Date.now() / 1000) - 40,
     error: null,
     files: 128,
+    used: 1_850_000_000,
+    quota: 10_000_000_000,
     folders: [],
     activity: [
       { path: "Projekte/Angebot Müller.docx", kind: "upload", at: Math.floor(Date.now() / 1000) - 60 },
@@ -117,6 +148,7 @@ async function configure(config: DriveConfig) {
 const syncNow = () => (isTauri ? invoke("drive_sync_now") : Promise.resolve());
 const openFolder = (path?: string) => (isTauri ? invoke("drive_open", { path: path ?? null }) : Promise.resolve());
 const openOnline = () => (isTauri ? invoke("drive_open_online") : Promise.resolve());
+const driveFolders = (): Promise<string[]> => (isTauri ? invoke<string[]>("drive_folders") : Promise.resolve(["Desktop", "Dokumente", "Bilder", "Projekte", "Rechnungen", "Urlaub 2026"]));
 const quit = () => (isTauri ? invoke("drive_quit") : Promise.resolve());
 
 async function chooseFolder(): Promise<string | null> {
@@ -409,6 +441,7 @@ function ActivityCard({ info, flat }: { info: DriveInfo; flat?: boolean }) {
 function SettingsView({ info, onSave }: { info: DriveInfo; onSave: (c: DriveConfig) => Promise<void> }) {
   const s = useStyles();
   const { config } = info;
+  const [choose, setChoose] = useState(false);
   const root = config.root ?? info.defaultRoot;
   const sep = root.includes("\\") ? "\\" : "/";
   return (
@@ -421,6 +454,16 @@ function SettingsView({ info, onSave }: { info: DriveInfo; onSave: (c: DriveConf
             : tl("Desktop, Dokumente und Bilder bleiben, wo sie sind, und werden zusätzlich in Ihrem Ondura Drive gespeichert – auf jedem Ihrer Computer gleich.")}
         </Text>
         <FolderRow icon={<FolderOpen20Regular />} name={tl("Ondura-Ordner")} path={root} onOpen={() => void openFolder(root)} />
+        <div>
+          <Button size="small" onClick={() => setChoose(true)}>
+            {tl("Ordner auswählen …")}
+          </Button>
+          {config.excluded.length > 0 && (
+            <Text size={200} className={s.muted} style={{ marginLeft: 8 }}>
+              {tl("{0} Ordner nur online", config.excluded.length)}
+            </Text>
+          )}
+        </div>
         {info.profile.map(([id, name, path]) => {
           const Icon = PROFILE_ICONS[id as ProfileId];
           const on = config[id as ProfileId];
@@ -464,7 +507,84 @@ function SettingsView({ info, onSave }: { info: DriveInfo; onSave: (c: DriveConf
           {tl("Beim Beenden der Synchronisierung bleiben die Dateien auf diesem Computer und im Ondura Drive erhalten.")}
         </Text>
       </section>
+      {info.status.used != null && (
+        <section className={s.card}>
+          <Text className={s.heading}>{tl("Speicher")}</Text>
+          <Storage used={info.status.used} quota={info.status.quota ?? 0} />
+        </section>
+      )}
+      {choose && <ChooseFolders info={info} onClose={() => setChoose(false)} onSave={onSave} />}
     </>
+  );
+}
+
+const size = (b: number) => (b >= 1e9 ? `${(b / 1e9).toLocaleString(LOCALE, { maximumFractionDigits: 1 })} GB` : `${Math.max(1, Math.round(b / 1e6)).toLocaleString(LOCALE)} MB`);
+
+function Storage({ used, quota }: { used: number; quota: number }) {
+  const s = useStyles();
+  const pct = quota > 0 ? Math.min(100, (used / quota) * 100) : 0;
+  return (
+    <div style={{ display: "flex", flexDirection: "column", gap: 6 }}>
+      <Text size={200}>{quota > 0 ? tl("{0} von {1} belegt", size(used), size(quota)) : tl("{0} belegt", size(used))}</Text>
+      {quota > 0 && (
+        <div style={{ height: 6, borderRadius: 3, background: tokens.colorNeutralBackground5 }}>
+          <div style={{ width: `${pct}%`, height: "100%", borderRadius: 3, background: pct > 90 ? tokens.colorPaletteRedBackground3 : tokens.colorBrandBackground }} />
+        </div>
+      )}
+      <Text size={200} className={s.muted}>
+        {tl("Ältere Versionen und der Papierkorb zählen nicht vollständig dazu.")}
+      </Text>
+    </div>
+  );
+}
+
+/** "Choose folders": folders at the top of the drive that come to this computer. */
+function ChooseFolders({ info, onClose, onSave }: { info: DriveInfo; onClose: () => void; onSave: (c: DriveConfig) => Promise<void> }) {
+  const s = useStyles();
+  const [folders, setFolders] = useState<string[] | null>(null);
+  const [excluded, setExcluded] = useState<string[]>(info.config.excluded);
+  const [error, setError] = useState<string | null>(null);
+  const profile = new Set(info.redirects ? info.profile.filter(([id]) => info.config[id as ProfileId]).map(([, name]) => name) : []);
+  useEffect(() => {
+    void driveFolders().then(setFolders, (e) => setError(errorMessage(e)));
+  }, []);
+  return (
+    <Dialog open onOpenChange={(_, d) => !d.open && onClose()}>
+      <DialogSurface style={{ maxWidth: 420 }}>
+        <DialogBody>
+          <DialogTitle>{tl("Ordner auswählen")}</DialogTitle>
+          <DialogContent style={{ display: "flex", flexDirection: "column", gap: 6, maxHeight: "60vh", overflowY: "auto" }}>
+            <Text size={200} className={s.muted}>
+              {tl("Nur die gewählten Ordner kommen auf diesen Computer. Die anderen bleiben im Ondura Drive und sind im Browser erreichbar.")}
+            </Text>
+            {error && (
+              <MessageBar intent="error">
+                <MessageBarBody>{error}</MessageBarBody>
+              </MessageBar>
+            )}
+            {!folders && !error && <Spinner size="small" />}
+            {folders
+              ?.filter((f) => !profile.has(f))
+              .map((f) => (
+                <Checkbox key={f} checked={!excluded.includes(f)} label={f} onChange={(_, d) => setExcluded((x) => (d.checked ? x.filter((n) => n !== f) : [...x, f]))} />
+              ))}
+            {folders?.length === 0 && <Text className={s.muted}>{tl("Im Ondura Drive gibt es noch keine Ordner.")}</Text>}
+          </DialogContent>
+          <DialogActions>
+            <Button
+              appearance="primary"
+              onClick={async () => {
+                await onSave({ ...info.config, excluded });
+                onClose();
+              }}
+            >
+              {tl("OK")}
+            </Button>
+            <Button onClick={onClose}>{tl("Abbrechen")}</Button>
+          </DialogActions>
+        </DialogBody>
+      </DialogSurface>
+    </Dialog>
   );
 }
 

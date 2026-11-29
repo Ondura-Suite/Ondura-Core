@@ -152,6 +152,7 @@
  "Hilfe": "Aide",
  "Hilfe und Website": "Aide et site web",
  "Im Browser anzeigen": "Afficher en ligne",
+ "Im Ordner „{0}“ gibt es Änderungen, die noch nicht hochgeladen sind. Bitte zuerst synchronisieren.": "Le dossier « {0} » contient des modifications pas encore envoyées. Synchronisez d’abord.",
  "Im aktuellen Dokument sind keine Quellen vorhanden.": "Le document actif ne contient aucune source.",
  "Installation wird vorbereitet …": "Préparation de l'installation …",
  "Installationspaket konnte nicht entpackt werden: {0}": "Impossible d'extraire le paquet d'installation : {0}",

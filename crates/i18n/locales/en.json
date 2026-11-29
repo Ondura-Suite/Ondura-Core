@@ -152,6 +152,7 @@
  "Hilfe": "Help",
  "Hilfe und Website": "Help and Website",
  "Im Browser anzeigen": "View online",
+ "Im Ordner „{0}“ gibt es Änderungen, die noch nicht hochgeladen sind. Bitte zuerst synchronisieren.": "The folder “{0}” has changes that haven’t been uploaded yet. Please sync first.",
  "Im aktuellen Dokument sind keine Quellen vorhanden.": "There are no sources in the current document.",
  "Installation wird vorbereitet …": "Preparing installation …",
  "Installationspaket konnte nicht entpackt werden: {0}": "Couldn't unpack the installation package: {0}",
