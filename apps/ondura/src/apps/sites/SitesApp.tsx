@@ -544,7 +544,17 @@ function MyFiles({ api, account }: { api: SitesApi; account: OnduraAccount }) {
   const [drive, setDrive] = useState<{ id: number; name: string } | null>(null);
   const [doc, setDoc] = useState<DriveEntry | null>(null);
   const [error, setError] = useState<string | null>(null);
-  const [tab, setTab] = useState<"files" | "recent" | "favorites" | "shared">("files");
+  const [tab, setTab] = useState<"files" | "recent" | "favorites" | "shared" | "search">("files");
+  const [query, setQuery] = useState("");
+  const [search, setSearch] = useState("");
+  useEffect(() => {
+    const t = setTimeout(() => setSearch(query.trim()), 300);
+    return () => clearTimeout(t);
+  }, [query]);
+  useEffect(() => {
+    if (search.length >= 2) setTab("search");
+    else setTab((t) => (t === "search" ? "files" : t));
+  }, [search]);
   const [list, setList] = useState<FileRef[] | null>(null);
   const [folder, setFolder] = useState<FileRef | null>(null);
   useEffect(() => {
@@ -562,8 +572,8 @@ function MyFiles({ api, account }: { api: SitesApi; account: OnduraAccount }) {
     setFolder(null);
     if (tab === "files") return;
     type Raw = { kind: string; id?: number; item?: number; name: string; drive?: number; driveId?: number; doc?: number | null; updated: number; size?: number; driveName?: string; driveKind?: string; owner?: string };
-    const path = tab === "recent" ? "/cloud/recent" : tab === "favorites" ? "/cloud/favorites" : "/cloud/shared-with-me";
-    onduraApi<{ items: Raw[] }>(api.key, "GET", path).then(
+    const path = tab === "recent" ? "/cloud/recent" : tab === "favorites" ? "/cloud/favorites" : tab === "search" ? "/cloud/search" : "/cloud/shared-with-me";
+    onduraApi<{ items: Raw[] }>(api.key, "GET", path, tab === "search" ? { q: search } : "").then(
       (r) =>
         setList(
           r.items.map((x) => ({
@@ -579,7 +589,7 @@ function MyFiles({ api, account }: { api: SitesApi; account: OnduraAccount }) {
         ),
       (e) => setError(errorMessage(e)),
     );
-  }, [api.key, tab]);
+  }, [api.key, tab, search]);
   const open = (f: FileRef) => {
     const entry: DriveEntry = { id: f.id, drive: f.drive, parent: null, kind: f.kind, name: f.name, size: f.size, doc: f.doc, updated: f.updated };
     if (f.kind === "folder") setFolder(f);
@@ -595,12 +605,16 @@ function MyFiles({ api, account }: { api: SitesApi; account: OnduraAccount }) {
   return (
     <div className={s.scroll}>
       <div className={s.narrow}>
-        <TabList selectedValue={tab} onTabSelect={(_, d) => setTab(d.value as typeof tab)}>
-          <Tab value="files">{tl("Meine Dateien")}</Tab>
-          <Tab value="recent">{tl("Zuletzt verwendet")}</Tab>
-          <Tab value="favorites">{tl("Favoriten")}</Tab>
-          <Tab value="shared">{tl("Für mich freigegeben")}</Tab>
-        </TabList>
+        <div className={s.row}>
+          <TabList selectedValue={tab} onTabSelect={(_, d) => (setTab(d.value as typeof tab), setQuery(""))} className={s.grow}>
+            <Tab value="files">{tl("Meine Dateien")}</Tab>
+            <Tab value="recent">{tl("Zuletzt verwendet")}</Tab>
+            <Tab value="favorites">{tl("Favoriten")}</Tab>
+            <Tab value="shared">{tl("Für mich freigegeben")}</Tab>
+            {tab === "search" && <Tab value="search">{tl("Suchergebnisse")}</Tab>}
+          </TabList>
+          <Input value={query} onChange={(_, d) => setQuery(d.value)} placeholder={tl("In allen Dateien suchen")} style={{ width: 260 }} />
+        </div>
         {error && (
           <MessageBar intent="error">
             <MessageBarBody>{error}</MessageBarBody>
@@ -618,7 +632,7 @@ function MyFiles({ api, account }: { api: SitesApi; account: OnduraAccount }) {
           </>
         )}
         {tab !== "files" && !folder && !list && !error && <Spinner size="small" />}
-        {tab !== "files" && !folder && list?.length === 0 && <Text className={s.muted}>{tab === "recent" ? tl("Noch keine Dateien.") : tab === "favorites" ? tl("Noch keine Favoriten. Markieren Sie Dateien über ihr Menü „⋯“ als Favorit.") : tl("Noch hat niemand etwas mit Ihnen geteilt.")}</Text>}
+        {tab !== "files" && !folder && list?.length === 0 && <Text className={s.muted}>{tab === "search" ? tl("Nichts gefunden.") : tab === "recent" ? tl("Noch keine Dateien.") : tab === "favorites" ? tl("Noch keine Favoriten. Markieren Sie Dateien über ihr Menü „⋯“ als Favorit.") : tl("Noch hat niemand etwas mit Ihnen geteilt.")}</Text>}
         {tab !== "files" && !folder && !!list?.length && (
           <section className={s.card} style={{ padding: 0, overflowX: "auto" }}>
             <table className={s.table}>
