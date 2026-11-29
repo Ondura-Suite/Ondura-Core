@@ -447,6 +447,17 @@ export function TextApp() {
     void setWindowTitle(tl("{0}{1} – Ondura Text", dirty ? "• " : "", withoutExt(name)));
   }, [name, dirty]);
 
+  // Fonts of the document may arrive after the first layout (a different
+  // fallback font is wider or narrower): lay the pages out again then, or
+  // a page too many (or too few) stays until the document is reopened.
+  useEffect(() => {
+    if (!editor || !document.fonts) return;
+    const again = () => !editor.isDestroyed && refreshPagination(editor.view);
+    void document.fonts.ready.then(again);
+    document.fonts.addEventListener("loadingdone", again);
+    return () => document.fonts.removeEventListener("loadingdone", again);
+  }, [editor]);
+
   // Re-render headers/footers and re-measure when the page setup changes.
   useEffect(() => {
     if (editor) refreshPagination(editor.view);
