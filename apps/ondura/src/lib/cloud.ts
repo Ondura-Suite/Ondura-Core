@@ -180,6 +180,26 @@ export const cloud = {
   },
 };
 
+/** A shared document of the Ondura Server (edited in Ondura Sites, not a file). */
+export const isSharedDoc = (e: CloudEntry) => e.id.startsWith("doc:");
+
+/** Key in the local storage that hands a shared document to Ondura Sites. */
+export const OPEN_DOC_KEY = "ondura.sites.openDoc";
+
+/** Opens a shared document of the Ondura Server in Ondura Sites. */
+export async function openSharedDoc(e: CloudEntry) {
+  const key = decodeURIComponent((e.path ?? "").slice(CLOUD_SCHEME.length).split("/")[0] ?? "");
+  const [, doc, rest] = e.id.split(":");
+  const [item, parent] = (rest ?? "").split("@");
+  try {
+    localStorage.setItem(OPEN_DOC_KEY, JSON.stringify({ key, drive: Number(e.driveId), id: Number(item), parent: parent ? Number(parent) : null, doc: Number(doc), name: e.name, at: Date.now() }));
+  } catch {
+    /* storage unavailable */
+  }
+  const { api } = await import("./api");
+  await api.openApp("sites");
+}
+
 export function formatSize(bytes: number): string {
   if (bytes < 1024) return `${bytes} B`;
   if (bytes < 1024 * 1024) return `${Math.round(bytes / 1024)} KB`;

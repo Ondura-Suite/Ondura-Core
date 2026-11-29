@@ -40,6 +40,7 @@ import {
   CloudDismiss20Regular,
   Desktop24Regular,
   Document24Regular,
+  DocumentText24Regular,
   Folder24Regular,
   FolderAdd20Regular,
   Globe24Regular,
@@ -49,7 +50,7 @@ import {
   Search20Regular,
   SignOut20Regular,
 } from "@fluentui/react-icons";
-import { accountsChanged, cloud, formatSize, isCloudPath, type CloudAccount, type CloudEntry, type CloudVersion, type DriveInfo } from "../lib/cloud";
+import { accountsChanged, cloud, formatSize, isCloudPath, isSharedDoc, openSharedDoc, type CloudAccount, type CloudEntry, type CloudVersion, type DriveInfo } from "../lib/cloud";
 import { FORMATS, extOf, type OfficeApp } from "../lib/office";
 import { errorMessage } from "../lib/api";
 import { tl, LOCALE } from "../lib/i18n";
@@ -302,7 +303,8 @@ export function CloudPlaces(p: CloudPlacesProps) {
     if (place.kind === "drive" && crumbs.length === 0) setCrumbs([{ id: null, name: place.drive.site ? `${place.drive.site} › ${place.drive.name}` : place.drive.name }]);
   }, [place, crumbs.length]);
 
-  const shown = useMemo(() => (items ?? []).filter((e) => e.folder || matchesApp(p.app, e.name)), [items, p.app, p.mode]);
+  // Shared documents of the Ondura Server open in Ondura Sites (from Text).
+  const shown = useMemo(() => (items ?? []).filter((e) => e.folder || (isSharedDoc(e) ? p.app === "text" && p.mode === "open" : matchesApp(p.app, e.name))), [items, p.app, p.mode]);
 
   const save = async (replace = false) => {
     if (place.kind !== "drive" || !p.onSave) return;
@@ -448,12 +450,13 @@ export function CloudPlaces(p: CloudPlacesProps) {
                             setCrumbs([{ id: e.id, name: e.name }]);
                           } else setCrumbs((c) => [...c, { id: e.id, name: e.name }]);
                           setQuery("");
-                        } else if (p.mode === "open" && e.path) p.onOpen?.(e.path);
+                        } else if (p.mode === "open" && isSharedDoc(e)) void openSharedDoc(e);
+                        else if (p.mode === "open" && e.path) p.onOpen?.(e.path);
                         else if (p.mode === "save") setFileName(e.name.replace(/\.[^.]+$/, ""));
                       }}
                       onKeyDown={(ev) => ev.key === "Enter" && (ev.currentTarget as HTMLElement).click()}
                     >
-                      {e.folder ? <Folder24Regular style={{ color: "#dcb04a" }} /> : <Document24Regular style={{ color: p.color }} />}
+                      {e.folder ? <Folder24Regular style={{ color: "#dcb04a" }} /> : isSharedDoc(e) ? <DocumentText24Regular style={{ color: "#038387" }} /> : <Document24Regular style={{ color: p.color }} />}
                       <span style={{ minWidth: 0 }}>
                         <Text block truncate wrap={false} weight={e.folder ? "regular" : "semibold"}>
                           {e.name}
