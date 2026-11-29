@@ -29,7 +29,13 @@ const chats: Chat[] = [
   { id: 2, kind: "group", name: "IT-Team", createdBy: 3, created: now - 900_000, members: [people.me, people.max, people.sophie], last: null, unread: 2 },
   { id: 3, kind: "channel", name: "Allgemein", createdBy: 3, created: now - 900_000, members: [people.me, people.max, people.sophie, people.anna], last: null, unread: 0, site: { id: 1, name: "MirraNET" } },
 ];
-messages[3] = [msg(3, people.sophie, 2 * 86_400, "Willkommen im Kanal von MirraNET!")];
+{
+  const welcome = msg(3, people.sophie, 2 * 86_400, "Willkommen im Kanal von MirraNET!");
+  const plan = msg(3, people.max, 5400, "Die Wartung am Samstag beginnt um 8 Uhr. Fragen dazu bitte hier im Thread.");
+  const q = (m: Message) => ({ id: m.id, author: m.author, text: m.body, deleted: false, file: false });
+  const a1 = msg(3, people.anna, 4000, "Ist der Mailserver dann auch weg?", { reply: q(plan) });
+  messages[3] = [welcome, plan, a1, msg(3, people.max, 3600, "Nur etwa 10 Minuten, gegen 8:30.", { reply: q(a1) })];
+}
 
 let seq = 1;
 const sync = () => {
