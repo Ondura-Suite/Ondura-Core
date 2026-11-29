@@ -35,6 +35,8 @@ import {
   makeStyles,
   mergeClasses,
   tokens,
+  Tab,
+  TabList,
 } from "@fluentui/react-components";
 import {
   ArrowDownload16Regular,
@@ -296,6 +298,7 @@ function Meet({ account, notify }: { account: OnduraAccount; notify: ReturnType<
   const [messages, setMessages] = useState<Message[]>([]);
   const [more, setMore] = useState(false);
   const [filter, setFilter] = useState("");
+  const [kinds, setKinds] = useState<"all" | "chats" | "teams">("all");
   const [meetings, setMeetings] = useState<Meeting[]>([]);
   const [typing, setTyping] = useState<Record<number, Record<number, { name: string; at: number }>>>({});
   const [ringing, setRinging] = useState<{ call: number; chat: number; name: string; video: boolean } | null>(null);
@@ -647,7 +650,11 @@ function Meet({ account, notify }: { account: OnduraAccount; notify: ReturnType<
 
   // ------------------------------------------------------------- view --
   const chat = chats?.find((c) => c.id === current) ?? null;
-  const shown = (chats ?? []).filter((c) => !filter.trim() || chatTitle(c, me, "").toLowerCase().includes(filter.trim().toLowerCase()));
+  const hasChannels = (chats ?? []).some((c) => c.kind === "channel");
+  const listView = hasChannels ? kinds : "all";
+  const shown = (chats ?? []).filter((c) => (!filter.trim() || chatTitle(c, me, "").toLowerCase().includes(filter.trim().toLowerCase()) || (c.site?.name ?? "").toLowerCase().includes(filter.trim().toLowerCase())) && (listView === "all" || (listView === "teams") === (c.kind === "channel")));
+  // Teams: the channels grouped by their site, like teams in Microsoft Teams.
+  const teams = [...new Map(shown.filter((c) => c.kind === "channel").map((c) => [c.site?.id ?? 0, c.site?.name ?? tl("Kanäle")])).entries()].sort((a, b) => a[1].localeCompare(b[1]));
   const myName = account.name;
   const typingNames = current ? Object.values(typing[current] ?? {}).map((p) => p.name) : [];
 
@@ -669,6 +676,13 @@ function Meet({ account, notify }: { account: OnduraAccount; notify: ReturnType<
             </Tooltip>
           </div>
           <Input className={s.search} value={filter} onChange={(_, d) => setFilter(d.value)} placeholder={tl("Unterhaltungen suchen")} />
+          {hasChannels && (
+            <TabList size="small" selectedValue={kinds} onTabSelect={(_, d) => setKinds(d.value as typeof kinds)} style={{ padding: "0 8px 4px" }}>
+              <Tab value="all">{tl("Alle")}</Tab>
+              <Tab value="chats">{tl("Chats")}</Tab>
+              <Tab value="teams">{tl("Kanäle")}</Tab>
+            </TabList>
+          )}
           <div className={s.scroll}>
             {meetings.length > 0 && (
               <>
@@ -686,7 +700,7 @@ function Meet({ account, notify }: { account: OnduraAccount; notify: ReturnType<
                     </Button>
                   </div>
                 ))}
-                <div className={s.section}>{tl("Unterhaltungen")}</div>
+                {listView !== "teams" && <div className={s.section}>{tl("Unterhaltungen")}</div>}
               </>
             )}
             {chats === null && <Spinner size="small" style={{ marginTop: 24 }} />}
@@ -700,7 +714,13 @@ function Meet({ account, notify }: { account: OnduraAccount; notify: ReturnType<
                 {tl("Noch keine Unterhaltungen. Beginnen Sie eine mit „Neue Unterhaltung“.")}
               </Text>
             )}
-            {shown.map((c) => {
+            {(listView === "teams" ? teams.flatMap(([id, name]) => [{ head: name, key: `t${id}` }, ...shown.filter((c) => (c.site?.id ?? 0) === id)]) : shown).map((c) => {
+              if ("head" in c)
+                return (
+                  <div key={c.key} className={s.section}>
+                    {c.head}
+                  </div>
+                );
               const title = chatTitle(c, me, tl("Unterhaltung"));
               const preview = c.last ? `${c.last.userId === me ? tl("Sie: ") : c.kind !== "direct" ? `${c.last.author.split(" ")[0]}: ` : ""}${c.last.deleted ? tl("Nachricht gelöscht") : c.last.body || c.last.file?.name || ""}` : "";
               return (
@@ -715,7 +735,7 @@ function Meet({ account, notify }: { account: OnduraAccount; notify: ReturnType<
                     </span>
                     <span className={s.itemTop}>
                       <span className={mergeClasses(s.muted, s.ellipsis, c.unread > 0 && s.unread)} style={{ flex: 1 }}>
-                        {c.kind === "channel" && c.site ? `${c.site.name} · ${preview}` : preview}
+                        {c.kind === "channel" && c.site && listView !== "teams" ? `${c.site.name} · ${preview}` : preview}
                       </span>
                       {c.unread > 0 && <CounterBadge count={c.unread} size="small" />}
                     </span>
