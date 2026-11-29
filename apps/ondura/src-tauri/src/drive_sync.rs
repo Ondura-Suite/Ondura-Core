@@ -73,6 +73,18 @@ pub struct Config {
     /// Libraries of sites synced too ("Sync" in SharePoint), each in its
     /// own folder under "Ondura Sites" next to the Ondura folder.
     pub libraries: Vec<SyncedLibrary>,
+    /// Folders others shared, added to the Ondura folder ("Add shortcut to
+    /// My files" of OneDrive).
+    pub shortcuts: Vec<Shortcut>,
+}
+
+#[derive(Debug, Clone, Serialize, Deserialize, PartialEq)]
+#[serde(rename_all = "camelCase")]
+pub struct Shortcut {
+    pub drive: i64,
+    pub folder: i64,
+    /// The folder's name in the Ondura folder.
+    pub name: String,
 }
 
 #[derive(Debug, Clone, Serialize, Deserialize, PartialEq)]
@@ -85,7 +97,7 @@ pub struct SyncedLibrary {
 
 impl Default for Config {
     fn default() -> Self {
-        Config { account: None, root: None, desktop: false, documents: false, pictures: false, paused: false, autostart: true, names: BTreeMap::new(), on_demand: true, excluded: Vec::new(), libraries: Vec::new() }
+        Config { account: None, root: None, desktop: false, documents: false, pictures: false, paused: false, autostart: true, names: BTreeMap::new(), on_demand: true, excluded: Vec::new(), libraries: Vec::new(), shortcuts: Vec::new() }
     }
 }
 
@@ -262,6 +274,9 @@ struct Pair {
     id: String,
     /// A library (`None`: the personal drive).
     drive: Option<i64>,
+    /// A folder of that drive instead of the whole drive (a shortcut to a
+    /// folder shared with the user).
+    base: Option<i64>,
     local: PathBuf,
     /// Folder at the top of the drive (`None`: the drive itself).
     remote: Option<String>,
@@ -304,10 +319,14 @@ fn profile_on(c: &Config, id: &str) -> bool {
 }
 
 fn pairs(c: &Config) -> Vec<Pair> {
-    let mut out = vec![Pair { id: "root".into(), drive: None, local: root_of(c), remote: None, virt: virtualized(c) }];
+    let mut out = vec![Pair { id: "root".into(), drive: None, base: None, local: root_of(c), remote: None, virt: virtualized(c) }];
+    let root = root_of(c);
+    for sc in &c.shortcuts {
+        out.push(Pair { id: format!("sc-{}", sc.folder), drive: Some(sc.drive), base: Some(sc.folder), local: root.join(safe_name(&sc.name)), remote: None, virt: virtualized(c) });
+    }
     let libs = libraries_root(c);
     for l in &c.libraries {
-        out.push(Pair { id: format!("lib-{}", l.drive), drive: Some(l.drive), local: libs.join(safe_name(&l.name)), remote: None, virt: virtualized(c) });
+        out.push(Pair { id: format!("lib-{}", l.drive), drive: Some(l.drive), base: None, local: libs.join(safe_name(&l.name)), remote: None, virt: virtualized(c) });
     }
     if redirects() {
         return out;
@@ -319,7 +338,7 @@ fn pairs(c: &Config) -> Vec<Pair> {
             && let Some(p) = path
         {
             let name = c.names.get(id).cloned().unwrap_or(name);
-            out.push(Pair { id: id.to_string(), drive: None, local: p.to_path_buf(), remote: Some(name), virt: false });
+            out.push(Pair { id: id.to_string(), drive: None, base: None, local: p.to_path_buf(), remote: Some(name), virt: false });
         }
     }
     out
@@ -583,9 +602,10 @@ async fn blocking(f: impl FnOnce() -> CmdResult<()> + Send + 'static) -> CmdResu
 async fn sync_pair(remote: &Remote<'_>, pair: &Pair, skip: &HashSet<String>, dir: &Path) -> CmdResult<usize> {
     std::fs::create_dir_all(&pair.local).map_err(|e| format!("{}: {e}", pair.local.display()))?;
     // The pair's folder in the drive.
-    let base = match &pair.remote {
-        None => None,
-        Some(name) => {
+    let base = match (&pair.remote, pair.base) {
+        (_, Some(folder)) => Some(folder),
+        (None, None) => None,
+        (Some(name), None) => {
             let top = remote.items(None).await?;
             match top.iter().find(|i| i["name"].as_str() == Some(name) && i["kind"].as_str() == Some("folder")).and_then(|i| i["id"].as_i64()) {
                 Some(id) => Some(id),
@@ -894,7 +914,7 @@ async fn sync_all(dir: &Path) -> CmdResult<usize> {
     let list = pairs(&c);
     // The Ondura folder leaves out the folders that are synced elsewhere and
     // those kept online only.
-    let skip: HashSet<String> = list.iter().filter(|p| p.drive.is_none()).filter_map(|p| p.remote.clone()).chain(c.excluded.iter().cloned()).collect();
+    let skip: HashSet<String> = list.iter().filter(|p| p.drive.is_none()).filter_map(|p| p.remote.clone()).chain(c.excluded.iter().cloned()).chain(c.shortcuts.iter().map(|s| safe_name(&s.name))).collect();
     let mut files = 0;
     let mut error = None;
     for pair in &list {
@@ -977,7 +997,7 @@ fn drop_local_folder(dir: &Path, root: &Path, name: &str) -> CmdResult<()> {
     if !local.exists() {
         return Ok(());
     }
-    let pair = Pair { id: "root".into(), drive: None, local: root.to_path_buf(), remote: None, virt: false };
+    let pair = Pair { id: "root".into(), drive: None, base: None, local: root.to_path_buf(), remote: None, virt: false };
     let mut seen = load_state(dir, &pair);
     let prefix = format!("{name}/");
     for (rel, n) in walk_local(&local) {
@@ -1371,6 +1391,66 @@ fn add_library(key: &str, drive: i64, name: &str) -> CmdResult<PathBuf> {
     Ok(path)
 }
 
+/// "Add shortcut to My files" for a folder shared with the user; its local
+/// folder (inside the Ondura folder).
+fn add_shortcut(key: &str, drive: i64, folder: i64, name: &str) -> CmdResult<PathBuf> {
+    use ondura_i18n::tr;
+    let mut c = config();
+    match &c.account {
+        None => return Err(tr!("Richten Sie zuerst Ondura Drive ein, dann können Bibliotheken synchronisiert werden.")),
+        Some(k) if k != key => return Err(tr!("Ondura Drive synchronisiert ein anderes Ondura-Konto.")),
+        _ => {}
+    }
+    let root = root_of(&c);
+    if !c.shortcuts.iter().any(|s| s.folder == folder) {
+        // Not over a folder of the drive or another shortcut.
+        let taken = |f: &str| root.join(safe_name(f)).exists() || c.shortcuts.iter().any(|s| safe_name(&s.name).eq_ignore_ascii_case(&safe_name(f)));
+        let mut local = name.trim().to_string();
+        let mut n = 2;
+        while taken(&local) {
+            local = format!("{} ({n})", name.trim());
+            n += 1;
+        }
+        c.shortcuts.push(Shortcut { drive, folder, name: local });
+        save_config(&c)?;
+        hub()?.wake.notify_one();
+    }
+    let sc = c.shortcuts.iter().find(|s| s.folder == folder).ok_or("no shortcut")?;
+    let path = root.join(safe_name(&sc.name));
+    std::fs::create_dir_all(&path).map_err(|e| e.to_string())?;
+    Ok(path)
+}
+
+/// "Add shortcut to My files" in Ondura Sites: handed to the Ondura Drive process.
+#[tauri::command]
+pub fn drive_add_shortcut(app: AppHandle, key: String, drive: i64, folder: i64, name: String) -> CmdResult<()> {
+    let args = vec!["--add-shortcut".to_string(), folder.to_string(), "--drive".into(), drive.to_string(), "--account".into(), key, "--name".into(), name];
+    if crate::windows::process_app() == "drive" {
+        let mut all = vec!["ondura".to_string()];
+        all.extend(args);
+        handle_args(&app, &all);
+        return Ok(());
+    }
+    crate::windows::open_elsewhere("drive", &args).map_err(|e| e.to_string())
+}
+
+/// A removed shortcut: its local folder goes (it would otherwise be
+/// uploaded into the own drive), unless something in it isn't uploaded.
+fn drop_shortcut(dir: &Path, c: &Config, sc: &Shortcut) -> CmdResult<()> {
+    let pair = Pair { id: format!("sc-{}", sc.folder), drive: Some(sc.drive), base: Some(sc.folder), local: root_of(c).join(safe_name(&sc.name)), remote: None, virt: false };
+    if pair.local.exists() {
+        let seen = load_state(dir, &pair);
+        for (rel, n) in walk_local(&pair.local) {
+            if !n.folder && seen.get(&rel).is_none_or(|s| local_changed(&n, s)) {
+                return Err(ondura_i18n::tr!("Im Ordner „{0}“ gibt es Änderungen, die noch nicht hochgeladen sind. Bitte zuerst synchronisieren.", sc.name));
+            }
+        }
+        std::fs::remove_dir_all(&pair.local).map_err(|e| e.to_string())?;
+    }
+    let _ = std::fs::remove_file(state_path(dir, &pair));
+    Ok(())
+}
+
 /// "Sync" of a site library: handed to the Ondura Drive process.
 #[tauri::command]
 pub fn drive_sync_library(app: AppHandle, key: String, drive: i64, name: String) -> CmdResult<()> {
@@ -1416,6 +1496,26 @@ pub fn handle_args(app: &AppHandle, args: &[String]) -> bool {
                     crate::notify::show(&app, &tr!("Link kopiert"), &tr!("Der Link zu „{0}“ ist in der Zwischenablage.", name), crate::notify::Target::App("drive"));
                 }
                 Err(e) => crate::notify::show(&app, &tr!("Ondura Drive"), &e, crate::notify::Target::App("drive")),
+            }
+        });
+        return true;
+    }
+    if let Some(folder) = find("--add-shortcut").and_then(|d| d.parse::<i64>().ok()) {
+        let (key, name, drive) = (find("--account").unwrap_or_default(), find("--name").unwrap_or_default(), find("--drive").and_then(|d| d.parse::<i64>().ok()).unwrap_or(0));
+        let app = app.clone();
+        tauri::async_runtime::spawn(async move {
+            use ondura_i18n::tr;
+            let (k, n) = (key.clone(), name.clone());
+            let added = tokio::task::spawn_blocking(move || add_shortcut(&k, drive, folder, &n)).await.unwrap_or_else(|e| Err(e.to_string()));
+            match added {
+                Ok(path) => {
+                    crate::notify::show(&app, &tr!("Ondura Drive"), &tr!("„{0}“ ist jetzt im Ondura-Ordner.", name), crate::notify::Target::App("drive"));
+                    let _ = drive_open(app.clone(), Some(path.to_string_lossy().into_owned()));
+                }
+                Err(e) => {
+                    crate::notify::show(&app, &tr!("Ondura Drive"), &e, crate::notify::Target::App("drive"));
+                    let _ = crate::windows::open_app_window(&app, "drive");
+                }
             }
         });
         return true;
@@ -1478,6 +1578,8 @@ pub struct DriveInfo {
     profile: Vec<(String, String, String)>,
     /// Synced site libraries: `(drive, folder name, local path)`.
     libraries: Vec<(i64, String, String)>,
+    /// Shortcuts to shared folders: `(folder, name, local path)`.
+    shortcuts: Vec<(i64, String, String)>,
 }
 
 #[tauri::command]
@@ -1495,6 +1597,7 @@ pub fn drive_info() -> CmdResult<DriveInfo> {
         redirects: redirects(),
         profile,
         libraries: library_folders(&c),
+        shortcuts: c.shortcuts.iter().map(|s| (s.folder, s.name.clone(), root_of(&c).join(safe_name(&s.name)).to_string_lossy().into_owned())).collect(),
         config: c,
     })
 }
@@ -1518,6 +1621,13 @@ pub async fn drive_configure(mut config: Config) -> CmdResult<()> {
     // (like "Stop sync" of OneDrive) but forgets what was seen.
     if old.account != config.account {
         config.libraries.clear();
+        config.shortcuts.clear();
+    }
+    // Shortcuts taken away: their folders leave the Ondura folder.
+    if !moved {
+        for sc in old.shortcuts.iter().filter(|s| !config.shortcuts.iter().any(|n| n.folder == s.folder)) {
+            drop_shortcut(&h.dir, &old, sc)?;
+        }
     }
     let gone: Vec<SyncedLibrary> = old.libraries.iter().filter(|l| moved || !config.libraries.iter().any(|n| n.drive == l.drive)).cloned().collect();
     for l in &gone {
@@ -1690,7 +1800,7 @@ mod live {
         std::fs::create_dir_all(&local).unwrap();
         std::fs::write(local.join(&name), b"team").unwrap();
         age(&local.join(&name));
-        let pair = Pair { id: format!("lib-{lib}"), drive: Some(lib), local: local.clone(), remote: None, virt: false };
+        let pair = Pair { id: format!("lib-{lib}"), drive: Some(lib), base: None, local: local.clone(), remote: None, virt: false };
         sync_pair(&remote, &pair, &HashSet::new(), &state).await.unwrap();
         let t = remote.walk(None, &HashSet::new()).await.unwrap();
         assert_eq!(t[&name].size, 4);
@@ -1734,7 +1844,7 @@ mod live {
             age(&f);
         }
         let name = format!("MassTest {}", std::process::id());
-        let pair = Pair { id: format!("mass-{}", std::process::id()), drive: None, local: local.clone(), remote: Some(name.clone()), virt: false };
+        let pair = Pair { id: format!("mass-{}", std::process::id()), drive: None, base: None, local: local.clone(), remote: Some(name.clone()), virt: false };
         let none = HashSet::new();
         sync_pair(&remote, &pair, &none, &state).await.unwrap();
         assert_eq!(tree(&remote, &name).await.1.len(), 61);
@@ -1754,6 +1864,41 @@ mod live {
         if let Some(b) = base {
             remote.delete(b).await.unwrap();
         }
+        let _ = std::fs::remove_dir_all(&tmp);
+    }
+
+    #[tokio::test]
+    #[ignore]
+    async fn syncs_a_shortcut_to_a_folder() {
+        let Ok(spec) = std::env::var("ONDURA_SERVER_TEST") else { return };
+        let (rest, password) = spec.rsplit_once(':').unwrap();
+        let (server, email) = rest.rsplit_once(':').unwrap();
+        let store = Arc::new(Store::open_in_memory().unwrap());
+        let secrets: Arc<dyn ondura_mail_core::SecretStore> = Arc::new(ondura_mail_core::secrets::MemorySecretStore::default());
+        crate::ondura_account::init(store, secrets);
+        let key = crate::ondura_account::test_account(server, email, password);
+        let (account, password) = request(&key).unwrap();
+        let req = Request { account: &account, password };
+        let drives = req.json("GET", "/cloud/drives", "", None).await.unwrap();
+        let lib = drives["drives"].as_array().unwrap().iter().find(|d| d["kind"] == "library" && d["role"] != "viewer").and_then(|d| d["id"].as_i64()).expect("a library");
+        let remote = Remote { req, drive: lib };
+        let folder = remote.folder(None, &format!("Geteilt {}", std::process::id())).await.unwrap();
+        remote.upload(Some(folder), "Liste.txt", b"eins".to_vec()).await.unwrap();
+        remote.upload(None, &format!("Daneben {}.txt", std::process::id()), b"x".to_vec()).await.unwrap();
+        let tmp = std::env::temp_dir().join(format!("ondura-drive-sc-{}", std::process::id()));
+        let local = tmp.join("Geteilt");
+        let state = tmp.join("state");
+        let pair = Pair { id: format!("sc-{folder}"), drive: Some(lib), base: Some(folder), local: local.clone(), remote: None, virt: false };
+        sync_pair(&remote, &pair, &HashSet::new(), &state).await.unwrap();
+        // Only the folder's contents come down.
+        let names: Vec<String> = std::fs::read_dir(&local).unwrap().map(|e| e.unwrap().file_name().to_string_lossy().into_owned()).collect();
+        assert_eq!(names, vec!["Liste.txt".to_string()]);
+        std::fs::write(local.join("Neu.txt"), b"neu").unwrap();
+        age(&local.join("Neu.txt"));
+        sync_pair(&remote, &pair, &HashSet::new(), &state).await.unwrap();
+        let t = remote.walk(Some(folder), &HashSet::new()).await.unwrap();
+        assert!(t.contains_key("Neu.txt"));
+        remote.delete(folder).await.unwrap();
         let _ = std::fs::remove_dir_all(&tmp);
     }
 
@@ -1789,7 +1934,7 @@ mod live {
         age(&local.join("Plan.txt"));
         age(&local.join("Projekt/Notiz.txt"));
         let name = format!("SyncTest {}", std::process::id());
-        let pair = Pair { id: "documents".into(), drive: None, local: local.clone(), remote: Some(name.clone()), virt: false };
+        let pair = Pair { id: "documents".into(), drive: None, base: None, local: local.clone(), remote: Some(name.clone()), virt: false };
         let none = HashSet::new();
 
         // 1. Local files go up.

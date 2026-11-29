@@ -51,6 +51,7 @@ import {
   Globe20Regular,
   Image20Regular,
   Library20Regular,
+  FolderLink20Regular,
   Dismiss16Regular,
   Pause20Regular,
   Play20Regular,
@@ -83,6 +84,8 @@ export interface DriveConfig {
   excluded: string[];
   /** Site libraries synced too ("Sync" in Ondura Sites). */
   libraries: { drive: number; name: string }[];
+  /** Shared folders added to the Ondura folder. */
+  shortcuts: { drive: number; folder: number; name: string }[];
 }
 
 export interface DriveActivity {
@@ -117,6 +120,8 @@ export interface DriveInfo {
   profile: [string, string, string][];
   /** `[drive, folder name, local path]` of the synced site libraries. */
   libraries: [number, string, string][];
+  /** `[folder, name, local path]` of the shortcuts to shared folders. */
+  shortcuts: [number, string, string][];
 }
 
 type ProfileId = "desktop" | "documents" | "pictures";
@@ -125,7 +130,7 @@ const PANEL = !!(window as { __ONDURA_PANEL__?: boolean }).__ONDURA_PANEL__ || n
 
 // Browser preview: a drive that syncs nothing.
 let demo: DriveInfo = {
-  config: { account: null, root: null, desktop: false, documents: true, pictures: false, paused: false, autostart: true, names: {}, onDemand: true, excluded: [], libraries: [{ drive: 2, name: "Team - Dokumente" }] },
+  config: { account: null, root: null, desktop: false, documents: true, pictures: false, paused: false, autostart: true, names: {}, onDemand: true, excluded: [], libraries: [{ drive: 2, name: "Team - Dokumente" }], shortcuts: [] },
   status: {
     state: "idle",
     lastSync: Math.floor(Date.now() / 1000) - 40,
@@ -150,6 +155,7 @@ let demo: DriveInfo = {
     ["pictures", "Bilder", "C:\\Users\\Niklas\\Pictures"],
   ],
   libraries: [[2, "Team - Dokumente", "C:\\Users\\Niklas\\Ondura Sites\\Team - Dokumente"]],
+  shortcuts: [],
 };
 
 const driveInfo = (): Promise<DriveInfo> => (isTauri ? invoke<DriveInfo>("drive_info") : Promise.resolve(structuredClone(demo)));
@@ -565,6 +571,21 @@ function SettingsView({ info, onSave }: { info: DriveInfo; onSave: (c: DriveConf
             action={
               <Tooltip content={tl("Synchronisierung beenden (die Dateien bleiben auf diesem Computer)")} relationship="label">
                 <Button size="small" appearance="subtle" icon={<Dismiss16Regular />} onClick={() => void onSave({ ...config, libraries: (config.libraries ?? []).filter((l) => l.drive !== drive) })} />
+              </Tooltip>
+            }
+          />
+        ))}
+        {info.shortcuts.length > 0 && <Text className={s.heading}>{tl("Verknüpfungen zu freigegebenen Ordnern")}</Text>}
+        {info.shortcuts.map(([folder, name, path]) => (
+          <FolderRow
+            key={`sc${folder}`}
+            icon={<FolderLink20Regular />}
+            name={name}
+            path={path}
+            onOpen={() => void openFolder(path)}
+            action={
+              <Tooltip content={tl("Verknüpfung entfernen (der Ordner verschwindet aus dem Ondura-Ordner, bleibt aber freigegeben)")} relationship="label">
+                <Button size="small" appearance="subtle" icon={<Dismiss16Regular />} onClick={() => void onSave({ ...config, shortcuts: (config.shortcuts ?? []).filter((x) => x.folder !== folder) })} />
               </Tooltip>
             }
           />

@@ -52,7 +52,9 @@ import {
   ArrowLeft20Regular,
   Document20Regular,
   Save20Regular,
+  FolderAdd20Regular,
 } from "@fluentui/react-icons";
+import { invoke } from "@tauri-apps/api/core";
 import { SuiteHeader } from "../../shell/SuiteHeader";
 import { splashDone } from "../../shell/splash";
 import { CloudSignInDialog } from "../../shell/cloud";
@@ -632,7 +634,9 @@ function MyFiles({ api, account }: { api: SitesApi; account: OnduraAccount }) {
           </>
         )}
         {tab !== "files" && !folder && !list && !error && <Spinner size="small" />}
-        {tab !== "files" && !folder && list?.length === 0 && <Text className={s.muted}>{tab === "search" ? tl("Nichts gefunden.") : tab === "recent" ? tl("Noch keine Dateien.") : tab === "favorites" ? tl("Noch keine Favoriten. Markieren Sie Dateien über ihr Menü „⋯“ als Favorit.") : tl("Noch hat niemand etwas mit Ihnen geteilt.")}</Text>}
+        {tab !== "files" && !folder && list?.length === 0 && (
+          <Text className={s.muted}>{tab === "search" ? tl("Nichts gefunden.") : tab === "recent" ? tl("Noch keine Dateien.") : tab === "favorites" ? tl("Noch keine Favoriten. Markieren Sie Dateien über ihr Menü „⋯“ als Favorit.") : tl("Noch hat niemand etwas mit Ihnen geteilt.")}</Text>
+        )}
         {tab !== "files" && !folder && !!list?.length && (
           <section className={s.card} style={{ padding: 0, overflowX: "auto" }}>
             <table className={s.table}>
@@ -641,6 +645,7 @@ function MyFiles({ api, account }: { api: SitesApi; account: OnduraAccount }) {
                   <th style={{ cursor: "default" }}>{tl("Name")}</th>
                   <th style={{ cursor: "default" }}>{tab === "shared" ? tl("Geteilt von") : tl("Ort")}</th>
                   <th style={{ cursor: "default" }}>{tl("Geändert")}</th>
+                  {tab === "shared" && isTauri && <th style={{ cursor: "default", width: 40 }} />}
                 </tr>
               </thead>
               <tbody>
@@ -656,6 +661,23 @@ function MyFiles({ api, account }: { api: SitesApi; account: OnduraAccount }) {
                     <td className={s.muted} style={{ whiteSpace: "nowrap" }}>
                       {f.updated ? fmtDate(f.updated) : ""}
                     </td>
+                    {tab === "shared" && isTauri && (
+                      <td>
+                        {f.kind === "folder" && (
+                          <Tooltip content={tl("Zu „Meine Dateien“ hinzufügen: der Ordner erscheint im Ondura-Ordner und wird mit Ondura Drive synchronisiert")} relationship="label">
+                            <Button
+                              size="small"
+                              appearance="subtle"
+                              icon={<FolderAdd20Regular />}
+                              onClick={(e) => {
+                                e.stopPropagation();
+                                void invoke("drive_add_shortcut", { key: api.key, drive: f.drive, folder: f.id, name: f.name }).catch((err) => setError(errorMessage(err)));
+                              }}
+                            />
+                          </Tooltip>
+                        )}
+                      </td>
+                    )}
                   </tr>
                 ))}
               </tbody>
