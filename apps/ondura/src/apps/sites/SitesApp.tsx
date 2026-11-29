@@ -41,6 +41,7 @@ import { LANG, LOCALE, tl } from "../../lib/i18n";
 import { onduraAccounts, onduraApi, type OnduraAccount } from "../../lib/ondura";
 import { canWrite, sitesApi, type DriveEntry, type Member, type Page, type Role, type SiteDetails, type SiteEvent, type SitesApi, type SiteSummary } from "./api";
 import { installDemo } from "./demo";
+import { OPEN_DOC_KEY } from "../../lib/cloud";
 import { DocEditor, LibraryPage } from "./Library";
 import { ListEditor, ListPage } from "./Lists";
 import { EventList, PageBody, PageEditor, PageView } from "./Pages";
@@ -97,6 +98,30 @@ function Sites({ account }: { account: OnduraAccount }) {
   const [sites, setSites] = useState<SiteSummary[] | null>(null);
   const [current, setCurrent] = useState<number | null>(() => Number(localStorage.getItem(LAST_KEY)) || null);
   const [myFiles, setMyFiles] = useState(false);
+  // A shared document opened in another app (Text's "Open").
+  const [handed, setHanded] = useState<DriveEntry | null>(null);
+  useEffect(() => {
+    const take = () => {
+      try {
+        const raw = localStorage.getItem(OPEN_DOC_KEY);
+        if (!raw) return;
+        const d = JSON.parse(raw) as { key: string; drive: number; id: number; parent: number | null; doc: number; name: string; at: number };
+        if (d.key !== account.key || Date.now() - d.at > 60_000) return;
+        localStorage.removeItem(OPEN_DOC_KEY);
+        setHanded({ id: d.id, drive: d.drive, parent: d.parent, kind: "doc", name: d.name, size: 0, doc: d.doc, updated: 0 });
+      } catch {
+        /* storage unavailable */
+      }
+    };
+    take();
+    const onStorage = (e: StorageEvent) => e.key === OPEN_DOC_KEY && take();
+    window.addEventListener("storage", onStorage);
+    window.addEventListener("focus", take);
+    return () => {
+      window.removeEventListener("storage", onStorage);
+      window.removeEventListener("focus", take);
+    };
+  }, [account.key]);
   const [error, setError] = useState<string | null>(null);
   const [filter, setFilter] = useState("");
   const [newSite, setNewSite] = useState(false);
@@ -160,7 +185,11 @@ function Sites({ account }: { account: OnduraAccount }) {
               <MessageBarBody>{error}</MessageBarBody>
             </MessageBar>
           )}
-          {myFiles ? (
+          {handed ? (
+            <div className={s.scroll}>
+              <DocEditor key={handed.id} api={api} account={account} entry={handed} onClose={() => setHanded(null)} />
+            </div>
+          ) : myFiles ? (
             <MyFiles api={api} account={account} />
           ) : current ? (
             <SiteView

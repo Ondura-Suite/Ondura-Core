@@ -28,15 +28,18 @@ fn iso(ts: Option<i64>) -> Option<String> {
     ts.and_then(|t| Utc.timestamp_opt(t, 0).single()).map(|d| d.to_rfc3339())
 }
 
-/// A drive item of the server as the office apps see it; `None` for
-/// documents of the web app.
+/// A drive item of the server as the office apps see it. Shared documents
+/// of the web app get the id `doc:<doc>:<item>@<folder>`: the office apps
+/// hand them to Ondura Sites, which edits them.
 fn item(v: &Value, drive: &str) -> Option<DriveItem> {
     let kind = v["kind"].as_str().unwrap_or("file");
-    if kind == "doc" {
-        return None;
-    }
     let id = v["id"].as_i64()?;
     let parent = v["parent"].as_i64().map(|p| p.to_string()).unwrap_or_default();
+    let id = match (kind, v["doc"].as_i64()) {
+        ("doc", Some(doc)) => format!("doc:{doc}:{id}"),
+        ("doc", None) => return None,
+        _ => id.to_string(),
+    };
     let drive = v["driveId"].as_i64().or(v["drive"].as_i64()).map(|d| d.to_string()).unwrap_or_else(|| drive.to_string());
     Some(DriveItem {
         id: format!("{id}@{parent}"),
@@ -269,10 +272,11 @@ mod tests {
         let v = json!({ "items": [
             { "id": 7, "drive": 2, "parent": 3, "kind": "file", "name": "a.docx", "size": 10, "updated": 1_700_000_000 },
             { "id": 8, "drive": 2, "parent": null, "kind": "folder", "name": "F" },
-            { "id": 9, "drive": 2, "kind": "doc", "name": "Notes" }
+            { "id": 9, "drive": 2, "kind": "doc", "name": "Notes", "doc": 4 }
         ]});
         let list = items(&v, "2");
-        assert_eq!(list.len(), 2, "documents of the web app are left out");
+        assert_eq!(list.len(), 3);
+        assert_eq!(list[2].id, "doc:4:9@", "shared documents are marked for Ondura Sites");
         assert_eq!(list[0].id, "7@3");
         assert_eq!(split(&list[0].id), ("7", Some("3")));
         assert_eq!(list[1].id, "8@");
