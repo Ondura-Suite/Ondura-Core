@@ -926,8 +926,35 @@ async fn sync_all(dir: &Path) -> CmdResult<usize> {
     if due && let Ok(v) = remote.req.json("GET", "/storage", "", None).await {
         let (used, quota) = (v["files"].as_u64(), v["quota"].as_u64());
         set_status(|s| (s.used, s.quota) = (used, quota));
+        if let (Some(u), Some(q)) = (used, quota) {
+            warn_quota(u, q);
+        }
     }
     error.map_or(Ok(files), Err)
+}
+
+/// "Your storage is almost full" at 90 % (once a day), like OneDrive.
+fn warn_quota(used: u64, quota: u64) {
+    const KEY: &str = "drive.quota_warned";
+    if quota == 0 || used * 10 < quota * 9 {
+        return;
+    }
+    let Some(h) = HUB.get() else { return };
+    let last: i64 = h.store.setting(KEY).ok().flatten().and_then(|v| v.parse().ok()).unwrap_or(0);
+    if now() - last < 86_400 {
+        return;
+    }
+    let _ = h.store.set_setting(KEY, &now().to_string());
+    if let Some(app) = h.app.lock().unwrap().clone() {
+        use ondura_i18n::tr;
+        let pct = (used * 100 / quota).min(100);
+        let (title, body) = if used >= quota {
+            (tr!("Ihr Ondura Drive ist voll"), tr!("Neue und geänderte Dateien werden nicht mehr hochgeladen. Löschen Sie Dateien oder leeren Sie den Papierkorb."))
+        } else {
+            (tr!("Ihr Ondura Drive ist fast voll"), tr!("{0} % des Speichers sind belegt.", pct))
+        };
+        crate::notify::show(&app, &title, &body, crate::notify::Target::App("drive"));
+    }
 }
 
 /// Folders at the top of the drive (for "Choose folders").
