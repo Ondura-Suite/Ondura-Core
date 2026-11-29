@@ -205,7 +205,7 @@ The user interface is available in German, English and French.
 - **Pages and news** with sections of one to three columns and web parts – text (Markdown), news, events, a list, files, a picture gallery, links, people, a notebook and a document – and an editor for all of them.
 - **Lists** with text, number, date, choice, person and yes/no columns: search, filter, sort, group, saved and shared views, an item form with sections, hints and conditional fields, comments, attachments and the history of every item.
 - **Document libraries** and *My files*: folders, upload, rename, delete, recycle bin, versions, sharing links, check-out and check-in, favorites, content approval and folders with their own permissions; *Sync* puts a library on the computer with Ondura Drive. Office files open in Ondura Text, Tabellen and Präsentation and are saved back to the server. The server's **shared documents** (Markdown, edited by several people at once) are edited right in Ondura Sites, with comments, history and export.
-- *My files* also lists **recent** files, **favorites** and what others **shared with you**.
+- *My files* also lists **recent** files, **favorites** and what others **shared with you**, and searches all your files.
 - The site **calendar** with invitations by mail and a subscription link for other calendar apps; the site's **conversations** (channels) open in Ondura Meet.
 
 ### Ondura Drive
@@ -215,6 +215,7 @@ The user interface is available in German, English and French.
 - **Folder backup:** Desktop, Documents and Pictures are saved in your drive – the same on every computer you sign in on. On Windows they are moved into the Ondura folder, as OneDrive does (turning it off leaves the files there); on Linux and macOS they are synced where they are.
 - Deleted files go to the recycle bin on both sides; a file changed on both sides is kept twice (the computer's copy with the computer's name added). Office lock and temp files are left out; files over 100 MB are skipped.
 - **Site libraries**: *Sync* in Ondura Sites puts a library into its own folder under `Ondura Sites` (on Windows with Files On-Demand and its own Explorer entry, like OneDrive's synced SharePoint libraries).
+- **Shared folders**: *Add to My files* (Ondura Sites › *Shared with me*) puts a folder someone shared with you into the Ondura folder.
 - Deleting many files at once on the computer (a folder moved away by mistake) asks before they are deleted in the drive too; a nearly full drive is reported.
 - In the office apps, documents in the Ondura folder get **AutoSave**, *Share* (a link to the drive's copy) and their **version history** (*File › Info*); the Explorer's context menu has *Version history* as well.
 - Starts when you sign in to the computer (can be turned off). On Linux the Ondura folder is in the sidebar of the file manager.
