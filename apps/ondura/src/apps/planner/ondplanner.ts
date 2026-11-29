@@ -91,6 +91,7 @@ function taskFrom(c: Card): Task {
     created: iso(c.created) ?? new Date().toISOString(),
     completed: iso(c.completedAt),
     order: order(c.pos),
+    dependsOn: (c.dependsOn ?? []).map(String),
   };
 }
 
@@ -108,6 +109,7 @@ function cardFrom(planId: string, t: Task, base?: Card): Card {
     progress: t.progress,
     start: unixOf(t.start),
     due: unixOf(t.due),
+    dependsOn: (t.dependsOn ?? base?.dependsOn.map(String) ?? []).map(Number).filter((n) => n > 0),
   } as Card;
 }
 
@@ -221,3 +223,42 @@ export function setCurrentPlan(id: string) {
 
 /** Order between two others (the position is set when the card moves). */
 export const hintBetween = (prev?: string, next?: string) => orderBetween(prev, next);
+
+export interface CardComment {
+  id: number;
+  userId: number;
+  author: string;
+  body: string;
+  created: number;
+}
+
+export interface CardAttachment {
+  id: number;
+  itemId: number | null;
+  kind: "file" | "doc" | "link";
+  name: string;
+  url: string;
+  size: number;
+  docId: number | null;
+}
+
+/** Comments and attachments of a card. */
+export async function cardDetail(account: string, taskId: string): Promise<{ comments: CardComment[]; attachments: CardAttachment[] }> {
+  return onduraApi(account, "GET", "/plan/card/detail", { id: taskId });
+}
+
+export async function addComment(account: string, taskId: string, body: string): Promise<void> {
+  await onduraApi(account, "POST", "/plan/card/comment", {}, { id: Number(taskId), body });
+}
+
+export async function deleteComment(account: string, id: number): Promise<void> {
+  await onduraApi(account, "POST", "/plan/card/comment/delete", {}, { id });
+}
+
+export async function attachLink(account: string, taskId: string, url: string, name: string): Promise<void> {
+  await onduraApi(account, "POST", "/plan/card/attach", {}, { id: Number(taskId), url, name });
+}
+
+export async function detach(account: string, id: number): Promise<void> {
+  await onduraApi(account, "POST", "/plan/card/attach/delete", {}, { id });
+}

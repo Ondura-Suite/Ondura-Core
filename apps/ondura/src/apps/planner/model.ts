@@ -42,6 +42,8 @@ export interface Task {
   order: string;
   etag?: string;
   detailsEtag?: string;
+  /** Tasks of the same plan this one waits for (local and Ondura plans). */
+  dependsOn?: string[];
 }
 
 export interface Bucket {
