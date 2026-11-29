@@ -1,0 +1,489 @@
+// Document libraries of a site (and the personal drive): folders, files
+// opened in the office apps, and the server's collaborative documents,
+// edited right here (Markdown, saved while typing and merged with what
+// others write at the same time).
+
+import { useCallback, useEffect, useRef, useState } from "react";
+import {
+  Breadcrumb,
+  BreadcrumbButton,
+  BreadcrumbDivider,
+  BreadcrumbItem,
+  Button,
+  Dialog,
+  DialogActions,
+  DialogBody,
+  DialogContent,
+  DialogSurface,
+  DialogTitle,
+  Field,
+  Input,
+  Menu,
+  MenuItem,
+  MenuList,
+  MenuPopover,
+  MenuTrigger,
+  MessageBar,
+  MessageBarBody,
+  Spinner,
+  Text,
+  ToggleButton,
+  Tooltip,
+} from "@fluentui/react-components";
+import {
+  Add20Regular,
+  ArrowClockwise20Regular,
+  ArrowLeft20Regular,
+  ArrowUpload20Regular,
+  Delete20Regular,
+  Document20Regular,
+  DocumentText20Regular,
+  Folder20Filled,
+  FolderAdd20Regular,
+  MoreHorizontal20Regular,
+  Rename20Regular,
+  TextBold20Regular,
+  TextItalic20Regular,
+  TextHeader120Regular,
+  TextBulletListLtr20Regular,
+  TextNumberListLtr20Regular,
+  TaskListLtr20Regular,
+  Link20Regular,
+  TextQuote20Regular,
+  Code20Regular,
+  Eye20Regular,
+  ArrowDownload20Regular,
+} from "@fluentui/react-icons";
+import { errorMessage, isTauri } from "../../lib/api";
+import { tl } from "../../lib/i18n";
+import { formatSize } from "../../lib/cloud";
+import { openDocumentWindow } from "../../lib/office";
+import type { OnduraAccount } from "../../lib/ondura";
+import { canWrite, cloudPath, officeAppFor, type DriveEntry, type Role, type SitesApi } from "./api";
+import { Confirm, fmtDateTime, Markdown, useSiteStyles } from "./ui";
+
+/** Opens a library entry: an office file in its app, other files are saved. */
+export async function openEntry(api: SitesApi, e: DriveEntry) {
+  const app = officeAppFor(e.name);
+  if (app) {
+    await openDocumentWindow(app, cloudPath(api.key, e));
+    return;
+  }
+  if (isTauri) {
+    const { save } = await import("@tauri-apps/plugin-dialog");
+    const target = await save({ defaultPath: e.name });
+    if (!target) return;
+    const { onduraDownloadTo } = await import("../../lib/ondura");
+    await onduraDownloadTo(api.key, `/cloud/download/${e.id}`, target);
+  } else {
+    const a = document.createElement("a");
+    a.href = URL.createObjectURL(await api.blob(e));
+    a.download = e.name;
+    a.click();
+  }
+}
+
+export function LibraryPage({ api, account, drive, name, role, onOpenDoc }: { api: SitesApi; account: OnduraAccount; drive: number; name: string; role: Role; onOpenDoc: (e: DriveEntry) => void }) {
+  const s = useSiteStyles();
+  const [path, setPath] = useState<{ id: number | null; name: string }[]>([{ id: null, name }]);
+  const [items, setItems] = useState<DriveEntry[] | null>(null);
+  const [error, setError] = useState<string | null>(null);
+  const [ask, setAsk] = useState<{ title: string; label: string; value: string; then: (v: string) => Promise<unknown> } | null>(null);
+  const [confirm, setConfirm] = useState<{ text: string; then: () => void } | null>(null);
+  const [busy, setBusy] = useState(false);
+  const folder = path[path.length - 1].id;
+  const writable = canWrite(role);
+  void account;
+
+  const load = useCallback(async () => {
+    try {
+      const list = await api.items(drive, folder);
+      list.sort((a, b) => ((a.kind === "folder") !== (b.kind === "folder") ? (a.kind === "folder" ? -1 : 1) : a.name.localeCompare(b.name)));
+      setItems(list);
+      setError(null);
+    } catch (e) {
+      setError(errorMessage(e));
+    }
+  }, [api, drive, folder]);
+  useEffect(() => {
+    setItems(null);
+    void load();
+  }, [load]);
+  useEffect(() => setPath([{ id: null, name }]), [drive, name]);
+
+  const run = async (f: () => Promise<unknown>) => {
+    try {
+      await f();
+      await load();
+    } catch (e) {
+      setError(errorMessage(e));
+    }
+  };
+  const upload = () => {
+    const input = document.createElement("input");
+    input.type = "file";
+    input.multiple = true;
+    input.onchange = async () => {
+      setBusy(true);
+      for (const file of Array.from(input.files ?? [])) await run(() => api.upload(drive, folder, file));
+      setBusy(false);
+    };
+    input.click();
+  };
+  const open = (e: DriveEntry) => {
+    if (e.kind === "folder") setPath((p) => [...p, { id: e.id, name: e.name }]);
+    else if (e.kind === "doc") onOpenDoc(e);
+    else void openEntry(api, e).catch((err) => setError(errorMessage(err)));
+  };
+
+  return (
+    <div className={s.narrow}>
+      <div className={s.row}>
+        <Breadcrumb className={s.grow}>
+          {path.map((p, i) => (
+            <span key={`${p.id}`} style={{ display: "contents" }}>
+              {i > 0 && <BreadcrumbDivider />}
+              <BreadcrumbItem>
+                <BreadcrumbButton current={i === path.length - 1} onClick={() => setPath((x) => x.slice(0, i + 1))}>
+                  {p.name}
+                </BreadcrumbButton>
+              </BreadcrumbItem>
+            </span>
+          ))}
+        </Breadcrumb>
+        {busy && <Spinner size="tiny" label={tl("Lädt hoch …")} />}
+      </div>
+      <div className={s.toolbar}>
+        {writable && (
+          <Menu>
+            <MenuTrigger>
+              <Button appearance="primary" icon={<Add20Regular />}>
+                {tl("Neu")}
+              </Button>
+            </MenuTrigger>
+            <MenuPopover>
+              <MenuList>
+                <MenuItem icon={<FolderAdd20Regular />} onClick={() => setAsk({ title: tl("Neuer Ordner"), label: tl("Ordnername"), value: "", then: (v) => api.createFolder(drive, folder, v) })}>
+                  {tl("Ordner")}
+                </MenuItem>
+                <MenuItem
+                  icon={<DocumentText20Regular />}
+                  onClick={() =>
+                    setAsk({
+                      title: tl("Neues Dokument"),
+                      label: tl("Name"),
+                      value: "",
+                      then: async (v) => {
+                        const r = await api.createDoc(drive, folder, v);
+                        onOpenDoc({ id: r.id, drive, parent: folder, kind: "doc", name: v, size: 0, doc: r.doc, updated: Math.floor(Date.now() / 1000) });
+                      },
+                    })
+                  }
+                >
+                  {tl("Gemeinsames Dokument")}
+                </MenuItem>
+              </MenuList>
+            </MenuPopover>
+          </Menu>
+        )}
+        {writable && (
+          <Button icon={<ArrowUpload20Regular />} onClick={upload}>
+            {tl("Hochladen")}
+          </Button>
+        )}
+        <Button icon={<ArrowClockwise20Regular />} aria-label={tl("Aktualisieren")} onClick={() => void load()} />
+      </div>
+      {error && (
+        <MessageBar intent="error">
+          <MessageBarBody>{error}</MessageBarBody>
+        </MessageBar>
+      )}
+      <div className={s.card} style={{ padding: 0, overflowX: "auto" }}>
+        {!items ? (
+          <div style={{ padding: 16 }}>
+            <Spinner size="small" />
+          </div>
+        ) : (
+          <table className={s.table}>
+            <thead>
+              <tr>
+                <th style={{ cursor: "default" }}>{tl("Name")}</th>
+                <th style={{ cursor: "default" }}>{tl("Geändert")}</th>
+                <th style={{ cursor: "default" }}>{tl("Größe")}</th>
+                <th style={{ cursor: "default", width: 40 }} />
+              </tr>
+            </thead>
+            <tbody>
+              {items.map((e) => (
+                <tr key={e.id} className={s.rowLink} onDoubleClick={() => open(e)}>
+                  <td onClick={() => open(e)}>
+                    <span className={s.row} style={{ flexWrap: "nowrap" }}>
+                      {e.kind === "folder" ? <Folder20Filled style={{ color: "#c19c00" }} /> : e.kind === "doc" ? <DocumentText20Regular style={{ color: "#0f6cbd" }} /> : <Document20Regular />}
+                      <span className={s.ellipsis}>{e.name}</span>
+                    </span>
+                  </td>
+                  <td className={s.muted} style={{ whiteSpace: "nowrap" }}>
+                    {e.updated ? fmtDateTime(e.updated) : ""}
+                  </td>
+                  <td className={s.muted} style={{ whiteSpace: "nowrap" }}>
+                    {e.kind === "file" ? formatSize(e.size) : ""}
+                  </td>
+                  <td>
+                    {writable && (
+                      <Menu>
+                        <MenuTrigger>
+                          <Button size="small" appearance="subtle" icon={<MoreHorizontal20Regular />} aria-label={tl("Weitere Aktionen")} />
+                        </MenuTrigger>
+                        <MenuPopover>
+                          <MenuList>
+                            {e.kind === "file" && (
+                              <MenuItem icon={<ArrowDownload20Regular />} onClick={() => void openEntry(api, { ...e, name: e.name }).catch((err) => setError(errorMessage(err)))}>
+                                {officeAppFor(e.name) ? tl("Öffnen") : tl("Herunterladen")}
+                              </MenuItem>
+                            )}
+                            <MenuItem icon={<Rename20Regular />} onClick={() => setAsk({ title: tl("Umbenennen"), label: tl("Name"), value: e.name, then: (v) => api.rename(e.id, v) })}>
+                              {tl("Umbenennen")}
+                            </MenuItem>
+                            <MenuItem icon={<Delete20Regular />} onClick={() => setConfirm({ text: tl("„{0}“ in den Papierkorb verschieben?", e.name), then: () => void run(() => api.deleteEntry(e.id)) })}>
+                              {tl("Löschen")}
+                            </MenuItem>
+                          </MenuList>
+                        </MenuPopover>
+                      </Menu>
+                    )}
+                  </td>
+                </tr>
+              ))}
+              {items.length === 0 && (
+                <tr>
+                  <td colSpan={4} className={s.muted}>
+                    {tl("Dieser Ordner ist leer.")}
+                  </td>
+                </tr>
+              )}
+            </tbody>
+          </table>
+        )}
+      </div>
+      {ask && <AskName {...ask} onClose={() => setAsk(null)} onDone={() => void load()} />}
+      <Confirm text={confirm?.text ?? null} onAnswer={(yes) => (yes && confirm?.then(), setConfirm(null))} />
+    </div>
+  );
+}
+
+function AskName({ title, label, value, then, onClose, onDone }: { title: string; label: string; value: string; then: (v: string) => Promise<unknown>; onClose: () => void; onDone: () => void }) {
+  const [v, setV] = useState(value);
+  const [error, setError] = useState<string | null>(null);
+  const ok = async () => {
+    try {
+      await then(v.trim());
+      onClose();
+      onDone();
+    } catch (e) {
+      setError(errorMessage(e));
+    }
+  };
+  return (
+    <Dialog open onOpenChange={(_, d) => !d.open && onClose()}>
+      <DialogSurface style={{ maxWidth: 420 }}>
+        <DialogBody>
+          <DialogTitle>{title}</DialogTitle>
+          <DialogContent style={{ display: "flex", flexDirection: "column", gap: 8 }}>
+            {error && (
+              <MessageBar intent="error">
+                <MessageBarBody>{error}</MessageBarBody>
+              </MessageBar>
+            )}
+            <Field label={label}>
+              <Input value={v} autoFocus onChange={(_, d) => setV(d.value)} onKeyDown={(e) => e.key === "Enter" && v.trim() && void ok()} />
+            </Field>
+          </DialogContent>
+          <DialogActions>
+            <Button appearance="primary" disabled={!v.trim()} onClick={() => void ok()}>
+              {tl("OK")}
+            </Button>
+            <Button onClick={onClose}>{tl("Abbrechen")}</Button>
+          </DialogActions>
+        </DialogBody>
+      </DialogSurface>
+    </Dialog>
+  );
+}
+
+/** Markdown around the selection of a textarea. */
+function wrap(el: HTMLTextAreaElement, before: string, after = before, line = false): string {
+  const { selectionStart: a, selectionEnd: b, value } = el;
+  if (line) {
+    const start = value.lastIndexOf("\n", a - 1) + 1;
+    const out = value.slice(0, start) + before + value.slice(start);
+    requestAnimationFrame(() => el.setSelectionRange(a + before.length, b + before.length));
+    return out;
+  }
+  const out = value.slice(0, a) + before + value.slice(a, b) + after + value.slice(b);
+  requestAnimationFrame(() => el.setSelectionRange(a + before.length, b + before.length));
+  return out;
+}
+
+/**
+ * A collaborative document of the server. Text is saved a moment after
+ * typing stops; changes of others are picked up while nothing is pending.
+ */
+export function DocEditor({ api, account, entry, onClose }: { api: SitesApi; account: OnduraAccount; entry: DriveEntry; onClose: () => void }) {
+  const s = useSiteStyles();
+  const [text, setText] = useState<string | null>(null);
+  const [canEdit, setCanEdit] = useState(false);
+  const [state, setState] = useState<"saved" | "saving" | "pending" | "error">("saved");
+  const [error, setError] = useState<string | null>(null);
+  const [preview, setPreview] = useState(true);
+  const area = useRef<HTMLTextAreaElement>(null);
+  const pending = useRef<string | null>(null);
+  const revision = useRef(0);
+  const timer = useRef<number | undefined>(undefined);
+  const id = entry.doc ?? 0;
+
+  const flush = useCallback(async () => {
+    const content = pending.current;
+    if (content === null) return;
+    pending.current = null;
+    setState("saving");
+    try {
+      revision.current = await api.setDoc(id, content);
+      setState(pending.current === null ? "saved" : "pending");
+    } catch (e) {
+      pending.current ??= content;
+      setState("error");
+      setError(errorMessage(e));
+    }
+  }, [api, id]);
+
+  useEffect(() => {
+    let live = true;
+    void api.doc(id).then(
+      (d) => {
+        if (!live) return;
+        setText(d.content);
+        setCanEdit(d.canWrite);
+        revision.current = d.revision;
+      },
+      (e) => setError(errorMessage(e)),
+    );
+    // Changes of others, while nothing of ours waits.
+    const poll = window.setInterval(() => {
+      if (pending.current !== null) return;
+      void api.doc(id).then(
+        (d) => {
+          if (pending.current !== null || d.revision === revision.current) return;
+          revision.current = d.revision;
+          setText(d.content);
+        },
+        () => {},
+      );
+    }, 4000);
+    return () => {
+      live = false;
+      window.clearInterval(poll);
+      window.clearTimeout(timer.current);
+      void flush();
+    };
+  }, [api, id, flush]);
+
+  const change = (v: string) => {
+    setText(v);
+    pending.current = v;
+    setState("pending");
+    window.clearTimeout(timer.current);
+    timer.current = window.setTimeout(() => void flush(), 1200);
+  };
+  const fmt = (before: string, after?: string, line = false) => {
+    if (!area.current) return;
+    change(wrap(area.current, before, after, line));
+    area.current.focus();
+  };
+  const exportMd = async () => {
+    if (text === null) return;
+    const { saveFile } = await import("../../lib/files");
+    await saveFile(null, entry.name.replace(/[\\/:*?"<>|]/g, "_"), { name: "Markdown", extensions: ["md"] }, text, "text/markdown");
+  };
+
+  const status = { saved: tl("Gespeichert"), saving: tl("Wird gespeichert …"), pending: tl("Änderungen …"), error: tl("Nicht gespeichert") }[state];
+  return (
+    <div className={s.narrow} style={{ maxWidth: 1300, height: "100%" }}>
+      <div className={s.row}>
+        <Button appearance="subtle" icon={<ArrowLeft20Regular />} onClick={() => (void flush(), onClose())} aria-label={tl("Zurück")} />
+        <DocumentText20Regular style={{ color: "#0f6cbd" }} />
+        <Text size={500} weight="semibold" className={`${s.grow} ${s.ellipsis}`}>
+          {entry.name}
+        </Text>
+        <Text size={200} className={s.muted}>
+          {canEdit ? status : tl("Nur lesen")}
+        </Text>
+        <Tooltip content={tl("Als Markdown speichern")} relationship="label">
+          <Button appearance="subtle" icon={<ArrowDownload20Regular />} onClick={() => void exportMd().catch((e) => setError(errorMessage(e)))} />
+        </Tooltip>
+      </div>
+      {error && (
+        <MessageBar intent={state === "error" ? "error" : "warning"}>
+          <MessageBarBody>{error}</MessageBarBody>
+        </MessageBar>
+      )}
+      {text === null ? (
+        <Spinner />
+      ) : (
+        <>
+          {canEdit && (
+            <div className={s.toolbar}>
+              <Tooltip content={tl("Fett")} relationship="label">
+                <Button appearance="subtle" icon={<TextBold20Regular />} onClick={() => fmt("**")} />
+              </Tooltip>
+              <Tooltip content={tl("Kursiv")} relationship="label">
+                <Button appearance="subtle" icon={<TextItalic20Regular />} onClick={() => fmt("*")} />
+              </Tooltip>
+              <Tooltip content={tl("Überschrift")} relationship="label">
+                <Button appearance="subtle" icon={<TextHeader120Regular />} onClick={() => fmt("## ", "", true)} />
+              </Tooltip>
+              <Tooltip content={tl("Aufzählung")} relationship="label">
+                <Button appearance="subtle" icon={<TextBulletListLtr20Regular />} onClick={() => fmt("- ", "", true)} />
+              </Tooltip>
+              <Tooltip content={tl("Nummerierung")} relationship="label">
+                <Button appearance="subtle" icon={<TextNumberListLtr20Regular />} onClick={() => fmt("1. ", "", true)} />
+              </Tooltip>
+              <Tooltip content={tl("Aufgabe")} relationship="label">
+                <Button appearance="subtle" icon={<TaskListLtr20Regular />} onClick={() => fmt("- [ ] ", "", true)} />
+              </Tooltip>
+              <Tooltip content={tl("Zitat")} relationship="label">
+                <Button appearance="subtle" icon={<TextQuote20Regular />} onClick={() => fmt("> ", "", true)} />
+              </Tooltip>
+              <Tooltip content={tl("Code")} relationship="label">
+                <Button appearance="subtle" icon={<Code20Regular />} onClick={() => fmt("`")} />
+              </Tooltip>
+              <Tooltip content={tl("Link")} relationship="label">
+                <Button appearance="subtle" icon={<Link20Regular />} onClick={() => fmt("[", "](https://)")} />
+              </Tooltip>
+              <span className={s.grow} />
+              <ToggleButton appearance="subtle" icon={<Eye20Regular />} checked={preview} onClick={() => setPreview((p) => !p)}>
+                {tl("Vorschau")}
+              </ToggleButton>
+            </div>
+          )}
+          <div style={{ display: "grid", gridTemplateColumns: canEdit && preview ? "1fr 1fr" : "1fr", gap: 16, flex: 1, minHeight: 0 }}>
+            {canEdit && (
+              <textarea
+                ref={area}
+                className={s.textarea}
+                style={{ height: "100%", minHeight: 400, resize: "none", padding: 12, borderRadius: 8, border: "1px solid var(--colorNeutralStroke1)", background: "var(--colorNeutralBackground1)", color: "var(--colorNeutralForeground1)" }}
+                value={text}
+                onChange={(e) => change(e.target.value)}
+                spellCheck
+              />
+            )}
+            {(!canEdit || preview) && (
+              <div className={s.card} style={{ overflowY: "auto", minHeight: 400 }}>
+                {text.trim() ? <Markdown text={text} account={account.key} server={account.server} /> : <Text className={s.muted}>{tl("Dieses Dokument ist leer.")}</Text>}
+              </div>
+            )}
+          </div>
+        </>
+      )}
+    </div>
+  );
+}

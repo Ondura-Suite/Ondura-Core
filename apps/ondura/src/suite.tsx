@@ -20,6 +20,7 @@ import {
   TaskListLtr24Filled,
   VideoChat24Filled,
   CloudSync24Filled,
+  GlobeDesktop24Filled,
 } from "@fluentui/react-icons";
 import { tl, tlc } from "./lib/i18n";
 
@@ -46,6 +47,7 @@ export const SUITE_APPS: SuiteApp[] = [
   { id: "planner", name: tl("Ondura Planer"), short: tlc("app", "Planer"), color: "#0b7a75", icon: Board24Filled, available: true, description: tl("Pläne und Aufgaben – lokal oder Microsoft Planner"), logo: "/planner.svg" },
   { id: "diagram", name: tl("Ondura Diagramme"), short: tlc("app", "Diagramme"), color: "#4f52b2", icon: Diagram24Filled, available: true, description: tl("Flussdiagramme und Pläne (.drawio)"), logo: "/diagram.svg" },
   { id: "meet", name: tl("Ondura Meet"), short: tlc("app", "Meet"), color: "#5b5fc7", icon: VideoChat24Filled, available: true, description: tl("Chats, Anrufe und Besprechungen mit dem Ondura-Konto"), logo: "/meet.svg" },
+  { id: "sites", name: tl("Ondura Sites"), short: tlc("app", "Sites"), color: "#038387", icon: GlobeDesktop24Filled, available: true, description: tl("Team-Websites mit Seiten, Listen, Dokumenten und Terminen"), logo: "/sites.svg" },
   { id: "drive", name: tl("Ondura Drive"), short: tlc("app", "Drive"), color: "#0f6cbd", icon: CloudSync24Filled, available: true, description: tl("Dateien und Ordner des Computers mit dem Ondura-Konto synchronisieren"), logo: "/drive.svg" },
   { id: "forms", name: tl("Ondura Formulare"), short: tlc("app", "Formulare"), color: "#c27c0e", icon: Form24Filled, available: true, description: tl("Umfragen und Formulare erstellen und auswerten"), logo: "/forms.svg" },
 ];

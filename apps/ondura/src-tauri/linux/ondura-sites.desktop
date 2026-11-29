@@ -1,0 +1,15 @@
+[Desktop Entry]
+Type=Application
+Name=Ondura Sites
+GenericName=Team Sites
+GenericName[de]=Team-Websites
+GenericName[fr]=Sites d’équipe
+Comment=Pages, lists, documents and calendars of your teams on the Ondura Server
+Comment[de]=Seiten, Listen, Dokumente und Termine Ihrer Teams auf dem Ondura Server
+Comment[fr]=Pages, listes, documents et calendriers de vos équipes sur le serveur Ondura
+Exec=ondura-sites --app sites
+Icon=ondura-sites
+Terminal=false
+Categories=Office;Network;
+Keywords=sites;sharepoint;intranet;team;liste;list;wiki;
+StartupWMClass=ondura-sites

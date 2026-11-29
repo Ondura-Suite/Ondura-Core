@@ -8,7 +8,7 @@ case "$1" in
       systemctl disable --now ondura-update.path >/dev/null 2>&1 || true
     fi
     rm -rf /var/lib/ondura/updates /var/lib/ondura/staging
-    for app in mail text sheets slides pdf notes planner diagram forms meet drive; do
+    for app in mail text sheets slides pdf notes planner diagram forms meet drive sites; do
       [ -L "/usr/bin/ondura-$app" ] && rm -f "/usr/bin/ondura-$app"
     done
     ;;

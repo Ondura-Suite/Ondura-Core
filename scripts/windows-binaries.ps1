@@ -14,7 +14,7 @@ try {
   cargo build --release -p ondura-core-dll -p ondura-launcher --features ondura-core-dll/custom-protocol
   if ($LASTEXITCODE -ne 0) { throw "cargo build failed ($LASTEXITCODE)" }
 
-  $apps = "mail", "text", "sheets", "slides", "pdf", "notes", "planner", "diagram", "forms", "meet", "drive"
+  $apps = "mail", "text", "sheets", "slides", "pdf", "notes", "planner", "diagram", "forms", "meet", "drive", "sites"
   $files = @("target/release/ondura_core.dll") + ($apps | ForEach-Object { "target/release/ondura-$_.exe" })
   foreach ($f in $files) {
     if (-not (Test-Path $f)) { throw "$f is missing" }

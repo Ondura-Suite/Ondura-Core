@@ -327,6 +327,7 @@ FunctionEnd
   ; Ondura account).
   !insertmacro ONDURA_APP_SHORTCUT "Ondura Meet" "meet"
   !insertmacro ONDURA_APP_SHORTCUT "Ondura Drive" "drive"
+  !insertmacro ONDURA_APP_SHORTCUT "Ondura Sites" "sites"
   ${If} $OnduraMail == 1
     !insertmacro ONDURA_APP_SHORTCUT "Ondura Mail" "mail"
   ${Else}
@@ -386,6 +387,7 @@ FunctionEnd
   !insertmacro ONDURA_APP_REMOVE "Ondura Mail"
   !insertmacro ONDURA_APP_REMOVE "Ondura Meet"
   !insertmacro ONDURA_APP_REMOVE "Ondura Drive"
+  !insertmacro ONDURA_APP_REMOVE "Ondura Sites"
   !insertmacro ONDURA_OFFICE_REMOVE
   RMDir "$SMPROGRAMS\Ondura"
   Delete "$INSTDIR\components.ini"

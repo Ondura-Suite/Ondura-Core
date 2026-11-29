@@ -130,6 +130,13 @@ def drive(ink, soft):
     <path d="M38.5 35.5a6.5 6.5 0 0 1-11.6 3.2" fill="none" stroke="{ink}" stroke-width="2.6" stroke-linecap="round"/>
     <path d="m25.4 42.4.9-5.2 5.1 1.2" fill="none" stroke="{ink}" stroke-width="2.6" stroke-linecap="round" stroke-linejoin="round"/>'''
 
+def sites(ink, soft):
+    return f'''    <rect x="12" y="14" width="40" height="36" rx="4" fill="url(#p)"/>
+    <path d="M12 18a4 4 0 0 1 4-4h32a4 4 0 0 1 4 4v4H12z" fill="{ink}"/>
+    <rect x="17" y="27" width="13" height="10" rx="1.5" fill="{ink}" fill-opacity="0.85"/>
+    <path d="M34 28.5h12M34 33h12M34 37.5h8" stroke="{ink}" stroke-opacity="0.55" stroke-width="2.2" stroke-linecap="round"/>
+    <path d="M17 42.5h29" stroke="{ink}" stroke-opacity="0.35" stroke-width="2.2" stroke-linecap="round"/>'''
+
 tile('#2b5bd7', text, 'text')
 tile('#107c41', sheets, 'sheets')
 tile('#c43e1c', slides, 'slides')
@@ -142,3 +149,4 @@ tile('#4f52b2', diagram, 'diagram')
 tile('#c27c0e', forms, 'forms')
 tile('#5b5fc7', meet, 'meet')
 tile('#0f6cbd', drive, 'drive')
+tile('#038387', sites, 'sites')

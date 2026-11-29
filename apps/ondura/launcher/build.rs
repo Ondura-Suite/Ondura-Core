@@ -17,6 +17,7 @@ const APPS: &[(&str, &str, &str)] = &[
     ("ondura-forms", "forms", "Ondura Formulare"),
     ("ondura-meet", "meet", "Ondura Meet"),
     ("ondura-drive", "drive", "Ondura Drive"),
+    ("ondura-sites", "sites", "Ondura Sites"),
 ];
 
 /// Common controls 6 (modern dialogs), as tauri-build gives `ondura.exe`.
