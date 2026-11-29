@@ -1425,7 +1425,10 @@ pub fn handle_args(app: &AppHandle, args: &[String]) -> bool {
         let app = app.clone();
         tauri::async_runtime::spawn(async move {
             use ondura_i18n::tr;
-            match add_library(&key, drive, &name) {
+            // Registering the sync root (Windows) blocks: off the async threads.
+            let (k, n) = (key.clone(), name.clone());
+            let added = tokio::task::spawn_blocking(move || add_library(&k, drive, &n)).await.unwrap_or_else(|e| Err(e.to_string()));
+            match added {
                 Ok(path) => {
                     crate::notify::show(&app, &tr!("Ondura Drive"), &tr!("„{0}“ wird jetzt mit diesem Computer synchronisiert.", name), crate::notify::Target::App("drive"));
                     let _ = drive_open(app.clone(), Some(path.to_string_lossy().into_owned()));
