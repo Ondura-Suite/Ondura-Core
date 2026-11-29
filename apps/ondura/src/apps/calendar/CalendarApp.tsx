@@ -1,4 +1,5 @@
 import type React from "react";
+import { RoomRequestsButton } from "./RoomRequests";
 import { useCallback, useEffect, useMemo, useState } from "react";
 import { onNewEventRequest, type EventRequest } from "../../lib/bus";
 import { Button, Spinner, Tab, TabList, Text, Toolbar, ToolbarDivider, makeStyles, tokens } from "@fluentui/react-components";
@@ -400,6 +401,7 @@ export function CalendarApp() {
                 <Tab value="month">{tl("Monat")}</Tab>
               </TabList>
               <ToolbarDivider />
+              <RoomRequestsButton accounts={mailAccounts} />
               <Button appearance="subtle" icon={<CalendarPerson20Regular />} onClick={() => setOpenShared(true)} title={tl("Kalender einer anderen Person öffnen")} aria-label={tl("Kalender einer anderen Person öffnen")} />
               <Button appearance="subtle" icon={<Settings20Regular />} onClick={() => setOptionsOpen(true)} title={tl("Kalenderoptionen")} aria-label={tl("Kalenderoptionen")} />
               <Button appearance="subtle" icon={syncing ? <Spinner size="extra-tiny" /> : <ArrowSync20Regular />} onClick={sync} disabled={syncing} aria-label={tl("Synchronisieren")} title={tl("Synchronisieren")} />
