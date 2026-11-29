@@ -59,4 +59,17 @@ describe.skipIf(!spec)("plans on an Ondura Server", () => {
     await ond.deleteTemplate("u-x", t.id);
     expect((await ond.templates("u-x")).some((x) => x.id === t.id)).toBe(false);
   });
+  it("creates plans from the built-in templates", async () => {
+    const ond = await import("./ondplanner");
+    const { builtinTemplates } = await import("./planTemplates");
+    const [lib] = await ond.libraries("u-x");
+    const t = builtinTemplates().find((x) => x.id === "event")!;
+    const ref = await ond.createPlanIn("u-x", lib.id, "Sommerfest", t.spec, "2027-06-01");
+    const plan = await ond.loadPlan("u-x", ref.id);
+    expect(plan.buckets.length).toBe(3);
+    expect(plan.tasks.length).toBe(8);
+    const day = plan.tasks.find((x) => x.title === t.spec.buckets[2].cards[1].title)!;
+    expect(day.due).toBe("2027-07-27");
+    expect(day.dependsOn?.length).toBe(2);
+  });
 });

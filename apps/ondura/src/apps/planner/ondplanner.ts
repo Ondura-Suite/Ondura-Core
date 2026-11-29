@@ -4,6 +4,7 @@
 // order strings of this model are the position padded to six digits.
 
 import { onduraApi } from "../../lib/ondura";
+import type { TemplateSpec } from "./planTemplates";
 import { orderBetween, type Bucket, type ChecklistItem, type Plan, type Priority, type Progress, type Task } from "./model";
 
 interface Card {
@@ -216,10 +217,11 @@ export async function templates(account: string): Promise<PlanTemplate[]> {
   return (await onduraApi<{ templates: PlanTemplate[] }>(account, "GET", "/plan/templates")).templates;
 }
 
-/** A new plan in a library, empty or from a saved template whose dates count from `start` (yyyy-mm-dd). */
-export async function createPlanIn(account: string, drive: number, name: string, template: number | null, start: string | null): Promise<PlanRef> {
+/** A new plan in a library, empty, from a saved template or from a built-in one whose dates count from `start` (yyyy-mm-dd). */
+export async function createPlanIn(account: string, drive: number, name: string, template: number | TemplateSpec | null, start: string | null): Promise<PlanRef> {
   const body: Record<string, unknown> = { drive, name, bucket: "" };
-  if (template) body.template = template;
+  if (typeof template === "number") body.template = template;
+  else if (template) body.spec = template;
   if (template && start) body.start = Math.floor(new Date(`${start}T00:00`).getTime() / 1000);
   const r = await onduraApi<{ id: number }>(account, "POST", "/plan", {}, body);
   return { id: String(r.id), name, groupId: String(drive) };
