@@ -152,6 +152,14 @@ export function installDemo() {
       return { ok: true };
     }
     if (path === "/site/events") return { events, canEdit: true };
+    if (path === "/site/channels")
+      return {
+        channels: [
+          { id: 901, name: "Allgemein", unread: 2, last: { author: "Anna Becker", body: "Die neue Vorlage liegt in den Dokumenten.", created: now - 1800, deleted: false } },
+          { id: 902, name: "IT", unread: 0, last: null },
+        ],
+      };
+    if (path === "/site/feed") return { path: "/mail/api/site/feed/demo.ics" };
     if (path === "/cloud/drives")
       return {
         drives: [
