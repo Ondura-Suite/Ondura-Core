@@ -64,13 +64,19 @@ export function WelcomeCard() {
         <section className={s.card} aria-label={tl("Anmelden")}>
           <img src="/ondura.svg" alt="" className={s.logo} />
           <div className={s.text}>
-            <Text weight="semibold" size={400}>{tl("Mit Ihrem Ondura-Konto anmelden")}</Text>
+            <Text weight="semibold" size={400}>
+              {tl("Mit Ihrem Ondura-Konto anmelden")}
+            </Text>
             <Text className={s.muted}>{tl("Mail, Dateien und Ondura Meet Ihres Ondura Servers in allen Apps. Ohne Konto funktioniert Ondura ebenso, Ihre Dateien bleiben dann auf diesem PC.")}</Text>
           </div>
           <div className={s.actions}>
-            <Button appearance="primary" onClick={() => setSignIn("ondura")}>{tl("Mit Ondura-Konto anmelden")}</Button>
+            <Button appearance="primary" onClick={() => setSignIn("ondura")}>
+              {tl("Mit Ondura-Konto anmelden")}
+            </Button>
             <Button onClick={() => setSignIn("work")}>{tl("Mit Microsoft anmelden")}</Button>
-            <Button appearance="subtle" icon={<Dismiss16Regular />} onClick={dismiss}>{tl("Ohne Konto weiter")}</Button>
+            <Button appearance="subtle" icon={<Dismiss16Regular />} onClick={dismiss}>
+              {tl("Ohne Konto weiter")}
+            </Button>
           </div>
         </section>
       )}

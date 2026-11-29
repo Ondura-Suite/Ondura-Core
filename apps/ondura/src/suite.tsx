@@ -18,6 +18,7 @@ import {
   Form24Filled,
   Table24Filled,
   TaskListLtr24Filled,
+  VideoChat24Filled,
 } from "@fluentui/react-icons";
 import { tl, tlc } from "./lib/i18n";
 
@@ -43,6 +44,7 @@ export const SUITE_APPS: SuiteApp[] = [
   { id: "notes", name: tl("Ondura Notizen"), short: tlc("app", "Notizen"), color: "#7719aa", icon: Notebook24Filled, available: true, description: tl("Notizbücher – lokal oder OneNote"), logo: "/notes.svg" },
   { id: "planner", name: tl("Ondura Planer"), short: tlc("app", "Planer"), color: "#0b7a75", icon: Board24Filled, available: true, description: tl("Pläne und Aufgaben – lokal oder Microsoft Planner"), logo: "/planner.svg" },
   { id: "diagram", name: tl("Ondura Diagramme"), short: tlc("app", "Diagramme"), color: "#4f52b2", icon: Diagram24Filled, available: true, description: tl("Flussdiagramme und Pläne (.drawio)"), logo: "/diagram.svg" },
+  { id: "meet", name: tl("Ondura Meet"), short: tlc("app", "Meet"), color: "#5b5fc7", icon: VideoChat24Filled, available: true, description: tl("Chats, Anrufe und Besprechungen mit dem Ondura-Konto"), logo: "/meet.svg" },
   { id: "forms", name: tl("Ondura Formulare"), short: tlc("app", "Formulare"), color: "#c27c0e", icon: Form24Filled, available: true, description: tl("Umfragen und Formulare erstellen und auswerten"), logo: "/forms.svg" },
 ];
 

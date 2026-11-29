@@ -1,0 +1,371 @@
+// Audio and video calls of Ondura Meet: one WebRTC connection between every
+// two people in the call (up to 8), each with one audio and one video line.
+// The server rings and passes the connection messages along; media goes
+// directly between the computers. The messages are those of the server's
+// web app, so Ondura and the browser talk to each other:
+//
+//   { sdp, state? }        offer or answer (`restart: true` reconnects)
+//   { ice }                a network candidate
+//   { state }              mic, camera, screen, raised hand
+//   { say }                a line in the chat beside the call
+//
+// The side that called first offers; a dropped connection (new network,
+// sleep) is reconnected by it with fresh candidates.
+
+import type { Call, MeetApi } from "./api";
+
+export interface PeerState {
+  mic: boolean;
+  cam: boolean;
+  screen: boolean;
+  hand: boolean;
+}
+
+export interface Peer {
+  id: number;
+  name: string;
+  stream: MediaStream;
+  state: PeerState | null;
+  connection: RTCPeerConnectionState;
+  speaking: boolean;
+}
+
+export interface TalkLine {
+  from: number;
+  name: string;
+  text: string;
+  at: number;
+}
+
+interface PeerConn {
+  pc: RTCPeerConnection;
+  stream: MediaStream;
+  pending: RTCIceCandidateInit[];
+  initiator: boolean;
+  retry?: ReturnType<typeof setTimeout>;
+  level?: { an: AnalyserNode; buf: Uint8Array<ArrayBuffer>; on: boolean };
+}
+
+export class CallSession {
+  readonly id: number;
+  readonly chat: number;
+  readonly me: number;
+  /** A meeting room: its token (guests can be let in). */
+  readonly room: string | null;
+  title: string;
+  local: MediaStream;
+  cam: MediaStreamTrack | null;
+  screen: MediaStreamTrack | null = null;
+  hand = false;
+  answered: boolean;
+  readonly started = Date.now();
+  names: Record<number, string> = {};
+  states: Record<number, PeerState> = {};
+  lobby: Record<number, string> = {};
+  talk: TalkLine[] = [];
+  private peers: Record<number, PeerConn> = {};
+  private early: Record<number, RTCIceCandidateInit[]> = {};
+  private sendQueue: Promise<unknown> = Promise.resolve();
+  private audio: AudioContext | null = null;
+  private myLevel: PeerConn["level"];
+  private levelTimer: ReturnType<typeof setInterval> | null = null;
+  private ended = false;
+
+  private constructor(
+    private api: MeetApi,
+    call: Call,
+    me: number,
+    local: MediaStream,
+    private ice: RTCIceServer[],
+    title: string,
+    room: string | null,
+    /** Something changed: draw again. */
+    private changed: () => void,
+  ) {
+    this.id = call.id;
+    this.chat = call.chat;
+    this.me = me;
+    this.local = local;
+    this.cam = local.getVideoTracks()[0] ?? null;
+    this.title = title;
+    this.room = room;
+    this.answered = call.members.length > 1;
+    for (const p of [...call.members, ...call.ringing]) this.names[p.id] = p.name;
+    for (const p of call.lobby ?? []) this.lobby[p.id] = p.name;
+  }
+
+  /** Enters `call` (already started or joined on the server). */
+  static async enter(api: MeetApi, call: Call, me: number, video: boolean, title: string, room: string | null, changed: () => void, mic = true): Promise<CallSession> {
+    if (!window.RTCPeerConnection || !navigator.mediaDevices?.getUserMedia) {
+      await api.leaveCall(call.id).catch(() => {});
+      throw new Error("unsupported");
+    }
+    let ice: RTCIceServer[] = [];
+    try {
+      ice = (await api.ice()).iceServers ?? [];
+    } catch {
+      /* direct connections only */
+    }
+    let local: MediaStream | null = null;
+    try {
+      local = await navigator.mediaDevices.getUserMedia({ audio: { echoCancellation: true, noiseSuppression: true }, video: video ? { width: { ideal: 1280 }, height: { ideal: 720 } } : false });
+    } catch {
+      if (video)
+        try {
+          local = await navigator.mediaDevices.getUserMedia({ audio: true });
+        } catch {
+          /* no microphone either */
+        }
+    }
+    if (!local) {
+      await api.leaveCall(call.id).catch(() => {});
+      throw new Error("nomic");
+    }
+    const s = new CallSession(api, call, me, local, ice, title, room, changed);
+    if (!mic) local.getAudioTracks().forEach((t) => (t.enabled = false));
+    s.myLevel = s.listen(new MediaStream(local.getAudioTracks()));
+    s.levelTimer = setInterval(() => s.measure(), 200);
+    for (const m of call.members) if (m.id !== me) await s.connect(m.id);
+    return s;
+  }
+
+  get myState(): PeerState {
+    const a = this.local.getAudioTracks()[0];
+    return { mic: !!a && a.enabled, cam: !!this.cam, screen: !!this.screen, hand: this.hand };
+  }
+
+  get meSpeaking(): boolean {
+    return !!this.myLevel?.on;
+  }
+
+  get peerList(): Peer[] {
+    return Object.entries(this.peers).map(([id, p]) => ({ id: +id, name: this.names[+id] ?? "", stream: p.stream, state: this.states[+id] ?? null, connection: p.pc.connectionState, speaking: !!p.level?.on }));
+  }
+
+  /** The video sent: the shared screen or the camera. */
+  private get video(): MediaStreamTrack | null {
+    return this.screen ?? this.cam;
+  }
+
+  private send(to: number, data: unknown) {
+    if (this.ended) return;
+    // In order, so candidates never overtake the offer they belong to.
+    this.sendQueue = this.sendQueue.then(() => this.api.signal(this.id, to, data)).catch(() => {});
+  }
+
+  private peer(uid: number): PeerConn {
+    const pc = new RTCPeerConnection({ iceServers: this.ice });
+    const p: PeerConn = { pc, stream: new MediaStream(), pending: [], initiator: false };
+    this.peers[uid] = p;
+    pc.onicecandidate = (e) => e.candidate && this.send(uid, { ice: e.candidate.toJSON() });
+    pc.ontrack = (e) => {
+      p.stream.addTrack(e.track);
+      if (e.track.kind === "audio") p.level = this.listen(new MediaStream([e.track]));
+      e.track.onmute = e.track.onunmute = () => this.changed();
+      this.changed();
+    };
+    pc.onconnectionstatechange = () => {
+      this.changed();
+      const st = pc.connectionState;
+      clearTimeout(p.retry);
+      if (p.initiator && (st === "failed" || st === "disconnected")) p.retry = setTimeout(() => void this.restart(uid, pc), st === "failed" ? 0 : 4000);
+    };
+    return p;
+  }
+
+  private async restart(uid: number, pc: RTCPeerConnection) {
+    const p = this.peers[uid];
+    if (!p || p.pc !== pc || ["connected", "closed"].includes(pc.connectionState)) return;
+    try {
+      pc.restartIce?.();
+      await pc.setLocalDescription(await pc.createOffer({ iceRestart: true }));
+      this.send(uid, { sdp: pc.localDescription!.toJSON(), restart: true });
+    } catch {
+      /* the next state change tries again */
+    }
+  }
+
+  private async connect(uid: number) {
+    const p = this.peer(uid);
+    p.initiator = true;
+    p.pc.addTransceiver(this.local.getAudioTracks()[0], { direction: "sendrecv" });
+    p.pc.addTransceiver(this.video ?? "video", { direction: "sendrecv" });
+    await p.pc.setLocalDescription(await p.pc.createOffer());
+    this.send(uid, { sdp: p.pc.localDescription!.toJSON(), state: this.myState });
+  }
+
+  private async flush(uid: number) {
+    const p = this.peers[uid];
+    const list = [...(this.early[uid] ?? []), ...p.pending];
+    this.early[uid] = [];
+    p.pending = [];
+    for (const c of list) await p.pc.addIceCandidate(c).catch(() => {});
+  }
+
+  /** A message of another person in the call. */
+  async onMessage(uid: number, d: { sdp?: RTCSessionDescriptionInit; restart?: boolean; ice?: RTCIceCandidateInit; state?: PeerState; say?: string }, onHand: (name: string) => void) {
+    if (d.state) {
+      if (d.state.hand && !this.states[uid]?.hand) onHand(this.names[uid] ?? "");
+      this.states[uid] = d.state;
+    }
+    if (typeof d.say === "string" && d.say.trim()) this.talk.push({ from: uid, name: this.names[uid] ?? "", text: d.say.slice(0, 2000), at: Date.now() });
+    if (d.sdp?.type === "offer" && d.restart && this.peers[uid]) {
+      const pc = this.peers[uid].pc;
+      await pc.setRemoteDescription(d.sdp);
+      await pc.setLocalDescription(await pc.createAnswer());
+      this.send(uid, { sdp: pc.localDescription!.toJSON() });
+    } else if (d.sdp?.type === "offer") {
+      // A new offer replaces any earlier connection with them.
+      this.peers[uid]?.pc.close();
+      const p = this.peer(uid);
+      await p.pc.setRemoteDescription(d.sdp);
+      for (const tr of p.pc.getTransceivers()) {
+        const track = tr.receiver.track.kind === "audio" ? this.local.getAudioTracks()[0] : this.video;
+        if (track) await tr.sender.replaceTrack(track);
+        tr.direction = "sendrecv";
+      }
+      await p.pc.setLocalDescription(await p.pc.createAnswer());
+      this.send(uid, { sdp: p.pc.localDescription!.toJSON(), state: this.myState });
+      this.answered = true;
+      await this.flush(uid);
+    } else if (d.sdp && this.peers[uid]) {
+      await this.peers[uid].pc.setRemoteDescription(d.sdp);
+      this.answered = true;
+      await this.flush(uid);
+    }
+    if (d.ice) {
+      const p = this.peers[uid];
+      if (!p) (this.early[uid] ??= []).push(d.ice);
+      else if (p.pc.remoteDescription) await p.pc.addIceCandidate(d.ice).catch(() => {});
+      else p.pending.push(d.ice);
+    }
+    this.changed();
+  }
+
+  joined(uid: number, name: string) {
+    this.names[uid] = name;
+    this.answered = true;
+    this.changed();
+  }
+
+  drop(uid: number) {
+    const p = this.peers[uid];
+    if (!p) return;
+    p.pc.close();
+    delete this.peers[uid];
+    delete this.states[uid];
+    this.changed();
+  }
+
+  get peerCount() {
+    return Object.keys(this.peers).length;
+  }
+
+  private shareState() {
+    for (const uid of Object.keys(this.peers)) this.send(+uid, { state: this.myState });
+  }
+
+  private async setVideo() {
+    const track = this.video;
+    for (const p of Object.values(this.peers)) {
+      const tr = p.pc.getTransceivers().find((x) => x.receiver.track?.kind === "video");
+      if (tr) await tr.sender.replaceTrack(track).catch(() => {});
+    }
+    this.shareState();
+    this.changed();
+  }
+
+  toggleMic() {
+    const a = this.local.getAudioTracks()[0];
+    if (a) a.enabled = !a.enabled;
+    this.shareState();
+    this.changed();
+  }
+
+  async toggleCam() {
+    if (this.cam) {
+      this.cam.stop();
+      this.local.removeTrack(this.cam);
+      this.cam = null;
+    } else {
+      const s = await navigator.mediaDevices.getUserMedia({ video: { width: { ideal: 1280 }, height: { ideal: 720 } } });
+      this.cam = s.getVideoTracks()[0];
+      this.local.addTrack(this.cam);
+    }
+    await this.setVideo();
+  }
+
+  async toggleScreen() {
+    if (this.screen) {
+      this.screen.stop();
+      this.screen = null;
+    } else {
+      const s = await navigator.mediaDevices.getDisplayMedia({ video: true });
+      this.screen = s.getVideoTracks()[0];
+      this.screen.onended = () => {
+        this.screen = null;
+        void this.setVideo();
+      };
+    }
+    await this.setVideo();
+  }
+
+  toggleHand() {
+    this.hand = !this.hand;
+    this.shareState();
+    this.changed();
+  }
+
+  say(text: string, myName: string) {
+    const t = text.trim().slice(0, 2000);
+    if (!t) return;
+    this.talk.push({ from: this.me, name: myName, text: t, at: Date.now() });
+    for (const uid of Object.keys(this.peers)) this.send(+uid, { say: t });
+    this.changed();
+  }
+
+  // How loud someone is, for the speaking highlight.
+  private listen(stream: MediaStream): PeerConn["level"] {
+    try {
+      this.audio ??= new AudioContext();
+      const an = this.audio.createAnalyser();
+      an.fftSize = 512;
+      this.audio.createMediaStreamSource(stream).connect(an);
+      return { an, buf: new Uint8Array(new ArrayBuffer(an.fftSize)), on: false };
+    } catch {
+      return undefined;
+    }
+  }
+
+  private measure() {
+    if (this.audio?.state === "suspended") void this.audio.resume().catch(() => {});
+    let changed = false;
+    const check = (l: PeerConn["level"], muted: boolean) => {
+      if (!l) return;
+      l.an.getByteTimeDomainData(l.buf);
+      let sum = 0;
+      for (const x of l.buf) sum += (x - 128) * (x - 128);
+      const rms = Math.sqrt(sum / l.buf.length) / 128;
+      // A little hysteresis so the ring doesn't flicker.
+      const on = !muted && (l.on ? rms > 0.02 : rms > 0.045);
+      if (on !== l.on) changed = true;
+      l.on = on;
+    };
+    check(this.myLevel, !this.myState.mic);
+    for (const [uid, p] of Object.entries(this.peers)) check(p.level, this.states[+uid]?.mic === false);
+    if (changed) this.changed();
+  }
+
+  /** Leaves the call (stops camera and microphone). */
+  async leave() {
+    if (this.ended) return;
+    this.ended = true;
+    if (this.levelTimer) clearInterval(this.levelTimer);
+    for (const p of Object.values(this.peers)) p.pc.close();
+    this.peers = {};
+    this.local.getTracks().forEach((t) => t.stop());
+    this.screen?.stop();
+    void this.audio?.close().catch(() => {});
+    await this.api.leaveCall(this.id).catch(() => {});
+  }
+}

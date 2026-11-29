@@ -323,6 +323,9 @@ FunctionEnd
 
 !macro NSIS_HOOK_POSTINSTALL
   CreateDirectory "$SMPROGRAMS\Ondura"
+  ; Ondura Meet comes with every installation (chat and calls of the
+  ; Ondura account).
+  !insertmacro ONDURA_APP_SHORTCUT "Ondura Meet" "meet"
   ${If} $OnduraMail == 1
     !insertmacro ONDURA_APP_SHORTCUT "Ondura Mail" "mail"
   ${Else}
@@ -380,6 +383,7 @@ FunctionEnd
     Pop $0
   ${EndIf}
   !insertmacro ONDURA_APP_REMOVE "Ondura Mail"
+  !insertmacro ONDURA_APP_REMOVE "Ondura Meet"
   !insertmacro ONDURA_OFFICE_REMOVE
   RMDir "$SMPROGRAMS\Ondura"
   Delete "$INSTDIR\components.ini"

@@ -1,0 +1,1276 @@
+// Ondura Meet: chat, calls and meetings with the people of the Ondura
+// Server, for the signed-in Ondura account. Conversations update right
+// away (long polls of the server), calls ring in every open Ondura Meet
+// window and on the person's other devices.
+
+import { useCallback, useEffect, useMemo, useRef, useState, type ReactNode } from "react";
+import {
+  Avatar,
+  Badge,
+  Button,
+  Checkbox,
+  CounterBadge,
+  Dialog,
+  DialogActions,
+  DialogBody,
+  DialogContent,
+  DialogSurface,
+  DialogTitle,
+  Field,
+  Input,
+  Menu,
+  MenuItem,
+  MenuList,
+  MenuPopover,
+  MenuTrigger,
+  MessageBar,
+  MessageBarBody,
+  Popover,
+  PopoverSurface,
+  PopoverTrigger,
+  Spinner,
+  Text,
+  Textarea,
+  Tooltip,
+  makeStyles,
+  mergeClasses,
+  tokens,
+} from "@fluentui/react-components";
+import {
+  ArrowDownload16Regular,
+  ArrowReply16Regular,
+  Attach20Regular,
+  Call20Regular,
+  ChatAdd20Regular,
+  ChatMultiple24Regular,
+  Delete16Regular,
+  Dismiss16Regular,
+  DoorArrowLeft16Regular,
+  Document20Regular,
+  Edit16Regular,
+  Emoji16Regular,
+  MoreHorizontal20Regular,
+  PersonAdd20Regular,
+  Rename16Regular,
+  Send20Filled,
+  Video20Filled,
+  Video20Regular,
+  VideoAdd20Regular,
+  VideoPerson24Regular,
+} from "@fluentui/react-icons";
+import { invoke } from "@tauri-apps/api/core";
+import { SuiteHeader } from "../../shell/SuiteHeader";
+import { splashDone } from "../../shell/splash";
+import { useNotify } from "../../shell/notify";
+import { CloudSignInDialog } from "../../shell/cloud";
+import { setWindowTitle } from "../../lib/office";
+import { errorMessage, isTauri } from "../../lib/api";
+import { LOCALE, tl } from "../../lib/i18n";
+import { onduraAccounts, onduraDownloadTo, type OnduraAccount } from "../../lib/ondura";
+import { formatSize } from "../../lib/cloud";
+import { chatTitle, meetApi, meetingToken, REACTIONS, type Call, type Chat, type ChatFile, type MeetApi, type Meeting, type Message, type Signal } from "./api";
+import { CallSession } from "./call";
+import { CallView } from "./CallView";
+import { installDemo } from "./demo";
+
+const useStyles = makeStyles({
+  root: { height: "100vh", display: "flex", flexDirection: "column", backgroundColor: tokens.colorNeutralBackground2 },
+  main: { flex: 1, display: "flex", minHeight: 0 },
+  list: { width: "320px", flexShrink: 0, display: "flex", flexDirection: "column", borderRight: `1px solid ${tokens.colorNeutralStroke2}`, backgroundColor: tokens.colorNeutralBackground1 },
+  listHead: { display: "flex", alignItems: "center", gap: "4px", padding: "14px 12px 8px 16px" },
+  listTitle: { flex: 1, fontSize: tokens.fontSizeBase500, fontWeight: tokens.fontWeightSemibold },
+  search: { margin: "0 12px 8px" },
+  scroll: { flex: 1, overflowY: "auto" },
+  section: { padding: "10px 16px 4px", fontSize: tokens.fontSizeBase200, color: tokens.colorNeutralForeground3, fontWeight: tokens.fontWeightSemibold },
+  meeting: { display: "flex", alignItems: "center", gap: "8px", padding: "6px 12px 6px 16px" },
+  item: {
+    display: "flex",
+    gap: "10px",
+    alignItems: "center",
+    width: "100%",
+    padding: "10px 12px 10px 16px",
+    border: "none",
+    background: "transparent",
+    textAlign: "left",
+    cursor: "pointer",
+    color: tokens.colorNeutralForeground1,
+    fontFamily: "inherit",
+    ":hover": { backgroundColor: tokens.colorSubtleBackgroundHover },
+  },
+  active: { backgroundColor: tokens.colorSubtleBackgroundSelected, ":hover": { backgroundColor: tokens.colorSubtleBackgroundSelected } },
+  itemText: { flex: 1, minWidth: 0, display: "flex", flexDirection: "column", gap: "2px" },
+  itemTop: { display: "flex", gap: "6px", alignItems: "baseline" },
+  ellipsis: { overflow: "hidden", textOverflow: "ellipsis", whiteSpace: "nowrap" },
+  muted: { color: tokens.colorNeutralForeground3, fontSize: tokens.fontSizeBase200 },
+  unread: { fontWeight: tokens.fontWeightSemibold, color: tokens.colorNeutralForeground1 },
+  pane: { flex: 1, display: "flex", flexDirection: "column", minWidth: 0 },
+  paneHead: { display: "flex", alignItems: "center", gap: "10px", padding: "10px 16px", borderBottom: `1px solid ${tokens.colorNeutralStroke2}`, backgroundColor: tokens.colorNeutralBackground1 },
+  paneTitle: { flex: 1, minWidth: 0, display: "flex", flexDirection: "column" },
+  messages: { flex: 1, overflowY: "auto", padding: "12px 24px", display: "flex", flexDirection: "column", gap: "2px" },
+  day: { alignSelf: "center", margin: "12px 0 6px", fontSize: tokens.fontSizeBase200, color: tokens.colorNeutralForeground3 },
+  row: { display: "flex", gap: "10px", alignItems: "flex-start", maxWidth: "760px", position: "relative", ":hover > .meet-actions": { opacity: 1 } },
+  mine: { alignSelf: "flex-end", flexDirection: "row-reverse" },
+  bubble: { padding: "8px 12px", borderRadius: "10px", backgroundColor: tokens.colorNeutralBackground1, boxShadow: tokens.shadow2, minWidth: 0, maxWidth: "100%", wordBreak: "break-word" },
+  bubbleMine: { backgroundColor: tokens.colorBrandBackground2 },
+  meta: { display: "flex", gap: "8px", fontSize: tokens.fontSizeBase200, color: tokens.colorNeutralForeground3, marginBottom: "2px" },
+  text: { whiteSpace: "pre-wrap", lineHeight: "1.45" },
+  mention: { backgroundColor: tokens.colorPaletteYellowBackground2, borderRadius: "3px", padding: "0 2px" },
+  deleted: { fontStyle: "italic", color: tokens.colorNeutralForeground3 },
+  quote: { borderLeft: `3px solid ${tokens.colorBrandStroke1}`, padding: "2px 8px", marginBottom: "4px", fontSize: tokens.fontSizeBase200, color: tokens.colorNeutralForeground2, cursor: "pointer", backgroundColor: tokens.colorNeutralBackground3, borderRadius: "4px" },
+  picture: { display: "block", maxWidth: "320px", maxHeight: "240px", borderRadius: "6px", marginTop: "4px", cursor: "zoom-in" },
+  fileCard: { display: "flex", alignItems: "center", gap: "8px", marginTop: "4px", padding: "6px 8px", borderRadius: "6px", border: `1px solid ${tokens.colorNeutralStroke2}`, backgroundColor: tokens.colorNeutralBackground1 },
+  reactions: { display: "flex", gap: "4px", marginTop: "4px", flexWrap: "wrap" },
+  reaction: { border: `1px solid ${tokens.colorNeutralStroke2}`, borderRadius: "10px", padding: "0 6px", backgroundColor: tokens.colorNeutralBackground1, cursor: "pointer", fontSize: tokens.fontSizeBase200, fontFamily: "inherit" },
+  reactionMine: { border: `1px solid ${tokens.colorBrandStroke1}`, backgroundColor: tokens.colorBrandBackground2 },
+  actions: { opacity: 0, transition: "opacity 0.1s", display: "flex", alignSelf: "center", gap: "2px", ":focus-within": { opacity: 1 } },
+  seen: { alignSelf: "flex-end", fontSize: tokens.fontSizeBase100, color: tokens.colorNeutralForeground3, marginTop: "2px" },
+  typing: { padding: "0 24px 4px", height: "18px", fontSize: tokens.fontSizeBase200, color: tokens.colorNeutralForeground3 },
+  composer: { padding: "8px 16px 14px", backgroundColor: tokens.colorNeutralBackground2 },
+  composeBox: { display: "flex", alignItems: "flex-end", gap: "6px", padding: "6px", borderRadius: tokens.borderRadiusLarge, border: `1px solid ${tokens.colorNeutralStroke1}`, backgroundColor: tokens.colorNeutralBackground1 },
+  replyBar: { display: "flex", alignItems: "center", gap: "8px", padding: "4px 8px", marginBottom: "6px", borderLeft: `3px solid ${tokens.colorBrandStroke1}`, fontSize: tokens.fontSizeBase200 },
+  empty: { flex: 1, display: "flex", flexDirection: "column", alignItems: "center", justifyContent: "center", gap: "12px", padding: "24px", textAlign: "center", color: tokens.colorNeutralForeground2 },
+  ring: { position: "fixed", top: "56px", right: "20px", zIndex: 1100, width: "340px", display: "flex", alignItems: "center", gap: "12px", padding: "14px", borderRadius: "12px", backgroundColor: tokens.colorNeutralBackground1, boxShadow: tokens.shadow28 },
+  ringBtn: { minWidth: "40px", height: "40px", borderRadius: "20px" },
+  ok: { backgroundColor: "#13a10e", color: "#fff", ":hover": { backgroundColor: "#0e8a0b", color: "#fff" } },
+  no: { backgroundColor: "#c4314b", color: "#fff", ":hover": { backgroundColor: "#a5283f", color: "#fff" } },
+  callBanner: { display: "flex", alignItems: "center", gap: "8px", padding: "6px 16px", backgroundColor: tokens.colorBrandBackground2, fontSize: tokens.fontSizeBase200 },
+});
+
+const time = (unix: number) => new Date(unix * 1000).toLocaleTimeString(LOCALE, { hour: "2-digit", minute: "2-digit" });
+const dayOf = (unix: number) => new Date(unix * 1000).toDateString();
+function dayLabel(unix: number) {
+  const d = new Date(unix * 1000);
+  const today = new Date();
+  const yesterday = new Date(Date.now() - 86_400_000);
+  if (d.toDateString() === today.toDateString()) return tl("Heute");
+  if (d.toDateString() === yesterday.toDateString()) return tl("Gestern");
+  return d.toLocaleDateString(LOCALE, { weekday: "long", day: "numeric", month: "long" });
+}
+function shortWhen(unix: number) {
+  const d = new Date(unix * 1000);
+  return d.toDateString() === new Date().toDateString() ? time(unix) : d.toLocaleDateString(LOCALE, { day: "2-digit", month: "2-digit" });
+}
+
+/** A short ring tone (two beeps every two seconds) until stopped. */
+function ringTone(): () => void {
+  try {
+    const ctx = new AudioContext();
+    let on = true;
+    const beep = () => {
+      if (!on) return;
+      [0, 0.28].forEach((d, i) => {
+        const o = ctx.createOscillator();
+        const g = ctx.createGain();
+        const at = ctx.currentTime + d;
+        o.frequency.value = i ? 659 : 523;
+        g.gain.setValueAtTime(0.0001, at);
+        g.gain.exponentialRampToValueAtTime(0.12, at + 0.03);
+        g.gain.exponentialRampToValueAtTime(0.0001, at + 0.25);
+        o.connect(g).connect(ctx.destination);
+        o.start(at);
+        o.stop(at + 0.26);
+      });
+    };
+    beep();
+    const iv = setInterval(beep, 2200);
+    return () => {
+      on = false;
+      clearInterval(iv);
+      void ctx.close().catch(() => {});
+    };
+  } catch {
+    return () => {};
+  }
+}
+
+/** Text with links and @mentions marked. */
+function RichText({ text, mentionOf }: { text: string; mentionOf: (word: string) => boolean }) {
+  const s = useStyles();
+  const parts: ReactNode[] = [];
+  const re = /(https?:\/\/[^\s<]+[^\s<.,;:!?)\]'"]|@[\p{L}\p{N}._%+-]+(?:@[\p{L}\p{N}.-]+\.[\p{L}]{2,})?)/gu;
+  let last = 0;
+  for (const m of text.matchAll(re)) {
+    if (m.index! > last) parts.push(text.slice(last, m.index));
+    const w = m[0];
+    if (w.startsWith("@"))
+      parts.push(
+        <span key={m.index} className={mentionOf(w.slice(1)) ? s.mention : undefined}>
+          {w}
+        </span>,
+      );
+    else
+      parts.push(
+        <a key={m.index} href={w} target="_blank" rel="noreferrer" onClick={(e) => (e.preventDefault(), void openExternal(w))}>
+          {w}
+        </a>,
+      );
+    last = m.index! + w.length;
+  }
+  if (last < text.length) parts.push(text.slice(last));
+  return <span className={s.text}>{parts}</span>;
+}
+
+async function openExternal(url: string) {
+  if (!isTauri) {
+    window.open(url, "_blank");
+    return;
+  }
+  const { api } = await import("../../lib/api");
+  await api.openExternal(url);
+}
+
+/** A picture sent in a conversation, loaded from the server. */
+function Picture({ api, file, onOpen }: { api: MeetApi; file: ChatFile; onOpen: (url: string) => void }) {
+  const s = useStyles();
+  const [url, setUrl] = useState<string | null>(null);
+  useEffect(() => {
+    let u: string | null = null;
+    let live = true;
+    api.file(file).then(
+      (b) => {
+        if (!live) return;
+        u = URL.createObjectURL(b);
+        setUrl(u);
+      },
+      () => {},
+    );
+    return () => {
+      live = false;
+      if (u) URL.revokeObjectURL(u);
+    };
+  }, [api, file]);
+  return url ? <img src={url} alt={file.name} className={s.picture} onClick={() => onOpen(url)} /> : <Spinner size="tiny" />;
+}
+
+export function MeetApp() {
+  const s = useStyles();
+  const notify = useNotify();
+  const [account, setAccount] = useState<OnduraAccount | null | undefined>(undefined);
+  const [signIn, setSignIn] = useState(false);
+  useEffect(() => {
+    if (!isTauri) installDemo();
+    const load = () => void onduraAccounts().then((l) => setAccount(l[0] ?? null));
+    load();
+    window.addEventListener("ondura-accounts-changed", load);
+    window.addEventListener("storage", (e) => e.key === "ondura.accounts.changed" && load());
+    return () => window.removeEventListener("ondura-accounts-changed", load);
+  }, []);
+  useEffect(() => {
+    if (account !== undefined) setTimeout(splashDone, 50);
+  }, [account]);
+
+  if (account === undefined) return <div className={s.root} />;
+  if (!account)
+    return (
+      <div className={s.root}>
+        <SuiteHeader appName={tl("Meet")} logo="/meet.svg" />
+        <div className={s.empty}>
+          <img src="/meet.svg" alt="" width={72} height={72} />
+          <Text size={500} weight="semibold">
+            {tl("Ondura Meet")}
+          </Text>
+          <Text style={{ maxWidth: 460 }}>{tl("Chats, Anrufe und Besprechungen mit den Personen Ihres Ondura Servers. Melden Sie sich dazu mit Ihrem Ondura-Konto an.")}</Text>
+          <Button appearance="primary" onClick={() => setSignIn(true)}>
+            {tl("Mit Ondura-Konto anmelden")}
+          </Button>
+        </div>
+        <CloudSignInDialog open={signIn} onClose={() => setSignIn(false)} onSignedIn={() => window.dispatchEvent(new Event("ondura-accounts-changed"))} />
+      </div>
+    );
+  return <Meet key={account.key} account={account} notify={notify} />;
+}
+
+function Meet({ account, notify }: { account: OnduraAccount; notify: ReturnType<typeof useNotify> }) {
+  const s = useStyles();
+  const api = useMemo(() => meetApi(account.key), [account.key]);
+  const [chats, setChats] = useState<Chat[] | null>(null);
+  const [me, setMe] = useState(account.userId);
+  const [error, setError] = useState<string | null>(null);
+  const [current, setCurrent] = useState<number | null>(() => {
+    const v = Number(sessionStorage.getItem("ondura.meet.chat"));
+    return Number.isFinite(v) && v > 0 ? v : null;
+  });
+  const [messages, setMessages] = useState<Message[]>([]);
+  const [more, setMore] = useState(false);
+  const [filter, setFilter] = useState("");
+  const [meetings, setMeetings] = useState<Meeting[]>([]);
+  const [typing, setTyping] = useState<Record<number, Record<number, { name: string; at: number }>>>({});
+  const [ringing, setRinging] = useState<{ call: number; chat: number; name: string; video: boolean } | null>(null);
+  const [call, setCall] = useState<CallSession | null>(null);
+  const [, redraw] = useState(0);
+  const [activeCall, setActiveCall] = useState<Call | null>(null);
+  const [newChat, setNewChat] = useState(false);
+  const [joinMeeting, setJoinMeeting] = useState(false);
+  const [viewer, setViewer] = useState<string | null>(null);
+  const callRef = useRef<CallSession | null>(null);
+  callRef.current = call;
+  const currentRef = useRef(current);
+  currentRef.current = current;
+  const chatsRef = useRef(chats);
+  chatsRef.current = chats;
+  const report = useCallback((e: unknown) => notify(tl("Ondura Meet"), errorMessage(e), "error"), [notify]);
+
+  // ------------------------------------------------------ conversations --
+  const loadChats = useCallback(async () => {
+    const r = await api.chats();
+    const before = chatsRef.current;
+    setChats(r.chats);
+    setMe(r.me);
+    setError(null);
+    // New messages while the window is in the background: a notification.
+    if (before && isTauri && !document.hasFocus()) {
+      for (const c of r.chats) {
+        const old = before.find((x) => x.id === c.id);
+        if (c.unread > (old?.unread ?? 0) && c.last && c.last.userId !== r.me && (c.kind !== "channel" || mentions(c.last.body))) {
+          const title = c.kind === "direct" ? c.last.author : `${c.last.author} · ${chatTitle(c, r.me, tl("Unterhaltung"))}`;
+          void invoke("ondura_notify", { title, body: c.last.file && !c.last.body ? c.last.file.name : c.last.body }).catch(() => {});
+        }
+      }
+    }
+    return r.seq;
+  }, [api]);
+  const mentions = (body: string) => {
+    const first = account.name.split(" ")[0]?.toLowerCase();
+    const local = account.email.split("@")[0].toLowerCase();
+    const b = body.toLowerCase();
+    return (!!first && b.includes(`@${first}`)) || b.includes(`@${local}`);
+  };
+
+  const loadCurrent = useCallback(
+    async (id: number) => {
+      const r = await api.chat(id);
+      if (currentRef.current !== id) return;
+      setMessages(r.messages);
+      setMore(r.more);
+      setChats((list) => list?.map((c) => (c.id === id ? { ...c, members: r.members, unread: 0 } : c)) ?? list);
+      if (document.hasFocus()) void api.read(id).catch(() => {});
+    },
+    [api],
+  );
+
+  // The change counter: wait for news, then load what changed.
+  useEffect(() => {
+    let live = true;
+    void (async () => {
+      let seq = -1;
+      try {
+        seq = await loadChats();
+      } catch (e) {
+        setError(errorMessage(e));
+        setChats([]);
+      }
+      while (live) {
+        try {
+          const r = await api.waitChats(seq);
+          if (!live) return;
+          if (r.seq !== seq) {
+            seq = r.seq;
+            await loadChats();
+            if (currentRef.current) await loadCurrent(currentRef.current);
+          }
+        } catch (e) {
+          if (!live) return;
+          setError(errorMessage(e));
+          await new Promise((ok) => setTimeout(ok, 5000));
+          try {
+            seq = await loadChats();
+          } catch {
+            /* still offline */
+          }
+        }
+      }
+    })();
+    return () => {
+      live = false;
+    };
+  }, [api, loadChats, loadCurrent]);
+
+  useEffect(() => {
+    if (!current) return;
+    sessionStorage.setItem("ondura.meet.chat", String(current));
+    setMessages([]);
+    void loadCurrent(current).catch(report);
+    void api
+      .activeCall(current)
+      .then((r) => setActiveCall(r.call))
+      .catch(() => setActiveCall(null));
+  }, [current, api, loadCurrent, report]);
+
+  // Reading when the window comes to the front.
+  useEffect(() => {
+    const onFocus = () => currentRef.current && void api.read(currentRef.current).catch(() => {});
+    window.addEventListener("focus", onFocus);
+    return () => window.removeEventListener("focus", onFocus);
+  }, [api]);
+
+  useEffect(() => {
+    const load = () =>
+      void api
+        .todaysMeetings()
+        .then(setMeetings)
+        .catch(() => setMeetings([]));
+    load();
+    const t = setInterval(load, 5 * 60_000);
+    return () => clearInterval(t);
+  }, [api]);
+
+  const unread = chats?.reduce((n, c) => n + c.unread, 0) ?? 0;
+  useEffect(() => {
+    void setWindowTitle(unread ? `(${unread}) ${tl("Ondura Meet")}` : tl("Ondura Meet"));
+  }, [unread]);
+
+  // ---------------------------------------------- calls, typing, reading --
+  const stopRing = useRef<(() => void) | null>(null);
+  const showRing = useCallback((r: { call: number; chat: number; name: string; video: boolean }) => {
+    stopRing.current?.();
+    stopRing.current = ringTone();
+    setRinging(r);
+    setTimeout(() => setRinging((x) => (x?.call === r.call ? (stopRing.current?.(), null) : x)), 45_000);
+    if (isTauri && !document.hasFocus()) void invoke("ondura_notify", { title: r.name, body: r.video ? tl("Videoanruf") : tl("Anruf") }).catch(() => {});
+  }, []);
+  const hideRing = useCallback(() => {
+    stopRing.current?.();
+    stopRing.current = null;
+    setRinging(null);
+  }, []);
+
+  const onSignal = useCallback(
+    async (sig: Signal) => {
+      const cur = callRef.current;
+      if (sig.kind === "typing") {
+        setTyping((t) => ({ ...t, [sig.chat]: { ...(t[sig.chat] ?? {}), [sig.from]: { name: String(sig.data.name ?? ""), at: Date.now() } } }));
+        return;
+      }
+      if (sig.kind === "read") {
+        if (currentRef.current === sig.chat) void loadCurrent(sig.chat).catch(() => {});
+        return;
+      }
+      if (sig.kind === "lobby" && cur?.room) {
+        cur.lobby[sig.from] = String(sig.data.name ?? "");
+        notify(tl("Wartebereich"), tl("{0} möchte teilnehmen.", String(sig.data.name ?? "")));
+        redraw((n) => n + 1);
+        return;
+      }
+      if (sig.kind === "lobby-done" && cur?.room) {
+        delete cur.lobby[sig.from];
+        redraw((n) => n + 1);
+        return;
+      }
+      if (sig.kind === "ring") {
+        if (!cur) showRing({ call: sig.call, chat: sig.chat, name: sig.name ?? String(sig.data.name ?? ""), video: !!sig.data.video });
+        return;
+      }
+      if (sig.kind === "ring-end" || sig.kind === "ended") {
+        setRinging((r) => (r?.call === sig.call ? (stopRing.current?.(), null) : r));
+        if (currentRef.current === sig.chat) setActiveCall(null);
+        return;
+      }
+      if (!cur || cur.id !== sig.call) return;
+      if (sig.kind === "joined") cur.joined(sig.from, sig.name ?? "");
+      else if (sig.kind === "left") {
+        cur.drop(sig.from);
+        const chat = chatsRef.current?.find((c) => c.id === cur.chat);
+        if (chat?.kind === "direct") void leaveCall(tl("Anruf beendet"));
+      } else if (sig.kind === "declined") {
+        notify(tl("Anruf abgelehnt"), cur.names[sig.from] ?? "");
+        const chat = chatsRef.current?.find((c) => c.id === cur.chat);
+        if (chat?.kind === "direct" && cur.peerCount === 0) void leaveCall();
+      } else if (sig.kind === "signal") await cur.onMessage(sig.from, sig.data as never, (name) => notify(tl("Hand gehoben"), name));
+    },
+    [loadCurrent, notify, showRing],
+  );
+
+  useEffect(() => {
+    let live = true;
+    void (async () => {
+      let seq: number;
+      try {
+        const r = await api.waitCalls(-1);
+        seq = r.seq;
+        for (const c of r.ringing) {
+          const by = c.members.find((m) => m.id === c.startedBy);
+          showRing({ call: c.id, chat: c.chat, name: by?.name ?? "", video: c.video });
+        }
+      } catch {
+        return;
+      }
+      while (live) {
+        try {
+          const r = await api.waitCalls(seq);
+          if (!live) return;
+          seq = r.seq;
+          for (const sig of r.signals)
+            try {
+              await onSignal(sig);
+            } catch (e) {
+              console.warn(e);
+            }
+        } catch {
+          if (!live) return;
+          await new Promise((ok) => setTimeout(ok, 5000));
+        }
+      }
+    })();
+    return () => {
+      live = false;
+    };
+  }, [api, onSignal, showRing]);
+
+  // Typing notes fade after a few seconds.
+  useEffect(() => {
+    const t = setInterval(() => {
+      const now = Date.now();
+      setTyping((all) => {
+        let changed = false;
+        const next: typeof all = {};
+        for (const [chat, people] of Object.entries(all)) {
+          const keep = Object.fromEntries(Object.entries(people).filter(([, p]) => now - p.at < 4000));
+          if (Object.keys(keep).length !== Object.keys(people).length) changed = true;
+          if (Object.keys(keep).length) next[+chat] = keep;
+        }
+        return changed ? next : all;
+      });
+    }, 1000);
+    return () => clearInterval(t);
+  }, []);
+
+  const enter = useCallback(
+    async (c: Call, video: boolean, title: string, room: string | null) => {
+      try {
+        const session = await CallSession.enter(api, c, me, video, title, room, () => redraw((n) => n + 1));
+        setCall(session);
+      } catch (e) {
+        const m = (e as Error).message;
+        report(m === "nomic" ? tl("Ohne Mikrofon kann Ondura nicht telefonieren. Bitte den Zugriff auf das Mikrofon erlauben.") : m === "unsupported" ? tl("Anrufe werden hier nicht unterstützt.") : e);
+      }
+    },
+    [api, me, report],
+  );
+  const leaveCall = useCallback(
+    async (message?: string) => {
+      const cur = callRef.current;
+      if (!cur) return;
+      setCall(null);
+      await cur.leave();
+      if (message) notify(message);
+    },
+    [notify],
+  );
+
+  const startCall = async (chat: Chat, video: boolean) => {
+    if (call) return;
+    try {
+      const r = await api.startCall(chat.id, video);
+      await enter(r.call, video, chatTitle(chat, me, tl("Unterhaltung")), null);
+    } catch (e) {
+      report(e);
+    }
+  };
+  const answer = async (video: boolean) => {
+    const r = ringing;
+    hideRing();
+    if (!r) return;
+    try {
+      const j = await api.joinCall(r.call);
+      const chat = chats?.find((c) => c.id === r.chat);
+      await enter(j.call, video, chat ? chatTitle(chat, me, tl("Unterhaltung")) : r.name, null);
+    } catch (e) {
+      report(e);
+    }
+  };
+  const decline = async () => {
+    const r = ringing;
+    hideRing();
+    if (r) await api.declineCall(r.call).catch(report);
+  };
+  const joinRoom = async (link: string, video: boolean) => {
+    const token = meetingToken(link);
+    if (!token) throw new Error(tl("Das ist kein Link zu einer Ondura-Besprechung."));
+    const info = await api.meeting(token);
+    const r = await api.joinMeeting(token, video);
+    await enter(r.call, video, info.title || tl("Besprechung"), token);
+  };
+  const newMeeting = async () => {
+    try {
+      const r = await api.newMeeting(tl("Besprechung"));
+      await navigator.clipboard.writeText(r.url).catch(() => {});
+      notify(tl("Besprechung gestartet"), tl("Der Link ist in der Zwischenablage."));
+      await joinRoom(r.url, true);
+    } catch (e) {
+      report(e);
+    }
+  };
+
+  // Leaving the window ends the call.
+  useEffect(() => {
+    const bye = () => void callRef.current?.leave();
+    window.addEventListener("beforeunload", bye);
+    return () => window.removeEventListener("beforeunload", bye);
+  }, []);
+
+  // ------------------------------------------------------------- view --
+  const chat = chats?.find((c) => c.id === current) ?? null;
+  const shown = (chats ?? []).filter((c) => !filter.trim() || chatTitle(c, me, "").toLowerCase().includes(filter.trim().toLowerCase()));
+  const myName = account.name;
+  const typingNames = current ? Object.values(typing[current] ?? {}).map((p) => p.name) : [];
+
+  return (
+    <div className={s.root}>
+      <SuiteHeader appName={tl("Meet")} logo="/meet.svg" center={account.server.replace(/^https?:\/\//, "")} />
+      <div className={s.main}>
+        <nav className={s.list} aria-label={tl("Unterhaltungen")}>
+          <div className={s.listHead}>
+            <span className={s.listTitle}>{tl("Chats")}</span>
+            <Tooltip content={tl("Besprechung beitreten")} relationship="label">
+              <Button appearance="subtle" icon={<VideoPerson24Regular />} onClick={() => setJoinMeeting(true)} />
+            </Tooltip>
+            <Tooltip content={tl("Jetzt besprechen (Link kopieren)")} relationship="label">
+              <Button appearance="subtle" icon={<VideoAdd20Regular />} onClick={() => void newMeeting()} disabled={!!call} />
+            </Tooltip>
+            <Tooltip content={tl("Neue Unterhaltung")} relationship="label">
+              <Button appearance="subtle" icon={<ChatAdd20Regular />} onClick={() => setNewChat(true)} />
+            </Tooltip>
+          </div>
+          <Input className={s.search} value={filter} onChange={(_, d) => setFilter(d.value)} placeholder={tl("Unterhaltungen suchen")} />
+          <div className={s.scroll}>
+            {meetings.length > 0 && (
+              <>
+                <div className={s.section}>{tl("Besprechungen heute")}</div>
+                {meetings.map((m) => (
+                  <div key={m.meetUrl + m.start} className={s.meeting}>
+                    <Text className={s.muted} style={{ width: 40 }}>
+                      {time(m.start)}
+                    </Text>
+                    <Text truncate wrap={false} style={{ flex: 1, minWidth: 0 }}>
+                      {m.subject || tl("Besprechung")}
+                    </Text>
+                    <Button size="small" appearance={m.start - Date.now() / 1000 < 600 ? "primary" : "secondary"} disabled={!!call} onClick={() => void joinRoom(m.meetUrl, true).catch(report)}>
+                      {tl("Teilnehmen")}
+                    </Button>
+                  </div>
+                ))}
+                <div className={s.section}>{tl("Unterhaltungen")}</div>
+              </>
+            )}
+            {chats === null && <Spinner size="small" style={{ marginTop: 24 }} />}
+            {error && (
+              <MessageBar intent="warning" style={{ margin: 12 }}>
+                <MessageBarBody>{error}</MessageBarBody>
+              </MessageBar>
+            )}
+            {chats?.length === 0 && !error && (
+              <Text className={s.muted} style={{ display: "block", padding: 16 }}>
+                {tl("Noch keine Unterhaltungen. Beginnen Sie eine mit „Neue Unterhaltung“.")}
+              </Text>
+            )}
+            {shown.map((c) => {
+              const title = chatTitle(c, me, tl("Unterhaltung"));
+              const preview = c.last ? `${c.last.userId === me ? tl("Sie: ") : c.kind !== "direct" ? `${c.last.author.split(" ")[0]}: ` : ""}${c.last.deleted ? tl("Nachricht gelöscht") : c.last.body || c.last.file?.name || ""}` : "";
+              return (
+                <button key={c.id} className={mergeClasses(s.item, c.id === current && s.active)} onClick={() => setCurrent(c.id)}>
+                  <Avatar name={c.kind === "channel" ? `# ${title}` : title} size={36} color="colorful" shape={c.kind === "direct" ? "circular" : "square"} />
+                  <span className={s.itemText}>
+                    <span className={s.itemTop}>
+                      <Text className={mergeClasses(s.ellipsis, c.unread > 0 && s.unread)} style={{ flex: 1 }}>
+                        {c.kind === "channel" ? `# ${title}` : title}
+                      </Text>
+                      {c.last && <span className={s.muted}>{shortWhen(c.last.created)}</span>}
+                    </span>
+                    <span className={s.itemTop}>
+                      <span className={mergeClasses(s.muted, s.ellipsis, c.unread > 0 && s.unread)} style={{ flex: 1 }}>
+                        {c.kind === "channel" && c.site ? `${c.site.name} · ${preview}` : preview}
+                      </span>
+                      {c.unread > 0 && <CounterBadge count={c.unread} size="small" />}
+                    </span>
+                  </span>
+                </button>
+              );
+            })}
+          </div>
+        </nav>
+        {chat ? (
+          <Conversation
+            key={chat.id}
+            api={api}
+            chat={chat}
+            me={me}
+            myName={myName}
+            messages={messages}
+            more={more}
+            typing={typingNames}
+            activeCall={activeCall}
+            inCall={!!call}
+            onOlder={async () => {
+              const r = await api.chat(chat.id, messages[0]?.id);
+              setMessages((m) => [...r.messages, ...m]);
+              setMore(r.more);
+            }}
+            onChanged={() => void loadCurrent(chat.id).catch(report)}
+            onCall={(video) => void startCall(chat, video)}
+            onJoin={() => activeCall && void api.joinCall(activeCall.id).then((r) => enter(r.call, false, chatTitle(chat, me, tl("Unterhaltung")), null), report)}
+            onLeft={() => (setCurrent(null), void loadChats())}
+            onPicture={setViewer}
+            report={report}
+          />
+        ) : (
+          <div className={s.empty}>
+            <ChatMultiple24Regular style={{ fontSize: 48 }} />
+            <Text>{chats?.length ? tl("Wählen Sie eine Unterhaltung aus.") : tl("Schreiben Sie den Personen Ihres Ondura Servers, rufen Sie sie an oder starten Sie eine Besprechung.")}</Text>
+          </div>
+        )}
+      </div>
+      {ringing && (
+        <div className={s.ring} role="alertdialog" aria-label={tl("Eingehender Anruf")}>
+          <Avatar name={ringing.name} size={48} color="colorful" />
+          <span style={{ flex: 1, minWidth: 0 }}>
+            <Text block weight="semibold" truncate wrap={false}>
+              {ringing.name}
+            </Text>
+            <Text size={200}>{ringing.video ? tl("Videoanruf") : tl("Anruf")}</Text>
+          </span>
+          <Tooltip content={tl("Annehmen")} relationship="label">
+            <Button className={mergeClasses(s.ringBtn, s.ok)} icon={<Call20Regular />} onClick={() => void answer(false)} />
+          </Tooltip>
+          {ringing.video && (
+            <Tooltip content={tl("Mit Video annehmen")} relationship="label">
+              <Button className={mergeClasses(s.ringBtn, s.ok)} icon={<Video20Filled />} onClick={() => void answer(true)} />
+            </Tooltip>
+          )}
+          <Tooltip content={tl("Ablehnen")} relationship="label">
+            <Button className={mergeClasses(s.ringBtn, s.no)} icon={<Dismiss16Regular />} onClick={() => void decline()} />
+          </Tooltip>
+        </div>
+      )}
+      {call && (
+        <CallView
+          call={call}
+          myName={myName}
+          meetingUrl={call.room ? `${account.server}/meet/join/${call.room}` : null}
+          onLeave={() => void leaveCall()}
+          onAdmit={(guest, admit) => {
+            if (!call.room) return;
+            void api.admit(call.room, guest, admit).catch(report);
+            delete call.lobby[guest];
+            redraw((n) => n + 1);
+          }}
+          onError={report}
+        />
+      )}
+      <NewChatDialog
+        open={newChat}
+        onClose={() => setNewChat(false)}
+        onCreate={async (emails, name) => {
+          const r = await api.open(emails, name);
+          await loadChats();
+          setCurrent(r.id);
+        }}
+      />
+      <JoinMeetingDialog open={joinMeeting} onClose={() => setJoinMeeting(false)} onJoin={joinRoom} />
+      <Dialog open={!!viewer} onOpenChange={(_, d) => !d.open && setViewer(null)}>
+        <DialogSurface style={{ maxWidth: "90vw", padding: 8 }}>{viewer && <img src={viewer} alt="" style={{ maxWidth: "calc(90vw - 16px)", maxHeight: "85vh", display: "block" }} onClick={() => setViewer(null)} />}</DialogSurface>
+      </Dialog>
+    </div>
+  );
+}
+
+function Conversation(p: {
+  api: MeetApi;
+  chat: Chat;
+  me: number;
+  myName: string;
+  messages: Message[];
+  more: boolean;
+  typing: string[];
+  activeCall: Call | null;
+  inCall: boolean;
+  onOlder: () => Promise<void>;
+  onChanged: () => void;
+  onCall: (video: boolean) => void;
+  onJoin: () => void;
+  onLeft: () => void;
+  onPicture: (url: string) => void;
+  report: (e: unknown) => void;
+}) {
+  const s = useStyles();
+  const { api, chat, me } = p;
+  const title = chatTitle(chat, me, tl("Unterhaltung"));
+  const [text, setText] = useState(() => sessionStorage.getItem(`ondura.meet.draft.${chat.id}`) ?? "");
+  const [reply, setReply] = useState<Message | null>(null);
+  const [editing, setEditing] = useState<Message | null>(null);
+  const [sending, setSending] = useState(false);
+  const [rename, setRename] = useState<string | null>(null);
+  const [add, setAdd] = useState<string | null>(null);
+  const list = useRef<HTMLDivElement>(null);
+  const input = useRef<HTMLTextAreaElement>(null);
+  const fileInput = useRef<HTMLInputElement>(null);
+  const lastTyping = useRef(0);
+  const stick = useRef(true);
+  useEffect(() => sessionStorage.setItem(`ondura.meet.draft.${chat.id}`, text), [chat.id, text]);
+  useEffect(() => input.current?.focus(), [chat.id]);
+  // New messages scroll into view when the list was at the bottom.
+  useEffect(() => {
+    const el = list.current;
+    if (el && stick.current) el.scrollTop = el.scrollHeight;
+  }, [p.messages]);
+  const meMember = chat.members.find((m) => m.userId === me);
+  const mentionOf = (w: string) => {
+    const lower = w.toLowerCase();
+    const first = (meMember?.name ?? "").split(" ")[0]?.toLowerCase();
+    const email = (meMember?.email ?? "").toLowerCase();
+    return chat.kind !== "direct" && (lower === first || lower === email || lower === email.split("@")[0]);
+  };
+  const myLast = [...p.messages].reverse().find((m) => m.userId === me && !m.deleted);
+  const seen = myLast ? chat.members.filter((m) => m.userId !== me && m.lastRead >= myLast.id) : [];
+
+  const send = async () => {
+    const body = text.trim();
+    if (!body || sending) return;
+    setSending(true);
+    try {
+      if (editing) await api.edit(editing.id, body);
+      else await api.send(chat.id, body, reply?.id);
+      setText("");
+      setReply(null);
+      setEditing(null);
+      stick.current = true;
+      p.onChanged();
+    } catch (e) {
+      p.report(e);
+    } finally {
+      setSending(false);
+      input.current?.focus();
+    }
+  };
+  const sendFile = async (file: File) => {
+    if (file.size > 25 * 1024 * 1024) return p.report(tl("Dateien können höchstens 25 MB groß sein."));
+    setSending(true);
+    try {
+      await api.sendFile(chat.id, file, text.trim());
+      setText("");
+      stick.current = true;
+      p.onChanged();
+    } catch (e) {
+      p.report(e);
+    } finally {
+      setSending(false);
+    }
+  };
+  const saveFile = async (f: ChatFile) => {
+    try {
+      if (!isTauri) return;
+      const { save } = await import("@tauri-apps/plugin-dialog");
+      const target = await save({ defaultPath: f.name });
+      if (target) await onduraDownloadTo(api.key, api.fileUrl(f), target);
+    } catch (e) {
+      p.report(e);
+    }
+  };
+
+  let prev: Message | null = null;
+  const items: ReactNode[] = [];
+  for (const m of p.messages) {
+    if (!prev || dayOf(prev.created) !== dayOf(m.created))
+      items.push(
+        <div key={`d${m.id}`} className={s.day}>
+          {dayLabel(m.created)}
+        </div>,
+      );
+    const mine = m.userId === me;
+    const head = !prev || prev.userId !== m.userId || m.created - prev.created > 300 || dayOf(prev.created) !== dayOf(m.created);
+    prev = m;
+    items.push(
+      <div key={m.id} id={`meet-msg-${m.id}`} className={mergeClasses(s.row, mine && s.mine)} style={{ marginTop: head ? 10 : 0 }}>
+        {!mine && (head ? <Avatar name={m.author} size={32} color="colorful" /> : <span style={{ width: 32, flexShrink: 0 }} />)}
+        <div className={mergeClasses(s.bubble, mine && s.bubbleMine)}>
+          {head && (
+            <div className={s.meta}>
+              {!mine && <b style={{ color: tokens.colorNeutralForeground1 }}>{m.author}</b>}
+              <span>{time(m.created)}</span>
+              {m.edited > 0 && !m.deleted && <span>{tl("bearbeitet")}</span>}
+            </div>
+          )}
+          {m.reply && (
+            <div className={s.quote} onClick={() => document.getElementById(`meet-msg-${m.reply!.id}`)?.scrollIntoView({ behavior: "smooth", block: "center" })}>
+              <b>{m.reply.author}</b> {m.reply.deleted ? tl("Nachricht gelöscht") : m.reply.text || (m.reply.file ? tl("Datei") : "")}
+            </div>
+          )}
+          {m.deleted ? (
+            <span className={s.deleted}>{tl("Diese Nachricht wurde gelöscht.")}</span>
+          ) : (
+            <>
+              {m.body && <RichText text={m.body} mentionOf={mentionOf} />}
+              {m.file &&
+                (m.file.contentType.startsWith("image/") && !m.file.contentType.includes("svg") ? (
+                  <Picture api={api} file={m.file} onOpen={p.onPicture} />
+                ) : (
+                  <div className={s.fileCard}>
+                    <Document20Regular />
+                    <span style={{ flex: 1, minWidth: 0 }}>
+                      <Text block truncate wrap={false}>
+                        {m.file.name}
+                      </Text>
+                      <Text size={200} className={s.muted}>
+                        {formatSize(m.file.size)}
+                      </Text>
+                    </span>
+                    {isTauri && (
+                      <Tooltip content={tl("Speichern unter …")} relationship="label">
+                        <Button size="small" appearance="subtle" icon={<ArrowDownload16Regular />} onClick={() => void saveFile(m.file!)} />
+                      </Tooltip>
+                    )}
+                  </div>
+                ))}
+            </>
+          )}
+          {!!m.reactions?.length && (
+            <div className={s.reactions}>
+              {m.reactions.map((r) => (
+                <Tooltip
+                  key={r.emoji}
+                  relationship="label"
+                  content={
+                    r.users
+                      .map((u) => chat.members.find((x) => x.userId === u)?.name ?? "")
+                      .filter(Boolean)
+                      .join(", ") || r.emoji
+                  }
+                >
+                  <button className={mergeClasses(s.reaction, r.users.includes(me) && s.reactionMine)} onClick={() => void api.react(m.id, r.emoji).then(p.onChanged, p.report)}>
+                    {r.emoji} {r.users.length}
+                  </button>
+                </Tooltip>
+              ))}
+            </div>
+          )}
+        </div>
+        {!m.deleted && (
+          <div className={mergeClasses(s.actions, "meet-actions")}>
+            <Popover positioning="above" withArrow>
+              <PopoverTrigger disableButtonEnhancement>
+                <Button size="small" appearance="subtle" icon={<Emoji16Regular />} aria-label={tl("Reagieren")} />
+              </PopoverTrigger>
+              <PopoverSurface style={{ padding: 4, display: "flex", gap: 2 }}>
+                {REACTIONS.map((e) => (
+                  <Button key={e} size="small" appearance="subtle" onClick={() => void api.react(m.id, e).then(p.onChanged, p.report)}>
+                    {e}
+                  </Button>
+                ))}
+              </PopoverSurface>
+            </Popover>
+            <Tooltip content={tl("Antworten")} relationship="label">
+              <Button size="small" appearance="subtle" icon={<ArrowReply16Regular />} onClick={() => (setEditing(null), setReply(m), input.current?.focus())} />
+            </Tooltip>
+            {mine && (
+              <>
+                <Tooltip content={tl("Bearbeiten")} relationship="label">
+                  <Button size="small" appearance="subtle" icon={<Edit16Regular />} onClick={() => (setReply(null), setEditing(m), setText(m.body), input.current?.focus())} />
+                </Tooltip>
+                <Tooltip content={tl("Löschen")} relationship="label">
+                  <Button size="small" appearance="subtle" icon={<Delete16Regular />} onClick={() => void api.remove(m.id).then(p.onChanged, p.report)} />
+                </Tooltip>
+              </>
+            )}
+          </div>
+        )}
+      </div>,
+    );
+    if (myLast && m.id === myLast.id && seen.length > 0)
+      items.push(
+        <div key="seen" className={s.seen}>
+          {chat.kind === "direct" ? tl("Gesehen") : tl("Gesehen von {0}", seen.length)}
+        </div>,
+      );
+  }
+
+  const others = chat.members.filter((m) => m.userId !== me);
+  const subtitle = chat.kind === "channel" ? (chat.site ? tl("Kanal in {0}", chat.site.name) : tl("Kanal")) : chat.kind === "group" ? tl("{0} Personen", chat.members.length) : (others[0]?.email ?? "");
+  return (
+    <section className={s.pane} aria-label={title}>
+      <div className={s.paneHead}>
+        <Avatar name={title} size={36} color="colorful" shape={chat.kind === "direct" ? "circular" : "square"} />
+        <span className={s.paneTitle}>
+          <Text weight="semibold" size={400} truncate wrap={false}>
+            {chat.kind === "channel" ? `# ${title}` : title}
+          </Text>
+          <Text size={200} className={s.muted} truncate wrap={false}>
+            {subtitle}
+          </Text>
+        </span>
+        <Tooltip content={tl("Videoanruf")} relationship="label">
+          <Button appearance="subtle" icon={<Video20Regular />} disabled={p.inCall} onClick={() => p.onCall(true)} />
+        </Tooltip>
+        <Tooltip content={tl("Anruf")} relationship="label">
+          <Button appearance="subtle" icon={<Call20Regular />} disabled={p.inCall} onClick={() => p.onCall(false)} />
+        </Tooltip>
+        {chat.kind === "group" && (
+          <Tooltip content={tl("Personen hinzufügen")} relationship="label">
+            <Button appearance="subtle" icon={<PersonAdd20Regular />} onClick={() => setAdd("")} />
+          </Tooltip>
+        )}
+        {chat.kind === "group" && (
+          <Menu>
+            <MenuTrigger disableButtonEnhancement>
+              <Button appearance="subtle" icon={<MoreHorizontal20Regular />} aria-label={tl("Weitere Optionen")} />
+            </MenuTrigger>
+            <MenuPopover>
+              <MenuList>
+                <MenuItem icon={<Rename16Regular />} onClick={() => setRename(chat.name)}>
+                  {tl("Umbenennen")}
+                </MenuItem>
+                <MenuItem icon={<DoorArrowLeft16Regular />} onClick={() => void api.leave(chat.id).then(p.onLeft, p.report)}>
+                  {tl("Unterhaltung verlassen")}
+                </MenuItem>
+              </MenuList>
+            </MenuPopover>
+          </Menu>
+        )}
+      </div>
+      {p.activeCall && !p.inCall && p.activeCall.members.length > 0 && (
+        <div className={s.callBanner}>
+          <Badge appearance="filled" color="success" size="small" />
+          <span style={{ flex: 1 }}>{tl("Ein Anruf läuft: {0}", p.activeCall.members.map((m) => m.name).join(", "))}</span>
+          <Button size="small" appearance="primary" onClick={p.onJoin}>
+            {tl("Teilnehmen")}
+          </Button>
+        </div>
+      )}
+      <div
+        className={s.messages}
+        ref={list}
+        onScroll={(e) => {
+          const el = e.currentTarget;
+          stick.current = el.scrollHeight - el.scrollTop - el.clientHeight < 60;
+        }}
+      >
+        {p.more && (
+          <Button appearance="subtle" size="small" style={{ alignSelf: "center" }} onClick={() => ((stick.current = false), void p.onOlder().catch(p.report))}>
+            {tl("Ältere Nachrichten")}
+          </Button>
+        )}
+        {items}
+      </div>
+      <div className={s.typing}>{p.typing.length > 0 && (p.typing.length === 1 ? tl("{0} schreibt …", p.typing[0]) : tl("{0} schreiben …", p.typing.join(", ")))}</div>
+      <div className={s.composer}>
+        {(reply || editing) && (
+          <div className={s.replyBar}>
+            <span style={{ flex: 1, minWidth: 0 }} className={s.ellipsis}>
+              {editing ? tl("Nachricht bearbeiten") : tl("Antwort an {0}: {1}", reply!.author, reply!.body || reply!.file?.name || "")}
+            </span>
+            <Button size="small" appearance="subtle" icon={<Dismiss16Regular />} aria-label={tl("Abbrechen")} onClick={() => (setReply(null), editing && setText(""), setEditing(null))} />
+          </div>
+        )}
+        <div className={s.composeBox}>
+          <Tooltip content={tl("Datei senden (bis 25 MB)")} relationship="label">
+            <Button appearance="subtle" icon={<Attach20Regular />} disabled={sending || !!editing} onClick={() => fileInput.current?.click()} />
+          </Tooltip>
+          <input
+            ref={fileInput}
+            type="file"
+            hidden
+            onChange={(e) => {
+              const f = e.target.files?.[0];
+              e.target.value = "";
+              if (f) void sendFile(f);
+            }}
+          />
+          <Textarea
+            ref={input}
+            value={text}
+            resize="none"
+            appearance="filled-lighter"
+            style={{ flex: 1, minHeight: 36, maxHeight: 160 }}
+            textarea={{ style: { maxHeight: 150 } }}
+            placeholder={tl("Nachricht an {0}", title)}
+            onChange={(_, d) => {
+              setText(d.value);
+              const now = Date.now();
+              if (d.value && now - lastTyping.current > 3000) {
+                lastTyping.current = now;
+                void api.typing(chat.id).catch(() => {});
+              }
+            }}
+            onPaste={(e) => {
+              const f = [...e.clipboardData.files][0];
+              if (f) {
+                e.preventDefault();
+                void sendFile(f);
+              }
+            }}
+            onKeyDown={(e) => {
+              if (e.key === "Enter" && !e.shiftKey && !e.nativeEvent.isComposing) {
+                e.preventDefault();
+                void send();
+              } else if (e.key === "Escape" && (reply || editing)) {
+                setReply(null);
+                if (editing) setText("");
+                setEditing(null);
+              }
+            }}
+          />
+          <Tooltip content={tl("Senden")} relationship="label">
+            <Button appearance="subtle" icon={sending ? <Spinner size="extra-tiny" /> : <Send20Filled />} disabled={!text.trim() || sending} onClick={() => void send()} />
+          </Tooltip>
+        </div>
+      </div>
+      <Dialog open={rename !== null} onOpenChange={(_, d) => !d.open && setRename(null)}>
+        <DialogSurface style={{ maxWidth: 420 }}>
+          <DialogBody>
+            <DialogTitle>{tl("Unterhaltung umbenennen")}</DialogTitle>
+            <DialogContent>
+              <Input value={rename ?? ""} onChange={(_, d) => setRename(d.value)} style={{ width: "100%" }} autoFocus />
+            </DialogContent>
+            <DialogActions>
+              <Button onClick={() => setRename(null)}>{tl("Abbrechen")}</Button>
+              <Button appearance="primary" onClick={() => void api.rename(chat.id, (rename ?? "").trim()).then(() => (setRename(null), p.onChanged()), p.report)}>
+                {tl("Speichern")}
+              </Button>
+            </DialogActions>
+          </DialogBody>
+        </DialogSurface>
+      </Dialog>
+      <Dialog open={add !== null} onOpenChange={(_, d) => !d.open && setAdd(null)}>
+        <DialogSurface style={{ maxWidth: 420 }}>
+          <DialogBody>
+            <DialogTitle>{tl("Personen hinzufügen")}</DialogTitle>
+            <DialogContent>
+              <Field label={tl("E-Mail-Adresse")} hint={tl("Neue Personen sehen die Nachrichten ab jetzt.")}>
+                <Input type="email" value={add ?? ""} onChange={(_, d) => setAdd(d.value)} autoFocus />
+              </Field>
+            </DialogContent>
+            <DialogActions>
+              <Button onClick={() => setAdd(null)}>{tl("Abbrechen")}</Button>
+              <Button
+                appearance="primary"
+                disabled={!add?.includes("@")}
+                onClick={async () => {
+                  try {
+                    for (const e of (add ?? "").split(/[,;\s]+/).filter((x) => x.includes("@"))) await api.addMember(chat.id, e);
+                    setAdd(null);
+                    p.onChanged();
+                  } catch (e) {
+                    p.report(e);
+                  }
+                }}
+              >
+                {tl("Hinzufügen")}
+              </Button>
+            </DialogActions>
+          </DialogBody>
+        </DialogSurface>
+      </Dialog>
+    </section>
+  );
+}
+
+function NewChatDialog({ open, onClose, onCreate }: { open: boolean; onClose: () => void; onCreate: (emails: string[], name: string) => Promise<void> }) {
+  const [who, setWho] = useState("");
+  const [name, setName] = useState("");
+  const [busy, setBusy] = useState(false);
+  const [error, setError] = useState<string | null>(null);
+  useEffect(() => {
+    if (open) (setWho(""), setName(""), setError(null));
+  }, [open]);
+  const emails = who.split(/[,;\s]+/).filter((x) => x.includes("@"));
+  return (
+    <Dialog open={open} onOpenChange={(_, d) => !d.open && !busy && onClose()}>
+      <DialogSurface style={{ maxWidth: 460 }}>
+        <form
+          onSubmit={async (e) => {
+            e.preventDefault();
+            setBusy(true);
+            setError(null);
+            try {
+              await onCreate(emails, name.trim());
+              onClose();
+            } catch (x) {
+              setError(errorMessage(x));
+            } finally {
+              setBusy(false);
+            }
+          }}
+        >
+          <DialogBody>
+            <DialogTitle>{tl("Neue Unterhaltung")}</DialogTitle>
+            <DialogContent style={{ display: "flex", flexDirection: "column", gap: 12 }}>
+              <Field label={tl("Mit")} hint={tl("Eine oder mehrere E-Mail-Adressen von Personen Ihres Ondura Servers.")} required>
+                <Input value={who} onChange={(_, d) => setWho(d.value)} autoFocus placeholder="anna@example.com" />
+              </Field>
+              {emails.length > 1 && (
+                <Field label={tl("Name der Gruppe (optional)")}>
+                  <Input value={name} onChange={(_, d) => setName(d.value)} />
+                </Field>
+              )}
+              {error && (
+                <MessageBar intent="error">
+                  <MessageBarBody>{error}</MessageBarBody>
+                </MessageBar>
+              )}
+            </DialogContent>
+            <DialogActions>
+              <Button onClick={onClose} disabled={busy}>
+                {tl("Abbrechen")}
+              </Button>
+              <Button appearance="primary" type="submit" disabled={busy || emails.length === 0}>
+                {busy ? <Spinner size="tiny" /> : tl("Beginnen")}
+              </Button>
+            </DialogActions>
+          </DialogBody>
+        </form>
+      </DialogSurface>
+    </Dialog>
+  );
+}
+
+function JoinMeetingDialog({ open, onClose, onJoin }: { open: boolean; onClose: () => void; onJoin: (link: string, video: boolean) => Promise<void> }) {
+  const [link, setLink] = useState("");
+  const [video, setVideo] = useState(true);
+  const [busy, setBusy] = useState(false);
+  const [error, setError] = useState<string | null>(null);
+  useEffect(() => {
+    if (open) (setLink(""), setError(null));
+  }, [open]);
+  return (
+    <Dialog open={open} onOpenChange={(_, d) => !d.open && !busy && onClose()}>
+      <DialogSurface style={{ maxWidth: 460 }}>
+        <form
+          onSubmit={async (e) => {
+            e.preventDefault();
+            setBusy(true);
+            setError(null);
+            try {
+              await onJoin(link, video);
+              onClose();
+            } catch (x) {
+              setError(errorMessage(x));
+            } finally {
+              setBusy(false);
+            }
+          }}
+        >
+          <DialogBody>
+            <DialogTitle>{tl("Besprechung beitreten")}</DialogTitle>
+            <DialogContent style={{ display: "flex", flexDirection: "column", gap: 12 }}>
+              <Field label={tl("Besprechungslink")} required>
+                <Input value={link} onChange={(_, d) => setLink(d.value)} autoFocus placeholder="https://mail.example.com/meet/join/…" />
+              </Field>
+              <Checkbox checked={video} onChange={(_, d) => setVideo(!!d.checked)} label={tl("Mit Kamera")} />
+              {error && (
+                <MessageBar intent="error">
+                  <MessageBarBody>{error}</MessageBarBody>
+                </MessageBar>
+              )}
+            </DialogContent>
+            <DialogActions>
+              <Button onClick={onClose} disabled={busy}>
+                {tl("Abbrechen")}
+              </Button>
+              <Button appearance="primary" type="submit" disabled={busy || !meetingToken(link)}>
+                {busy ? <Spinner size="tiny" /> : tl("Beitreten")}
+              </Button>
+            </DialogActions>
+          </DialogBody>
+        </form>
+      </DialogSurface>
+    </Dialog>
+  );
+}

@@ -55,6 +55,7 @@ pub fn install_menu(app: &AppHandle) -> tauri::Result<()> {
             &item("app:planner", tr!("Ondura Planer"), None)?,
             &item("app:diagram", tr!("Neues Diagramm"), None)?,
             &item("app:forms", tr!("Neues Formular"), None)?,
+            &item("app:meet", tr!("Ondura Meet"), None)?,
             &sep()?,
             &PredefinedMenuItem::close_window(app, None)?,
         ],

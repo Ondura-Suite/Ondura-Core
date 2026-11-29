@@ -280,4 +280,34 @@ mod tests {
         assert!(list[1].folder);
         assert!(list[0].modified.as_deref().unwrap().starts_with("2023-11-14"));
     }
+
+    /// Against a running Ondura Server (`ONDURA_SERVER_TEST=http://127.0.0.1:8080:user@example.com:password`):
+    /// `cargo test -p ondura ondura_drive -- --ignored`.
+    #[tokio::test]
+    #[ignore]
+    async fn files_on_a_server() {
+        let Ok(spec) = std::env::var("ONDURA_SERVER_TEST") else { return };
+        let (rest, password) = spec.rsplit_once(':').unwrap();
+        let (server, email) = rest.rsplit_once(':').unwrap();
+        let store = std::sync::Arc::new(ondura_mail_core::Store::open_in_memory().unwrap());
+        let secrets: std::sync::Arc<dyn ondura_mail_core::SecretStore> = std::sync::Arc::new(ondura_mail_core::secrets::MemorySecretStore::default());
+        crate::ondura_account::init(store, secrets);
+        let key = crate::ondura_account::test_account(server, email, password);
+        let drives = locations(&key).await.unwrap();
+        let drive = &drives[0].id;
+        let name = format!("Bericht {}.txt", std::process::id());
+        let file = create(&key, drive, None, &name).await.unwrap();
+        upload(&key, drive, &file.id, &name, b"eins".to_vec()).await.unwrap();
+        upload(&key, drive, &file.id, &name, b"zwei".to_vec()).await.unwrap();
+        assert_eq!(download(&key, &file.id).await.unwrap(), b"zwei");
+        assert_eq!(info(&key, drive, &file.id).await.unwrap().name, name);
+        let v = versions(&key, &file.id).await.unwrap();
+        assert!(!v.is_empty(), "overwriting keeps versions");
+        let folder = create_folder(&key, drive, None, &format!("Ordner {}", std::process::id())).await.unwrap();
+        let inner = create(&key, drive, Some(&folder.id), "a.txt").await.unwrap();
+        upload(&key, drive, &inner.id, "a.txt", b"x".to_vec()).await.unwrap();
+        assert_eq!(children(&key, drive, Some(&folder.id)).await.unwrap().len(), 1);
+        assert!(share_link(&key, &file.id, false).await.unwrap().contains("/mail#s="));
+        assert!(search(&key, "Bericht").await.unwrap().iter().any(|i| i.name == name));
+    }
 }

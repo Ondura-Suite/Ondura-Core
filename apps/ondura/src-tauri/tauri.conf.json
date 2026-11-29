@@ -52,6 +52,7 @@
       "icons/apps/planner.ico": "icons/planner.ico",
       "icons/apps/diagram.ico": "icons/diagram.ico",
       "icons/apps/forms.ico": "icons/forms.ico",
+      "icons/apps/meet.ico": "icons/meet.ico",
       "../../../THIRD-PARTY-NOTICES.txt": "THIRD-PARTY-NOTICES.txt",
       "../../../LICENSE": "LICENSE.txt"
     },
@@ -94,6 +95,8 @@
           "/usr/share/icons/hicolor/256x256/apps/ondura-diagram.png": "icons/apps/diagram.png",
           "/usr/share/applications/ondura-forms.desktop": "linux/ondura-forms.desktop",
           "/usr/share/icons/hicolor/256x256/apps/ondura-forms.png": "icons/apps/forms.png",
+          "/usr/share/applications/ondura-meet.desktop": "linux/ondura-meet.desktop",
+          "/usr/share/icons/hicolor/256x256/apps/ondura-meet.png": "icons/apps/meet.png",
           "/usr/lib/systemd/system/ondura-update.path": "linux/ondura-update.path",
           "/usr/lib/systemd/system/ondura-update.service": "linux/ondura-update.service"
         },
@@ -120,6 +123,8 @@
           "/usr/share/icons/hicolor/256x256/apps/ondura-diagram.png": "icons/apps/diagram.png",
           "/usr/share/applications/ondura-forms.desktop": "linux/ondura-forms.desktop",
           "/usr/share/icons/hicolor/256x256/apps/ondura-forms.png": "icons/apps/forms.png",
+          "/usr/share/applications/ondura-meet.desktop": "linux/ondura-meet.desktop",
+          "/usr/share/icons/hicolor/256x256/apps/ondura-meet.png": "icons/apps/meet.png",
           "/usr/lib/systemd/system/ondura-update.path": "linux/ondura-update.path",
           "/usr/lib/systemd/system/ondura-update.service": "linux/ondura-update.service"
         },

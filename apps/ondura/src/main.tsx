@@ -21,6 +21,7 @@ const SlidesApp = lazy(() => import("./apps/slides/SlidesApp").then((m) => ({ de
 const NotesApp = lazy(() => import("./apps/notes/NotesApp").then((m) => ({ default: m.NotesApp })));
 const PlannerApp = lazy(() => import("./apps/planner/PlannerApp").then((m) => ({ default: m.PlannerApp })));
 const DiagramApp = lazy(() => import("./apps/diagram/DiagramApp").then((m) => ({ default: m.DiagramApp })));
+const MeetApp = lazy(() => import("./apps/meet/MeetApp").then((m) => ({ default: m.MeetApp })));
 const FormsApp = lazy(() => import("./apps/forms/FormsApp").then((m) => ({ default: m.FormsApp })));
 const SheetsApp = lazy(() => import("./apps/sheets/SheetsApp").then((m) => ({ default: m.SheetsApp })));
 
@@ -46,7 +47,7 @@ function useRoute(): string[] {
 }
 
 /** Apps that carry their own colour through the whole UI. */
-const OWN_COLOR = new Set(["text", "sheets", "slides", "pdf", "notes", "planner", "diagram", "forms"]);
+const OWN_COLOR = new Set(["text", "sheets", "slides", "pdf", "notes", "planner", "diagram", "forms", "meet"]);
 
 function Root() {
   const [mode, setMode] = useState<ThemeMode>(loadThemeMode);
@@ -127,6 +128,13 @@ function Root() {
       page = (
         <Suspense fallback={null}>
           <DiagramApp />
+        </Suspense>
+      );
+      break;
+    case "meet":
+      page = (
+        <Suspense fallback={null}>
+          <MeetApp />
         </Suspense>
       );
       break;

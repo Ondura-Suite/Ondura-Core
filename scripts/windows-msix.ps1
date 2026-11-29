@@ -62,7 +62,7 @@ try {
   # Id, Store name, file name, environment prefix, apps, Start entry
   # (standalone only) and the app whose icon is the Store logo.
   $packages = @(
-    @{ Id = "suite"; Name = "Ondura"; File = "Ondura"; Env = ""; Apps = @("mail", "text", "sheets", "slides", "pdf", "notes", "planner", "diagram", "forms"); Entry = $null; Logo = "ondura" },
+    @{ Id = "suite"; Name = "Ondura"; File = "Ondura"; Env = ""; Apps = @("mail", "text", "sheets", "slides", "pdf", "notes", "planner", "diagram", "forms", "meet"); Entry = $null; Logo = "ondura" },
     @{ Id = "mail"; Name = "Ondura Mail"; File = "OnduraMail"; Env = "MAIL"; Apps = @("mail"); Entry = "Mail"; Logo = "mail" },
     @{ Id = "pdf"; Name = "Ondura PDF"; File = "OnduraPDF"; Env = "PDF"; Apps = @("pdf"); Entry = "Pdf"; Logo = "pdf" }
   ) | Where-Object { $Package -eq "all" -or $_.Id -eq $Package }

@@ -78,7 +78,14 @@ export function setOnduraMock(m: Mock) {
 
 /** A JSON call of the server's API, e.g. `onduraApi(key, "GET", "/chats")`. */
 export async function onduraApi<T = unknown>(key: string, method: string, path: string, query: Record<string, string | number | undefined> | string = "", body?: unknown): Promise<T> {
-  const q = typeof query === "string" ? query : new URLSearchParams(Object.entries(query).filter(([, v]) => v !== undefined).map(([k, v]) => [k, String(v)])).toString();
+  const q =
+    typeof query === "string"
+      ? query
+      : new URLSearchParams(
+          Object.entries(query)
+            .filter(([, v]) => v !== undefined)
+            .map(([k, v]) => [k, String(v)]),
+        ).toString();
   if (!isTauri) {
     if (!mock) throw new Error(tl("Diese Funktion bietet der Ondura Server nicht an."));
     return mock(method, path, q, body) as T;
@@ -106,12 +113,7 @@ export async function onduraUpload<T = unknown>(key: string, path: string, query
   }
   const data = new Uint8Array(await file.arrayBuffer());
   return invoke<T>("ondura_upload", data, {
-    headers: {
-      "x-ondura-key": encodeURIComponent(key),
-      "x-ondura-path": encodeURIComponent(path),
-      "x-ondura-query": encodeURIComponent(new URLSearchParams(query).toString()),
-      "x-ondura-type": encodeURIComponent(contentType || file.type || "application/octet-stream"),
-    },
+    headers: { "x-ondura-key": encodeURIComponent(key), "x-ondura-path": encodeURIComponent(path), "x-ondura-query": encodeURIComponent(new URLSearchParams(query).toString()), "x-ondura-type": encodeURIComponent(contentType || file.type || "application/octet-stream") },
   });
 }
 
