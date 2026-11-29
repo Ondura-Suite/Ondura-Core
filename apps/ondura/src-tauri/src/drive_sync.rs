@@ -132,8 +132,24 @@ fn app() -> Option<AppHandle> {
     HUB.get().and_then(|h| h.app.lock().unwrap().clone())
 }
 
+/// The settings store of this process (every Ondura process opens the same
+/// one, so the office apps see the Ondura Drive configuration too).
+static STORE: OnceLock<Arc<Store>> = OnceLock::new();
+
+pub fn init(store: Arc<Store>) {
+    let _ = STORE.set(store);
+}
+
 pub fn config() -> Config {
-    HUB.get().and_then(|h| h.store.setting(CONFIG_KEY).ok().flatten()).and_then(|v| serde_json::from_str(&v).ok()).unwrap_or_default()
+    STORE.get().cloned().or_else(|| HUB.get().map(|h| Arc::clone(&h.store))).and_then(|s| s.setting(CONFIG_KEY).ok().flatten()).and_then(|v| serde_json::from_str(&v).ok()).unwrap_or_default()
+}
+
+/// Whether a file is in a folder Ondura Drive keeps in sync (for AutoSave
+/// in the office apps, like Office with OneDrive).
+#[tauri::command]
+pub fn drive_is_synced(path: String) -> bool {
+    let c = config();
+    c.account.is_some() && !c.paused && pairs(&c).iter().any(|p| Path::new(&path).starts_with(&p.local))
 }
 
 fn save_config(c: &Config) -> CmdResult<()> {
