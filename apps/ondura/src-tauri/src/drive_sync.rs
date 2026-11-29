@@ -135,13 +135,27 @@ fn app() -> Option<AppHandle> {
 /// The settings store of this process (every Ondura process opens the same
 /// one, so the office apps see the Ondura Drive configuration too).
 static STORE: OnceLock<Arc<Store>> = OnceLock::new();
+/// Where Ondura Drive keeps what it has seen (read by the other processes
+/// for links and versions of synced files).
+static STATE_DIR: OnceLock<PathBuf> = OnceLock::new();
 
-pub fn init(store: Arc<Store>) {
+pub fn init(store: Arc<Store>, data_dir: &Path) {
     let _ = STORE.set(store);
+    let _ = STATE_DIR.set(data_dir.join("drive"));
+}
+
+fn state_dir() -> CmdResult<PathBuf> {
+    STATE_DIR.get().cloned().or_else(|| HUB.get().map(|h| h.dir.clone())).ok_or_else(|| "Ondura Drive is not running".into())
 }
 
 pub fn config() -> Config {
     STORE.get().cloned().or_else(|| HUB.get().map(|h| Arc::clone(&h.store))).and_then(|s| s.setting(CONFIG_KEY).ok().flatten()).and_then(|v| serde_json::from_str(&v).ok()).unwrap_or_default()
+}
+
+/// A sharing link of a synced file ("Share" in the office apps).
+#[tauri::command]
+pub async fn drive_share_link(path: String, write: bool) -> CmdResult<String> {
+    share(Path::new(&path), write).await
 }
 
 /// Whether a file is in a folder Ondura Drive keeps in sync (for AutoSave
@@ -1191,8 +1205,7 @@ fn item_in(path: &Path) -> CmdResult<(Seen, bool, Option<i64>)> {
     // Ondura folder is its own pair on Linux).
     let pair = pairs(&c).into_iter().filter(|p| path.starts_with(&p.local)).max_by_key(|p| p.local.components().count()).ok_or_else(|| ondura_i18n::tr!("Die Datei liegt nicht im Ondura-Ordner."))?;
     let rel = path.strip_prefix(&pair.local).map_err(|e| e.to_string())?.to_string_lossy().replace('\\', "/");
-    let dir = hub()?.dir.clone();
-    let seen = load_state(&dir, &pair);
+    let seen = load_state(&state_dir()?, &pair);
     let s = seen.get(&rel).cloned().ok_or_else(|| ondura_i18n::tr!("Die Datei ist noch nicht synchronisiert."))?;
     let folder = s.folder;
     Ok((s, folder, pair.drive))
@@ -1200,12 +1213,12 @@ fn item_in(path: &Path) -> CmdResult<(Seen, bool, Option<i64>)> {
 
 /// "Copy Ondura link" (context menu of the Explorer): a sharing link of
 /// the file in the clipboard.
-pub async fn share(path: &Path) -> CmdResult<String> {
+pub async fn share(path: &Path, write: bool) -> CmdResult<String> {
     let key = config().account.ok_or("not signed in")?;
     let (item, _) = item_of(path)?;
     let (account, password) = request(&key)?;
     let req = Request { account: &account, password };
-    let v = req.json("POST", "/cloud/link", "", Some(&json!({ "item": item.id, "write": false, "expires_days": 0 }))).await?;
+    let v = req.json("POST", "/cloud/link", "", Some(&json!({ "item": item.id, "write": write, "expires_days": 0 }))).await?;
     let token = v["token"].as_str().ok_or("no link")?;
     Ok(format!("{}/mail#s={token}", account.server))
 }
@@ -1297,7 +1310,7 @@ pub fn handle_args(app: &AppHandle, args: &[String]) -> bool {
             use ondura_i18n::tr;
             use tauri_plugin_clipboard_manager::ClipboardExt;
             let name = Path::new(&p).file_name().map(|n| n.to_string_lossy().into_owned()).unwrap_or_default();
-            match share(Path::new(&p)).await {
+            match share(Path::new(&p), false).await {
                 Ok(link) => {
                     let _ = app.clipboard().write_text(link);
                     crate::notify::show(&app, &tr!("Link kopiert"), &tr!("Der Link zu „{0}“ ist in der Zwischenablage.", name), crate::notify::Target::App("drive"));
