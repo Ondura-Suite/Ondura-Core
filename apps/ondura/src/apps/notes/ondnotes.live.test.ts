@@ -64,4 +64,22 @@ describe.skipIf(!spec)("notebooks on an Ondura Server", () => {
     await ond.deletePage("u-x", page.id);
     expect(await ond.pages("u-x", other.id)).toEqual([]);
   });
+  it("shares notebooks and keeps page templates", async () => {
+    const ond = await import("./ondnotes");
+    const book = await ond.createNotebook("u-x", `Vorlagen ${Date.now()}`);
+    const access = await ond.notebookAccess("u-x", book.id);
+    expect(access.canManage).toBe(true);
+    expect(access.site).toBe(false);
+    await expect(ond.shareNotebook("u-x", book.id, "nobody@nowhere.invalid", "viewer")).rejects.toThrow();
+    const name = `Besprechung ${Date.now()}`;
+    await ond.savePageTemplate("u-x", name, "## Teilnehmer\n\n## Beschlüsse\n", Number(book.id));
+    const list = await ond.pageTemplates("u-x", book.id);
+    const t = list.notebook.find((x) => x.name === name)!;
+    expect(t.canDelete).toBe(true);
+    const sec = await ond.createSection("u-x", book.id, "Protokolle");
+    const page = await ond.createPageFrom("u-x", sec.id, t.name, t.body);
+    expect(await ond.pageMarkdown("u-x", page.id)).toContain("## Beschlüsse");
+    await ond.deletePageTemplate("u-x", t.id);
+    expect((await ond.pageTemplates("u-x", book.id)).notebook.some((x) => x.id === t.id)).toBe(false);
+  });
 });
