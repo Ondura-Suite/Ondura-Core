@@ -66,7 +66,7 @@ import { CloudSignInDialog } from "../../shell/cloud";
 import { setWindowTitle } from "../../lib/office";
 import { errorMessage, isTauri } from "../../lib/api";
 import { LOCALE, tl } from "../../lib/i18n";
-import { onduraAccounts, onduraDownloadTo, type OnduraAccount } from "../../lib/ondura";
+import { JOIN_MEETING_KEY, onduraAccounts, onduraDownloadTo, type OnduraAccount } from "../../lib/ondura";
 import { formatSize } from "../../lib/cloud";
 import { chatTitle, meetApi, meetingToken, REACTIONS, type Call, type Chat, type ChatFile, type MeetApi, type Meeting, type Message, type Signal } from "./api";
 import { CallSession } from "./call";
@@ -590,6 +590,30 @@ function Meet({ account, notify }: { account: OnduraAccount; notify: ReturnType<
     const r = await api.joinMeeting(token, video);
     await enter(r.call, video, info.title || tl("Besprechung"), token);
   };
+  // A meeting link handed over by another app (calendar "Join").
+  const joinRef = useRef(joinRoom);
+  joinRef.current = joinRoom;
+  useEffect(() => {
+    const take = () => {
+      try {
+        const raw = localStorage.getItem(JOIN_MEETING_KEY);
+        if (!raw) return;
+        localStorage.removeItem(JOIN_MEETING_KEY);
+        const d = JSON.parse(raw) as { link: string; at: number };
+        if (Date.now() - d.at < 60_000) void joinRef.current(d.link, true).catch(report);
+      } catch {
+        /* storage unavailable */
+      }
+    };
+    take();
+    const onStorage = (e: StorageEvent) => e.key === JOIN_MEETING_KEY && take();
+    window.addEventListener("storage", onStorage);
+    window.addEventListener("focus", take);
+    return () => {
+      window.removeEventListener("storage", onStorage);
+      window.removeEventListener("focus", take);
+    };
+  }, [report]);
   const newMeeting = async () => {
     try {
       const r = await api.newMeeting(tl("Besprechung"));

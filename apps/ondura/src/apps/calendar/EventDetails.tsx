@@ -12,6 +12,7 @@ import {
   makeStyles,
   tokens,
 } from "@fluentui/react-components";
+import { joinInMeet, meetingLink } from "../../lib/ondura";
 import {
   ArrowRepeatAll16Regular,
   Alert16Regular,
@@ -86,7 +87,8 @@ export function EventDetails({ event, anchor, calendar, onClose, onEdit, onDelet
   const recurrence = describeRecurrence(event);
   const reminder = reminderText(event.reminderMinutes);
   const text = bodyText(event.body);
-  const joinUrl = event.onlineMeetingUrl ?? event.location.match(/https?:\/\/\S+/)?.[0] ?? null;
+  const onduraMeeting = meetingLink(event.location) ?? meetingLink(text);
+  const joinUrl = onduraMeeting ?? event.onlineMeetingUrl ?? event.location.match(/https?:\/\/\S+/)?.[0] ?? null;
 
   const scoped = (label: string, icon: React.JSX.Element, action: (scope: EditScope) => void) =>
     event.isRecurring ? (
@@ -214,7 +216,7 @@ export function EventDetails({ event, anchor, calendar, onClose, onEdit, onDelet
         <Divider />
         <div className={s.actions}>
           {joinUrl && (
-            <Button size="small" appearance="primary" icon={<Video16Regular />} onClick={() => api.openExternal(joinUrl)}>
+            <Button size="small" appearance="primary" icon={<Video16Regular />} onClick={() => (onduraMeeting ? void joinInMeet(onduraMeeting) : api.openExternal(joinUrl))}>
               {tl("Teilnehmen")}
             </Button>
           )}
