@@ -159,6 +159,20 @@ export async function joinInMeet(link: string) {
   await api.openApp("meet");
 }
 
+/** Hands a conversation (a site channel) to the Ondura Meet app. */
+export const OPEN_CHAT_KEY = "ondura.meet.chat.open";
+
+/** Opens a conversation of the account in the Ondura Meet app. */
+export async function openChatInMeet(chat: number) {
+  try {
+    localStorage.setItem(OPEN_CHAT_KEY, JSON.stringify({ chat, at: Date.now() }));
+  } catch {
+    /* storage unavailable */
+  }
+  const { api } = await import("./api");
+  await api.openApp("meet");
+}
+
 /** The Ondura account of a mail account on an Ondura Server, if signed in. */
 export async function onduraFor(email: string | undefined): Promise<OnduraAccount | null> {
   if (!email) return null;

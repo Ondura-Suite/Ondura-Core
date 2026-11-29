@@ -66,7 +66,7 @@ import { CloudSignInDialog } from "../../shell/cloud";
 import { setWindowTitle } from "../../lib/office";
 import { errorMessage, isTauri } from "../../lib/api";
 import { LOCALE, tl } from "../../lib/i18n";
-import { JOIN_MEETING_KEY, onduraAccounts, onduraDownloadTo, type OnduraAccount } from "../../lib/ondura";
+import { JOIN_MEETING_KEY, OPEN_CHAT_KEY, onduraAccounts, onduraDownloadTo, type OnduraAccount } from "../../lib/ondura";
 import { formatSize } from "../../lib/cloud";
 import { chatTitle, meetApi, meetingToken, REACTIONS, type Call, type Chat, type ChatFile, type MeetApi, type Meeting, type Message, type Signal } from "./api";
 import { CallSession } from "./call";
@@ -596,6 +596,16 @@ function Meet({ account, notify }: { account: OnduraAccount; notify: ReturnType<
   useEffect(() => {
     const take = () => {
       try {
+        const chat = localStorage.getItem(OPEN_CHAT_KEY);
+        if (chat) {
+          localStorage.removeItem(OPEN_CHAT_KEY);
+          const d = JSON.parse(chat) as { chat: number; at: number };
+          if (Date.now() - d.at < 60_000) setCurrent(d.chat);
+        }
+      } catch {
+        /* storage unavailable */
+      }
+      try {
         const raw = localStorage.getItem(JOIN_MEETING_KEY);
         if (!raw) return;
         localStorage.removeItem(JOIN_MEETING_KEY);
@@ -606,7 +616,7 @@ function Meet({ account, notify }: { account: OnduraAccount; notify: ReturnType<
       }
     };
     take();
-    const onStorage = (e: StorageEvent) => e.key === JOIN_MEETING_KEY && take();
+    const onStorage = (e: StorageEvent) => (e.key === JOIN_MEETING_KEY || e.key === OPEN_CHAT_KEY) && take();
     window.addEventListener("storage", onStorage);
     window.addEventListener("focus", take);
     return () => {

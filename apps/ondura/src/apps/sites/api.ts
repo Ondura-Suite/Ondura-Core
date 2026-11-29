@@ -92,6 +92,14 @@ export interface SiteDetails {
   pages: PageSummary[];
 }
 
+/** A conversation of the site (a chat of kind `channel`). */
+export interface SiteChannel {
+  id: number;
+  name: string;
+  unread: number;
+  last: { author: string; body: string; created: number; deleted: boolean } | null;
+}
+
 export interface PageLink {
   title: string;
   url: string;
@@ -268,6 +276,11 @@ export function sitesApi(key: string) {
     saveView: (v: { list: number; id?: number; name: string; shared: boolean; isDefault: boolean; spec: ViewSpec }) => post<{ id: number; views: ListViewDef[] }>("/site/list/view", v),
     deleteView: (id: number) => post<{ views: ListViewDef[] }>("/site/list/view/delete", { id }).then((r) => r.views),
 
+    channels: (site: number) => get<{ channels: SiteChannel[] }>("/site/channels", { site }).then((r) => r.channels),
+    createChannel: (site: number, name: string) => post<{ id: number }>("/site/channel", { site, name }).then((r) => r.id),
+    deleteChannel: (chat: number) => post("/site/channel/delete", { chat }),
+    /** The caller's subscription link (server path) to the site calendar. */
+    feed: (site: number, renew = false) => post<{ path: string }>("/site/feed", { site, renew }).then((r) => r.path),
     events: (site: number, from: number, to: number) => get<{ events: SiteEvent[]; canEdit: boolean }>("/site/events", { site, from, to }),
     event: (id: number) => get<{ event: SiteEvent; canEdit: boolean }>("/site/event", { id }).then((r) => r.event),
     saveEvent: (site: number, e: SiteEvent) => post<{ id: number }>("/site/event", { site, ...e }).then((r) => r.id),

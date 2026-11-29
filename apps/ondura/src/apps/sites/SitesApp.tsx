@@ -31,8 +31,9 @@ import {
   TabList,
   Text,
   Textarea,
+  Tooltip,
 } from "@fluentui/react-components";
-import { Add20Regular, CalendarAdd20Regular, Delete20Regular, DocumentAdd20Regular, Edit20Regular, Library20Regular, MoreHorizontal20Regular, News20Regular, PersonAdd20Regular, TableAdd20Regular, Dismiss16Regular, Globe20Regular, Folder20Regular } from "@fluentui/react-icons";
+import { Add20Regular, CalendarAdd20Regular, CalendarLtr20Regular, Delete20Regular, DocumentAdd20Regular, Edit20Regular, Library20Regular, MoreHorizontal20Regular, News20Regular, PersonAdd20Regular, TableAdd20Regular, Dismiss16Regular, Globe20Regular, Folder20Regular } from "@fluentui/react-icons";
 import { SuiteHeader } from "../../shell/SuiteHeader";
 import { splashDone } from "../../shell/splash";
 import { CloudSignInDialog } from "../../shell/cloud";
@@ -42,12 +43,14 @@ import { onduraAccounts, onduraApi, type OnduraAccount } from "../../lib/ondura"
 import { canWrite, sitesApi, type DriveEntry, type Member, type Page, type Role, type SiteDetails, type SiteEvent, type SitesApi, type SiteSummary } from "./api";
 import { installDemo } from "./demo";
 import { OPEN_DOC_KEY } from "../../lib/cloud";
+import { ChannelsView } from "./Channels";
 import { DocEditor, LibraryPage } from "./Library";
+import { writeClipboardText } from "../../shell/contextMenu";
 import { ListEditor, ListPage } from "./Lists";
 import { EventList, PageBody, PageEditor, PageView } from "./Pages";
 import { Confirm, fmtDate, fmtTime, openExternal, Person, SiteLogo, useSiteStyles } from "./ui";
 
-type View = { kind: "home" } | { kind: "pages" } | { kind: "news" } | { kind: "page"; id: number } | { kind: "newPage"; news: boolean } | { kind: "list"; id: number } | { kind: "library"; id: number } | { kind: "doc"; entry: DriveEntry; back: View } | { kind: "calendar" } | { kind: "members" };
+type View = { kind: "home" } | { kind: "pages" } | { kind: "news" } | { kind: "page"; id: number } | { kind: "newPage"; news: boolean } | { kind: "list"; id: number } | { kind: "library"; id: number } | { kind: "doc"; entry: DriveEntry; back: View } | { kind: "calendar" } | { kind: "members" } | { kind: "channels" };
 
 const LAST_KEY = "ondura.sites.last";
 
@@ -372,6 +375,7 @@ function SiteView({ api, account, siteId, onSitesChanged, onDeleted }: { api: Si
               {l.name}
             </Tab>
           ))}
+          <Tab value="channels">{tl("Unterhaltungen")}</Tab>
           <Tab value="calendar">{tl("Kalender")}</Tab>
           <Tab value="members">{tl("Mitglieder")}</Tab>
         </TabList>
@@ -402,7 +406,8 @@ function SiteView({ api, account, siteId, onSitesChanged, onDeleted }: { api: Si
             return lib ? <LibraryPage api={api} account={account} drive={lib.id} name={lib.name} role={lib.role} onOpenDoc={ctx.onOpenDoc} /> : null;
           })()}
         {view.kind === "doc" && <DocEditor key={view.entry.id} api={api} account={account} entry={view.entry} onClose={() => setView(view.back)} />}
-        {view.kind === "calendar" && <CalendarView api={api} site={site} writable={writable} onChanged={() => void load()} />}
+        {view.kind === "channels" && <ChannelsView api={api} site={site} />}
+        {view.kind === "calendar" && <CalendarView api={api} site={site} server={account.server} writable={writable} onChanged={() => void load()} />}
         {view.kind === "members" && <MembersView api={api} site={site} onChanged={(members) => setSite({ ...site, members })} />}
       </div>
       {edit && <SiteDialog api={api} site={site.site} onClose={(id) => (setEdit(false), id && (void load(), onSitesChanged()))} />}
@@ -514,7 +519,7 @@ function MyFiles({ api, account }: { api: SitesApi; account: OnduraAccount }) {
 
 const day = 86_400;
 
-function CalendarView({ api, site, writable, onChanged }: { api: SitesApi; site: SiteDetails; writable: boolean; onChanged: () => void }) {
+function CalendarView({ api, site, server, writable, onChanged }: { api: SitesApi; site: SiteDetails; server: string; writable: boolean; onChanged: () => void }) {
   const s = useSiteStyles();
   const [from, setFrom] = useState(() => {
     const d = new Date();
@@ -524,6 +529,18 @@ function CalendarView({ api, site, writable, onChanged }: { api: SitesApi; site:
   const [events, setEvents] = useState<SiteEvent[] | null>(null);
   const [error, setError] = useState<string | null>(null);
   const [open, setOpen] = useState<SiteEvent | "new" | null>(null);
+  const [copied, setCopied] = useState(false);
+  // A link for Outlook, phones and other calendar apps (read-only, per person).
+  const subscribe = async () => {
+    try {
+      const path = await api.feed(site.site.id);
+      await writeClipboardText(server.replace(/\/+$/, "") + path);
+      setCopied(true);
+      setTimeout(() => setCopied(false), 3000);
+    } catch (e) {
+      setError(errorMessage(e));
+    }
+  };
   const load = useCallback(
     () =>
       api.events(site.site.id, from, from + 60 * day).then(
@@ -546,6 +563,11 @@ function CalendarView({ api, site, writable, onChanged }: { api: SitesApi; site:
         </Text>
         <Button onClick={() => setFrom((f) => f - 60 * day)}>{tl("Früher")}</Button>
         <Button onClick={() => setFrom((f) => f + 60 * day)}>{tl("Später")}</Button>
+        <Tooltip content={tl("Kopiert einen Link, mit dem Kalender-Apps (Outlook, Telefon) diesen Kalender abonnieren.")} relationship="description">
+          <Button icon={<CalendarLtr20Regular />} onClick={() => void subscribe()}>
+            {copied ? tl("Link kopiert") : tl("Abonnieren")}
+          </Button>
+        </Tooltip>
         {writable && (
           <Button appearance="primary" icon={<CalendarAdd20Regular />} onClick={() => setOpen("new")}>
             {tl("Neuer Termin")}
