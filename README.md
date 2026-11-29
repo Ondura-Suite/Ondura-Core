@@ -76,8 +76,8 @@ The source code is public, but you don't need it to use Ondura – just install 
 | **Ondura Sheets** | Spreadsheets for `.xlsx` and `.ods` |
 | **Ondura Slides** | Presentations for `.pptx` and `.odp` |
 | **Ondura PDF** | View, comment on, edit, organise, protect, sign, compare and convert PDF files, with text recognition (OCR) |
-| **Ondura Notes** | Notebooks with sections and pages – on your computer or in OneNote |
-| **Ondura Planner** | Plans with buckets and task cards – on your computer or in Microsoft Planner |
+| **Ondura Notes** | Notebooks with sections and pages – on your computer, on your Ondura Server or in OneNote |
+| **Ondura Planner** | Plans with buckets and task cards – on your computer, on your Ondura Server or in Microsoft Planner |
 | **Ondura Diagrams** | Flowcharts, org charts and network plans; saved as `.drawio` |
 | **Ondura Forms** | Surveys, registrations and polls with charts of the responses – no server needed |
 | **Ondura Meet** | Chats, audio and video calls and meetings with the people of your Ondura Server |
@@ -166,14 +166,15 @@ The user interface is available in German, English and French.
 
 - Notebooks with sections, pages and subpages; headings, lists, tables, pictures and links; **tags** (to-dos you can tick off, important, question, idea …) and search across the notebook.
 - Notebooks are kept **on your computer** or in **OneNote**: every Microsoft account in Ondura (Ondura Mail or *File › Account*) lists its OneNote notebooks, sections and section groups. Changes are written back to OneNote block by block, so the rest of the page stays as it is.
+- **Ondura Server** notebooks: shared with people (editors or readers, *Share notebook …*) or belonging to a site; **page templates** of your own or of the notebook (*Insert › From template*, *Save as page template* in a page's context menu).
 
 ### Ondura Planner
 
 ![Ondura Planner](docs/screenshots/planner.png)
 
 - Plans with **buckets** and **task cards**: labels, priority, progress, start and due dates, assignees, notes and checklists (optionally shown on the card).
-- **Board** with drag and drop, grouped by bucket, progress, priority, due date, assignee or label; **grid**, monthly **schedule** and **charts**.
-- Plans live **on your computer** or in **Microsoft Planner** (work or school accounts: the plans of your groups, with people search for assignments).
+- **Board** with drag and drop, grouped by bucket, progress, priority, due date, assignee or label; **grid**, monthly **schedule**, **timeline** (drag bars to move them, their ends to change start or due; arrows show what a task waits for) and **charts**.
+- Plans live **on your computer**, on your **Ondura Server** (in a library: dependencies between tasks, comments and attachments, plans from templates – project, event, onboarding or your own – and *Save as template*) or in **Microsoft Planner** (work or school accounts: the plans of your groups, with people search for assignments).
 
 ### Ondura Diagrams
 
@@ -203,8 +204,9 @@ The user interface is available in German, English and French.
 - The **sites** of your Ondura Server, like SharePoint: create one from a template (team, project, event) or empty, edit it and its members (owners, editors, readers).
 - **Pages and news** with sections of one to three columns and web parts – text (Markdown), news, events, a list, files, a picture gallery, links, people, a notebook and a document – and an editor for all of them.
 - **Lists** with text, number, date, choice, person and yes/no columns: search, filter, sort, group, saved and shared views, an item form with sections, hints and conditional fields, comments, attachments and the history of every item.
-- **Document libraries** and *My files*: folders, upload, rename, delete; Office files open in Ondura Text, Tabellen and Präsentation and are saved back to the server. The server's **shared documents** (Markdown, edited by several people at once) are edited right in Ondura Sites, with a preview.
-- The site **calendar** with invitations by mail.
+- **Document libraries** and *My files*: folders, upload, rename, delete, recycle bin, versions, sharing links, check-out and check-in, favorites, content approval and folders with their own permissions; *Sync* puts a library on the computer with Ondura Drive. Office files open in Ondura Text, Tabellen and Präsentation and are saved back to the server. The server's **shared documents** (Markdown, edited by several people at once) are edited right in Ondura Sites, with comments, history and export.
+- *My files* also lists **recent** files, **favorites** and what others **shared with you**.
+- The site **calendar** with invitations by mail and a subscription link for other calendar apps; the site's **conversations** (channels) open in Ondura Meet.
 
 ### Ondura Drive
 
@@ -212,6 +214,9 @@ The user interface is available in German, English and French.
 - **Windows, like OneDrive:** the Ondura folder has its own entry in the navigation pane of the Explorer and every file shows its state (only in the cloud, on this device, always on this device). With **Files On-Demand** files are downloaded when you open them; *Always keep on this device* and *Free up space* in the Explorer's context menu work as with OneDrive. *Copy Ondura link* and *View online* are in the context menu too. Ondura Drive lives in the tray: its icon shows the state, a click opens the panel with the recent activity.
 - **Folder backup:** Desktop, Documents and Pictures are saved in your drive – the same on every computer you sign in on. On Windows they are moved into the Ondura folder, as OneDrive does (turning it off leaves the files there); on Linux and macOS they are synced where they are.
 - Deleted files go to the recycle bin on both sides; a file changed on both sides is kept twice (the computer's copy with the computer's name added). Office lock and temp files are left out; files over 100 MB are skipped.
+- **Site libraries**: *Sync* in Ondura Sites puts a library into its own folder under `Ondura Sites` (on Windows with Files On-Demand and its own Explorer entry, like OneDrive's synced SharePoint libraries).
+- Deleting many files at once on the computer (a folder moved away by mistake) asks before they are deleted in the drive too; a nearly full drive is reported.
+- In the office apps, documents in the Ondura folder get **AutoSave**, *Share* (a link to the drive's copy) and their **version history** (*File › Info*); the Explorer's context menu has *Version history* as well.
 - Starts when you sign in to the computer (can be turned off). On Linux the Ondura folder is in the sidebar of the file manager.
 
 ## Getting started
