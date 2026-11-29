@@ -8,7 +8,7 @@ import { errorMessage, isTauri } from "../../lib/api";
 import { tl } from "../../lib/i18n";
 import { formatSize } from "../../lib/cloud";
 import { onduraBlob, type OnduraAccount } from "../../lib/ondura";
-import type { DriveEntry, SitesApi } from "./api";
+import type { DriveEntry, FolderPermissions, Role, SitesApi } from "./api";
 import { Confirm, fmtDateTime, useSiteStyles } from "./ui";
 
 function Shell({ title, onClose, children, actions, wide }: { title: string; onClose: () => void; children: React.ReactNode; actions?: React.ReactNode; wide?: boolean }) {
@@ -256,6 +256,147 @@ export function ShareDialog({ api, account, entry, onClose }: { api: SitesApi; a
           <Button size="small" appearance="subtle" icon={<Delete16Regular />} aria-label={tl("Link entfernen")} onClick={() => void api.revokeLink(l.token).then(load, (e) => setError(errorMessage(e)))} />
         </div>
       ))}
+    </Shell>
+  );
+}
+
+const ROLES: [Role, () => string][] = [
+  ["owner", () => tl("Besitzer")],
+  ["editor", () => tl("Bearbeiter")],
+  ["viewer", () => tl("Leser")],
+];
+
+/** A folder's own permissions (like "Stop inheriting permissions" in SharePoint). */
+export function PermissionsDialog({ api, entry, onClose, onChanged }: { api: SitesApi; entry: DriveEntry; onClose: () => void; onChanged: () => void }) {
+  const s = useSiteStyles();
+  const [perm, setPerm] = useState<FolderPermissions | null>(null);
+  const [email, setEmail] = useState("");
+  const [role, setRole] = useState<Role>("editor");
+  const [error, setError] = useState<string | null>(null);
+  const load = useCallback(() => api.permissions(entry.id).then(setPerm, (e) => setError(errorMessage(e))), [api, entry.id]);
+  useEffect(() => void load(), [load]);
+  const run = async (f: () => Promise<unknown>) => {
+    try {
+      await f();
+      setError(null);
+      await load();
+      onChanged();
+    } catch (e) {
+      setError(errorMessage(e));
+    }
+  };
+  const label = (r: Role) => ROLES.find((x) => x[0] === r)?.[1]() ?? r;
+  return (
+    <Shell title={tl("Berechtigungen für „{0}“", entry.name)} onClose={onClose} wide>
+      {error && (
+        <MessageBar intent="error">
+          <MessageBarBody>{error}</MessageBarBody>
+        </MessageBar>
+      )}
+      {!perm && !error && <Spinner size="small" />}
+      {perm && (
+        <>
+          <Text>
+            {perm.restricted
+              ? tl("Dieser Ordner hat eigene Berechtigungen: nur die Personen unten (und die Besitzer der Bibliothek) können ihn öffnen.")
+              : perm.inheritsFrom
+                ? tl("Dieser Ordner übernimmt die Berechtigungen von „{0}“.", perm.inheritsFrom.name)
+                : tl("Dieser Ordner übernimmt die Berechtigungen der Bibliothek: alle Mitglieder der Website können ihn öffnen.")}
+          </Text>
+          {perm.canManage && (
+            <div className={s.row}>
+              {perm.restricted ? (
+                <Button onClick={() => void run(() => api.setRestricted(entry.id, false))}>{tl("Berechtigungen wieder übernehmen")}</Button>
+              ) : (
+                <Button appearance="primary" onClick={() => void run(() => api.setRestricted(entry.id, true))}>
+                  {tl("Eigene Berechtigungen vergeben")}
+                </Button>
+              )}
+            </div>
+          )}
+          {perm.restricted && (
+            <>
+              {perm.canManage && (
+                <div className={s.row}>
+                  <Input value={email} type="email" placeholder={tl("E-Mail-Adresse")} onChange={(_, d) => setEmail(d.value)} style={{ flex: 1, minWidth: 200 }} />
+                  <Dropdown value={label(role)} selectedOptions={[role]} onOptionSelect={(_, d) => setRole(d.optionValue as Role)} style={{ minWidth: 130 }}>
+                    {ROLES.map(([r, l]) => (
+                      <Option key={r} value={r}>
+                        {l()}
+                      </Option>
+                    ))}
+                  </Dropdown>
+                  <Button disabled={!email.trim()} onClick={() => void run(async () => (await api.setPermission(entry.id, email.trim(), role), setEmail("")))}>
+                    {tl("Hinzufügen")}
+                  </Button>
+                </div>
+              )}
+              {perm.entries.length === 0 && <Text className={s.muted}>{tl("Noch niemand hat Zugriff auf diesen Ordner.")}</Text>}
+              {perm.entries.map((m) => (
+                <div key={m.id} className={s.row} style={{ flexWrap: "nowrap" }}>
+                  <div className={`${s.railText} ${s.grow}`}>
+                    <Text weight="semibold">{m.name || m.email}</Text>
+                    <Text size={200} className={s.muted}>
+                      {m.email}
+                    </Text>
+                  </div>
+                  {perm.canManage ? (
+                    <Dropdown size="small" value={label(m.role)} selectedOptions={[m.role]} onOptionSelect={(_, d) => void run(() => api.setPermission(entry.id, m.email, d.optionValue as Role))} style={{ minWidth: 120 }}>
+                      {ROLES.map(([r, l]) => (
+                        <Option key={r} value={r}>
+                          {l()}
+                        </Option>
+                      ))}
+                    </Dropdown>
+                  ) : (
+                    <Text className={s.muted}>{label(m.role)}</Text>
+                  )}
+                  {perm.canManage && <Button size="small" appearance="subtle" icon={<Delete16Regular />} aria-label={tl("Entfernen")} onClick={() => void run(() => api.removePermission(entry.id, m.id))} />}
+                </div>
+              ))}
+            </>
+          )}
+        </>
+      )}
+    </Shell>
+  );
+}
+
+/** Approve or reject a file waiting in a library that requires approval. */
+export function ReviewDialog({ api, entry, onClose, onChanged }: { api: SitesApi; entry: DriveEntry; onClose: () => void; onChanged: () => void }) {
+  const [note, setNote] = useState("");
+  const [error, setError] = useState<string | null>(null);
+  const decide = async (approve: boolean) => {
+    try {
+      await api.review(entry.id, approve, note.trim());
+      onChanged();
+      onClose();
+    } catch (e) {
+      setError(errorMessage(e));
+    }
+  };
+  return (
+    <Shell
+      title={tl("„{0}“ prüfen", entry.name)}
+      onClose={onClose}
+      actions={
+        <>
+          <Button appearance="primary" onClick={() => void decide(true)}>
+            {tl("Genehmigen")}
+          </Button>
+          <Button onClick={() => void decide(false)}>{tl("Ablehnen")}</Button>
+        </>
+      }
+    >
+      {error && (
+        <MessageBar intent="error">
+          <MessageBarBody>{error}</MessageBarBody>
+        </MessageBar>
+      )}
+      <Text>{tl("Bis zur Genehmigung sehen Leser der Bibliothek die Datei nicht.")}</Text>
+      <Field label={tl("Anmerkung (optional)")}>
+        <Input value={note} onChange={(_, d) => setNote(d.value)} />
+      </Field>
     </Shell>
   );
 }

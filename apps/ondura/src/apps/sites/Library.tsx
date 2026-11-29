@@ -29,6 +29,7 @@ import {
   Text,
   ToggleButton,
   Tooltip,
+  tokens,
 } from "@fluentui/react-components";
 import {
   Add20Regular,
@@ -56,9 +57,18 @@ import {
   Comment20Regular,
   History20Regular,
   Share20Regular,
+  Star16Filled,
+  Star20Regular,
+  StarOff20Regular,
+  LockClosed16Regular,
+  LockClosed20Regular,
+  ArrowExportUp16Regular,
+  ArrowExportUp20Regular,
+  ArrowImport20Regular,
+  CheckmarkCircle20Regular,
 } from "@fluentui/react-icons";
 import { CommentsPane, HistoryPane } from "./DocPanels";
-import { ShareDialog, TrashDialog, VersionsDialog } from "./LibraryDialogs";
+import { PermissionsDialog, ReviewDialog, ShareDialog, TrashDialog, VersionsDialog } from "./LibraryDialogs";
 import { errorMessage, isTauri } from "../../lib/api";
 import { tl } from "../../lib/i18n";
 import { formatSize } from "../../lib/cloud";
@@ -94,7 +104,8 @@ export function LibraryPage({ api, account, drive, name, role, onOpenDoc }: { ap
   const [items, setItems] = useState<DriveEntry[] | null>(null);
   const [error, setError] = useState<string | null>(null);
   const [ask, setAsk] = useState<{ title: string; label: string; value: string; then: (v: string) => Promise<unknown> } | null>(null);
-  const [dialog, setDialog] = useState<{ kind: "trash" } | { kind: "versions" | "share"; entry: DriveEntry } | null>(null);
+  const [dialog, setDialog] = useState<{ kind: "trash" } | { kind: "versions" | "share" | "permissions" | "review"; entry: DriveEntry } | null>(null);
+  const [rights, setRights] = useState({ canManage: false, libraryOwner: false });
   const [confirm, setConfirm] = useState<{ text: string; then: () => void } | null>(null);
   const [busy, setBusy] = useState(false);
   const folder = path[path.length - 1].id;
@@ -102,7 +113,9 @@ export function LibraryPage({ api, account, drive, name, role, onOpenDoc }: { ap
 
   const load = useCallback(async () => {
     try {
-      const list = await api.items(drive, folder);
+      const r = await api.listing(drive, folder);
+      const list = r.items;
+      setRights({ canManage: r.canManage, libraryOwner: r.libraryOwner });
       list.sort((a, b) => ((a.kind === "folder") !== (b.kind === "folder") ? (a.kind === "folder" ? -1 : 1) : a.name.localeCompare(b.name)));
       setItems(list);
       setError(null);
@@ -229,6 +242,24 @@ export function LibraryPage({ api, account, drive, name, role, onOpenDoc }: { ap
                     <span className={s.row} style={{ flexWrap: "nowrap" }}>
                       {e.kind === "folder" ? <Folder20Filled style={{ color: "#c19c00" }} /> : e.kind === "doc" ? <DocumentText20Regular style={{ color: "#0f6cbd" }} /> : <Document20Regular />}
                       <span className={s.ellipsis}>{e.name}</span>
+                      {e.favorite && <Star16Filled style={{ color: "#c19c00", flexShrink: 0 }} />}
+                      {e.restricted && (
+                        <Tooltip content={tl("Eigene Berechtigungen")} relationship="label">
+                          <LockClosed16Regular style={{ flexShrink: 0 }} />
+                        </Tooltip>
+                      )}
+                      {e.checkedOut && (
+                        <Tooltip content={e.checkedOut.mine ? tl("Von Ihnen ausgecheckt") : tl("Ausgecheckt von {0}", e.checkedOut.name || e.checkedOut.email)} relationship="label">
+                          <ArrowExportUp16Regular style={{ color: tokens.colorPaletteRedForeground1, flexShrink: 0 }} />
+                        </Tooltip>
+                      )}
+                      {e.approval && e.approval.status !== "approved" && (
+                        <Tooltip content={e.approval.note || (e.approval.status === "pending" ? tl("Wartet auf Genehmigung durch die Besitzer der Bibliothek") : tl("Abgelehnt"))} relationship="label">
+                          <span className={s.pill} style={e.approval.status === "rejected" ? { background: tokens.colorPaletteRedBackground2, color: tokens.colorPaletteRedForeground2 } : undefined}>
+                            {e.approval.status === "pending" ? tl("Ausstehend") : tl("Abgelehnt")}
+                          </span>
+                        </Tooltip>
+                      )}
                     </span>
                   </td>
                   <td className={s.muted} style={{ whiteSpace: "nowrap" }}>
@@ -238,7 +269,7 @@ export function LibraryPage({ api, account, drive, name, role, onOpenDoc }: { ap
                     {e.kind === "file" ? formatSize(e.size) : ""}
                   </td>
                   <td>
-                    {writable && (
+                    {
                       <Menu>
                         <MenuTrigger>
                           <Button size="small" appearance="subtle" icon={<MoreHorizontal20Regular />} aria-label={tl("Weitere Aktionen")} />
@@ -250,7 +281,35 @@ export function LibraryPage({ api, account, drive, name, role, onOpenDoc }: { ap
                                 {officeAppFor(e.name) ? tl("Öffnen") : tl("Herunterladen")}
                               </MenuItem>
                             )}
-                            {e.kind !== "doc" && (
+                            <MenuItem icon={e.favorite ? <StarOff20Regular /> : <Star20Regular />} onClick={() => void run(() => api.setFavorite(e.id, !e.favorite))}>
+                              {e.favorite ? tl("Aus Favoriten entfernen") : tl("Zu Favoriten hinzufügen")}
+                            </MenuItem>
+                            {writable && e.kind === "file" && !e.checkedOut && (
+                              <MenuItem icon={<ArrowExportUp20Regular />} onClick={() => void run(() => api.checkOut(e.id))}>
+                                {tl("Auschecken")}
+                              </MenuItem>
+                            )}
+                            {e.checkedOut?.mine && (
+                              <MenuItem icon={<ArrowImport20Regular />} onClick={() => void run(() => api.checkIn(e.id))}>
+                                {tl("Einchecken")}
+                              </MenuItem>
+                            )}
+                            {e.checkedOut && !e.checkedOut.mine && rights.canManage && (
+                              <MenuItem icon={<ArrowImport20Regular />} onClick={() => setConfirm({ text: tl("Das Auschecken durch {0} verwerfen? Die Datei kann danach wieder von allen bearbeitet werden.", e.checkedOut!.name || e.checkedOut!.email), then: () => void run(() => api.checkIn(e.id)) })}>
+                                {tl("Auschecken verwerfen")}
+                              </MenuItem>
+                            )}
+                            {e.approval?.status === "pending" && rights.libraryOwner && (
+                              <MenuItem icon={<CheckmarkCircle20Regular />} onClick={() => setDialog({ kind: "review", entry: e })}>
+                                {tl("Genehmigen oder ablehnen")}
+                              </MenuItem>
+                            )}
+                            {e.kind === "folder" && (rights.canManage || e.restricted) && (
+                              <MenuItem icon={<LockClosed20Regular />} onClick={() => setDialog({ kind: "permissions", entry: e })}>
+                                {tl("Berechtigungen verwalten")}
+                              </MenuItem>
+                            )}
+                            {writable && e.kind !== "doc" && (
                               <MenuItem icon={<Share20Regular />} onClick={() => setDialog({ kind: "share", entry: e })}>
                                 {tl("Freigeben")}
                               </MenuItem>
@@ -260,16 +319,20 @@ export function LibraryPage({ api, account, drive, name, role, onOpenDoc }: { ap
                                 {tl("Versionsverlauf")}
                               </MenuItem>
                             )}
-                            <MenuItem icon={<Rename20Regular />} onClick={() => setAsk({ title: tl("Umbenennen"), label: tl("Name"), value: e.name, then: (v) => api.rename(e.id, v) })}>
-                              {tl("Umbenennen")}
-                            </MenuItem>
-                            <MenuItem icon={<Delete20Regular />} onClick={() => setConfirm({ text: tl("„{0}“ in den Papierkorb verschieben?", e.name), then: () => void run(() => api.deleteEntry(e.id)) })}>
-                              {tl("Löschen")}
-                            </MenuItem>
+                            {writable && (
+                              <MenuItem icon={<Rename20Regular />} onClick={() => setAsk({ title: tl("Umbenennen"), label: tl("Name"), value: e.name, then: (v) => api.rename(e.id, v) })}>
+                                {tl("Umbenennen")}
+                              </MenuItem>
+                            )}
+                            {writable && (
+                              <MenuItem icon={<Delete20Regular />} onClick={() => setConfirm({ text: tl("„{0}“ in den Papierkorb verschieben?", e.name), then: () => void run(() => api.deleteEntry(e.id)) })}>
+                                {tl("Löschen")}
+                              </MenuItem>
+                            )}
                           </MenuList>
                         </MenuPopover>
                       </Menu>
-                    )}
+                    }
                   </td>
                 </tr>
               ))}
@@ -287,6 +350,8 @@ export function LibraryPage({ api, account, drive, name, role, onOpenDoc }: { ap
       {ask && <AskName {...ask} onClose={() => setAsk(null)} onDone={() => void load()} />}
       {dialog?.kind === "trash" && <TrashDialog api={api} drive={drive} writable={writable} onClose={() => setDialog(null)} onChanged={() => void load()} />}
       {dialog?.kind === "versions" && <VersionsDialog api={api} entry={dialog.entry} writable={writable} onClose={() => setDialog(null)} onChanged={() => void load()} />}
+      {dialog?.kind === "permissions" && <PermissionsDialog api={api} entry={dialog.entry} onClose={() => setDialog(null)} onChanged={() => void load()} />}
+      {dialog?.kind === "review" && <ReviewDialog api={api} entry={dialog.entry} onClose={() => setDialog(null)} onChanged={() => void load()} />}
       {dialog?.kind === "share" && <ShareDialog api={api} account={account} entry={dialog.entry} onClose={() => setDialog(null)} />}
       <Confirm text={confirm?.text ?? null} onAnswer={(yes) => (yes && confirm?.then(), setConfirm(null))} />
     </div>
