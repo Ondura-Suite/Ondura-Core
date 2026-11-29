@@ -1,4 +1,5 @@
 import { useEffect, useState, type ReactNode } from "react";
+import { OnduraBell } from "./onduraBell";
 import { Button, Menu, MenuItem, MenuList, MenuPopover, MenuTrigger, Tooltip, makeStyles, mergeClasses, tokens } from "@fluentui/react-components";
 import { SearchBox } from "./SearchBox";
 import { ArrowDownload20Regular, ArrowSync20Regular, DarkTheme20Regular, QuestionCircle20Regular, Settings20Regular } from "@fluentui/react-icons";
@@ -17,45 +18,13 @@ import { AccountButton } from "./accountMenu";
 // to maximise there.
 
 const useStyles = makeStyles({
-  bar: {
-    height: "48px",
-    flexShrink: 0,
-    display: "flex",
-    alignItems: "center",
-    gap: "4px",
-    backgroundColor: tokens.colorNeutralBackground3,
-    color: tokens.colorNeutralForeground1,
-    userSelect: "none",
-  },
+  bar: { height: "48px", flexShrink: 0, display: "flex", alignItems: "center", gap: "4px", backgroundColor: tokens.colorNeutralBackground3, color: tokens.colorNeutralForeground1, userSelect: "none" },
   logoCell: { width: "56px", flexShrink: 0, display: "flex", justifyContent: "center", alignItems: "center", height: "100%" },
   logo: { width: "22px", height: "22px", display: "block", pointerEvents: "none" },
-  title: {
-    fontWeight: tokens.fontWeightSemibold,
-    fontSize: tokens.fontSizeBase400,
-    color: tokens.colorNeutralForeground1,
-    paddingRight: "24px",
-    whiteSpace: "nowrap",
-    height: "100%",
-    display: "flex",
-    alignItems: "center",
-  },
-  search: {
-    width: "min(360px, 30vw)",
-    maxWidth: "unset",
-    backgroundColor: tokens.colorNeutralBackground1,
-  },
+  title: { fontWeight: tokens.fontWeightSemibold, fontSize: tokens.fontSizeBase400, color: tokens.colorNeutralForeground1, paddingRight: "24px", whiteSpace: "nowrap", height: "100%", display: "flex", alignItems: "center" },
+  search: { width: "min(360px, 30vw)", maxWidth: "unset", backgroundColor: tokens.colorNeutralBackground1 },
   drag: { flex: 1, height: "100%", minWidth: "24px" },
-  center: {
-    maxWidth: "40vw",
-    overflow: "hidden",
-    textOverflow: "ellipsis",
-    whiteSpace: "nowrap",
-    fontSize: tokens.fontSizeBase300,
-    color: tokens.colorNeutralForeground2,
-    height: "100%",
-    display: "flex",
-    alignItems: "center",
-  },
+  center: { maxWidth: "40vw", overflow: "hidden", textOverflow: "ellipsis", whiteSpace: "nowrap", fontSize: tokens.fontSizeBase300, color: tokens.colorNeutralForeground2, height: "100%", display: "flex", alignItems: "center" },
   icon: { minWidth: "32px", color: tokens.colorNeutralForeground2 },
   controls: { display: "flex", height: "100%", marginLeft: "8px" },
   control: {
@@ -147,14 +116,19 @@ export function SuiteHeader({ appName, logo = "/mail.svg", searchPlaceholder, on
           <MenuList>
             <MenuItem onClick={() => void api.openExternal("https://ondura.mirranet.de")}>{tl("Hilfe und Website")}</MenuItem>
             {isTauri && <MenuItem onClick={() => void checkForUpdates(true)}>{tl("Nach Updates suchen …")}</MenuItem>}
-            <MenuItem onClick={() => setLanguageOpen(true)}>{tl("Sprache …")} <span lang="en">(Language)</span></MenuItem>
-            <MenuItem onClick={() => setAbout(true)}>{tl("Über Ondura")} {version}</MenuItem>
+            <MenuItem onClick={() => setLanguageOpen(true)}>
+              {tl("Sprache …")} <span lang="en">(Language)</span>
+            </MenuItem>
+            <MenuItem onClick={() => setAbout(true)}>
+              {tl("Über Ondura")} {version}
+            </MenuItem>
           </MenuList>
         </MenuPopover>
       </Menu>
       <UpdateDialog />
       <LanguageDialog open={language} onClose={() => setLanguageOpen(false)} />
       <AboutDialog open={about} version={version} onClose={() => setAbout(false)} />
+      <OnduraBell />
       <AccountButton fallbackName={userName} />
       <WindowControls />
     </header>
@@ -187,8 +161,7 @@ function WindowControls() {
   // macOS keeps its own traffic lights (top left).
   if (!isTauri || IS_MAC) return <span style={{ width: 8 }} />;
 
-  const run = (action: "minimize" | "toggleMaximize" | "close") =>
-    void import("@tauri-apps/api/window").then(({ getCurrentWindow }) => getCurrentWindow()[action]());
+  const run = (action: "minimize" | "toggleMaximize" | "close") => void import("@tauri-apps/api/window").then(({ getCurrentWindow }) => getCurrentWindow()[action]());
 
   return (
     <div className={s.controls}>
