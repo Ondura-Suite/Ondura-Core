@@ -622,7 +622,11 @@ function MyFiles({ api, account }: { api: SitesApi; account: OnduraAccount }) {
             <MessageBarBody>{error}</MessageBarBody>
           </MessageBar>
         )}
-        {tab === "files" && drive && <LibraryPage api={api} account={account} drive={drive.id} name={drive.name} role="owner" onOpenDoc={setDoc} />}
+        {tab === "files" && drive && (
+          <div style={{ width: "100%" }}>
+            <LibraryPage api={api} account={account} drive={drive.id} name={drive.name} role="owner" onOpenDoc={setDoc} />
+          </div>
+        )}
         {tab !== "files" && folder && (
           <>
             <div>
@@ -630,7 +634,9 @@ function MyFiles({ api, account }: { api: SitesApi; account: OnduraAccount }) {
                 {tl("Zurück")}
               </Button>
             </div>
-            <LibraryPage api={api} account={account} drive={folder.drive} name={folder.name} role="editor" folder={folder.id} onOpenDoc={setDoc} />
+            <div style={{ width: "100%" }}>
+              <LibraryPage api={api} account={account} drive={folder.drive} name={folder.name} role="editor" folder={folder.id} onOpenDoc={setDoc} />
+            </div>
           </>
         )}
         {tab !== "files" && !folder && !list && !error && <Spinner size="small" />}
