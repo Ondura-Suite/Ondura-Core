@@ -206,6 +206,21 @@ export interface DriveEntry {
   contentType?: string;
   doc?: number;
   updated: number;
+  /** Checked out: only this person can change the file until it is checked in. */
+  checkedOut?: { id: number; name: string; email: string; since: number; mine: boolean };
+  favorite?: boolean;
+  /** In a library that requires approval: the state of the file. */
+  approval?: { status: "pending" | "approved" | "rejected" | string; note: string; by: number; at: number; mine: boolean };
+  /** A folder with its own permissions. */
+  restricted?: boolean;
+}
+
+/** Who may open a folder with its own permissions. */
+export interface FolderPermissions {
+  restricted: boolean;
+  inheritsFrom: { id: number; name: string } | null;
+  canManage: boolean;
+  entries: { id: number; email: string; name: string; role: Role }[];
 }
 
 /** A comment thread or reply on a shared document (anchor in UTF-16 offsets). */
@@ -287,6 +302,16 @@ export function sitesApi(key: string) {
     deleteEvent: (id: number) => post("/site/event/delete", { id }),
 
     items: (drive: number, parent: number | null) => get<{ items: DriveEntry[] }>("/cloud/items", { drive, parent: parent ?? undefined }).then((r) => r.items),
+    /** A folder of a library with what the caller may do there. */
+    listing: (drive: number, parent: number | null) => get<{ items: DriveEntry[]; canManage: boolean; libraryOwner: boolean; requireApproval: boolean }>("/cloud/items", { drive, parent: parent ?? undefined }),
+    checkOut: (item: number) => post("/cloud/checkout", { item }),
+    checkIn: (item: number) => post("/cloud/checkin", { item }),
+    setFavorite: (item: number, on: boolean) => post("/cloud/favorite", { item, on }),
+    review: (item: number, approve: boolean, note: string) => post("/cloud/review", { item, approve, note }),
+    permissions: (item: number) => get<FolderPermissions>("/cloud/permissions", { item }),
+    setRestricted: (item: number, restricted: boolean) => post("/cloud/permissions/restrict", { item, restricted }),
+    setPermission: (item: number, email: string, role: Role) => post("/cloud/permissions/set", { item, email, role }),
+    removePermission: (item: number, user: number) => post("/cloud/permissions/remove", { item, user }),
     createFolder: (drive: number, parent: number | null, name: string) => post<{ id: number }>("/cloud/folder", { drive, parent, name }).then((r) => r.id),
     createDoc: (drive: number, parent: number | null, name: string) => post<{ id: number; doc: number }>("/cloud/doc", { drive, parent, name }),
     upload: (drive: number, parent: number | null, file: File) => onduraUpload<{ id: number }>(key, "/cloud/upload", { drive: String(drive), ...(parent ? { parent: String(parent) } : {}), name: file.name }, file),
