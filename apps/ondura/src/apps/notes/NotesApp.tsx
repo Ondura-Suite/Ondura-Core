@@ -44,6 +44,8 @@ import {
   TextIndentIncreaseLtr24Regular,
   TextIndentDecreaseLtr24Regular,
   TextT24Regular,
+  DocumentCopy24Regular,
+  Share20Regular,
 } from "@fluentui/react-icons";
 import { api, errorMessage, isTauri } from "../../lib/api";
 import { saveFile } from "../../lib/files";
@@ -59,6 +61,7 @@ import { openContextMenu } from "../../shell/contextMenu";
 import { TAGS, editorBlocks, htmlText, noteExtensions, setTag, toggleDone } from "./editor";
 import * as one from "./onenote";
 import * as ond from "./ondnotes";
+import { PageTemplatesDialog, SavePageTemplateDialog, ShareNotebookDialog } from "./OnduraNotebookDialogs";
 import { onduraAccounts } from "../../lib/ondura";
 
 /** OneNote or the notebooks of an Ondura Server, by the account (`u-…` is Ondura). */
@@ -224,6 +227,9 @@ export function NotesApp() {
   const [accounts, setAccounts] = useState<CloudAccountInfo[]>([]);
   const [oneBooks, setOneBooks] = useState<Record<string, one.OneNotebook[] | "loading" | "consent" | { error: string }>>({});
   const [nb, setNb] = useState<NbRef | null>(null);
+  const [shareNb, setShareNb] = useState(false);
+  const [templatesOpen, setTemplatesOpen] = useState(false);
+  const [saveTemplate, setSaveTemplate] = useState<{ page: string; title: string } | null>(null);
   const [localNb, setLocalNbState] = useState<LocalNotebook | null>(null);
   /** The local notebook as last written (state updates are asynchronous). */
   const localRef = useRef<LocalNotebook | null>(null);
@@ -686,6 +692,19 @@ export function NotesApp() {
     setTimeout(() => document.getElementById("nx-note-title")?.focus(), 150);
   }
 
+  const pageFromTemplate = async (t: ond.PageTemplate) => {
+    setTemplatesOpen(false);
+    if (!nb || !sectionId) return;
+    await flushSave();
+    try {
+      const p = await ond.createPageFrom(nb.source, sectionId, t.name, t.body);
+      setPages((ps) => [...ps, p]);
+      setPageId(p.id);
+    } catch (e) {
+      notify(tl("Seite konnte nicht erstellt werden"), errorMessage(e), "error");
+    }
+  };
+
   const deletePage = async (id: string) => {
     if (!nb || !sectionId) return;
     const pg = pages.find((p) => p.id === id);
@@ -1003,6 +1022,7 @@ export function NotesApp() {
         <>
           <RibbonGroup label={tl("Seiten")}>
             <BigButton icon={<DocumentAdd24Regular />} label={tl("Neue Seite")} onClick={() => void addPage()} disabled={!sectionId} />
+            {nb && isOndura(nb.source) && <BigButton icon={<DocumentCopy24Regular />} label={tl("Aus Vorlage")} onClick={() => setTemplatesOpen(true)} disabled={!sectionId} />}
           </RibbonGroup>
           <RibbonGroup label={tl("Tabellen")}>
             <BigButton icon={<Table24Regular />} label={tl("Tabelle")} onClick={() => cmd((c) => c.insertTable({ rows: 3, cols: 3, withHeaderRow: false }))} disabled={noPage} />
@@ -1172,6 +1192,14 @@ export function NotesApp() {
               <MenuItem disabled>{tl("Für OneNote: Microsoft-Konto in Ondura Mail oder unter Datei › Konto hinzufügen.")}</MenuItem>
             </>
           )}
+          {nb && isOndura(nb.source) && (
+            <>
+              <MenuDivider />
+              <MenuItem icon={<Share20Regular />} onClick={() => setShareNb(true)}>
+                {tl("Notizbuch freigeben …")}
+              </MenuItem>
+            </>
+          )}
           {isLocal(nb) && localList.length > 1 && (
             <>
               <MenuDivider />
@@ -1247,6 +1275,7 @@ export function NotesApp() {
                 },
               localNb && (p.level ? { label: tl("Unterseite höherstufen"), onClick: () => void setLevel(p.id, 0) } : { label: tl("Als Unterseite"), onClick: () => void setLevel(p.id, 1) }),
               localNb && "divider",
+              nb && isOndura(nb.source) && { label: tl("Als Seitenvorlage speichern"), onClick: () => void flushSave().then(() => setSaveTemplate({ page: p.id, title: p.title })) },
               { label: tl("Seite löschen"), icon: <Delete20Regular />, onClick: () => void deletePage(p.id) },
             ])
           }
@@ -1377,6 +1406,9 @@ export function NotesApp() {
         <span>{savingText}</span>
       </StatusBar>
       <AskName ask={ask} onClose={() => setAsk(null)} />
+      {shareNb && nb && <ShareNotebookDialog account={nb.source} notebook={nb.id} name={nb.name} onClose={() => setShareNb(false)} />}
+      {templatesOpen && nb && <PageTemplatesDialog account={nb.source} notebook={nb.id} onPick={(t) => void pageFromTemplate(t)} onClose={() => setTemplatesOpen(false)} />}
+      {saveTemplate && nb && <SavePageTemplateDialog account={nb.source} notebook={nb.id} page={saveTemplate.page} title={saveTemplate.title} onClose={(saved) => (setSaveTemplate(null), saved && notify(tl("Vorlage gespeichert"), undefined, "success"))} />}
     </div>
   );
 }

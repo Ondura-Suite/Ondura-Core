@@ -166,3 +166,62 @@ export async function savePage(account: string, id: string, title: string, title
   const page = pagesOf.get(p.notebook)?.find((x) => x.id === p.page);
   if (page) page.title = title;
 }
+
+// ------------------------------------------------- sharing and templates
+
+export interface NotebookMember {
+  userId: number;
+  email: string;
+  name: string;
+  role: "editor" | "viewer" | string;
+}
+
+/** Who a notebook is shared with and what the caller may do (site notebooks: their site decides). */
+export async function notebookAccess(account: string, notebook: string): Promise<{ role: string; members: NotebookMember[]; me: number; site: boolean; canManage: boolean; ownerName: string }> {
+  const r = await onduraApi<{ role: string; members: NotebookMember[]; me: number; notebook: { siteId: number; canManage: boolean; ownerName: string } }>(account, "GET", "/notebook", { id: notebook });
+  return { role: r.role, members: r.members, me: r.me, site: r.notebook.siteId > 0, canManage: r.notebook.canManage, ownerName: r.notebook.ownerName };
+}
+
+export async function shareNotebook(account: string, notebook: string, email: string, role: "editor" | "viewer"): Promise<NotebookMember[]> {
+  return (await onduraApi<{ members: NotebookMember[] }>(account, "POST", "/notebook/member", {}, { notebook: Number(notebook), email, role })).members;
+}
+
+export async function unshareNotebook(account: string, notebook: string, user: number): Promise<NotebookMember[]> {
+  return (await onduraApi<{ members: NotebookMember[] }>(account, "POST", "/notebook/member/delete", {}, { notebook: Number(notebook), user })).members;
+}
+
+export interface PageTemplate {
+  id: number;
+  name: string;
+  body: string;
+  notebookId: number;
+  canDelete?: boolean;
+}
+
+/** The caller's own page templates and those of the notebook. */
+export async function pageTemplates(account: string, notebook: string): Promise<{ mine: PageTemplate[]; notebook: PageTemplate[]; canAddToNotebook: boolean }> {
+  return onduraApi(account, "GET", "/page-templates", { notebook });
+}
+
+/** Saves a page (its Markdown) as a template: the caller's own (`notebook` 0) or the notebook's. */
+export async function savePageTemplate(account: string, name: string, body: string, notebook: number): Promise<void> {
+  await onduraApi(account, "POST", "/page-template", {}, { name, body, notebook });
+}
+
+export async function deletePageTemplate(account: string, id: number): Promise<void> {
+  await onduraApi(account, "POST", "/page-template/delete", {}, { id });
+}
+
+/** The stored text (Markdown) of a page. */
+export async function pageMarkdown(account: string, id: string): Promise<string> {
+  const doc = await invoke<{ content: string }>("ondura_doc_get", { key: account, id: splitPage(id).doc });
+  return doc.content;
+}
+
+/** A new page that starts with the text of a template. */
+export async function createPageFrom(account: string, section: string, title: string, body: string): Promise<OnePageInfo> {
+  const { notebook, name } = splitSection(section);
+  const r = await onduraApi<{ page: Page }>(account, "POST", "/notebook/page", {}, { notebook, title, section: name, body });
+  pagesOf.get(notebook)?.push(r.page);
+  return { id: pageKey(r.page), title, created: iso(r.page.created), modified: iso(r.page.updated), level: 0, order: 0 };
+}
