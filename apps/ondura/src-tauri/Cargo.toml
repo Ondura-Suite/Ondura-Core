@@ -49,6 +49,8 @@ uuid.workspace = true
 directories = "6"
 # Ondura Drive: files deleted in the drive go to the recycle bin.
 trash = "5"
+# Ondura Drive: changes in the synced folders are noticed right away.
+notify = "8"
 reqwest.workspace = true
 url.workspace = true
 futures.workspace = true

@@ -14,8 +14,13 @@
 //! saw (`drive/<pair>.json` in the data folder): a change on one side is
 //! carried to the other; a change on both sides keeps both (the local file
 //! gets the computer's name added); a file deleted on one side is deleted
-//! on the other (into the recycle bin on both sides). Passes run every
-//! 30 seconds and right away on "Sync now".
+//! on the other (into the recycle bin on both sides).
+//!
+//! Like OneDrive, a pass runs when something changed, not on a timer: the
+//! file system reports changes in the synced folders (ReadDirectoryChangesW,
+//! inotify, FSEvents through the `notify` crate), and the server reports
+//! changes in the drive (`/cloud/wait`, a long poll). A pass every few
+//! minutes only catches what both may have missed.
 
 use std::collections::{BTreeMap, HashMap, HashSet, VecDeque};
 use std::path::{Path, PathBuf};
@@ -34,7 +39,11 @@ use crate::ondura_account::{Request, query, request};
 type CmdResult<T> = Result<T, String>;
 
 const CONFIG_KEY: &str = "drive.config";
-const INTERVAL: Duration = Duration::from_secs(30);
+/// Safety net: a pass even when nothing reported a change.
+const INTERVAL: Duration = Duration::from_secs(300);
+/// Local changes are collected this long after the last one (an app saving
+/// a file writes several times).
+const QUIET: Duration = Duration::from_millis(1500);
 /// The server takes files up to this size.
 const MAX_FILE: u64 = 100 * 1024 * 1024;
 /// Files changed this recently may still be written: next pass.
@@ -301,8 +310,15 @@ impl Remote<'_> {
         Ok(v["items"].as_array().cloned().unwrap_or_default())
     }
 
-    /// The tree below `parent`; top-level names in `skip` are left out.
+    /// The tree below `parent`; top-level names in `skip` are left out. One
+    /// request for the whole drive (`/cloud/tree`), or folder by folder with
+    /// older servers.
     async fn walk(&self, parent: Option<i64>, skip: &HashSet<String>) -> CmdResult<BTreeMap<String, RemoteNode>> {
+        if let Ok(v) = self.req.json("GET", "/cloud/tree", &query(&[("drive", self.drive.to_string())]), None).await
+            && let Some(items) = v["items"].as_array()
+        {
+            return Ok(tree_paths(items, parent, skip));
+        }
         let mut out = BTreeMap::new();
         let mut stack = vec![(parent, String::new())];
         while let Some((p, rel)) = stack.pop() {
@@ -323,6 +339,17 @@ impl Remote<'_> {
             }
         }
         Ok(out)
+    }
+
+    /// Waits (long poll) until the drive changes; the new change number,
+    /// `None` when the server doesn't offer it.
+    async fn wait(&self, known: Option<u64>) -> CmdResult<Option<u64>> {
+        let mut q = vec![("drives", self.drive.to_string())];
+        if let Some(k) = known {
+            q.push(("known", format!("{}:{k}", self.drive)));
+        }
+        let v = self.req.json("GET", "/cloud/wait", &query(&q), None).await?;
+        Ok(v["seq"][self.drive.to_string()].as_u64())
     }
 
     async fn folder(&self, parent: Option<i64>, name: &str) -> CmdResult<i64> {
@@ -347,6 +374,33 @@ impl Remote<'_> {
     async fn delete(&self, id: i64) -> CmdResult<()> {
         self.req.json("POST", "/cloud/delete", "", Some(&json!({ "item": id }))).await.map(|_| ())
     }
+}
+
+/// Paths (below `base`) of the flat item list of `/cloud/tree`.
+fn tree_paths(items: &[Value], base: Option<i64>, skip: &HashSet<String>) -> BTreeMap<String, RemoteNode> {
+    let mut children: HashMap<Option<i64>, Vec<&Value>> = HashMap::new();
+    for it in items {
+        children.entry(it["parent"].as_i64()).or_default().push(it);
+    }
+    let mut out = BTreeMap::new();
+    let mut stack = vec![(base, String::new())];
+    while let Some((p, rel)) = stack.pop() {
+        for it in children.get(&p).map(Vec::as_slice).unwrap_or_default() {
+            let name = it["name"].as_str().unwrap_or_default().to_string();
+            let kind = it["kind"].as_str().unwrap_or("file");
+            if kind == "doc" || ignored(&name) || (rel.is_empty() && skip.contains(&name)) {
+                continue;
+            }
+            let Some(id) = it["id"].as_i64() else { continue };
+            let path = if rel.is_empty() { name } else { format!("{rel}/{name}") };
+            let folder = kind == "folder";
+            out.insert(path.clone(), RemoteNode { id, folder, size: it["size"].as_u64().unwrap_or(0), updated: it["updated"].as_i64().unwrap_or(0) });
+            if folder {
+                stack.push((Some(id), path));
+            }
+        }
+    }
+    out
 }
 
 fn state_path(dir: &Path, pair: &Pair) -> PathBuf {
@@ -764,6 +818,107 @@ fn watch_pins() {
     });
 }
 
+/// The folders synced right now.
+fn watched_folders() -> Vec<PathBuf> {
+    let c = config();
+    if c.account.is_none() || c.paused {
+        return Vec::new();
+    }
+    pairs(&c).into_iter().map(|p| p.local).collect()
+}
+
+/// Local changes start a pass (after a short quiet time).
+fn watch_local(hub: Arc<Hub>) {
+    use ::notify::{RecursiveMode, Watcher};
+    std::thread::spawn(move || {
+        let (tx, rx) = std::sync::mpsc::channel::<::notify::Result<::notify::Event>>();
+        let mut watcher = match ::notify::recommended_watcher(tx) {
+            Ok(w) => w,
+            Err(e) => {
+                tracing::warn!(error = %e, "no file system notifications; Ondura Drive syncs every few minutes");
+                return;
+            }
+        };
+        let mut watching: Vec<PathBuf> = Vec::new();
+        let mut pending = false;
+        loop {
+            // The synced folders change with the configuration.
+            let want = watched_folders();
+            if want != watching {
+                for p in &watching {
+                    let _ = watcher.unwatch(p);
+                }
+                for p in &want {
+                    let _ = std::fs::create_dir_all(p);
+                    if let Err(e) = watcher.watch(p, RecursiveMode::Recursive) {
+                        tracing::warn!(error = %e, path = %p.display(), "can't watch folder");
+                    }
+                }
+                watching = want;
+            }
+            match rx.recv_timeout(if pending { QUIET } else { Duration::from_secs(2) }) {
+                Ok(Ok(event)) => {
+                    // Our own partial downloads and Office's lock files don't count.
+                    let relevant = event.paths.iter().any(|p| p.file_name().is_some_and(|n| !ignored(&n.to_string_lossy())));
+                    if relevant && !matches!(event.kind, ::notify::EventKind::Access(_)) {
+                        pending = true;
+                    }
+                }
+                Ok(Err(_)) => {}
+                Err(std::sync::mpsc::RecvTimeoutError::Timeout) => {
+                    if pending {
+                        pending = false;
+                        hub.wake.notify_one();
+                    }
+                }
+                Err(std::sync::mpsc::RecvTimeoutError::Disconnected) => return,
+            }
+        }
+    });
+}
+
+/// Changes in the drive (by the web app, another computer, the office
+/// apps) start a pass: the server answers the long poll when they happen.
+fn watch_remote(hub: Arc<Hub>) {
+    tauri::async_runtime::spawn(async move {
+        let mut known: Option<(String, i64, u64)> = None;
+        loop {
+            let c = config();
+            let Some(key) = c.account.clone().filter(|_| !c.paused) else {
+                known = None;
+                tokio::time::sleep(Duration::from_secs(5)).await;
+                continue;
+            };
+            let result = async {
+                let (account, password) = request(&key)?;
+                let req = Request { account: &account, password };
+                let drive = personal_drive(&req).await?;
+                let remote = Remote { req, drive };
+                let k = known.as_ref().filter(|(k, d, _)| *k == key && *d == drive).map(|(_, _, s)| *s);
+                let seq = remote.wait(k).await?;
+                Ok::<_, String>((drive, seq))
+            }
+            .await;
+            match result {
+                Ok((drive, Some(seq))) => {
+                    let first = known.as_ref().is_none_or(|(k, d, _)| *k != key || *d != drive);
+                    let changed = known.as_ref().is_some_and(|(_, _, s)| *s != seq);
+                    known = Some((key, drive, seq));
+                    if changed && !first {
+                        hub.wake.notify_one();
+                    }
+                }
+                // An older server: the timer has to do.
+                Ok((_, None)) => tokio::time::sleep(Duration::from_secs(300)).await,
+                Err(e) => {
+                    tracing::debug!(error = %e, "waiting for drive changes failed");
+                    tokio::time::sleep(Duration::from_secs(30)).await;
+                }
+            }
+        }
+    });
+}
+
 /// Starts the sync loop of this process (Ondura Drive).
 pub fn start(app: AppHandle, store: Arc<Store>, data_dir: PathBuf) {
     let hub = Arc::new(Hub { store, dir: data_dir.join("drive"), status: Mutex::new(Status { state: "off", ..Default::default() }), wake: Notify::new(), app: Mutex::new(Some(app)) });
@@ -772,6 +927,8 @@ pub fn start(app: AppHandle, store: Arc<Store>, data_dir: PathBuf) {
     }
     integrate(&config());
     watch_pins();
+    watch_local(Arc::clone(&hub));
+    watch_remote(Arc::clone(&hub));
     tauri::async_runtime::spawn(async move {
         loop {
             let c = config();
@@ -1154,9 +1311,14 @@ mod live {
         sync_pair(&remote, &pair, &none, &state).await.unwrap();
         assert_eq!(tree(&remote, &name).await.1["Plan.txt"].id, t["Plan.txt"].id);
 
-        // 2. Changed and deleted in the drive: comes down.
+        // 2. Changed and deleted in the drive: comes down (and the server
+        // reports the change at once).
+        let seq = remote.wait(None).await.unwrap().unwrap();
         tokio::time::sleep(Duration::from_millis(1100)).await;
         remote.upload(base, "Plan.txt", b"zwei!".to_vec()).await.unwrap();
+        let t0 = std::time::Instant::now();
+        assert_ne!(remote.wait(Some(seq)).await.unwrap(), Some(seq));
+        assert!(t0.elapsed() < Duration::from_secs(5));
         remote.delete(t["Projekt/Notiz.txt"].id).await.unwrap();
         remote.upload(t.get("Projekt").map(|n| n.id), "Neu.txt", b"neu".to_vec()).await.unwrap();
         sync_pair(&remote, &pair, &none, &state).await.unwrap();
