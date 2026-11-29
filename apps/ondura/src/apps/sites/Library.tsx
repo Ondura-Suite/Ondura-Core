@@ -66,7 +66,9 @@ import {
   ArrowExportUp20Regular,
   ArrowImport20Regular,
   CheckmarkCircle20Regular,
+  ArrowSync20Regular,
 } from "@fluentui/react-icons";
+import { invoke } from "@tauri-apps/api/core";
 import { CommentsPane, HistoryPane } from "./DocPanels";
 import { PermissionsDialog, ReviewDialog, ShareDialog, TrashDialog, VersionsDialog } from "./LibraryDialogs";
 import { errorMessage, isTauri } from "../../lib/api";
@@ -98,7 +100,7 @@ export async function openEntry(api: SitesApi, e: DriveEntry) {
   }
 }
 
-export function LibraryPage({ api, account, drive, name, role, onOpenDoc }: { api: SitesApi; account: OnduraAccount; drive: number; name: string; role: Role; onOpenDoc: (e: DriveEntry) => void }) {
+export function LibraryPage({ api, account, drive, name, role, onOpenDoc, syncName }: { api: SitesApi; account: OnduraAccount; drive: number; name: string; role: Role; onOpenDoc: (e: DriveEntry) => void; syncName?: string }) {
   const s = useSiteStyles();
   const [path, setPath] = useState<{ id: number | null; name: string }[]>([{ id: null, name }]);
   const [items, setItems] = useState<DriveEntry[] | null>(null);
@@ -211,6 +213,13 @@ export function LibraryPage({ api, account, drive, name, role, onOpenDoc }: { ap
         )}
         <Button icon={<ArrowClockwise20Regular />} aria-label={tl("Aktualisieren")} onClick={() => void load()} />
         <span className={s.grow} />
+        {isTauri && writable && syncName && (
+          <Tooltip content={tl("Diese Bibliothek mit Ondura Drive auf diesem Computer synchronisieren")} relationship="description">
+            <Button appearance="subtle" icon={<ArrowSync20Regular />} onClick={() => void invoke("drive_sync_library", { key: account.key, drive, name: syncName }).catch((e) => setError(errorMessage(e)))}>
+              {tl("Synchronisieren")}
+            </Button>
+          </Tooltip>
+        )}
         <Button appearance="subtle" icon={<Delete20Regular />} onClick={() => setDialog({ kind: "trash" })}>
           {tl("Papierkorb")}
         </Button>
