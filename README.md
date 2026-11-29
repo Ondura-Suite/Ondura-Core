@@ -81,6 +81,7 @@ The source code is public, but you don't need it to use Ondura – just install 
 | **Ondura Diagrams** | Flowcharts, org charts and network plans; saved as `.drawio` |
 | **Ondura Forms** | Surveys, registrations and polls with charts of the responses – no server needed |
 | **Ondura Meet** | Chats, audio and video calls and meetings with the people of your Ondura Server |
+| **Ondura Drive** | Keeps your files and your Desktop, Documents and Pictures folders in sync with your Ondura Server, like OneDrive |
 
 The user interface is available in German, English and French.
 
@@ -195,6 +196,13 @@ The user interface is available in German, English and French.
 - **Audio and video calls** with the people of a conversation (up to 8): mute, camera, **screen sharing**, raise hand, a chat beside the call, and a small window while you keep working. Calls ring in Ondura and in the Ondura web app.
 - **Meetings**: start one with a link to share, join from a link, see today's meetings with *Join*; guests wait in the lobby until someone lets them in.
 - Needs an Ondura account (an [Ondura Server](https://github.com/Ondura-Suite/Ondura-Server)); calls connect the computers directly.
+
+### Ondura Drive
+
+- The **Ondura folder** (`Ondura` in your user folder, can be moved) holds the files of your personal drive on the server. Changes on either side are synced both ways every 30 seconds and on *Sync now*; works offline and catches up later.
+- **Folder backup** like OneDrive: Desktop, Documents and Pictures stay where they are and are synced with folders of the same name in your drive – the same on every computer you sign in on.
+- Deleted files go to the recycle bin on both sides; a file changed on both sides is kept twice (the computer's copy with the computer's name added). Office lock and temp files are left out; files over 100 MB are skipped.
+- Runs in the tray and starts when you sign in to the computer (can be turned off). Pause and resume, recent activity, change the folder location.
 
 ## Getting started
 

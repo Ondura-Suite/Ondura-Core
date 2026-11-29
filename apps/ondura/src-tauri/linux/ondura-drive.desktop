@@ -1,0 +1,15 @@
+[Desktop Entry]
+Type=Application
+Name=Ondura Drive
+GenericName=File Sync
+GenericName[de]=Dateisynchronisierung
+GenericName[fr]=Synchronisation de fichiers
+Comment=Keep your files in sync with your Ondura Server
+Comment[de]=Dateien mit Ihrem Ondura Server synchron halten
+Comment[fr]=Synchroniser vos fichiers avec votre Ondura Server
+Exec=ondura-drive --app drive
+Icon=ondura-drive
+Terminal=false
+Categories=Network;FileTransfer;
+Keywords=drive;cloud;sync;dateien;files;onedrive;
+StartupWMClass=ondura-drive

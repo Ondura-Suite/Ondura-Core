@@ -326,6 +326,7 @@ FunctionEnd
   ; Ondura Meet comes with every installation (chat and calls of the
   ; Ondura account).
   !insertmacro ONDURA_APP_SHORTCUT "Ondura Meet" "meet"
+  !insertmacro ONDURA_APP_SHORTCUT "Ondura Drive" "drive"
   ${If} $OnduraMail == 1
     !insertmacro ONDURA_APP_SHORTCUT "Ondura Mail" "mail"
   ${Else}
@@ -384,6 +385,7 @@ FunctionEnd
   ${EndIf}
   !insertmacro ONDURA_APP_REMOVE "Ondura Mail"
   !insertmacro ONDURA_APP_REMOVE "Ondura Meet"
+  !insertmacro ONDURA_APP_REMOVE "Ondura Drive"
   !insertmacro ONDURA_OFFICE_REMOVE
   RMDir "$SMPROGRAMS\Ondura"
   Delete "$INSTDIR\components.ini"
@@ -394,5 +396,7 @@ FunctionEnd
     DeleteRegValue HKLM "Software\RegisteredApplications" "Ondura"
     DeleteRegKey HKLM "Software\Classes\Ondura.Mail.mailto"
     DeleteRegKey HKLM "${ONDURA_KEY}"
+    ; Autostart of Ondura Drive (set by the app for the signed-in user).
+    DeleteRegValue HKCU "Software\Microsoft\Windows\CurrentVersion\Run" "Ondura Drive"
   ${EndIf}
 !macroend

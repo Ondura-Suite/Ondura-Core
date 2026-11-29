@@ -31,6 +31,7 @@ pub const APPS: &[(&str, &str)] = &[
     ("diagram", "Ondura Diagramme"),
     ("forms", "Ondura Formulare"),
     ("meet", "Ondura Meet"),
+    ("drive", "Ondura Drive"),
 ];
 
 /// Whether an app is installed. The Windows installer writes
@@ -81,7 +82,7 @@ pub fn parse_components(text: &str) -> Vec<&'static str> {
         .map(|(id, _)| *id)
         .filter(|id| match *id {
             // Ondura Meet comes with every installation of the suite.
-            "home" | "meet" => true,
+            "home" | "meet" | "drive" => true,
             "mail" => mail,
             _ => office,
         })
@@ -437,13 +438,17 @@ fn open_app_window_with(app: &AppHandle, app_id: &str, extra_script: &str) -> ta
         script.push_str(&format!("window.__ONDURA_MODULE__ = {};", serde_json::to_string(module).unwrap()));
     }
     script.push_str(extra_script);
-    let (width, height) = if *id == "home" { (1100.0, 720.0) } else { (1440.0, 900.0) };
+    let (width, height) = match *id {
+        "home" => (1100.0, 720.0),
+        "drive" => (560.0, 720.0),
+        _ => (1440.0, 900.0),
+    };
     let window = WebviewWindowBuilder::new(app, *id, WebviewUrl::App("index.html".into()))
         // The frontend routes on this value (see `useRoute` in main.tsx).
         .initialization_script(script)
         .title(ondura_i18n::translate(title))
         ;
-    let window = chrome(sized(app, window, (width, height), (900.0, 560.0))).center().build()?;
+    let window = chrome(sized(app, window, (width, height), if *id == "drive" { (420.0, 520.0) } else { (900.0, 560.0) })).center().build()?;
     watch_dropped_files(&window);
     if *id == "meet" {
         allow_calls(&window);
@@ -629,6 +634,7 @@ fn app_icon(app_id: &str) -> Option<tauri::image::Image<'static>> {
         "diagram" => include_bytes!("../icons/apps/diagram.png"),
         "forms" => include_bytes!("../icons/apps/forms.png"),
         "meet" => include_bytes!("../icons/apps/meet.png"),
+        "drive" => include_bytes!("../icons/apps/drive.png"),
         _ => return None,
     };
     tauri::image::Image::from_bytes(bytes).ok()
@@ -691,7 +697,7 @@ mod tests {
     fn parses_installer_components() {
         use super::parse_components;
         let all: Vec<_> = super::APPS.iter().map(|(id, _)| *id).collect();
-        assert_eq!(parse_components("[Apps]\r\nmail=1\r\noffice=0\r\n"), vec!["home", "mail", "meet"]);
+        assert_eq!(parse_components("[Apps]\r\nmail=1\r\noffice=0\r\n"), vec!["home", "mail", "meet", "drive"]);
         assert_eq!(parse_components("[Apps]\nmail=0\noffice=1\n"), all.iter().copied().filter(|id| *id != "mail").collect::<Vec<_>>());
         assert_eq!(parse_components("mail=0\noffice=0"), all);
         assert_eq!(parse_components(""), all);

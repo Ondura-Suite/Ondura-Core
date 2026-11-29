@@ -123,6 +123,13 @@ def meet(ink, soft):
     <rect x="30" y="34" width="15" height="12" rx="3" fill="{ink}" stroke="#fff" stroke-width="1.6"/>
     <path d="m45 37.5 6-3.5v12l-6-3.5z" fill="#fff"/>'''
 
+def drive(ink, soft):
+    return f'''    <path d="M20 44a9 9 0 0 1-1.2-17.9A12.5 12.5 0 0 1 43 23.6 10.2 10.2 0 0 1 44.5 44z" fill="url(#p)"/>
+    <path d="M25.5 33.5a6.5 6.5 0 0 1 11.6-3.2" fill="none" stroke="{ink}" stroke-width="2.6" stroke-linecap="round"/>
+    <path d="m38.6 26.6-.9 5.2-5.1-1.2" fill="none" stroke="{ink}" stroke-width="2.6" stroke-linecap="round" stroke-linejoin="round"/>
+    <path d="M38.5 35.5a6.5 6.5 0 0 1-11.6 3.2" fill="none" stroke="{ink}" stroke-width="2.6" stroke-linecap="round"/>
+    <path d="m25.4 42.4.9-5.2 5.1 1.2" fill="none" stroke="{ink}" stroke-width="2.6" stroke-linecap="round" stroke-linejoin="round"/>'''
+
 tile('#2b5bd7', text, 'text')
 tile('#107c41', sheets, 'sheets')
 tile('#c43e1c', slides, 'slides')
@@ -134,3 +141,4 @@ tile('#0b7a75', planner, 'planner')
 tile('#4f52b2', diagram, 'diagram')
 tile('#c27c0e', forms, 'forms')
 tile('#5b5fc7', meet, 'meet')
+tile('#0f6cbd', drive, 'drive')

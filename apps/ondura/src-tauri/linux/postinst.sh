@@ -4,7 +4,7 @@
 # packages signed with the Ondura update key.
 # Each app runs as its own program, all of them links to `ondura`; the
 # program name decides the app (and what the system monitor shows).
-for app in mail text sheets slides pdf notes planner diagram forms meet; do
+for app in mail text sheets slides pdf notes planner diagram forms meet drive; do
   ln -sf ondura "/usr/bin/ondura-$app"
 done
 install -d -m 0755 /var/lib/ondura

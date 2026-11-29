@@ -20,7 +20,7 @@ from pathlib import Path
 from PIL import Image
 
 ICONS = Path(__file__).resolve().parent.parent / "apps" / "ondura" / "src-tauri" / "icons"
-APPS = ["ondura", "mail", "text", "sheets", "slides", "pdf", "notes", "planner", "diagram", "forms", "meet"]
+APPS = ["ondura", "mail", "text", "sheets", "slides", "pdf", "notes", "planner", "diagram", "forms", "meet", "drive"]
 SCALES = {100: 1.0, 125: 1.25, 150: 1.5, 200: 2.0, 400: 4.0}
 TARGET_SIZES = [16, 24, 32, 48, 256]
 

@@ -26,6 +26,7 @@
     diagram: { logo: "diagram", color: "#4f52b2", name: { de: "Ondura Diagramme", en: "Ondura Diagrams", fr: "Ondura Diagrammes" } },
     forms: { logo: "forms", color: "#c27c0e", name: { de: "Ondura Formulare", en: "Ondura Forms", fr: "Ondura Formulaires" } },
     meet: { logo: "meet", color: "#5b5fc7", name: { de: "Ondura Meet", en: "Ondura Meet", fr: "Ondura Meet" } },
+    drive: { logo: "drive", color: "#0f6cbd", name: { de: "Ondura Drive", en: "Ondura Drive", fr: "Ondura Drive" } },
   };
   var app = apps[hash] || { logo: mailApp ? "mail" : "ondura", color: "#3b5bdb", name: { de: mailApp ? "Ondura Mail" : "Ondura", en: mailApp ? "Ondura Mail" : "Ondura", fr: mailApp ? "Ondura Mail" : "Ondura" } };
 

@@ -47,6 +47,8 @@ tracing.workspace = true
 tracing-subscriber.workspace = true
 uuid.workspace = true
 directories = "6"
+# Ondura Drive: files deleted in the drive go to the recycle bin.
+trash = "5"
 reqwest.workspace = true
 url.workspace = true
 futures.workspace = true
