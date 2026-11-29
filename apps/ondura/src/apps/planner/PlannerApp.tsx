@@ -25,6 +25,7 @@ import {
   Rename20Regular,
   TaskListSquareLtr20Regular,
   ArrowClockwise20Regular,
+  Save20Regular,
 } from "@fluentui/react-icons";
 import { errorMessage, isTauri } from "../../lib/api";
 import { LOCALE, tl, tlc } from "../../lib/i18n";
@@ -41,6 +42,7 @@ import * as ond from "./ondplanner";
 import { backend } from "./backend";
 import { TaskDialog } from "./TaskDialog";
 import { PlannerTimeline } from "./PlannerTimeline";
+import { NewOnduraPlanDialog, SaveTemplateDialog } from "./OnduraPlanDialogs";
 import { PlannerCharts } from "./PlannerCharts";
 
 const COLOR = "#0b7a75";
@@ -172,6 +174,9 @@ export function PlannerApp() {
   planRef.current = plan;
 
   const isMs = !!ref && ref.source !== "local";
+  const isOnd = !!ref && ref.source.startsWith("u-");
+  const [newOndPlan, setNewOndPlan] = useState<string | null>(null);
+  const [saveTemplate, setSaveTemplate] = useState(false);
 
   // ------------------------------------------------------------ plans --
 
@@ -393,15 +398,7 @@ export function PlannerApp() {
       return;
     }
     if (source.startsWith("u-")) {
-      const name = prompt(tl("Name des Plans"), tl("Neuer Plan"));
-      if (!name?.trim()) return;
-      try {
-        const created = await backend(source).createPlan(source, ref?.source === source ? (ref.groupId ?? "") : "", name.trim());
-        await loadMsPlans(source);
-        await openPlan({ source, id: created.id, name: created.name, groupId: created.groupId });
-      } catch (e) {
-        notify(tl("Plan konnte nicht erstellt werden"), errorMessage(e) === "no library" ? tl("Pläne gehören zu einer Bibliothek. Legen Sie zuerst eine Bibliothek in der Ondura-Web-App an.") : errorMessage(e), "error");
-      }
+      setNewOndPlan(source);
       return;
     }
     // Planner plans belong to a Microsoft 365 group: offer the groups of existing plans.
@@ -417,6 +414,13 @@ export function PlannerApp() {
     } catch (e) {
       notify(tl("Plan konnte nicht erstellt werden"), errorMessage(e), "error");
     }
+  };
+
+  const ondPlanCreated = async (source: string, created: ond.PlanRef | null) => {
+    setNewOndPlan(null);
+    if (!created) return;
+    await loadMsPlans(source);
+    await openPlan({ source, id: created.id, name: created.name, groupId: created.groupId });
   };
 
   const renamePlan = () => {
@@ -1012,6 +1016,11 @@ export function PlannerApp() {
                 {tl("{0} offen · {1} erledigt", plan.tasks.filter((t) => t.progress !== 100).length, plan.tasks.filter((t) => t.progress === 100).length)}
               </Text>
             )}
+            {plan && isOnd && (
+              <Tooltip content={tl("Als Vorlage speichern")} relationship="label">
+                <Button size="small" appearance="subtle" icon={<Save20Regular />} onClick={() => setSaveTemplate(true)} />
+              </Tooltip>
+            )}
             {plan && (
               <Button size="small" appearance="primary" icon={<Add20Regular />} onClick={() => (view !== "board" || groupBy !== "bucket" ? (setView("board"), setGroupBy("bucket")) : null, setAdding([...plan.buckets].sort(byOrder)[0]?.id ?? null))}>
                 {tl("Aufgabe hinzufügen")}
@@ -1021,6 +1030,8 @@ export function PlannerApp() {
           {body}
         </div>
       </div>
+      {newOndPlan && <NewOnduraPlanDialog account={newOndPlan} library={ref?.source === newOndPlan ? (ref.groupId ?? null) : null} onClose={(c) => void ondPlanCreated(newOndPlan, c)} />}
+      {saveTemplate && plan && ref && <SaveTemplateDialog account={ref.source} plan={ref.id} name={plan.name} onClose={(saved) => (setSaveTemplate(false), saved && notify(tl("Vorlage gespeichert"), tl("Neue Pläne können jetzt aus „{0}“ erstellt werden.", plan.name), "success"))} />}
       {plan && task && (
         <TaskDialog
           key={task.id}

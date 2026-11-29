@@ -195,6 +195,44 @@ export async function createPlan(account: string, groupId: string, name: string)
   return { id: String(r.id), name, groupId: String(drive) };
 }
 
+/** Libraries of the account a plan can be created in. */
+export async function libraries(account: string): Promise<{ id: number; name: string }[]> {
+  const d = await onduraApi<{ drives: { id: number; kind: string; name: string; role: string }[] }>(account, "GET", "/cloud/drives");
+  return d.drives.filter((x) => x.kind === "library" && x.role !== "viewer").map((x) => ({ id: x.id, name: x.name }));
+}
+
+/** A saved plan template (a plan's buckets and tasks, kept in a library). */
+export interface PlanTemplate {
+  id: number;
+  name: string;
+  library: string;
+  canDelete: boolean;
+  hasDates: boolean;
+  buckets: number;
+  tasks: number;
+}
+
+export async function templates(account: string): Promise<PlanTemplate[]> {
+  return (await onduraApi<{ templates: PlanTemplate[] }>(account, "GET", "/plan/templates")).templates;
+}
+
+/** A new plan in a library, empty or from a saved template whose dates count from `start` (yyyy-mm-dd). */
+export async function createPlanIn(account: string, drive: number, name: string, template: number | null, start: string | null): Promise<PlanRef> {
+  const body: Record<string, unknown> = { drive, name, bucket: "" };
+  if (template) body.template = template;
+  if (template && start) body.start = Math.floor(new Date(`${start}T00:00`).getTime() / 1000);
+  const r = await onduraApi<{ id: number }>(account, "POST", "/plan", {}, body);
+  return { id: String(r.id), name, groupId: String(drive) };
+}
+
+export async function saveTemplate(account: string, plan: string, name: string): Promise<void> {
+  await onduraApi(account, "POST", "/plan/template", {}, { plan: Number(plan), name });
+}
+
+export async function deleteTemplate(account: string, id: number): Promise<void> {
+  await onduraApi(account, "POST", "/plan/template/delete", {}, { id });
+}
+
 /** Names of the plan's people (members of its library). */
 export async function resolvePeople(_account: string, _ids: string[]): Promise<Map<string, Person>> {
   return people;

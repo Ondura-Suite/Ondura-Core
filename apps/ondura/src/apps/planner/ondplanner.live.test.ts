@@ -40,4 +40,23 @@ describe.skipIf(!spec)("plans on an Ondura Server", () => {
     await ond.deleteTask("u-x", t);
     expect((await ond.loadPlan("u-x", ref.id)).tasks.length).toBe(0);
   });
+  it("saves a plan as a template and creates plans from it", async () => {
+    const ond = await import("./ondplanner");
+    const [lib] = await ond.libraries("u-x");
+    const ref = await ond.createPlanIn("u-x", lib.id, `Source ${Date.now()}`, null, null);
+    const plan = await ond.loadPlan("u-x", ref.id);
+    const bucket = plan.buckets[0] ?? (await ond.createBucket("u-x", plan.id, "To do"));
+    await ond.createTask("u-x", plan.id, { id: "", title: "Kick-off", bucketId: bucket.id, progress: 0, priority: 5, assignees: [], labels: [], notes: "", checklist: [], created: "", order: "", start: "2026-12-01", due: "2026-12-03" });
+    const name = `Template ${Date.now()}`;
+    await ond.saveTemplate("u-x", ref.id, name);
+    const t = (await ond.templates("u-x")).find((x) => x.name === name)!;
+    expect(t.tasks).toBe(1);
+    expect(t.hasDates).toBe(true);
+    const copy = await ond.createPlanIn("u-x", lib.id, "From template", t.id, "2027-01-04");
+    const loaded = await ond.loadPlan("u-x", copy.id);
+    expect(loaded.tasks.map((x) => x.title)).toEqual(["Kick-off"]);
+    expect(loaded.tasks[0].start).toBe("2027-01-04");
+    await ond.deleteTemplate("u-x", t.id);
+    expect((await ond.templates("u-x")).some((x) => x.id === t.id)).toBe(false);
+  });
 });
