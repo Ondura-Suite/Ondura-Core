@@ -136,6 +136,7 @@ pub fn run() -> i32 {
             cloud::init(Arc::clone(&store), Arc::clone(&secrets));
             ondura_account::init(Arc::clone(&store), Arc::clone(&secrets));
             appdata::init(data_dir.clone());
+            drive_sync::init(Arc::clone(&store));
             // Ondura Drive syncs the folders of the computer with the Ondura
             // account; its process lives in the tray (macOS: the suite).
             let drives = matches!(windows::process_app(), "drive" | "suite") && windows::installed("drive");
@@ -248,6 +249,7 @@ pub fn run() -> i32 {
             drive_sync::drive_item_of,
             drive_sync::drive_sync_library,
             drive_sync::drive_open_activity,
+            drive_sync::drive_is_synced,
             drive_sync::drive_quit,
             drive_sync::drive_folders,
             cloud::cloud_accounts,

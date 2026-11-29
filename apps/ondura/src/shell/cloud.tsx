@@ -52,7 +52,8 @@ import {
 } from "@fluentui/react-icons";
 import { accountsChanged, cloud, formatSize, isCloudPath, isSharedDoc, openSharedDoc, type CloudAccount, type CloudEntry, type CloudVersion, type DriveInfo } from "../lib/cloud";
 import { FORMATS, extOf, type OfficeApp } from "../lib/office";
-import { errorMessage } from "../lib/api";
+import { errorMessage, isTauri } from "../lib/api";
+import { invoke } from "@tauri-apps/api/core";
 import { tl, LOCALE } from "../lib/i18n";
 import { writeClipboardText } from "./contextMenu";
 
@@ -824,11 +825,25 @@ export function useRemoteChanges(path: string | null) {
 const AUTOSAVE_KEY = "ondura.autosave";
 
 /**
- * AutoSave for documents in OneDrive/SharePoint: saves a
- * few seconds after the last change. On by default for cloud documents.
+ * AutoSave for documents in OneDrive/SharePoint and for files in a folder
+ * Ondura Drive keeps in sync (like Office with the OneDrive folder): saves
+ * a few seconds after the last change. On by default for these documents.
  */
 export function useCloudAutoSave(path: string | null, dirty: boolean, save: () => Promise<boolean>) {
-  const cloudDoc = isCloudPath(path);
+  const [synced, setSynced] = useState(false);
+  useEffect(() => {
+    setSynced(false);
+    if (!isTauri || !path || isCloudPath(path)) return;
+    let live = true;
+    invoke<boolean>("drive_is_synced", { path }).then(
+      (v) => live && setSynced(v),
+      () => {},
+    );
+    return () => {
+      live = false;
+    };
+  }, [path]);
+  const cloudDoc = isCloudPath(path) || synced;
   const [enabled, setEnabledState] = useState(() => localStorage.getItem(AUTOSAVE_KEY) !== "off");
   const [state, setState] = useState<"saved" | "saving" | "error">("saved");
   const busy = useRef(false);
