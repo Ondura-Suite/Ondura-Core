@@ -649,7 +649,13 @@ export function SharePage({ path, onSaveToCloud }: { path: string | null; onSave
   const [link, setLink] = useState<string | null>(null);
   const [busy, setBusy] = useState(false);
   const [error, setError] = useState<string | null>(null);
-  if (!isCloudPath(path)) {
+  // A file in the Ondura folder: shared through Ondura Drive.
+  const [synced, setSynced] = useState(false);
+  useEffect(() => {
+    if (!isTauri || !path || isCloudPath(path)) return setSynced(false);
+    invoke<boolean>("drive_is_synced", { path }).then(setSynced, () => setSynced(false));
+  }, [path]);
+  if (!isCloudPath(path) && !synced) {
     return (
       <div style={{ display: "flex", flexDirection: "column", gap: 12, maxWidth: 560 }}>
         <Text>{tl("Um das Dokument mit anderen zu teilen, speichern Sie es zuerst auf dem Ondura Server oder in OneDrive.")}</Text>
@@ -663,12 +669,13 @@ export function SharePage({ path, onSaveToCloud }: { path: string | null; onSave
   }
   return (
     <div style={{ display: "flex", flexDirection: "column", gap: 12, maxWidth: 560 }}>
-      <Text>{onServer ? tl("Erstellen Sie einen Link, über den andere das Dokument öffnen können, auch ohne Konto.") : tl("Erstellen Sie einen Link, über den andere das Dokument in OneDrive öffnen können.")}</Text>
+      <Text>{onServer || synced ? tl("Erstellen Sie einen Link, über den andere das Dokument öffnen können, auch ohne Konto.") : tl("Erstellen Sie einen Link, über den andere das Dokument in OneDrive öffnen können.")}</Text>
+      {synced && <Text className={s.muted}>{tl("Das Dokument liegt im Ondura-Ordner; der Link zeigt auf die Fassung im Ondura Drive. Speichern Sie zuerst, damit sie aktuell ist.")}</Text>}
       <RadioGroup value={edit ? "edit" : "view"} onChange={(_, d) => setEdit(d.value === "edit")}>
         <Radio value="edit" label={tl("Bearbeiten erlauben")} />
         <Radio value="view" label={tl("Nur anzeigen")} />
       </RadioGroup>
-      {!onServer && (
+      {!onServer && !synced && (
         <RadioGroup value={scope} onChange={(_, d) => setScope(d.value as "organization" | "anonymous")}>
           <Radio value="organization" label={tl("Personen in meiner Organisation")} />
           <Radio value="anonymous" label={tl("Jeder mit dem Link")} />
@@ -683,7 +690,7 @@ export function SharePage({ path, onSaveToCloud }: { path: string | null; onSave
             setBusy(true);
             setError(null);
             try {
-              const url = await cloud.share(path, edit, scope === "organization");
+              const url = synced ? await invoke<string>("drive_share_link", { path, write: edit }) : await cloud.share(path!, edit, scope === "organization");
               setLink(url);
               await writeClipboardText(url).catch(() => {});
             } catch (e) {
@@ -708,7 +715,7 @@ export function SharePage({ path, onSaveToCloud }: { path: string | null; onSave
           <MessageBarBody>{error}</MessageBarBody>
         </MessageBar>
       )}
-      {!onServer && <Text className={s.muted}>{tl("„Personen in meiner Organisation“ gibt es nur bei Geschäfts- und Schulkonten; bei privaten Konten wird ein Link für jeden erstellt.")}</Text>}
+      {!onServer && !synced && <Text className={s.muted}>{tl("„Personen in meiner Organisation“ gibt es nur bei Geschäfts- und Schulkonten; bei privaten Konten wird ein Link für jeden erstellt.")}</Text>}
     </div>
   );
 }
