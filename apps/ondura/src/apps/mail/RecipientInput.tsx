@@ -31,14 +31,36 @@ export interface Suggestion {
   /** Job title / department from the directory. */
   detail?: string;
   isGroup?: boolean;
+  /** A contact group of the Ondura Server: picking it adds its people. */
+  members?: { name: string; email: string }[];
+}
+
+type OnduraGroup = { id: number; name: string; members: { name: string; email: string }[] };
+let groupCache: { at: number; groups: OnduraGroup[] } | null = null;
+
+/** Contact groups of the signed-in Ondura accounts (kept for five minutes). */
+async function onduraGroups(): Promise<OnduraGroup[]> {
+  if (groupCache && Date.now() - groupCache.at < 300_000) return groupCache.groups;
+  const { onduraAccounts, onduraApi } = await import("../../lib/ondura");
+  const groups: OnduraGroup[] = [];
+  for (const a of (await onduraAccounts()).filter((x) => x.mail)) {
+    const r = await onduraApi<{ groups: OnduraGroup[] }>(a.key, "GET", "/contact-groups").catch(() => null);
+    if (r) groups.push(...r.groups.filter((g) => g.members.length));
+  }
+  groupCache = { at: Date.now(), groups };
+  return groups;
 }
 
 /** Address book contacts first, then the directory (global address list)
  * and frequent correspondents, without duplicates. */
 export async function suggestPeople(query: string, limit = 10): Promise<Suggestion[]> {
-  const [contacts, people] = await Promise.all([pim.suggest(query).catch(() => []), api.searchPeople(query, limit).catch(() => [])]);
+  const [contacts, people, groups] = await Promise.all([pim.suggest(query).catch(() => []), api.searchPeople(query, limit).catch(() => []), onduraGroups().catch(() => [])]);
   const out: Suggestion[] = [];
   const seen = new Set<string>();
+  const q = query.toLowerCase();
+  for (const g of groups.filter((x) => x.name.toLowerCase().includes(q)).slice(0, 3)) {
+    out.push({ name: g.name, email: `group:${g.id}`, detail: g.members.length === 1 ? tl("Kontaktgruppe · 1 Person") : tl("Kontaktgruppe · {0} Personen", g.members.length), isGroup: true, members: g.members });
+  }
   for (const c of contacts) {
     if (seen.has(c.email.toLowerCase())) continue;
     seen.add(c.email.toLowerCase());
@@ -95,9 +117,12 @@ export function RecipientInput({
     const parts = value.split(/[,;]/);
     parts.pop();
     const head = parts.map((p) => p.trim()).filter(Boolean);
-    const name = sug.name.replace(/[,;<>"]/g, " ").trim();
-    const addr = name && name !== sug.email ? `${name} <${sug.email}>` : sug.email;
-    onChange([...head, addr].join(", ") + ", ");
+    const one = (n: string, email: string) => {
+      const name = n.replace(/[,;<>"]/g, " ").trim();
+      return name && name !== email ? `${name} <${email}>` : email;
+    };
+    const addrs = sug.members ? sug.members.map((m) => one(m.name, m.email)) : [one(sug.name, sug.email)];
+    onChange([...head, ...addrs].join(", ") + ", ");
     setItems([]);
   };
 
@@ -134,7 +159,7 @@ export function RecipientInput({
               <Avatar name={it.name} size={28} color="colorful" />
               <span className={s.text}>
                 <span>{it.name}</span>
-                <span className={s.mail}>{it.email}</span>
+                {!it.members && <span className={s.mail}>{it.email}</span>}
                 {it.detail && <span className={s.mail}>{it.detail}</span>}
               </span>
             </div>
