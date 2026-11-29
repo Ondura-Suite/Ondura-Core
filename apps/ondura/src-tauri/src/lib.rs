@@ -228,6 +228,7 @@ pub fn run() -> i32 {
             smime::smime_identities,
             ondura_account::ondura_accounts,
             ondura_account::ondura_sign_in,
+            ondura_account::ondura_sign_in_browser,
             ondura_account::ondura_sign_out,
             ondura_account::ondura_make_primary,
             ondura_account::ondura_api,

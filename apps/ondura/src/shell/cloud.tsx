@@ -3,7 +3,7 @@
 // cloud documents.
 
 import { useCallback, useEffect, useMemo, useRef, useState } from "react";
-import { onduraSignIn } from "../lib/ondura";
+import { onduraSignIn, onduraSignInBrowser } from "../lib/ondura";
 import { isOnduraPath } from "../lib/cloud";
 import {
   Button,
@@ -144,6 +144,23 @@ export function CloudSignInDialog({ open, onClose, onSignedIn, initial = "ondura
     }
   }, [open, initial]);
   const ondura = kind === "ondura";
+  const [browser, setBrowser] = useState(false);
+  const signInBrowser = async () => {
+    setBusy(true);
+    setBrowser(true);
+    setError(null);
+    try {
+      const a = await onduraSignInBrowser(server, email);
+      onSignedIn({ key: a.key, email: a.email, name: a.name, personal: false, fromMail: false, ondura: true });
+      accountsChanged();
+      onClose();
+    } catch (e) {
+      setError(errorMessage(e));
+    } finally {
+      setBusy(false);
+      setBrowser(false);
+    }
+  };
   const submit = async () => {
     setBusy(true);
     setError(null);
@@ -188,6 +205,14 @@ export function CloudSignInDialog({ open, onClose, onSignedIn, initial = "ondura
                   <Field label={tl("Server")} hint={tl("Leer lassen: Ondura sucht den Server zur Adresse.")}>
                     <Input value={server} onChange={(_, d) => setServer(d.value)} placeholder="mail.example.com" />
                   </Field>
+                  <div style={{ display: "flex", alignItems: "center", gap: 8 }}>
+                    <Button type="button" disabled={busy || (!email.includes("@") && !server.trim())} onClick={() => void signInBrowser()}>
+                      {tl("Im Browser anmelden")}
+                    </Button>
+                    <Text size={200} style={{ color: "var(--colorNeutralForeground3)" }}>
+                      {browser ? tl("Bitte die Anmeldung im Browser abschließen …") : tl("Für Single Sign-on und zweistufige Anmeldung – ohne App-Kennwort.")}
+                    </Text>
+                  </div>
                 </>
               ) : (
                 <Text block>{tl("Melden Sie sich bei Microsoft an, um Dateien in OneDrive und SharePoint zu öffnen und zu speichern. Die Anmeldung öffnet sich im Browser.")}</Text>
