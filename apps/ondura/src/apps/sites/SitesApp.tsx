@@ -33,7 +33,24 @@ import {
   Textarea,
   Tooltip,
 } from "@fluentui/react-components";
-import { Add20Regular, CalendarAdd20Regular, CalendarLtr20Regular, Delete20Regular, DocumentAdd20Regular, Edit20Regular, Library20Regular, MoreHorizontal20Regular, News20Regular, PersonAdd20Regular, TableAdd20Regular, Dismiss16Regular, Globe20Regular, Folder20Regular } from "@fluentui/react-icons";
+import {
+  Add20Regular,
+  CalendarAdd20Regular,
+  CalendarLtr20Regular,
+  Delete20Regular,
+  DocumentAdd20Regular,
+  Edit20Regular,
+  Library20Regular,
+  MoreHorizontal20Regular,
+  News20Regular,
+  PersonAdd20Regular,
+  TableAdd20Regular,
+  Dismiss16Regular,
+  Globe20Regular,
+  Folder20Regular,
+  ArrowLeft20Regular,
+  Document20Regular,
+} from "@fluentui/react-icons";
 import { SuiteHeader } from "../../shell/SuiteHeader";
 import { splashDone } from "../../shell/splash";
 import { CloudSignInDialog } from "../../shell/cloud";
@@ -44,13 +61,24 @@ import { canWrite, sitesApi, type DriveEntry, type Member, type Page, type Role,
 import { installDemo } from "./demo";
 import { OPEN_DOC_KEY } from "../../lib/cloud";
 import { ChannelsView } from "./Channels";
-import { DocEditor, LibraryPage } from "./Library";
+import { DocEditor, LibraryPage, openEntry } from "./Library";
 import { writeClipboardText } from "../../shell/contextMenu";
 import { ListEditor, ListPage } from "./Lists";
 import { EventList, PageBody, PageEditor, PageView } from "./Pages";
 import { Confirm, fmtDate, fmtTime, openExternal, Person, SiteLogo, useSiteStyles } from "./ui";
 
-type View = { kind: "home" } | { kind: "pages" } | { kind: "news" } | { kind: "page"; id: number } | { kind: "newPage"; news: boolean } | { kind: "list"; id: number } | { kind: "library"; id: number } | { kind: "doc"; entry: DriveEntry; back: View } | { kind: "calendar" } | { kind: "members" } | { kind: "channels" };
+type View =
+  | { kind: "home" }
+  | { kind: "pages" }
+  | { kind: "news" }
+  | { kind: "page"; id: number }
+  | { kind: "newPage"; news: boolean }
+  | { kind: "list"; id: number }
+  | { kind: "library"; id: number }
+  | { kind: "doc"; entry: DriveEntry; back: View }
+  | { kind: "calendar" }
+  | { kind: "members" }
+  | { kind: "channels" };
 
 const LAST_KEY = "ondura.sites.last";
 
@@ -486,12 +514,30 @@ function PageListView({ ctx, news, writable, onNew }: { ctx: Ctx; news: boolean;
   );
 }
 
-/** The personal drive: files and the collaborative documents in it. */
+/** One of the files of "Recent", "Favorites" or "Shared with me". */
+interface FileRef {
+  kind: "folder" | "file" | "doc";
+  id: number;
+  name: string;
+  drive: number;
+  doc?: number;
+  updated: number;
+  size: number;
+  where: string;
+}
+
+/**
+ * The personal drive, like OneDrive's web view: my files, recent files,
+ * favorites and what others shared with me.
+ */
 function MyFiles({ api, account }: { api: SitesApi; account: OnduraAccount }) {
   const s = useSiteStyles();
   const [drive, setDrive] = useState<{ id: number; name: string } | null>(null);
   const [doc, setDoc] = useState<DriveEntry | null>(null);
   const [error, setError] = useState<string | null>(null);
+  const [tab, setTab] = useState<"files" | "recent" | "favorites" | "shared">("files");
+  const [list, setList] = useState<FileRef[] | null>(null);
+  const [folder, setFolder] = useState<FileRef | null>(null);
   useEffect(() => {
     void onduraApi<{ drives: { id: number; kind: string; name: string }[] }>(api.key, "GET", "/cloud/drives").then(
       (r) => {
@@ -502,15 +548,98 @@ function MyFiles({ api, account }: { api: SitesApi; account: OnduraAccount }) {
       (e) => setError(errorMessage(e)),
     );
   }, [api.key]);
+  useEffect(() => {
+    setList(null);
+    setFolder(null);
+    if (tab === "files") return;
+    type Raw = { kind: string; id?: number; item?: number; name: string; drive?: number; driveId?: number; doc?: number | null; updated: number; size?: number; driveName?: string; driveKind?: string; owner?: string };
+    const path = tab === "recent" ? "/cloud/recent" : tab === "favorites" ? "/cloud/favorites" : "/cloud/shared-with-me";
+    onduraApi<{ items: Raw[] }>(api.key, "GET", path).then(
+      (r) =>
+        setList(
+          r.items.map((x) => ({
+            kind: (x.kind === "folder" || x.kind === "doc" ? x.kind : "file") as FileRef["kind"],
+            id: x.item ?? x.id ?? 0,
+            name: x.name,
+            drive: x.driveId ?? x.drive ?? 0,
+            doc: x.doc ?? undefined,
+            updated: x.updated,
+            size: x.size ?? 0,
+            where: x.owner ?? (x.driveKind === "personal" ? tl("Meine Dateien") : (x.driveName ?? "")),
+          })),
+        ),
+      (e) => setError(errorMessage(e)),
+    );
+  }, [api.key, tab]);
+  const open = (f: FileRef) => {
+    const entry: DriveEntry = { id: f.id, drive: f.drive, parent: null, kind: f.kind, name: f.name, size: f.size, doc: f.doc, updated: f.updated };
+    if (f.kind === "folder") setFolder(f);
+    else if (f.kind === "doc") setDoc(entry);
+    else void openEntry(api, entry).catch((e) => setError(errorMessage(e)));
+  };
+  if (doc)
+    return (
+      <div className={s.scroll}>
+        <DocEditor key={doc.id} api={api} account={account} entry={doc} onClose={() => setDoc(null)} />
+      </div>
+    );
   return (
     <div className={s.scroll}>
-      {error && (
-        <MessageBar intent="error">
-          <MessageBarBody>{error}</MessageBarBody>
-        </MessageBar>
-      )}
-      {drive && !doc && <LibraryPage api={api} account={account} drive={drive.id} name={drive.name} role="owner" onOpenDoc={setDoc} />}
-      {doc && <DocEditor key={doc.id} api={api} account={account} entry={doc} onClose={() => setDoc(null)} />}
+      <div className={s.narrow}>
+        <TabList selectedValue={tab} onTabSelect={(_, d) => setTab(d.value as typeof tab)}>
+          <Tab value="files">{tl("Meine Dateien")}</Tab>
+          <Tab value="recent">{tl("Zuletzt verwendet")}</Tab>
+          <Tab value="favorites">{tl("Favoriten")}</Tab>
+          <Tab value="shared">{tl("Für mich freigegeben")}</Tab>
+        </TabList>
+        {error && (
+          <MessageBar intent="error">
+            <MessageBarBody>{error}</MessageBarBody>
+          </MessageBar>
+        )}
+        {tab === "files" && drive && <LibraryPage api={api} account={account} drive={drive.id} name={drive.name} role="owner" onOpenDoc={setDoc} />}
+        {tab !== "files" && folder && (
+          <>
+            <div>
+              <Button appearance="subtle" icon={<ArrowLeft20Regular />} onClick={() => setFolder(null)}>
+                {tl("Zurück")}
+              </Button>
+            </div>
+            <LibraryPage api={api} account={account} drive={folder.drive} name={folder.name} role="editor" folder={folder.id} onOpenDoc={setDoc} />
+          </>
+        )}
+        {tab !== "files" && !folder && !list && !error && <Spinner size="small" />}
+        {tab !== "files" && !folder && list?.length === 0 && <Text className={s.muted}>{tab === "recent" ? tl("Noch keine Dateien.") : tab === "favorites" ? tl("Noch keine Favoriten. Markieren Sie Dateien über ihr Menü „⋯“ als Favorit.") : tl("Noch hat niemand etwas mit Ihnen geteilt.")}</Text>}
+        {tab !== "files" && !folder && !!list?.length && (
+          <section className={s.card} style={{ padding: 0, overflowX: "auto" }}>
+            <table className={s.table}>
+              <thead>
+                <tr>
+                  <th style={{ cursor: "default" }}>{tl("Name")}</th>
+                  <th style={{ cursor: "default" }}>{tab === "shared" ? tl("Geteilt von") : tl("Ort")}</th>
+                  <th style={{ cursor: "default" }}>{tl("Geändert")}</th>
+                </tr>
+              </thead>
+              <tbody>
+                {list.map((f) => (
+                  <tr key={`${f.kind}-${f.id}`} className={s.rowLink} onClick={() => open(f)}>
+                    <td>
+                      <span className={s.row} style={{ flexWrap: "nowrap" }}>
+                        {f.kind === "folder" ? <Folder20Regular /> : <Document20Regular />}
+                        <span className={s.ellipsis}>{f.name}</span>
+                      </span>
+                    </td>
+                    <td className={s.muted}>{f.where}</td>
+                    <td className={s.muted} style={{ whiteSpace: "nowrap" }}>
+                      {f.updated ? fmtDate(f.updated) : ""}
+                    </td>
+                  </tr>
+                ))}
+              </tbody>
+            </table>
+          </section>
+        )}
+      </div>
     </div>
   );
 }

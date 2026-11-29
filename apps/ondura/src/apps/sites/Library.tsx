@@ -100,9 +100,9 @@ export async function openEntry(api: SitesApi, e: DriveEntry) {
   }
 }
 
-export function LibraryPage({ api, account, drive, name, role, onOpenDoc, syncName }: { api: SitesApi; account: OnduraAccount; drive: number; name: string; role: Role; onOpenDoc: (e: DriveEntry) => void; syncName?: string }) {
+export function LibraryPage({ api, account, drive, name, role, onOpenDoc, syncName, folder: startFolder }: { api: SitesApi; account: OnduraAccount; drive: number; name: string; role: Role; onOpenDoc: (e: DriveEntry) => void; syncName?: string; /** A folder to start in (shared with the caller). */ folder?: number }) {
   const s = useSiteStyles();
-  const [path, setPath] = useState<{ id: number | null; name: string }[]>([{ id: null, name }]);
+  const [path, setPath] = useState<{ id: number | null; name: string }[]>([{ id: startFolder ?? null, name }]);
   const [items, setItems] = useState<DriveEntry[] | null>(null);
   const [error, setError] = useState<string | null>(null);
   const [ask, setAsk] = useState<{ title: string; label: string; value: string; then: (v: string) => Promise<unknown> } | null>(null);
@@ -129,7 +129,7 @@ export function LibraryPage({ api, account, drive, name, role, onOpenDoc, syncNa
     setItems(null);
     void load();
   }, [load]);
-  useEffect(() => setPath([{ id: null, name }]), [drive, name]);
+  useEffect(() => setPath([{ id: startFolder ?? null, name }]), [drive, name, startFolder]);
 
   const run = async (f: () => Promise<unknown>) => {
     try {
