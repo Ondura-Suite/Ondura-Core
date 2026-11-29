@@ -30,7 +30,7 @@ vi.mock("../../lib/ondura", () => ({
     const q = typeof query === "string" ? query : new URLSearchParams(query).toString();
     const r = await http(method, `${server}/api/v1${path}${q ? `?${q}` : ""}`, method === "GET" ? undefined : JSON.stringify(body ?? {}));
     const j = await r.json();
-    if (!r.ok) throw new Error(j.error ?? r.status);
+    if (!r.ok) throw new Error(j?.error ?? "HTTP error");
     return j;
   },
   onduraBlob: async () => new Blob([]),
