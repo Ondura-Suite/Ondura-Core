@@ -53,7 +53,10 @@ import {
   Code20Regular,
   Eye20Regular,
   ArrowDownload20Regular,
+  Comment20Regular,
+  History20Regular,
 } from "@fluentui/react-icons";
+import { CommentsPane, HistoryPane } from "./DocPanels";
 import { errorMessage, isTauri } from "../../lib/api";
 import { tl } from "../../lib/i18n";
 import { formatSize } from "../../lib/cloud";
@@ -335,6 +338,8 @@ export function DocEditor({ api, account, entry, onClose }: { api: SitesApi; acc
   const [state, setState] = useState<"saved" | "saving" | "pending" | "error">("saved");
   const [error, setError] = useState<string | null>(null);
   const [preview, setPreview] = useState(true);
+  const [side, setSide] = useState<"comments" | "history" | null>(null);
+  const [revTick, setRevTick] = useState(0);
   const area = useRef<HTMLTextAreaElement>(null);
   const pending = useRef<string | null>(null);
   const revision = useRef(0);
@@ -348,6 +353,7 @@ export function DocEditor({ api, account, entry, onClose }: { api: SitesApi; acc
     setState("saving");
     try {
       revision.current = await api.setDoc(id, content);
+      setRevTick((t) => t + 1);
       setState(pending.current === null ? "saved" : "pending");
     } catch (e) {
       pending.current ??= content;
@@ -375,6 +381,7 @@ export function DocEditor({ api, account, entry, onClose }: { api: SitesApi; acc
           if (pending.current !== null || d.revision === revision.current) return;
           revision.current = d.revision;
           setText(d.content);
+          setRevTick((t) => t + 1);
         },
         () => {},
       );
@@ -399,10 +406,18 @@ export function DocEditor({ api, account, entry, onClose }: { api: SitesApi; acc
     change(wrap(area.current, before, after, line));
     area.current.focus();
   };
-  const exportMd = async () => {
+  const exportAs = async (format: "docx" | "md" | "html" | "txt") => {
     if (text === null) return;
-    const { saveFile } = await import("../../lib/files");
-    await saveFile(null, entry.name.replace(/[\\/:*?"<>|]/g, "_"), { name: "Markdown", extensions: ["md"] }, text, "text/markdown");
+    const { pickSaveFile, saveFile } = await import("../../lib/files");
+    const base = entry.name.replace(/[\\/:*?"<>|]/g, "_");
+    const names = { docx: "Word", md: "Markdown", html: "HTML", txt: tl("Text") };
+    if (!isTauri) {
+      await saveFile(null, base, { name: names.md, extensions: ["md"] }, text, "text/markdown");
+      return;
+    }
+    await flush();
+    const target = await pickSaveFile(base, { name: names[format], extensions: [format] });
+    if (target) await api.exportDoc(id, format, target);
   };
 
   const status = { saved: tl("Gespeichert"), saving: tl("Wird gespeichert …"), pending: tl("Änderungen …"), error: tl("Nicht gespeichert") }[state];
@@ -417,9 +432,25 @@ export function DocEditor({ api, account, entry, onClose }: { api: SitesApi; acc
         <Text size={200} className={s.muted}>
           {canEdit ? status : tl("Nur lesen")}
         </Text>
-        <Tooltip content={tl("Als Markdown speichern")} relationship="label">
-          <Button appearance="subtle" icon={<ArrowDownload20Regular />} onClick={() => void exportMd().catch((e) => setError(errorMessage(e)))} />
-        </Tooltip>
+        <ToggleButton appearance="subtle" icon={<Comment20Regular />} checked={side === "comments"} onClick={() => setSide((x) => (x === "comments" ? null : "comments"))}>
+          {tl("Kommentare")}
+        </ToggleButton>
+        <ToggleButton appearance="subtle" icon={<History20Regular />} checked={side === "history"} onClick={() => setSide((x) => (x === "history" ? null : "history"))}>
+          {tl("Verlauf")}
+        </ToggleButton>
+        <Menu>
+          <MenuTrigger>
+            <Button appearance="subtle" icon={<ArrowDownload20Regular />} aria-label={tl("Herunterladen")} />
+          </MenuTrigger>
+          <MenuPopover>
+            <MenuList>
+              <MenuItem onClick={() => void exportAs("docx").catch((e) => setError(errorMessage(e)))}>{tl("Word-Dokument (.docx)")}</MenuItem>
+              <MenuItem onClick={() => void exportAs("md").catch((e) => setError(errorMessage(e)))}>{tl("Markdown (.md)")}</MenuItem>
+              <MenuItem onClick={() => void exportAs("html").catch((e) => setError(errorMessage(e)))}>{tl("Webseite (.html)")}</MenuItem>
+              <MenuItem onClick={() => void exportAs("txt").catch((e) => setError(errorMessage(e)))}>{tl("Nur Text (.txt)")}</MenuItem>
+            </MenuList>
+          </MenuPopover>
+        </Menu>
       </div>
       {error && (
         <MessageBar intent={state === "error" ? "error" : "warning"}>
@@ -465,7 +496,7 @@ export function DocEditor({ api, account, entry, onClose }: { api: SitesApi; acc
               </ToggleButton>
             </div>
           )}
-          <div style={{ display: "grid", gridTemplateColumns: canEdit && preview ? "1fr 1fr" : "1fr", gap: 16, flex: 1, minHeight: 0 }}>
+          <div style={{ display: "grid", gridTemplateColumns: [canEdit ? "1fr" : "", !canEdit || preview ? "1fr" : "", side ? "320px" : ""].filter(Boolean).join(" "), gap: 16, flex: 1, minHeight: 0 }}>
             {canEdit && (
               <textarea
                 ref={area}
@@ -480,6 +511,41 @@ export function DocEditor({ api, account, entry, onClose }: { api: SitesApi; acc
               <div className={s.card} style={{ overflowY: "auto", minHeight: 400 }}>
                 {text.trim() ? <Markdown text={text} account={account.key} server={account.server} /> : <Text className={s.muted}>{tl("Dieses Dokument ist leer.")}</Text>}
               </div>
+            )}
+            {side === "comments" && (
+              <CommentsPane
+                api={api}
+                docId={id}
+                me={account.email}
+                canEdit={canEdit}
+                revision={revTick}
+                account={account.key}
+                selection={() => {
+                  const el = area.current;
+                  if (!el || text === null) return null;
+                  return { start: el.selectionStart, end: el.selectionEnd, quote: text.slice(el.selectionStart, el.selectionEnd) };
+                }}
+                onShow={(start, end) => {
+                  const el = area.current;
+                  if (!el) return;
+                  el.focus();
+                  el.setSelectionRange(start, end);
+                }}
+              />
+            )}
+            {side === "history" && (
+              <HistoryPane
+                api={api}
+                docId={id}
+                canEdit={canEdit}
+                revision={revTick}
+                account={account.key}
+                server={account.server}
+                onRestore={(content) => {
+                  change(content);
+                  void flush();
+                }}
+              />
             )}
           </div>
         </>

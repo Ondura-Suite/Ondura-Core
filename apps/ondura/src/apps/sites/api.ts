@@ -200,6 +200,30 @@ export interface DriveEntry {
   updated: number;
 }
 
+/** A comment thread or reply on a shared document (anchor in UTF-16 offsets). */
+export interface DocComment {
+  id: number;
+  parent_id: number | null;
+  user_id: number;
+  author: string;
+  email: string;
+  start: number;
+  end: number;
+  quote: string;
+  body: string;
+  created: number;
+  resolved: boolean;
+}
+
+export interface DocRevision {
+  rev: number;
+  email: string;
+  name: string;
+  ts: number;
+  added: number;
+  removed: number;
+}
+
 export interface CollabDoc {
   name: string;
   revision: number;
@@ -212,6 +236,8 @@ export const emptyPart = (kind: WebPart["kind"]): WebPart => ({ kind, title: "",
 export function sitesApi(key: string) {
   const get = <T>(path: string, query: Record<string, string | number | undefined> = {}) => onduraApi<T>(key, "GET", path, query);
   const post = <T>(path: string, body: unknown) => onduraApi<T>(key, "POST", path, "", body);
+  // The server's document API (`/collab/api`): comments and history.
+  const collab = <T = unknown>(method: string, path: string, body?: unknown): Promise<T> => (isTauri ? invoke<T>("ondura_collab", { key, method, path, body: body ?? null }) : onduraApi<T>(key, method, `/collab${path}`, "", body));
   return {
     key,
     sites: () => get<{ sites: SiteSummary[] }>("/sites").then((r) => r.sites),
@@ -256,6 +282,14 @@ export function sitesApi(key: string) {
     blob: (e: DriveEntry) => onduraBlob(key, `/cloud/download/${e.id}`, e.contentType ?? ""),
 
     doc: (id: number): Promise<CollabDoc> => (isTauri ? invoke<CollabDoc>("ondura_doc_get", { key, id }) : onduraApi<CollabDoc>(key, "GET", `/collab/doc/${id}`)),
+    comments: (id: number) => collab<{ comments: DocComment[] }>("GET", `/docs/${id}/comments`).then((r) => r.comments),
+    addComment: (id: number, c: { start: number; end: number; body: string; parent?: number | null }) => collab<{ id: number; noAccess: string[] }>("POST", `/docs/${id}/comments`, c),
+    resolveComment: (id: number, cid: number, resolved: boolean) => collab("POST", `/docs/${id}/comments/${cid}/resolve`, { resolved }),
+    deleteDocComment: (id: number, cid: number) => collab("DELETE", `/docs/${id}/comments/${cid}`),
+    history: (id: number) => collab<{ history: DocRevision[] }>("GET", `/docs/${id}/history`).then((r) => r.history),
+    contentAt: (id: number, rev: number) => collab<{ content: string }>("GET", `/docs/${id}/at/${rev}`).then((r) => r.content),
+    /** Saves the document as `format` (docx, md, html, txt) at `target`. */
+    exportDoc: (id: number, format: string, target: string) => invoke("ondura_collab_export", { key, id, format, target }),
     setDoc: (id: number, content: string): Promise<number> => (isTauri ? invoke<number>("ondura_doc_set", { key, id, content }) : onduraApi<number>(key, "POST", `/collab/doc/${id}`, "", content)),
   };
 }
