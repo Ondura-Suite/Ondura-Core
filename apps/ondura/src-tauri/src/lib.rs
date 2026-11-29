@@ -13,6 +13,7 @@ mod cloud;
 mod ondura_account;
 mod ondura_drive;
 mod drive_sync;
+mod drive_cloud;
 mod appdata;
 mod autoconfig;
 mod legal;
@@ -187,7 +188,9 @@ pub fn run() -> i32 {
             // `--tray`: restarted after an automatic update while Ondura Mail
             // was running in the tray without a window; it stays there.
             // `--background`: Ondura Drive started at sign-in, in the tray.
-            if !args.iter().any(|a| a == "--tray" || a == "--background") {
+            // `--share` / `--online`: context menu of the Explorer.
+            let handled = windows::process_app() == "drive" && drive_sync::handle_args(app.handle(), &args);
+            if !handled && !args.iter().any(|a| a == "--tray" || a == "--background") {
                 windows::open_launch(app.handle(), &launch)?;
             }
             Ok(())
@@ -234,10 +237,14 @@ pub fn run() -> i32 {
             ondura_account::ondura_notify,
             ondura_account::ondura_doc_get,
             ondura_account::ondura_doc_set,
+            ondura_account::ondura_collab,
+            ondura_account::ondura_collab_export,
             drive_sync::drive_info,
             drive_sync::drive_configure,
             drive_sync::drive_sync_now,
             drive_sync::drive_open,
+            drive_sync::drive_open_online,
+            drive_sync::drive_quit,
             cloud::cloud_accounts,
             cloud::cloud_sign_in,
             cloud::cloud_sign_out,
@@ -451,6 +458,7 @@ fn on_message(handle: &AppHandle, message: instance::Message) {
     info!(?message, "message from another app");
     let h = handle.clone();
     let _ = handle.run_on_main_thread(move || match message {
+        instance::Message::Open { args } if windows::process_app() == "drive" && drive_sync::handle_args(&h, &args) => {}
         instance::Message::Open { args } => {
             if let Err(e) = windows::open_launch(&h, &windows::resolve_launch(&args)) {
                 error!(error = %e, "could not open window");
@@ -601,8 +609,9 @@ fn build_drive_tray(app: &AppHandle) -> tauri::Result<()> {
             }
         })
         .on_tray_icon_event(|tray, event| {
-            if let TrayIconEvent::Click { button: MouseButton::Left, button_state: MouseButtonState::Up, .. } = event {
-                let _ = windows::open_app_window(tray.app_handle(), "drive");
+            // Like OneDrive: a click on the icon opens the panel next to it.
+            if let TrayIconEvent::Click { button: MouseButton::Left, button_state: MouseButtonState::Up, rect, .. } = event {
+                let _ = windows::open_drive_panel(tray.app_handle(), Some(rect));
             }
         });
     if let Ok(icon) = tauri::image::Image::from_bytes(include_bytes!("../icons/apps/drive.png")) {
@@ -610,6 +619,24 @@ fn build_drive_tray(app: &AppHandle) -> tauri::Result<()> {
     }
     tray.build(app)?;
     Ok(())
+}
+
+/// The tray icon of Ondura Drive shows the state of the sync.
+pub(crate) fn drive_tray(app: &AppHandle, state: &str, error: Option<&str>) {
+    use ondura_i18n::tr;
+    let Some(tray) = app.tray_by_id("ondura-drive") else { return };
+    let (bytes, tip): (&[u8], String) = match state {
+        "syncing" => (include_bytes!("../icons/tray/drive-sync.png"), tr!("Ondura Drive – wird synchronisiert …")),
+        "paused" => (include_bytes!("../icons/tray/drive-paused.png"), tr!("Ondura Drive – angehalten")),
+        "error" => (include_bytes!("../icons/tray/drive-error.png"), error.map(|e| format!("Ondura Drive – {e}")).unwrap_or_else(|| tr!("Ondura Drive – Fehler"))),
+        "off" => (include_bytes!("../icons/tray/drive-paused.png"), tr!("Ondura Drive – nicht angemeldet")),
+        _ => (include_bytes!("../icons/apps/drive.png"), tr!("Ondura Drive – auf dem neuesten Stand")),
+    };
+    if let Ok(icon) = tauri::image::Image::from_bytes(bytes) {
+        let _ = tray.set_icon(Some(icon));
+    }
+    let tip: String = tip.chars().take(120).collect();
+    let _ = tray.set_tooltip(Some(tip));
 }
 
 /// Data directory of the suite.

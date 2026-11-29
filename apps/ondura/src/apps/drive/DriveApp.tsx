@@ -2,11 +2,14 @@
 // Documents and Pictures) in sync with the personal drive of the Ondura
 // account, like OneDrive. The syncing is done by the Ondura Drive process
 // (src-tauri/src/drive_sync.rs), which keeps running in the tray; this
-// window shows its status and settings.
+// window shows its status and settings. On Windows it is the panel above the
+// tray icon (`__ONDURA_PANEL__`), like OneDrive's.
 
 import { useEffect, useState, type ReactNode } from "react";
-import { Button, Checkbox, Link, MessageBar, MessageBarBody, Spinner, Switch, Text, Tooltip, makeStyles, mergeClasses, tokens } from "@fluentui/react-components";
+import { Button, Checkbox, Link, Menu, MenuDivider, MenuItem, MenuList, MenuPopover, MenuTrigger, MessageBar, MessageBarBody, Spinner, Switch, Text, Tooltip, makeStyles, mergeClasses, tokens } from "@fluentui/react-components";
 import {
+  ArrowLeft20Regular,
+  ArrowSwap16Regular,
   ArrowSync20Regular,
   CloudArrowDown16Regular,
   CloudArrowUp16Regular,
@@ -17,11 +20,13 @@ import {
   Delete16Regular,
   Desktop20Regular,
   DocumentMultiple20Regular,
-  ArrowSwap16Regular,
   FolderOpen20Regular,
+  Globe20Regular,
   Image20Regular,
   Pause20Regular,
   Play20Regular,
+  Power20Regular,
+  Settings20Regular,
   Warning16Regular,
 } from "@fluentui/react-icons";
 import { invoke } from "@tauri-apps/api/core";
@@ -42,6 +47,8 @@ export interface DriveConfig {
   autostart: boolean;
   /** Names of the profile folders in the drive, by id. */
   names: Record<string, string>;
+  /** Files On-Demand (Windows). */
+  onDemand: boolean;
 }
 
 export interface DriveActivity {
@@ -64,15 +71,21 @@ export interface DriveInfo {
   status: DriveStatus;
   defaultRoot: string;
   autostartSupported: boolean;
+  /** Files On-Demand are available (Windows). */
+  onDemandSupported: boolean;
+  /** Profile folders are moved into the Ondura folder (Windows). */
+  redirects: boolean;
   /** `[id, name in the drive, local path]` */
   profile: [string, string, string][];
 }
 
 type ProfileId = "desktop" | "documents" | "pictures";
 
+const PANEL = !!(window as { __ONDURA_PANEL__?: boolean }).__ONDURA_PANEL__ || new URLSearchParams(location.search).has("panel");
+
 // Browser preview: a drive that syncs nothing.
 let demo: DriveInfo = {
-  config: { account: null, root: null, desktop: false, documents: true, pictures: false, paused: false, autostart: true, names: {} },
+  config: { account: null, root: null, desktop: false, documents: true, pictures: false, paused: false, autostart: true, names: {}, onDemand: true },
   status: {
     state: "idle",
     lastSync: Math.floor(Date.now() / 1000) - 40,
@@ -87,6 +100,8 @@ let demo: DriveInfo = {
   },
   defaultRoot: "C:\\Users\\Niklas\\Ondura",
   autostartSupported: true,
+  onDemandSupported: true,
+  redirects: true,
   profile: [
     ["desktop", "Desktop", "C:\\Users\\Niklas\\Desktop"],
     ["documents", "Dokumente", "C:\\Users\\Niklas\\Documents"],
@@ -101,6 +116,8 @@ async function configure(config: DriveConfig) {
 }
 const syncNow = () => (isTauri ? invoke("drive_sync_now") : Promise.resolve());
 const openFolder = (path?: string) => (isTauri ? invoke("drive_open", { path: path ?? null }) : Promise.resolve());
+const openOnline = () => (isTauri ? invoke("drive_open_online") : Promise.resolve());
+const quit = () => (isTauri ? invoke("drive_quit") : Promise.resolve());
 
 async function chooseFolder(): Promise<string | null> {
   if (!isTauri) return null;
@@ -111,10 +128,13 @@ async function chooseFolder(): Promise<string | null> {
 
 const useStyles = makeStyles({
   root: { display: "flex", flexDirection: "column", height: "100vh", background: tokens.colorNeutralBackground2 },
-  body: { flex: 1, overflowY: "auto", padding: "20px 24px 28px", display: "flex", flexDirection: "column", gap: "16px" },
-  card: { background: tokens.colorNeutralBackground1, borderRadius: tokens.borderRadiusXLarge, boxShadow: tokens.shadow4, padding: "18px 20px", display: "flex", flexDirection: "column", gap: "12px" },
-  hero: { display: "flex", alignItems: "center", gap: "16px" },
-  heroIcon: { fontSize: "48px", flexShrink: 0 },
+  panel: { border: `1px solid ${tokens.colorNeutralStroke1}`, boxSizing: "border-box", background: tokens.colorNeutralBackground1 },
+  panelHead: { display: "flex", alignItems: "center", gap: "8px", padding: "10px 10px 10px 14px", borderBottom: `1px solid ${tokens.colorNeutralStroke2}`, minHeight: "32px" },
+  body: { flex: 1, overflowY: "auto", padding: "16px 18px 24px", display: "flex", flexDirection: "column", gap: "14px" },
+  card: { background: tokens.colorNeutralBackground1, borderRadius: tokens.borderRadiusXLarge, boxShadow: tokens.shadow4, padding: "16px 18px", display: "flex", flexDirection: "column", gap: "10px" },
+  flat: { boxShadow: "none", padding: "4px 0", background: "transparent" },
+  hero: { display: "flex", alignItems: "center", gap: "14px" },
+  heroIcon: { fontSize: "44px", flexShrink: 0 },
   ok: { color: tokens.colorPaletteGreenForeground1 },
   busy: { color: tokens.colorBrandForeground1 },
   bad: { color: tokens.colorPaletteRedForeground1 },
@@ -126,11 +146,13 @@ const useStyles = makeStyles({
   folderIcon: { fontSize: "20px", color: tokens.colorBrandForeground1, flexShrink: 0 },
   folderText: { flex: 1, display: "flex", flexDirection: "column", minWidth: 0 },
   path: { color: tokens.colorNeutralForeground3, fontSize: tokens.fontSizeBase200, overflow: "hidden", textOverflow: "ellipsis", whiteSpace: "nowrap" },
-  activity: { display: "flex", alignItems: "center", gap: "10px", padding: "5px 0", borderBottom: `1px solid ${tokens.colorNeutralStroke3}`, ":last-child": { borderBottom: "none" } },
+  activity: { display: "flex", alignItems: "center", gap: "10px", padding: "6px 0", borderBottom: `1px solid ${tokens.colorNeutralStroke3}`, ":last-child": { borderBottom: "none" } },
   activityIcon: { fontSize: "16px", flexShrink: 0, color: tokens.colorNeutralForeground3 },
-  activityName: { flex: 1, minWidth: 0, overflow: "hidden", textOverflow: "ellipsis", whiteSpace: "nowrap" },
+  activityText: { flex: 1, minWidth: 0, display: "flex", flexDirection: "column" },
+  ellipsis: { overflow: "hidden", textOverflow: "ellipsis", whiteSpace: "nowrap" },
   empty: { flex: 1, display: "flex", flexDirection: "column", alignItems: "center", justifyContent: "center", gap: "14px", padding: "24px", textAlign: "center" },
   setup: { display: "flex", flexDirection: "column", gap: "6px" },
+  footer: { display: "flex", alignItems: "center", gap: "4px", padding: "8px 10px", borderTop: `1px solid ${tokens.colorNeutralStroke2}` },
 });
 
 function ago(at: number | null): string {
@@ -167,6 +189,7 @@ export function DriveApp() {
   const [info, setInfo] = useState<DriveInfo | null>(null);
   const [signIn, setSignIn] = useState(false);
   const [error, setError] = useState<string | null>(null);
+  const [settings, setSettings] = useState(false);
 
   useEffect(() => {
     const load = () => void onduraAccounts().then(setAccounts);
@@ -206,45 +229,103 @@ export function DriveApp() {
     }
   };
 
-  const header = <SuiteHeader appName={tl("Drive")} logo="/drive.svg" />;
-  if (accounts === undefined || !info) return <div className={s.root}>{header}</div>;
+  const shell = (content: ReactNode, footer?: ReactNode) => (
+    <div className={mergeClasses(s.root, PANEL && s.panel)}>
+      {PANEL ? (
+        <div className={s.panelHead}>
+          {settings && <Button appearance="subtle" icon={<ArrowLeft20Regular />} aria-label={tl("Zurück")} onClick={() => setSettings(false)} />}
+          <img src="/drive.svg" alt="" width={22} height={22} />
+          <Text weight="semibold" style={{ flex: 1 }}>
+            {settings ? tl("Einstellungen") : tl("Ondura Drive")}
+          </Text>
+        </div>
+      ) : (
+        <SuiteHeader appName={tl("Drive")} logo="/drive.svg" />
+      )}
+      {error && (
+        <MessageBar intent="error">
+          <MessageBarBody>{error}</MessageBarBody>
+        </MessageBar>
+      )}
+      {content}
+      {footer}
+    </div>
+  );
+
+  if (accounts === undefined || !info) return shell(null);
   const account = accounts.find((a) => a.key === info.config.account) ?? null;
 
   if (!accounts.length)
-    return (
-      <div className={s.root}>
-        {header}
-        <div className={s.empty}>
-          <img src="/drive.svg" alt="" width={72} height={72} />
-          <Text size={500} weight="semibold">
-            {tl("Ondura Drive")}
-          </Text>
-          <Text style={{ maxWidth: 420 }}>{tl("Ihre Dateien auf dem Ondura Server – auf diesem Computer immer aktuell, auch ohne Verbindung. Melden Sie sich dazu mit Ihrem Ondura-Konto an.")}</Text>
-          <Button appearance="primary" onClick={() => setSignIn(true)}>
-            {tl("Mit Ondura-Konto anmelden")}
-          </Button>
-        </div>
+    return shell(
+      <div className={s.empty}>
+        <img src="/drive.svg" alt="" width={64} height={64} />
+        <Text size={500} weight="semibold">
+          {tl("Ondura Drive")}
+        </Text>
+        <Text style={{ maxWidth: 420 }}>{tl("Ihre Dateien auf dem Ondura Server – auf diesem Computer immer aktuell, auch ohne Verbindung. Melden Sie sich dazu mit Ihrem Ondura-Konto an.")}</Text>
+        <Button appearance="primary" onClick={() => setSignIn(true)}>
+          {tl("Mit Ondura-Konto anmelden")}
+        </Button>
         <CloudSignInDialog open={signIn} initial="ondura" onClose={() => setSignIn(false)} onSignedIn={() => window.dispatchEvent(new Event("ondura-accounts-changed"))} />
-      </div>
+      </div>,
     );
 
   if (!account)
-    return (
-      <div className={s.root}>
-        {header}
-        <div className={s.body}>
-          {error && (
-            <MessageBar intent="error">
-              <MessageBarBody>{error}</MessageBarBody>
-            </MessageBar>
-          )}
-          <Setup info={info} accounts={accounts} onStart={save} />
-        </div>
-      </div>
+    return shell(
+      <div className={s.body}>
+        <Setup info={info} accounts={accounts} onStart={save} />
+      </div>,
     );
 
+  const { config } = info;
+  if (settings || !PANEL)
+    return shell(
+      <div className={s.body}>
+        {!PANEL && <StatusCard info={info} account={account} onSave={save} onError={setError} />}
+        {!PANEL && <ActivityCard info={info} />}
+        <SettingsView info={info} onSave={save} />
+      </div>,
+    );
+
+  return shell(
+    <div className={s.body}>
+      <StatusCard info={info} account={account} onSave={save} onError={setError} />
+      <ActivityCard info={info} flat />
+    </div>,
+    <div className={s.footer}>
+      <Tooltip content={tl("Ondura-Ordner öffnen")} relationship="label">
+        <Button appearance="subtle" icon={<FolderOpen20Regular />} onClick={() => void openFolder().catch((e) => setError(errorMessage(e)))} />
+      </Tooltip>
+      <Tooltip content={tl("Im Browser anzeigen")} relationship="label">
+        <Button appearance="subtle" icon={<Globe20Regular />} onClick={() => void openOnline().catch((e) => setError(errorMessage(e)))} />
+      </Tooltip>
+      <span style={{ flex: 1 }} />
+      <Menu>
+        <MenuTrigger>
+          <Button appearance="subtle" icon={<Settings20Regular />} aria-label={tl("Hilfe und Einstellungen")} />
+        </MenuTrigger>
+        <MenuPopover>
+          <MenuList>
+            <MenuItem icon={<Settings20Regular />} onClick={() => setSettings(true)}>
+              {tl("Einstellungen")}
+            </MenuItem>
+            <MenuItem icon={config.paused ? <Play20Regular /> : <Pause20Regular />} onClick={() => void save({ ...config, paused: !config.paused })}>
+              {config.paused ? tl("Synchronisierung fortsetzen") : tl("Synchronisierung anhalten")}
+            </MenuItem>
+            <MenuDivider />
+            <MenuItem icon={<Power20Regular />} onClick={() => void quit()}>
+              {tl("Ondura Drive beenden")}
+            </MenuItem>
+          </MenuList>
+        </MenuPopover>
+      </Menu>
+    </div>,
+  );
+}
+
+function StatusCard({ info, account, onSave, onError }: { info: DriveInfo; account: OnduraAccount; onSave: (c: DriveConfig) => Promise<void>; onError: (e: string) => void }) {
+  const s = useStyles();
   const { config, status } = info;
-  const root = config.root ?? info.defaultRoot;
   const [Icon, iconClass, title] =
     status.state === "syncing"
       ? [CloudSync48Regular, s.busy, tl("Wird synchronisiert …")]
@@ -256,105 +337,134 @@ export function DriveApp() {
             ? [CloudOff48Regular, s.muted, tl("Synchronisierung startet …")]
             : [CloudCheckmark48Regular, s.ok, tl("Ihre Dateien sind synchronisiert")];
   const subtitle = status.state === "error" && status.error ? status.error : [status.files ? tl("{0} Dateien", status.files) : "", status.lastSync ? tl("Zuletzt synchronisiert {0}", ago(status.lastSync)) : ""].filter(Boolean).join(" · ");
-
   return (
-    <div className={s.root}>
-      {header}
-      <div className={s.body}>
-        {error && (
-          <MessageBar intent="error">
-            <MessageBarBody>{error}</MessageBarBody>
-          </MessageBar>
-        )}
-        <section className={s.card}>
-          <div className={s.hero}>
-            {status.state === "syncing" ? <Spinner size="huge" className={s.heroIcon} /> : <Icon className={mergeClasses(s.heroIcon, iconClass)} />}
-            <div className={s.heroText}>
-              <Text size={500} weight="semibold">
-                {title}
-              </Text>
-              <Text className={s.muted}>{subtitle}</Text>
-              <Text className={s.muted} size={200}>
-                {account.email} · {account.server.replace(/^https?:\/\//, "")}
-              </Text>
-            </div>
-          </div>
-          <div className={s.actions}>
-            <Button appearance="primary" icon={<FolderOpen20Regular />} onClick={() => void openFolder().catch((e) => setError(errorMessage(e)))}>
-              {tl("Ondura-Ordner öffnen")}
-            </Button>
-            <Button icon={<ArrowSync20Regular />} disabled={config.paused || status.state === "syncing"} onClick={() => void syncNow()}>
-              {tl("Jetzt synchronisieren")}
-            </Button>
-            <Button icon={config.paused ? <Play20Regular /> : <Pause20Regular />} onClick={() => void save({ ...config, paused: !config.paused })}>
-              {config.paused ? tl("Fortsetzen") : tl("Anhalten")}
-            </Button>
-          </div>
-        </section>
-
-        <section className={s.card}>
-          <Text className={s.heading}>{tl("Ordner auf diesem Computer sichern")}</Text>
-          <Text className={s.muted} size={200}>
-            {tl("Desktop, Dokumente und Bilder bleiben, wo sie sind, und werden zusätzlich in Ihrem Ondura Drive gespeichert – auf jedem Ihrer Computer gleich.")}
+    <section className={mergeClasses(s.card, PANEL && s.flat)}>
+      <div className={s.hero}>
+        {status.state === "syncing" ? <Spinner size="large" className={s.heroIcon} /> : <Icon className={mergeClasses(s.heroIcon, iconClass)} />}
+        <div className={s.heroText}>
+          <Text size={PANEL ? 400 : 500} weight="semibold">
+            {title}
           </Text>
-          <FolderRow icon={<FolderOpen20Regular />} name={tl("Ondura-Ordner")} path={root} onOpen={() => void openFolder(root)} />
-          {info.profile.map(([id, name, path]) => {
-            const Icon = PROFILE_ICONS[id as ProfileId];
-            const on = config[id as ProfileId];
-            return (
-              <FolderRow
-                key={id}
-                icon={<Icon />}
-                name={PROFILE_LABELS[id as ProfileId]()}
-                path={on ? tl("{0} ↔ Ondura Drive/{1}", path, name) : path}
-                onOpen={on ? () => void openFolder(path) : undefined}
-                action={<Switch checked={on} aria-label={PROFILE_LABELS[id as ProfileId]()} onChange={(_, d) => void save({ ...config, [id]: d.checked })} />}
-              />
-            );
-          })}
-        </section>
-
-        <section className={s.card}>
-          <Text className={s.heading}>{tl("Letzte Aktivität")}</Text>
-          {status.activity.length === 0 ? (
-            <Text className={s.muted}>{tl("Noch keine Änderungen.")}</Text>
-          ) : (
-            <div>
-              {status.activity.slice(0, 20).map((a, i) => (
-                <div key={`${a.at}-${i}`} className={s.activity}>
-                  <ActivityIcon kind={a.kind} />
-                  <Tooltip content={a.path} relationship="description">
-                    <span className={s.activityName}>{a.path.split("/").pop()}</span>
-                  </Tooltip>
-                  <Text size={200} className={s.muted}>
-                    {ACTIVITY[a.kind]()} · {ago(a.at)}
-                  </Text>
-                </div>
-              ))}
-            </div>
-          )}
-        </section>
-
-        <section className={s.card}>
-          <Text className={s.heading}>{tl("Einstellungen")}</Text>
-          {info.autostartSupported && <Switch checked={config.autostart} label={tl("Ondura Drive bei der Anmeldung am Computer starten")} onChange={(_, d) => void save({ ...config, autostart: d.checked })} />}
-          <div className={s.actions}>
-            <Button
-              onClick={async () => {
-                const folder = await chooseFolder();
-                if (folder && folder !== root) await save({ ...config, root: folder });
-              }}
-            >
-              {tl("Speicherort ändern …")}
-            </Button>
-            <Button onClick={() => void save({ ...config, account: null })}>{tl("Synchronisierung beenden")}</Button>
-          </div>
           <Text className={s.muted} size={200}>
-            {tl("Beim Beenden der Synchronisierung bleiben die Dateien auf diesem Computer und im Ondura Drive erhalten.")}
+            {subtitle}
           </Text>
-        </section>
+          <Text className={mergeClasses(s.muted, s.ellipsis)} size={200}>
+            {account.email} · {account.server.replace(/^https?:\/\//, "")}
+          </Text>
+        </div>
       </div>
-    </div>
+      {!PANEL && (
+        <div className={s.actions}>
+          <Button appearance="primary" icon={<FolderOpen20Regular />} onClick={() => void openFolder().catch((e) => onError(errorMessage(e)))}>
+            {tl("Ondura-Ordner öffnen")}
+          </Button>
+          <Button icon={<ArrowSync20Regular />} disabled={config.paused || status.state === "syncing"} onClick={() => void syncNow()}>
+            {tl("Jetzt synchronisieren")}
+          </Button>
+          <Button icon={config.paused ? <Play20Regular /> : <Pause20Regular />} onClick={() => void onSave({ ...config, paused: !config.paused })}>
+            {config.paused ? tl("Fortsetzen") : tl("Anhalten")}
+          </Button>
+        </div>
+      )}
+      {PANEL && status.state !== "syncing" && !config.paused && (
+        <div>
+          <Button size="small" icon={<ArrowSync20Regular />} onClick={() => void syncNow()}>
+            {tl("Jetzt synchronisieren")}
+          </Button>
+        </div>
+      )}
+    </section>
+  );
+}
+
+function ActivityCard({ info, flat }: { info: DriveInfo; flat?: boolean }) {
+  const s = useStyles();
+  const items = info.status.activity.slice(0, flat ? 30 : 20);
+  return (
+    <section className={mergeClasses(s.card, flat && s.flat)}>
+      <Text className={s.heading}>{tl("Letzte Aktivität")}</Text>
+      {items.length === 0 ? (
+        <Text className={s.muted}>{tl("Noch keine Änderungen.")}</Text>
+      ) : (
+        <div>
+          {items.map((a, i) => (
+            <div key={`${a.at}-${i}`} className={s.activity}>
+              <ActivityIcon kind={a.kind} />
+              <div className={s.activityText}>
+                <Tooltip content={a.path} relationship="description">
+                  <span className={s.ellipsis}>{a.path.split("/").pop()}</span>
+                </Tooltip>
+                <Text size={200} className={mergeClasses(s.muted, s.ellipsis)}>
+                  {ACTIVITY[a.kind]()} · {ago(a.at)}
+                </Text>
+              </div>
+            </div>
+          ))}
+        </div>
+      )}
+    </section>
+  );
+}
+
+function SettingsView({ info, onSave }: { info: DriveInfo; onSave: (c: DriveConfig) => Promise<void> }) {
+  const s = useStyles();
+  const { config } = info;
+  const root = config.root ?? info.defaultRoot;
+  const sep = root.includes("\\") ? "\\" : "/";
+  return (
+    <>
+      <section className={s.card}>
+        <Text className={s.heading}>{tl("Ordner auf diesem Computer sichern")}</Text>
+        <Text className={s.muted} size={200}>
+          {info.redirects
+            ? tl("Desktop, Dokumente und Bilder werden in den Ondura-Ordner verschoben und dort synchronisiert – wie bei OneDrive. Beim Ausschalten bleiben die Dateien im Ondura-Ordner.")
+            : tl("Desktop, Dokumente und Bilder bleiben, wo sie sind, und werden zusätzlich in Ihrem Ondura Drive gespeichert – auf jedem Ihrer Computer gleich.")}
+        </Text>
+        <FolderRow icon={<FolderOpen20Regular />} name={tl("Ondura-Ordner")} path={root} onOpen={() => void openFolder(root)} />
+        {info.profile.map(([id, name, path]) => {
+          const Icon = PROFILE_ICONS[id as ProfileId];
+          const on = config[id as ProfileId];
+          const inRoot = `${root}${sep}${name}`;
+          const shown = on ? (info.redirects ? inRoot : tl("{0} ↔ Ondura Drive/{1}", path, name)) : path;
+          return (
+            <FolderRow
+              key={id}
+              icon={<Icon />}
+              name={PROFILE_LABELS[id as ProfileId]()}
+              path={shown}
+              onOpen={on ? () => void openFolder(info.redirects ? inRoot : path) : undefined}
+              action={<Switch checked={on} aria-label={PROFILE_LABELS[id as ProfileId]()} onChange={(_, d) => void onSave({ ...config, [id]: d.checked })} />}
+            />
+          );
+        })}
+      </section>
+      <section className={s.card}>
+        <Text className={s.heading}>{tl("Einstellungen")}</Text>
+        {info.onDemandSupported && (
+          <>
+            <Switch checked={config.onDemand} label={tl("Dateien bei Bedarf")} onChange={(_, d) => void onSave({ ...config, onDemand: d.checked })} />
+            <Text className={s.muted} size={200}>
+              {tl("Dateien werden erst geladen, wenn Sie sie öffnen, und brauchen bis dahin keinen Platz. Im Explorer: Rechtsklick → „Immer auf diesem Gerät beibehalten“ oder „Speicherplatz freigeben“.")}
+            </Text>
+          </>
+        )}
+        {info.autostartSupported && <Switch checked={config.autostart} label={tl("Ondura Drive bei der Anmeldung am Computer starten")} onChange={(_, d) => void onSave({ ...config, autostart: d.checked })} />}
+        <div className={s.actions}>
+          <Button
+            onClick={async () => {
+              const folder = await chooseFolder();
+              if (folder && folder !== root) await onSave({ ...config, root: folder });
+            }}
+          >
+            {tl("Speicherort ändern …")}
+          </Button>
+          <Button onClick={() => void onSave({ ...config, account: null })}>{tl("Synchronisierung beenden")}</Button>
+        </div>
+        <Text className={s.muted} size={200}>
+          {tl("Beim Beenden der Synchronisierung bleiben die Dateien auf diesem Computer und im Ondura Drive erhalten.")}
+        </Text>
+      </section>
+    </>
   );
 }
 
@@ -383,14 +493,14 @@ function Setup({ info, accounts, onStart }: { info: DriveInfo; accounts: OnduraA
   const account = accounts[0];
   return (
     <>
-      <section className={s.card}>
+      <section className={mergeClasses(s.card, PANEL && s.flat)}>
         <div className={s.hero}>
-          <img src="/drive.svg" alt="" width={48} height={48} />
+          <img src="/drive.svg" alt="" width={44} height={44} />
           <div className={s.heroText}>
             <Text size={500} weight="semibold">
               {tl("Ondura Drive einrichten")}
             </Text>
-            <Text className={s.muted}>
+            <Text className={mergeClasses(s.muted, s.ellipsis)}>
               {account.email} · {account.server.replace(/^https?:\/\//, "")}
             </Text>
           </div>
@@ -413,10 +523,12 @@ function Setup({ info, accounts, onStart }: { info: DriveInfo; accounts: OnduraA
           )}
         </div>
       </section>
-      <section className={s.card}>
+      <section className={mergeClasses(s.card, PANEL && s.flat)}>
         <Text className={s.heading}>{tl("Ordner auf diesem Computer sichern")}</Text>
         <Text className={s.muted} size={200}>
-          {tl("Die gewählten Ordner bleiben, wo sie sind, und werden in Ihrem Ondura Drive gespeichert. So sind sie geschützt und auf Ihren anderen Computern verfügbar.")}
+          {info.redirects
+            ? tl("Die gewählten Ordner werden in den Ondura-Ordner verschoben und in Ihrem Ondura Drive gespeichert. So sind sie geschützt und auf Ihren anderen Computern verfügbar.")
+            : tl("Die gewählten Ordner bleiben, wo sie sind, und werden in Ihrem Ondura Drive gespeichert. So sind sie geschützt und auf Ihren anderen Computern verfügbar.")}
         </Text>
         <div className={s.setup}>
           {info.profile.map(([id, name, path]) => (
@@ -426,7 +538,7 @@ function Setup({ info, accounts, onStart }: { info: DriveInfo; accounts: OnduraA
               onChange={(_, d) => setFolders((f) => ({ ...f, [id]: !!d.checked }))}
               label={
                 <span>
-                  {PROFILE_LABELS[id as ProfileId]()} <span className={s.path}>({tl("{0} ↔ Ondura Drive/{1}", path, name)})</span>
+                  {PROFILE_LABELS[id as ProfileId]()} <span className={s.path}>({info.redirects ? path : tl("{0} ↔ Ondura Drive/{1}", path, name)})</span>
                 </span>
               }
             />

@@ -326,6 +326,47 @@ pub async fn ondura_upload(request: tauri::ipc::Request<'_>) -> CmdResult<Value>
     Request { account: &a, password: pw }.upload(&path, &query, &ct, data.clone()).await
 }
 
+/// Request to the server's document API (`/collab/api/docs/<id>/…`).
+fn collab_builder(a: &OnduraAccount, pw: &str, method: reqwest::Method, path: &str, query: &str) -> CmdResult<reqwest::RequestBuilder> {
+    let path = api_path(path)?;
+    if !path.starts_with("/docs/") {
+        return Err(format!("invalid path: {path}"));
+    }
+    let q = if query.is_empty() { String::new() } else { format!("?{}", query.trim_start_matches('?')) };
+    Ok(http()
+        .request(method, format!("{}/collab/api{path}{q}", a.server))
+        .basic_auth(&a.email, Some(pw))
+        .header("X-Ondura-Client", concat!("Ondura/", env!("CARGO_PKG_VERSION")))
+        .header("X-Ondura-Collab", "1"))
+}
+
+/// A JSON call of the document API: comments, history, earlier revisions.
+#[tauri::command]
+pub async fn ondura_collab(key: String, method: String, path: String, body: Option<Value>) -> CmdResult<Value> {
+    let (a, pw) = request(&key)?;
+    let method = reqwest::Method::from_bytes(method.to_ascii_uppercase().as_bytes()).map_err(|e| e.to_string())?;
+    let mut rb = collab_builder(&a, &pw, method.clone(), &path, "")?;
+    if method == reqwest::Method::POST {
+        rb = rb.json(body.as_ref().unwrap_or(&json!({})));
+    }
+    let resp = Request::send(rb).await?;
+    let text = resp.text().await.map_err(|e| e.to_string())?;
+    if text.trim().is_empty() {
+        return Ok(Value::Null);
+    }
+    serde_json::from_str(&text).map_err(|e| e.to_string())
+}
+
+/// A document exported by the server (`format` = docx, html, md, txt),
+/// saved at `target`.
+#[tauri::command]
+pub async fn ondura_collab_export(key: String, id: i64, format: String, target: String) -> CmdResult<()> {
+    let (a, pw) = request(&key)?;
+    let rb = collab_builder(&a, &pw, reqwest::Method::GET, &format!("/docs/{id}/export"), &query(&[("format", format)]))?;
+    let data = Request::send(rb).await?.bytes().await.map_err(|e| e.to_string())?;
+    std::fs::write(&target, data).map_err(|e| e.to_string())
+}
+
 /// A collaborative document of the server (a notebook page): its Markdown.
 #[tauri::command]
 pub async fn ondura_doc_get(key: String, id: i64) -> CmdResult<ondura_mail_ondura::collab::Document> {

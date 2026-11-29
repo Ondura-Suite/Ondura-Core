@@ -416,6 +416,9 @@ pub fn open_app_window(app: &AppHandle, app_id: &str) -> tauri::Result<()> {
 }
 
 fn open_app_window_with(app: &AppHandle, app_id: &str, extra_script: &str) -> tauri::Result<()> {
+    if app_id == "drive" && cfg!(windows) && is_own("drive") && installed("drive") {
+        return open_drive_panel(app, None);
+    }
     let module = MAIL_MODULES.iter().find(|m| **m == app_id).copied();
     let app_id = if module.is_some() { "mail" } else { app_id };
     let Some((id, title)) = APPS.iter().find(|(id, _)| *id == app_id && installed(id)) else {
@@ -456,6 +459,68 @@ fn open_app_window_with(app: &AppHandle, app_id: &str, extra_script: &str) -> ta
     }
     set_app_identity(&window, id, title);
     Ok(())
+}
+
+/// Ondura Drive on Windows: a panel above the tray icon, like OneDrive's
+/// (no taskbar button, closes when something else is clicked). `near`: the
+/// tray icon; otherwise the corner of the screen above the clock.
+pub fn open_drive_panel(app: &AppHandle, near: Option<tauri::Rect>) -> tauri::Result<()> {
+    use tauri::{PhysicalPosition, Position};
+    let (w, h) = (380.0_f64, 600.0_f64);
+    let window = match app.get_webview_window("drive") {
+        Some(win) => win,
+        None => {
+            let script = format!("window.__ONDURA_APP__ = \"drive\"; window.__ONDURA_PANEL__ = {};", cfg!(windows));
+            let win = chrome(WebviewWindowBuilder::new(app, "drive", WebviewUrl::App("index.html".into())))
+                .initialization_script(script)
+                .title(ondura_i18n::translate("Ondura Drive"))
+                .inner_size(w, h)
+                .resizable(false)
+                .skip_taskbar(cfg!(windows))
+                .always_on_top(cfg!(windows))
+                .visible(false)
+                .build()?;
+            set_app_identity(&win, "drive", "Ondura Drive");
+            if cfg!(windows) {
+                let hide = win.clone();
+                win.on_window_event(move |e| {
+                    if let tauri::WindowEvent::Focused(false) = e {
+                        let _ = hide.hide();
+                    }
+                });
+            }
+            win
+        }
+    };
+    let monitor = near
+        .as_ref()
+        .and_then(|r| {
+            let p = r.position.to_physical::<f64>(1.0);
+            app.monitor_from_point(p.x, p.y).ok().flatten()
+        })
+        .or_else(|| window.primary_monitor().ok().flatten());
+    if let Some(m) = monitor {
+        let scale = m.scale_factor();
+        let area = m.work_area();
+        let (pw, ph) = (w * scale, h * scale);
+        let (ax, ay, aw, ah) = (area.position.x as f64, area.position.y as f64, area.size.width as f64, area.size.height as f64);
+        let margin = 12.0 * scale;
+        let (x, y) = match &near {
+            Some(r) => {
+                let p = r.position.to_physical::<f64>(1.0);
+                let sz = r.size.to_physical::<f64>(1.0);
+                let x = (p.x + sz.width / 2.0 - pw / 2.0).clamp(ax + margin, ax + aw - pw - margin);
+                // Taskbar at the bottom (usual) or at the top.
+                let y = if p.y > ay + ah / 2.0 { ay + ah - ph - margin } else { ay + margin };
+                (x, y)
+            }
+            None => (ax + aw - pw - margin, ay + ah - ph - margin),
+        };
+        let _ = window.set_position(Position::Physical(PhysicalPosition::new(x as i32, y as i32)));
+    }
+    window.show()?;
+    window.unminimize()?;
+    window.set_focus()
 }
 
 /// Window size (logical pixels) that fits the screen the pointer is on. A
