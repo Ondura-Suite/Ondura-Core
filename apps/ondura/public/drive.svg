@@ -1,0 +1,24 @@
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 64 64">
+  <defs>
+    <linearGradient id="t" x1="0" y1="0" x2="0" y2="1">
+      <stop offset="0" stop-color="#3584c8"/>
+      <stop offset="1" stop-color="#0c599b"/>
+    </linearGradient>
+    <linearGradient id="p" x1="0" y1="0" x2="0" y2="1">
+      <stop offset="0" stop-color="#ffffff"/>
+      <stop offset="1" stop-color="#e7f0f8"/>
+    </linearGradient>
+    <filter id="d" x="-20%" y="-20%" width="140%" height="150%">
+      <feDropShadow dx="0" dy="1.2" stdDeviation="1.3" flood-color="#000" flood-opacity="0.22"/>
+    </filter>
+  </defs>
+  <rect x="4" y="4" width="56" height="56" rx="14" fill="url(#t)"/>
+  <rect x="4.5" y="4.5" width="55" height="55" rx="13.5" fill="none" stroke="#fff" stroke-opacity="0.22"/>
+  <g filter="url(#d)">
+    <path d="M20 44a9 9 0 0 1-1.2-17.9A12.5 12.5 0 0 1 43 23.6 10.2 10.2 0 0 1 44.5 44z" fill="url(#p)"/>
+    <path d="M25.5 33.5a6.5 6.5 0 0 1 11.6-3.2" fill="none" stroke="#0e63ae" stroke-width="2.6" stroke-linecap="round"/>
+    <path d="m38.6 26.6-.9 5.2-5.1-1.2" fill="none" stroke="#0e63ae" stroke-width="2.6" stroke-linecap="round" stroke-linejoin="round"/>
+    <path d="M38.5 35.5a6.5 6.5 0 0 1-11.6 3.2" fill="none" stroke="#0e63ae" stroke-width="2.6" stroke-linecap="round"/>
+    <path d="m25.4 42.4.9-5.2 5.1 1.2" fill="none" stroke="#0e63ae" stroke-width="2.6" stroke-linecap="round" stroke-linejoin="round"/>
+  </g>
+</svg>

@@ -12,6 +12,7 @@ mod printing;
 mod cloud;
 mod ondura_account;
 mod ondura_drive;
+mod drive_sync;
 mod appdata;
 mod autoconfig;
 mod legal;
@@ -134,6 +135,17 @@ pub fn run() -> i32 {
             cloud::init(Arc::clone(&store), Arc::clone(&secrets));
             ondura_account::init(Arc::clone(&store), Arc::clone(&secrets));
             appdata::init(data_dir.clone());
+            // Ondura Drive syncs the folders of the computer with the Ondura
+            // account; its process lives in the tray (macOS: the suite).
+            let drives = matches!(windows::process_app(), "drive" | "suite") && windows::installed("drive");
+            if drives {
+                drive_sync::start(app.handle().clone(), Arc::clone(&store), data_dir.clone());
+                if windows::process_app() == "drive"
+                    && let Err(e) = build_drive_tray(app.handle())
+                {
+                    warn!(error = %e, "tray icon unavailable");
+                }
+            }
             app.manage(AppState { engine: Arc::clone(&engine), pim, secrets, keyring_available, quitting: AtomicBool::new(false) });
 
             if let Some(listener) = listener {
@@ -174,7 +186,8 @@ pub fn run() -> i32 {
 
             // `--tray`: restarted after an automatic update while Ondura Mail
             // was running in the tray without a window; it stays there.
-            if !args.iter().any(|a| a == "--tray") {
+            // `--background`: Ondura Drive started at sign-in, in the tray.
+            if !args.iter().any(|a| a == "--tray" || a == "--background") {
                 windows::open_launch(app.handle(), &launch)?;
             }
             Ok(())
@@ -221,6 +234,10 @@ pub fn run() -> i32 {
             ondura_account::ondura_notify,
             ondura_account::ondura_doc_get,
             ondura_account::ondura_doc_set,
+            drive_sync::drive_info,
+            drive_sync::drive_configure,
+            drive_sync::drive_sync_now,
+            drive_sync::drive_open,
             cloud::cloud_accounts,
             cloud::cloud_sign_in,
             cloud::cloud_sign_out,
@@ -406,6 +423,12 @@ pub fn run() -> i32 {
         {
             api.prevent_exit();
         }
+        // Ondura Drive keeps syncing without a window, until "Quit" in its tray.
+        RunEvent::ExitRequested { api, code: None, .. }
+            if windows::process_app() == "drive" && handle.try_state::<AppState>().is_some_and(|state| !state.quitting.load(Ordering::SeqCst)) =>
+        {
+            api.prevent_exit();
+        }
         // Really quitting: install a downloaded update on the way out.
         RunEvent::ExitRequested { .. } => {
             update::install_pending(handle, false);
@@ -514,6 +537,9 @@ fn set_language(app: AppHandle, state: tauri::State<'_, AppState>, lang: String)
     if let (Some(tray), Ok(menu)) = (app.tray_by_id("ondura"), tray_menu(&app)) {
         let _ = tray.set_menu(Some(menu));
     }
+    if let (Some(tray), Ok(menu)) = (app.tray_by_id("ondura-drive"), drive_tray_menu(&app)) {
+        let _ = tray.set_menu(Some(menu));
+    }
 }
 
 fn build_tray(app: &AppHandle) -> tauri::Result<()> {
@@ -540,6 +566,47 @@ fn build_tray(app: &AppHandle) -> tauri::Result<()> {
         tray = tray.icon(icon);
     } else if let Some(icon) = app.default_window_icon() {
         tray = tray.icon(icon.clone());
+    }
+    tray.build(app)?;
+    Ok(())
+}
+
+fn drive_tray_menu(app: &AppHandle) -> tauri::Result<Menu<tauri::Wry>> {
+    use ondura_i18n::tr;
+    let open = MenuItem::with_id(app, "drive", tr!("Ondura Drive öffnen"), true, None::<&str>)?;
+    let folder = MenuItem::with_id(app, "folder", tr!("Ondura-Ordner öffnen"), true, None::<&str>)?;
+    let sync = MenuItem::with_id(app, "sync", tr!("Jetzt synchronisieren"), true, None::<&str>)?;
+    let separator = PredefinedMenuItem::separator(app)?;
+    let quit = MenuItem::with_id(app, "quit", tr!("Ondura Drive beenden"), true, None::<&str>)?;
+    Menu::with_items(app, &[&open, &folder, &sync, &separator, &quit])
+}
+
+/// Tray icon of Ondura Drive: the sync goes on with every window closed.
+fn build_drive_tray(app: &AppHandle) -> tauri::Result<()> {
+    let menu = drive_tray_menu(app)?;
+    let mut tray = TrayIconBuilder::with_id("ondura-drive")
+        .tooltip(ondura_i18n::translate("Ondura Drive"))
+        .menu(&menu)
+        .show_menu_on_left_click(false)
+        .on_menu_event(|app, event| match event.id.as_ref() {
+            "quit" => request_quit(app),
+            "folder" => {
+                let _ = drive_sync::drive_open(app.clone(), None);
+            }
+            "sync" => {
+                let _ = drive_sync::drive_sync_now();
+            }
+            _ => {
+                let _ = windows::open_app_window(app, "drive");
+            }
+        })
+        .on_tray_icon_event(|tray, event| {
+            if let TrayIconEvent::Click { button: MouseButton::Left, button_state: MouseButtonState::Up, .. } = event {
+                let _ = windows::open_app_window(tray.app_handle(), "drive");
+            }
+        });
+    if let Ok(icon) = tauri::image::Image::from_bytes(include_bytes!("../icons/apps/drive.png")) {
+        tray = tray.icon(icon);
     }
     tray.build(app)?;
     Ok(())

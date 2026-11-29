@@ -780,6 +780,7 @@ Section Install
   !insertmacro ONDURA_BINARY "ondura-diagram.exe"
   !insertmacro ONDURA_BINARY "ondura-forms.exe"
   !insertmacro ONDURA_BINARY "ondura-meet.exe"
+  !insertmacro ONDURA_BINARY "ondura-drive.exe"
 
   ; Copy resources
   {{#each resources_dirs}}
@@ -930,6 +931,7 @@ Section Uninstall
   Delete "$INSTDIR\ondura-diagram.exe"
   Delete "$INSTDIR\ondura-forms.exe"
   Delete "$INSTDIR\ondura-meet.exe"
+  Delete "$INSTDIR\ondura-drive.exe"
 
   ; Delete resources
   {{#each resources}}
