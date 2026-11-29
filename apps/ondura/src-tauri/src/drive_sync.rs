@@ -232,7 +232,7 @@ fn pairs(c: &Config) -> Vec<Pair> {
     let mut out = vec![Pair { id: "root".into(), drive: None, local: root_of(c), remote: None, virt: virtualized(c) }];
     let libs = libraries_root(c);
     for l in &c.libraries {
-        out.push(Pair { id: format!("lib-{}", l.drive), drive: Some(l.drive), local: libs.join(safe_name(&l.name)), remote: None, virt: false });
+        out.push(Pair { id: format!("lib-{}", l.drive), drive: Some(l.drive), local: libs.join(safe_name(&l.name)), remote: None, virt: virtualized(c) });
     }
     if redirects() {
         return out;
@@ -876,23 +876,36 @@ fn fetch_on_demand(id: i64) -> CmdResult<Vec<u8>> {
 /// (Windows), sidebar entry and context menu.
 fn integrate(c: &Config) {
     let root = root_of(c);
+    let libs = libraries_root(c);
     let _ = std::fs::create_dir_all(&root);
     match &c.account {
         Some(key) => {
             if virtualized(c) {
                 let email = crate::ondura_account::account(key).map(|a| a.email).unwrap_or_default();
-                if let Err(e) = cloud::register(&root, key, &email, Arc::new(fetch_on_demand)) {
+                if let Err(e) = cloud::register(&root, key, &format!("Ondura - {email}"), Arc::new(fetch_on_demand)) {
                     tracing::warn!(error = %e, "could not register the Ondura folder as sync root");
                 }
+                // Each synced library is a sync root of its own.
+                for l in &c.libraries {
+                    let path = libs.join(safe_name(&l.name));
+                    if let Err(e) = cloud::register(&path, &library_root_key(key, l.drive), &format!("Ondura - {}", l.name), Arc::new(fetch_on_demand)) {
+                        tracing::warn!(error = %e, library = l.drive, "could not register the library as sync root");
+                    }
+                }
             }
-            cloud::context_menu(&root, true);
+            cloud::context_menu(&[&root, &libs], true);
             cloud::sidebar(&root, true);
         }
         None => {
-            cloud::context_menu(&root, false);
+            cloud::context_menu(&[&root, &libs], false);
             cloud::sidebar(&root, false);
         }
     }
+}
+
+/// The part of a library's sync root id after the account.
+fn library_root_key(key: &str, drive: i64) -> String {
+    format!("{key}-lib{drive}")
 }
 
 /// "Always keep on this device" / "Free up space" in the Explorer take
@@ -905,22 +918,23 @@ fn watch_pins() {
             if c.account.is_none() || c.paused || !virtualized(&c) {
                 continue;
             }
-            let root = root_of(&c);
-            for (rel, n) in walk_local(&root) {
-                if n.folder || !n.cloud.placeholder {
-                    continue;
-                }
-                let full = root.join(&rel);
-                if n.cloud.pinned && n.cloud.dehydrated {
-                    match cloud::hydrate(&full) {
-                        Ok(()) => note(&rel, "download"),
-                        Err(e) => tracing::warn!(error = %e, rel, "could not keep on this device"),
+            for root in pairs(&c).into_iter().filter(|p| p.virt).map(|p| p.local) {
+                for (rel, n) in walk_local(&root) {
+                    if n.folder || !n.cloud.placeholder {
+                        continue;
                     }
-                } else if n.cloud.unpinned
-                    && !n.cloud.dehydrated
-                    && let Err(e) = cloud::dehydrate(&full)
-                {
-                    tracing::warn!(error = %e, rel, "could not free up space");
+                    let full = root.join(&rel);
+                    if n.cloud.pinned && n.cloud.dehydrated {
+                        match cloud::hydrate(&full) {
+                            Ok(()) => note(&rel, "download"),
+                            Err(e) => tracing::warn!(error = %e, rel, "could not keep on this device"),
+                        }
+                    } else if n.cloud.unpinned
+                        && !n.cloud.dehydrated
+                        && let Err(e) = cloud::dehydrate(&full)
+                    {
+                        tracing::warn!(error = %e, rel, "could not free up space");
+                    }
                 }
             }
         }
@@ -1149,17 +1163,23 @@ fn set_autostart(on: bool) -> CmdResult<()> {
 // ---------------------------------------------- Explorer context menu --
 
 /// The drive item of a path in the Ondura folder (from the last pass).
+/// The synced item behind a local path, whether it is a folder, and the
+/// library it is in (`None`: the personal drive).
 fn item_of(path: &Path) -> CmdResult<(Seen, bool)> {
+    item_in(path).map(|(s, f, _)| (s, f))
+}
+
+fn item_in(path: &Path) -> CmdResult<(Seen, bool, Option<i64>)> {
     let c = config();
-    let root = root_of(&c);
-    let rel = path.strip_prefix(&root).map_err(|_| ondura_i18n::tr!("Die Datei liegt nicht im Ondura-Ordner."))?;
-    let rel = rel.to_string_lossy().replace('\\', "/");
+    // The innermost synced folder holding the path (Documents inside the
+    // Ondura folder is its own pair on Linux).
+    let pair = pairs(&c).into_iter().filter(|p| path.starts_with(&p.local)).max_by_key(|p| p.local.components().count()).ok_or_else(|| ondura_i18n::tr!("Die Datei liegt nicht im Ondura-Ordner."))?;
+    let rel = path.strip_prefix(&pair.local).map_err(|e| e.to_string())?.to_string_lossy().replace('\\', "/");
     let dir = hub()?.dir.clone();
-    let pair = pairs(&c).into_iter().next().ok_or("no pair")?;
     let seen = load_state(&dir, &pair);
     let s = seen.get(&rel).cloned().ok_or_else(|| ondura_i18n::tr!("Die Datei ist noch nicht synchronisiert."))?;
     let folder = s.folder;
-    Ok((s, folder))
+    Ok((s, folder, pair.drive))
 }
 
 /// "Copy Ondura link" (context menu of the Explorer): a sharing link of
@@ -1178,16 +1198,18 @@ pub async fn share(path: &Path) -> CmdResult<String> {
 pub fn online_url(path: &Path) -> CmdResult<String> {
     let key = config().account.ok_or("not signed in")?;
     let account = crate::ondura_account::account(&key)?;
-    let (item, folder) = item_of(path)?;
+    let (item, folder, library) = item_in(path)?;
     let folder_id = if folder {
         Some(item.id)
     } else {
         let parent = path.parent().map(|p| p.to_path_buf());
         parent.and_then(|p| item_of(&p).ok()).map(|(s, _)| s.id)
     };
-    Ok(match folder_id {
-        Some(id) => format!("{}/files/{id}", account.server),
-        None => format!("{}/files", account.server),
+    Ok(match (library, folder_id) {
+        (Some(lib), Some(id)) => format!("{}/sharepoint/{lib}/{id}", account.server),
+        (Some(lib), None) => format!("{}/sharepoint/{lib}", account.server),
+        (None, Some(id)) => format!("{}/files/{id}", account.server),
+        (None, None) => format!("{}/files", account.server),
     })
 }
 
@@ -1211,6 +1233,7 @@ fn add_library(key: &str, drive: i64, name: &str) -> CmdResult<PathBuf> {
         }
         c.libraries.push(SyncedLibrary { drive, name: folder });
         save_config(&c)?;
+        integrate(&c);
         hub()?.wake.notify_one();
     }
     let lib = c.libraries.iter().find(|l| l.drive == drive).ok_or("no library")?;
@@ -1364,8 +1387,13 @@ pub async fn drive_configure(mut config: Config) -> CmdResult<()> {
     if old.account != config.account {
         config.libraries.clear();
     }
-    for l in old.libraries.iter().filter(|l| !config.libraries.iter().any(|n| n.drive == l.drive)) {
+    let gone: Vec<SyncedLibrary> = old.libraries.iter().filter(|l| moved || !config.libraries.iter().any(|n| n.drive == l.drive)).cloned().collect();
+    for l in &gone {
         let _ = std::fs::remove_file(h.dir.join(format!("lib-{}.json", l.drive)));
+        if let Some(key) = old.account.clone().filter(|_| virtualized(&old)) {
+            let (r, k) = (libraries_root(&old).join(safe_name(&l.name)), library_root_key(&key, l.drive));
+            let _ = tokio::task::spawn_blocking(move || cloud::unregister(&r, &k)).await;
+        }
     }
     if moved && let Some(key) = &old.account {
         if virtualized(&old) {
@@ -1403,7 +1431,7 @@ pub async fn drive_configure(mut config: Config) -> CmdResult<()> {
         let _ = set_autostart(false);
     }
     save_config(&config)?;
-    if moved || old.account.is_some() != config.account.is_some() {
+    if moved || old.account.is_some() != config.account.is_some() || old.libraries != config.libraries {
         let c = config.clone();
         let _ = tokio::task::spawn_blocking(move || integrate(&c)).await;
     }
