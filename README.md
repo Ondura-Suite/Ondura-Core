@@ -81,6 +81,7 @@ The source code is public, but you don't need it to use Ondura – just install 
 | **Ondura Diagrams** | Flowcharts, org charts and network plans; saved as `.drawio` |
 | **Ondura Forms** | Surveys, registrations and polls with charts of the responses – no server needed |
 | **Ondura Meet** | Chats, audio and video calls and meetings with the people of your Ondura Server |
+| **Ondura Sites** | The team sites of your Ondura Server, like SharePoint: pages and news, lists, document libraries, a calendar and members |
 | **Ondura Drive** | Keeps your files and your Desktop, Documents and Pictures folders in sync with your Ondura Server, like OneDrive |
 
 The user interface is available in German, English and French.
@@ -196,6 +197,14 @@ The user interface is available in German, English and French.
 - **Audio and video calls** with the people of a conversation (up to 8): mute, camera, **screen sharing**, raise hand, a chat beside the call, and a small window while you keep working. Calls ring in Ondura and in the Ondura web app.
 - **Meetings**: start one with a link to share, join from a link, see today's meetings with *Join*; guests wait in the lobby until someone lets them in.
 - Needs an Ondura account (an [Ondura Server](https://github.com/Ondura-Suite/Ondura-Server)); calls connect the computers directly.
+
+### Ondura Sites
+
+- The **sites** of your Ondura Server, like SharePoint: create one from a template (team, project, event) or empty, edit it and its members (owners, editors, readers).
+- **Pages and news** with sections of one to three columns and web parts – text (Markdown), news, events, a list, files, a picture gallery, links, people, a notebook and a document – and an editor for all of them.
+- **Lists** with text, number, date, choice, person and yes/no columns: search, filter, sort, group, saved and shared views, an item form with sections, hints and conditional fields, comments, attachments and the history of every item.
+- **Document libraries** and *My files*: folders, upload, rename, delete; Office files open in Ondura Text, Tabellen and Präsentation and are saved back to the server. The server's **shared documents** (Markdown, edited by several people at once) are edited right in Ondura Sites, with a preview.
+- The site **calendar** with invitations by mail.
 
 ### Ondura Drive
 

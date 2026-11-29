@@ -1,0 +1,329 @@
+// The sites of the Ondura Server (like SharePoint): pages and news, lists,
+// document libraries, a calendar and members. Everything goes through the
+// server's API (`/sites`, `/site/…`, `/cloud/…`), see `docs/sites.md` of the
+// server.
+
+import { invoke } from "@tauri-apps/api/core";
+import { isTauri } from "../../lib/api";
+import { onduraApi, onduraBlob, onduraUpload } from "../../lib/ondura";
+
+export type Role = "owner" | "editor" | "viewer";
+export const canWrite = (r: Role | string) => r === "owner" || r === "editor";
+
+export interface SiteSummary {
+  id: number;
+  name: string;
+  description: string;
+  role: Role;
+}
+
+export interface Member {
+  userId: number;
+  email: string;
+  name: string;
+  role: Role;
+}
+
+export interface Library {
+  id: number;
+  name: string;
+  role: Role;
+}
+
+export type ColumnKind = "text" | "note" | "number" | "date" | "choice" | "person" | "yesno";
+
+export interface ListColumn {
+  id: string;
+  name: string;
+  kind: ColumnKind;
+  choices: string[];
+  required: boolean;
+  section?: string;
+  help?: string;
+  default?: unknown;
+  /** `<column id>:<value>`: shown only when that column has the value. */
+  showIf?: string;
+}
+
+export interface SiteList {
+  id: number;
+  siteId: number;
+  name: string;
+  columns: ListColumn[];
+  items: number;
+}
+
+export interface PageSummary {
+  id: number;
+  title: string;
+  news: boolean;
+  excerpt: string;
+  updated: number;
+  updatedBy: string;
+  created: number;
+  createdBy: string;
+}
+
+export interface SiteEvent {
+  id: number;
+  siteId?: number;
+  title: string;
+  location: string;
+  notes: string;
+  start: number;
+  end: number;
+  allDay: boolean;
+  createdBy?: string;
+  recurrence?: unknown;
+  seriesStart?: number;
+  seriesEnd?: number;
+  occurrenceStart?: number;
+  exceptions?: unknown[];
+  attendees?: { email: string; name?: string; status?: string }[];
+}
+
+export interface SiteDetails {
+  site: { id: number; name: string; description: string; created: number };
+  role: Role;
+  members: Member[];
+  libraries: Library[];
+  lists: SiteList[];
+  upcoming: SiteEvent[];
+  pages: PageSummary[];
+}
+
+export interface PageLink {
+  title: string;
+  url: string;
+}
+
+export interface WebPart {
+  kind: "text" | "list" | "news" | "events" | "files" | "gallery" | "links" | "people" | "notebook" | "document" | string;
+  title: string;
+  text: string;
+  list: number;
+  view: number;
+  drive: number;
+  folder: number;
+  limit: number;
+  links: PageLink[];
+  people: string[];
+  notebook: number;
+  item: number;
+  height: number;
+}
+
+export interface PageSection {
+  kind: "one" | "two" | "three" | "left" | "right";
+  emphasis: boolean;
+  columns: WebPart[][];
+}
+
+export interface Page {
+  id: number;
+  siteId: number;
+  title: string;
+  news: boolean;
+  body: string;
+  created: number;
+  createdBy: string;
+  updated: number;
+  updatedBy: string;
+  layout?: { sections: PageSection[] } | null;
+}
+
+export interface ListItem {
+  id: number;
+  title: string;
+  values: Record<string, unknown>;
+  created: number;
+  createdBy: string;
+  updated: number;
+  updatedBy: string;
+  comments: number;
+  files: number;
+}
+
+export interface ViewSpec {
+  sort: string;
+  descending: boolean;
+  q: string;
+  filter: string;
+  columns: string[];
+  group: string;
+}
+
+export interface ListViewDef {
+  id: number;
+  listId: number;
+  ownerId: number;
+  name: string;
+  shared: boolean;
+  isDefault: boolean;
+  spec: ViewSpec;
+}
+
+export interface ItemFile {
+  id: number;
+  itemId: number;
+  name: string;
+  contentType: string;
+  size: number;
+  created: number;
+  createdBy: string;
+}
+
+export interface ItemComment {
+  id: number;
+  authorId: number;
+  author: string;
+  body: string;
+  created: number;
+}
+
+export interface ItemHistory {
+  by: string;
+  at: number;
+  created: boolean;
+  changes: { field: string; from?: unknown; to?: unknown }[];
+}
+
+export interface DriveEntry {
+  id: number;
+  drive: number;
+  parent: number | null;
+  kind: "folder" | "file" | "doc";
+  name: string;
+  size: number;
+  contentType?: string;
+  doc?: number;
+  updated: number;
+}
+
+export interface CollabDoc {
+  name: string;
+  revision: number;
+  content: string;
+  canWrite: boolean;
+}
+
+export const emptyPart = (kind: WebPart["kind"]): WebPart => ({ kind, title: "", text: "", list: 0, view: 0, drive: 0, folder: 0, limit: 0, links: [], people: [], notebook: 0, item: 0, height: 0 });
+
+export function sitesApi(key: string) {
+  const get = <T>(path: string, query: Record<string, string | number | undefined> = {}) => onduraApi<T>(key, "GET", path, query);
+  const post = <T>(path: string, body: unknown) => onduraApi<T>(key, "POST", path, "", body);
+  return {
+    key,
+    sites: () => get<{ sites: SiteSummary[] }>("/sites").then((r) => r.sites),
+    site: (id: number) => get<SiteDetails>("/site", { id }),
+    saveSite: (site: { id?: number; name: string; description: string }) => post<{ id: number }>("/site", site).then((r) => r.id),
+    fromTemplate: (template: string, name: string, description: string, lang: string) => post<{ id: number }>("/site/from-template", { template, name, description, lang }).then((r) => r.id),
+    deleteSite: (id: number) => post("/site/delete", { id }),
+    setMember: (site: number, email: string, role: Role) => post<{ members: Member[] }>("/site/member", { site, email, role }).then((r) => r.members),
+    removeMember: (site: number, user: number) => post<{ members: Member[] }>("/site/member/delete", { site, user }).then((r) => r.members),
+    addLibrary: (site: number, name: string) => post<{ drive: number }>("/site/library", { site, name }).then((r) => r.drive),
+    removeLibrary: (site: number, drive: number) => post("/site/library/remove", { site, drive }),
+
+    page: (id: number) => get<{ page: Page; canEdit: boolean }>("/site/page", { id }),
+    savePage: (p: { site: number; id?: number; title: string; body: string; news: boolean; layout?: Page["layout"] }) => post<{ id: number }>("/site/page", p).then((r) => r.id),
+    deletePage: (id: number) => post("/site/page/delete", { id }),
+
+    list: (id: number) => get<{ list: SiteList; items: ListItem[]; role: Role; views: ListViewDef[]; me: number }>("/site/list", { id }),
+    saveList: (l: { site: number; id?: number; name: string; columns: ListColumn[] }) => post<{ id: number; list: SiteList }>("/site/list", l),
+    deleteList: (id: number) => post("/site/list/delete", { id }),
+    saveItem: (it: { list: number; id?: number; title: string; values: Record<string, unknown> }) => post<{ id: number }>("/site/list/item", it).then((r) => r.id),
+    deleteItem: (id: number) => post("/site/list/item/delete", { id }),
+    item: (id: number) => get<{ item: ListItem; comments: ItemComment[]; files: ItemFile[]; history: ItemHistory[]; me: number; canModerate: boolean }>("/site/list/item", { id }),
+    comment: (item: number, body: string) => post<{ comments: ItemComment[] }>("/site/list/item/comment", { item, body }).then((r) => r.comments),
+    deleteComment: (id: number) => post<{ comments: ItemComment[] }>("/site/list/item/comment/delete", { id }).then((r) => r.comments),
+    attach: (item: number, file: File) => onduraUpload<{ files: ItemFile[] }>(key, "/site/list/file", { item: String(item), name: file.name }, file).then((r) => r.files),
+    deleteFile: (id: number) => post<{ files: ItemFile[] }>("/site/list/file/delete", { id }).then((r) => r.files),
+    fileBlob: (f: ItemFile) => onduraBlob(key, `/site/list/file/${f.id}`, f.contentType),
+    saveView: (v: { list: number; id?: number; name: string; shared: boolean; isDefault: boolean; spec: ViewSpec }) => post<{ id: number; views: ListViewDef[] }>("/site/list/view", v),
+    deleteView: (id: number) => post<{ views: ListViewDef[] }>("/site/list/view/delete", { id }).then((r) => r.views),
+
+    events: (site: number, from: number, to: number) => get<{ events: SiteEvent[]; canEdit: boolean }>("/site/events", { site, from, to }),
+    event: (id: number) => get<{ event: SiteEvent; canEdit: boolean }>("/site/event", { id }).then((r) => r.event),
+    saveEvent: (site: number, e: SiteEvent) => post<{ id: number }>("/site/event", { site, ...e }).then((r) => r.id),
+    deleteEvent: (id: number) => post("/site/event/delete", { id }),
+
+    items: (drive: number, parent: number | null) => get<{ items: DriveEntry[] }>("/cloud/items", { drive, parent: parent ?? undefined }).then((r) => r.items),
+    createFolder: (drive: number, parent: number | null, name: string) => post<{ id: number }>("/cloud/folder", { drive, parent, name }).then((r) => r.id),
+    createDoc: (drive: number, parent: number | null, name: string) => post<{ id: number; doc: number }>("/cloud/doc", { drive, parent, name }),
+    upload: (drive: number, parent: number | null, file: File) => onduraUpload<{ id: number }>(key, "/cloud/upload", { drive: String(drive), ...(parent ? { parent: String(parent) } : {}), name: file.name }, file),
+    deleteEntry: (item: number) => post("/cloud/delete", { item }),
+    rename: (item: number, name: string) => post("/cloud/rename", { item, name }),
+    blob: (e: DriveEntry) => onduraBlob(key, `/cloud/download/${e.id}`, e.contentType ?? ""),
+
+    doc: (id: number): Promise<CollabDoc> => (isTauri ? invoke<CollabDoc>("ondura_doc_get", { key, id }) : onduraApi<CollabDoc>(key, "GET", `/collab/doc/${id}`)),
+    setDoc: (id: number, content: string): Promise<number> => (isTauri ? invoke<number>("ondura_doc_set", { key, id, content }) : onduraApi<number>(key, "POST", `/collab/doc/${id}`, "", content)),
+  };
+}
+
+export type SitesApi = ReturnType<typeof sitesApi>;
+
+/** Path of a library file for the office apps (see src-tauri/src/cloud.rs). */
+export function cloudPath(key: string, e: DriveEntry): string {
+  const enc = (s: string) => s.replace(/%/g, "%25").replace(/\//g, "%2F");
+  return `onedrive://${enc(key)}/${enc(String(e.drive))}/${enc(`${e.id}@${e.parent ?? ""}`)}/${enc(e.name)}`;
+}
+
+/** The office app for a file name, if Ondura opens it. */
+export function officeAppFor(name: string): "text" | "sheets" | "slides" | "pdf" | null {
+  const ext = name.split(".").pop()?.toLowerCase() ?? "";
+  if (["docx", "odt"].includes(ext)) return "text";
+  if (["xlsx", "xlsm", "ods"].includes(ext)) return "sheets";
+  if (["pptx", "odp"].includes(ext)) return "slides";
+  if (ext === "pdf") return "pdf";
+  return null;
+}
+
+/** The value of a column as text (for filters, sorting and conditions). */
+export function valueText(c: ListColumn | undefined, v: unknown): string {
+  if (v === null || v === undefined) return "";
+  if (typeof v === "boolean") return String(v);
+  if (typeof v === "string") return v;
+  if (c?.kind === "yesno") return String(v === true);
+  return String(v);
+}
+
+/** Whether a field is shown in the item form for these values (`showIf`). */
+export function fieldShown(cols: ListColumn[], c: ListColumn, values: Record<string, unknown>): boolean {
+  const i = c.showIf?.indexOf(":") ?? -1;
+  if (!c.showIf || i < 0) return true;
+  const col = c.showIf.slice(0, i);
+  const other = cols.find((o) => o.id === col);
+  return !other || valueText(other, values[col]) === c.showIf.slice(i + 1);
+}
+
+/** Items of a list as a view shows them: searched, filtered, sorted. */
+export function applyView(items: ListItem[], cols: ListColumn[], spec: ViewSpec | null): ListItem[] {
+  if (!spec) return items;
+  let out = items;
+  const words = spec.q.toLowerCase().split(/\s+/).filter(Boolean);
+  if (words.length) out = out.filter((it) => words.every((w) => [it.title, ...cols.map((c) => valueText(c, it.values[c.id]))].some((t) => t.toLowerCase().includes(w))));
+  const f = spec.filter.indexOf(":");
+  if (spec.filter && f > 0) {
+    const col = cols.find((c) => c.id === spec.filter.slice(0, f));
+    const want = spec.filter.slice(f + 1);
+    if (col) out = out.filter((it) => valueText(col, it.values[col.id]) === want);
+  }
+  if (spec.sort) {
+    const col = cols.find((c) => c.id === spec.sort);
+    const key = (it: ListItem): string | number => (spec.sort === "title" ? it.title.toLowerCase() : spec.sort === "updated" ? it.updated : col?.kind === "number" ? Number(it.values[col.id] ?? -Infinity) : valueText(col, it.values[spec.sort]).toLowerCase());
+    out = [...out].sort((a, b) => {
+      const x = key(a);
+      const y = key(b);
+      const r = x < y ? -1 : x > y ? 1 : 0;
+      return spec.descending ? -r : r;
+    });
+  }
+  return out;
+}
+
+/** A new column id, unique in the list. */
+export function newColumnId(cols: ListColumn[]): string {
+  let n = cols.length + 1;
+  while (cols.some((c) => c.id === `c${n}`)) n++;
+  return `c${n}`;
+}

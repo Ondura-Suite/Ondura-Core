@@ -32,6 +32,7 @@ pub const APPS: &[(&str, &str)] = &[
     ("forms", "Ondura Formulare"),
     ("meet", "Ondura Meet"),
     ("drive", "Ondura Drive"),
+    ("sites", "Ondura Sites"),
 ];
 
 /// Whether an app is installed. The Windows installer writes
@@ -82,7 +83,7 @@ pub fn parse_components(text: &str) -> Vec<&'static str> {
         .map(|(id, _)| *id)
         .filter(|id| match *id {
             // Ondura Meet comes with every installation of the suite.
-            "home" | "meet" | "drive" => true,
+            "home" | "meet" | "drive" | "sites" => true,
             "mail" => mail,
             _ => office,
         })
@@ -635,6 +636,7 @@ fn app_icon(app_id: &str) -> Option<tauri::image::Image<'static>> {
         "forms" => include_bytes!("../icons/apps/forms.png"),
         "meet" => include_bytes!("../icons/apps/meet.png"),
         "drive" => include_bytes!("../icons/apps/drive.png"),
+        "sites" => include_bytes!("../icons/apps/sites.png"),
         _ => return None,
     };
     tauri::image::Image::from_bytes(bytes).ok()
@@ -697,7 +699,7 @@ mod tests {
     fn parses_installer_components() {
         use super::parse_components;
         let all: Vec<_> = super::APPS.iter().map(|(id, _)| *id).collect();
-        assert_eq!(parse_components("[Apps]\r\nmail=1\r\noffice=0\r\n"), vec!["home", "mail", "meet", "drive"]);
+        assert_eq!(parse_components("[Apps]\r\nmail=1\r\noffice=0\r\n"), vec!["home", "mail", "meet", "drive", "sites"]);
         assert_eq!(parse_components("[Apps]\nmail=0\noffice=1\n"), all.iter().copied().filter(|id| *id != "mail").collect::<Vec<_>>());
         assert_eq!(parse_components("mail=0\noffice=0"), all);
         assert_eq!(parse_components(""), all);
