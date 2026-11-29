@@ -55,8 +55,10 @@ import {
   ArrowDownload20Regular,
   Comment20Regular,
   History20Regular,
+  Share20Regular,
 } from "@fluentui/react-icons";
 import { CommentsPane, HistoryPane } from "./DocPanels";
+import { ShareDialog, TrashDialog, VersionsDialog } from "./LibraryDialogs";
 import { errorMessage, isTauri } from "../../lib/api";
 import { tl } from "../../lib/i18n";
 import { formatSize } from "../../lib/cloud";
@@ -92,11 +94,11 @@ export function LibraryPage({ api, account, drive, name, role, onOpenDoc }: { ap
   const [items, setItems] = useState<DriveEntry[] | null>(null);
   const [error, setError] = useState<string | null>(null);
   const [ask, setAsk] = useState<{ title: string; label: string; value: string; then: (v: string) => Promise<unknown> } | null>(null);
+  const [dialog, setDialog] = useState<{ kind: "trash" } | { kind: "versions" | "share"; entry: DriveEntry } | null>(null);
   const [confirm, setConfirm] = useState<{ text: string; then: () => void } | null>(null);
   const [busy, setBusy] = useState(false);
   const folder = path[path.length - 1].id;
   const writable = canWrite(role);
-  void account;
 
   const load = useCallback(async () => {
     try {
@@ -195,6 +197,10 @@ export function LibraryPage({ api, account, drive, name, role, onOpenDoc }: { ap
           </Button>
         )}
         <Button icon={<ArrowClockwise20Regular />} aria-label={tl("Aktualisieren")} onClick={() => void load()} />
+        <span className={s.grow} />
+        <Button appearance="subtle" icon={<Delete20Regular />} onClick={() => setDialog({ kind: "trash" })}>
+          {tl("Papierkorb")}
+        </Button>
       </div>
       {error && (
         <MessageBar intent="error">
@@ -244,6 +250,16 @@ export function LibraryPage({ api, account, drive, name, role, onOpenDoc }: { ap
                                 {officeAppFor(e.name) ? tl("Öffnen") : tl("Herunterladen")}
                               </MenuItem>
                             )}
+                            {e.kind !== "doc" && (
+                              <MenuItem icon={<Share20Regular />} onClick={() => setDialog({ kind: "share", entry: e })}>
+                                {tl("Freigeben")}
+                              </MenuItem>
+                            )}
+                            {e.kind === "file" && (
+                              <MenuItem icon={<History20Regular />} onClick={() => setDialog({ kind: "versions", entry: e })}>
+                                {tl("Versionsverlauf")}
+                              </MenuItem>
+                            )}
                             <MenuItem icon={<Rename20Regular />} onClick={() => setAsk({ title: tl("Umbenennen"), label: tl("Name"), value: e.name, then: (v) => api.rename(e.id, v) })}>
                               {tl("Umbenennen")}
                             </MenuItem>
@@ -269,6 +285,9 @@ export function LibraryPage({ api, account, drive, name, role, onOpenDoc }: { ap
         )}
       </div>
       {ask && <AskName {...ask} onClose={() => setAsk(null)} onDone={() => void load()} />}
+      {dialog?.kind === "trash" && <TrashDialog api={api} drive={drive} writable={writable} onClose={() => setDialog(null)} onChanged={() => void load()} />}
+      {dialog?.kind === "versions" && <VersionsDialog api={api} entry={dialog.entry} writable={writable} onClose={() => setDialog(null)} onChanged={() => void load()} />}
+      {dialog?.kind === "share" && <ShareDialog api={api} account={account} entry={dialog.entry} onClose={() => setDialog(null)} />}
       <Confirm text={confirm?.text ?? null} onAnswer={(yes) => (yes && confirm?.then(), setConfirm(null))} />
     </div>
   );

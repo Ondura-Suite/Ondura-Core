@@ -307,9 +307,9 @@ pub async fn ondura_download(key: String, path: String, query: Option<String>) -
 
 /// A binary download saved to `target` (Save as…).
 #[tauri::command]
-pub async fn ondura_download_to(key: String, path: String, target: String) -> CmdResult<()> {
+pub async fn ondura_download_to(key: String, path: String, target: String, query: Option<String>) -> CmdResult<()> {
     let (a, pw) = request(&key)?;
-    let (_, data) = Request { account: &a, password: pw }.bytes(&path, "").await?;
+    let (_, data) = Request { account: &a, password: pw }.bytes(&path, query.as_deref().unwrap_or("")).await?;
     std::fs::write(&target, data).map_err(|e| e.to_string())
 }
 
