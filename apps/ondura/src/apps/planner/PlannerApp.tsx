@@ -11,6 +11,7 @@ import {
   Board20Regular,
   CalendarLtr20Regular,
   ChartMultiple20Regular,
+  TextAlignLeft20Regular,
   CheckmarkCircle20Filled,
   ChevronLeft20Regular,
   ChevronRight20Regular,
@@ -39,12 +40,13 @@ import * as ms from "./msplanner";
 import * as ond from "./ondplanner";
 import { backend } from "./backend";
 import { TaskDialog } from "./TaskDialog";
+import { PlannerTimeline } from "./PlannerTimeline";
 import { PlannerCharts } from "./PlannerCharts";
 
 const COLOR = "#0b7a75";
 const LAST = "ondura.planner.last";
 
-type View = "board" | "grid" | "schedule" | "charts";
+type View = "board" | "grid" | "schedule" | "timeline" | "charts";
 type GroupBy = "bucket" | "progress" | "priority" | "due" | "assignee" | "label";
 
 interface PlanRef {
@@ -612,6 +614,10 @@ export function PlannerApp() {
               <TaskListSquareLtr20Regular style={{ verticalAlign: "-5px", width: 16 }} /> {done}/{total}
             </span>
           )}
+          {(() => {
+            const open = (t.dependsOn ?? []).map((id) => plan?.tasks.find((x) => x.id === id)).filter((x) => x && x.progress !== 100);
+            return open.length > 0 && t.progress !== 100 ? <span title={tl("Wartet auf: {0}", open.map((x) => x!.title).join(", "))}>⛓ {open.length}</span> : null;
+          })()}
           {t.assignees.length > 0 && personBadges(t.assignees)}
         </div>
       </div>
@@ -953,7 +959,7 @@ export function PlannerApp() {
         <Spinner label={tl("Plan wird geladen …")} />
       </div>
     );
-  else body = view === "board" ? boardView : view === "grid" ? gridView : view === "schedule" ? scheduleView : <PlannerCharts plan={plan} tasks={tasks} nameOf={nameOf} />;
+  else body = view === "board" ? boardView : view === "grid" ? gridView : view === "schedule" ? scheduleView : view === "timeline" ? <PlannerTimeline plan={plan} tasks={tasks} onOpen={setOpenTask} onChange={(before, after) => void changeTask(before, after)} /> : <PlannerCharts plan={plan} tasks={tasks} nameOf={nameOf} />;
 
   return (
     <div className={s.root}>
@@ -975,6 +981,9 @@ export function PlannerApp() {
               </Tab>
               <Tab value="schedule" icon={<CalendarLtr20Regular />}>
                 {tl("Zeitplan")}
+              </Tab>
+              <Tab value="timeline" icon={<TextAlignLeft20Regular />}>
+                {tl("Zeitachse")}
               </Tab>
               <Tab value="charts" icon={<ChartMultiple20Regular />}>
                 {tl("Diagramme")}

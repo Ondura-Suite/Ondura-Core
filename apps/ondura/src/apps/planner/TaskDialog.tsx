@@ -2,7 +2,7 @@
 // labels, bucket, progress, priority, dates, notes and checklist. Every
 // change is applied at once (Microsoft: written to Planner).
 
-import { useEffect, useRef, useState } from "react";
+import { useCallback, useEffect, useRef, useState } from "react";
 import {
   Avatar,
   Button,
@@ -16,6 +16,7 @@ import {
   Dropdown,
   Field,
   Input,
+  Link,
   Menu,
   MenuItem,
   MenuList,
@@ -29,7 +30,11 @@ import {
   tokens,
 } from "@fluentui/react-components";
 import { Add20Regular, Delete20Regular, Dismiss12Regular, Dismiss24Regular, Person20Regular, Tag20Regular } from "@fluentui/react-icons";
-import { errorMessage } from "../../lib/api";
+import { api, errorMessage } from "../../lib/api";
+import { openSharedDoc } from "../../lib/cloud";
+import { openDocumentWindow } from "../../lib/office";
+import { primaryOndura } from "../../lib/ondura";
+import * as ond from "./ondplanner";
 import { tl } from "../../lib/i18n";
 import { newId } from "../../lib/graphApps";
 import { useNotify } from "../../shell/notify";
@@ -366,6 +371,9 @@ export function TaskDialog(p: {
               )}
             </div>
 
+            {!(p.account && !p.account.startsWith("u-")) && <DependsOn plan={p.plan} task={t} onChange={(dependsOn) => change({ dependsOn })} />}
+            {p.account?.startsWith("u-") && <CardExtras account={p.account} plan={p.plan} task={t} />}
+
             <div style={{ display: "flex", justifyContent: "space-between", alignItems: "center" }}>
               <Text size={200} className={s.muted}>
                 {tl("Erstellt am {0}", new Date(t.created).toLocaleDateString())}
@@ -380,4 +388,113 @@ export function TaskDialog(p: {
       </DialogSurface>
     </Dialog>
   );
+}
+
+/** "Waiting for": tasks of the plan that must be done first. */
+function DependsOn({ plan, task, onChange }: { plan: Plan; task: Task; onChange: (ids: string[]) => void }) {
+  const s = useStyles();
+  const deps = task.dependsOn ?? [];
+  const others = plan.tasks.filter((x) => x.id !== task.id && !deps.includes(x.id) && !(x.dependsOn ?? []).includes(task.id));
+  return (
+    <div>
+      <div className={s.section}>
+        <span>{tl("Wartet auf")}</span>
+      </div>
+      {deps.map((id) => {
+        const d = plan.tasks.find((x) => x.id === id);
+        if (!d) return null;
+        return (
+          <div key={id} className={s.check}>
+            <Text style={{ flex: 1, textDecoration: d.progress === 100 ? "line-through" : undefined }}>{d.title}</Text>
+            <Text size={200} className={s.muted}>
+              {d.progress === 100 ? tl("Erledigt") : d.due ? tl("Fällig {0}", d.due) : ""}
+            </Text>
+            <Button size="small" appearance="subtle" icon={<Delete20Regular />} aria-label={tl("Entfernen")} onClick={() => onChange(deps.filter((x) => x !== id))} />
+          </div>
+        );
+      })}
+      {deps.length < 20 && others.length > 0 && (
+        <Dropdown placeholder={tl("Aufgabe hinzufügen, auf die diese wartet")} value="" selectedOptions={[]} onOptionSelect={(_, d) => d.optionValue && onChange([...deps, d.optionValue])} style={{ width: "100%" }}>
+          {others.map((x) => (
+            <Option key={x.id} value={x.id}>
+              {x.title}
+            </Option>
+          ))}
+        </Dropdown>
+      )}
+    </div>
+  );
+}
+
+/** Comments and attachments of a card of an Ondura plan. */
+function CardExtras({ account, plan, task }: { account: string; plan: Plan; task: Task }) {
+  const s = useStyles();
+  const [detail, setDetail] = useState<{ comments: ond.CardComment[]; attachments: ond.CardAttachment[] } | null>(null);
+  const [comment, setComment] = useState("");
+  const [link, setLink] = useState("");
+  const [error, setError] = useState<string | null>(null);
+  const load = useCallback(() => ond.cardDetail(account, task.id).then(setDetail, (e) => setError(errorMessage(e))), [account, task.id]);
+  useEffect(() => void load(), [load]);
+  const run = (f: () => Promise<unknown>) => f().then(load, (e) => setError(errorMessage(e)));
+  const open = async (a: ond.CardAttachment) => {
+    if (a.kind === "link") return void api.openExternal(a.url);
+    if (a.itemId && plan.groupId) {
+      const entry = { id: `${a.docId ? `doc:${a.docId}:` : ""}${a.itemId}@`, driveId: plan.groupId, name: a.name, folder: false, size: a.size, path: `onedrive://${encodeURIComponent(account)}/${plan.groupId}/${a.itemId}@/${encodeURIComponent(a.name)}` };
+      if (a.docId) return void openSharedDoc(entry);
+      const appId = officeApp(a.name);
+      if (appId) return void openDocumentWindow(appId, entry.path);
+    }
+    const acc = await primaryOndura();
+    if (acc) void api.openExternal(`${acc.server}/sharepoint/${plan.groupId ?? ""}`);
+  };
+  return (
+    <>
+      <div>
+        <div className={s.section}>
+          <span>{tl("Anlagen")}</span>
+        </div>
+        {error && <Text className={s.muted}>{error}</Text>}
+        {!detail && !error && <Spinner size="tiny" />}
+        {detail?.attachments.map((a) => (
+          <div key={a.id} className={s.check}>
+            <Link style={{ flex: 1 }} onClick={() => void open(a)}>
+              {a.name || a.url}
+            </Link>
+            <Button size="small" appearance="subtle" icon={<Delete20Regular />} aria-label={tl("Entfernen")} onClick={() => void run(() => ond.detach(account, a.id))} />
+          </div>
+        ))}
+        <div className={s.check}>
+          <Input appearance="underline" style={{ flex: 1 }} placeholder={tl("Link hinzufügen (https://…)")} value={link} onChange={(_, d) => setLink(d.value)} onKeyDown={(e) => e.key === "Enter" && /^https?:\/\//.test(link) && void run(() => ond.attachLink(account, task.id, link.trim(), "")).then(() => setLink(""))} />
+        </div>
+      </div>
+      <div>
+        <div className={s.section}>
+          <span>{tl("Kommentare")}</span>
+        </div>
+        {detail?.comments.map((c) => (
+          <div key={c.id} style={{ padding: "4px 0" }}>
+            <Text weight="semibold" size={200}>
+              {c.author}
+            </Text>{" "}
+            <Text size={200} className={s.muted}>
+              {new Date(c.created * 1000).toLocaleString()}
+            </Text>
+            <Button size="small" appearance="subtle" icon={<Delete20Regular />} aria-label={tl("Löschen")} onClick={() => void run(() => ond.deleteComment(account, c.id))} />
+            <Text block style={{ whiteSpace: "pre-wrap" }}>
+              {c.body}
+            </Text>
+          </div>
+        ))}
+        <Textarea resize="vertical" rows={2} value={comment} placeholder={tl("Kommentar schreiben …")} onChange={(_, d) => setComment(d.value)} style={{ width: "100%" }} />
+        <Button size="small" style={{ marginTop: 4 }} disabled={!comment.trim()} onClick={() => void run(() => ond.addComment(account, task.id, comment.trim())).then(() => setComment(""))}>
+          {tl("Kommentieren")}
+        </Button>
+      </div>
+    </>
+  );
+}
+
+function officeApp(name: string): "text" | "sheets" | "slides" | "pdf" | null {
+  const ext = name.split(".").pop()?.toLowerCase() ?? "";
+  return ["docx", "odt"].includes(ext) ? "text" : ["xlsx", "xlsm", "ods"].includes(ext) ? "sheets" : ["pptx", "odp"].includes(ext) ? "slides" : ext === "pdf" ? "pdf" : null;
 }
