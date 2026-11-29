@@ -501,9 +501,14 @@ mod imp {
         let exe = std::env::current_exe().unwrap_or_default();
         let program = Some(exe.with_file_name("ondura-drive.exe")).filter(|p| p.exists()).unwrap_or(exe);
         let applies = format!("System.ItemPathDisplay:~<\"{}\\\"", root.display());
-        let verbs = [("OnduraShare", ondura_i18n::tr!("Ondura-Link kopieren"), "--share"), ("OnduraOnline", ondura_i18n::tr!("Im Browser anzeigen"), "--online")];
+        let verbs = [
+            ("OnduraShare", ondura_i18n::tr!("Ondura-Link kopieren"), "--share", false),
+            ("OnduraOnline", ondura_i18n::tr!("Im Browser anzeigen"), "--online", false),
+            ("OnduraVersions", ondura_i18n::tr!("Versionsverlauf"), "--versions", true),
+        ];
         for class in ["*", "Directory"] {
-            for (verb, label, arg) in &verbs {
+            for (verb, label, arg, files_only) in &verbs {
+                let on = on && !(*files_only && class == "Directory");
                 let key = format!(r"HKCU\Software\Classes\{class}\shell\{verb}");
                 if on {
                     let reg = |args: &[&str]| {

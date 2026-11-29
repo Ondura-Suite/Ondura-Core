@@ -1128,7 +1128,17 @@ pub fn online_url(path: &Path) -> CmdResult<String> {
     })
 }
 
-/// Handles `--share <path>` and `--online <path>` of the context menu;
+/// The item behind a file in the Ondura folder, for the version history
+/// window of the Explorer's context menu.
+#[tauri::command]
+pub fn drive_item_of(path: String) -> CmdResult<serde_json::Value> {
+    let key = config().account.ok_or("not signed in")?;
+    let (item, folder) = item_of(Path::new(&path))?;
+    let name = Path::new(&path).file_name().map(|n| n.to_string_lossy().into_owned()).unwrap_or_default();
+    Ok(json!({ "key": key, "item": item.id, "name": name, "folder": folder }))
+}
+
+/// Handles `--share`, `--online` and `--versions <path>` of the context menu;
 /// `true` if the command line was one of these.
 pub fn handle_args(app: &AppHandle, args: &[String]) -> bool {
     let find = |flag: &str| args.iter().position(|a| a == flag).and_then(|i| args.get(i + 1)).cloned();
@@ -1146,6 +1156,12 @@ pub fn handle_args(app: &AppHandle, args: &[String]) -> bool {
                 Err(e) => crate::notify::show(&app, &tr!("Ondura Drive"), &e, crate::notify::Target::App("drive")),
             }
         });
+        return true;
+    }
+    if let Some(p) = find("--versions") {
+        if let Err(e) = crate::windows::open_drive_versions(app, &p) {
+            tracing::warn!("versions window: {e}");
+        }
         return true;
     }
     if let Some(p) = find("--online") {

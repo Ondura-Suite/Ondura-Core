@@ -58,6 +58,7 @@ import { invoke } from "@tauri-apps/api/core";
 import { SuiteHeader } from "../../shell/SuiteHeader";
 import { splashDone } from "../../shell/splash";
 import { CloudSignInDialog } from "../../shell/cloud";
+import { DriveVersions, VERSIONS_PATH } from "./DriveVersions";
 import { errorMessage, isTauri } from "../../lib/api";
 import { LOCALE, tl } from "../../lib/i18n";
 import { onduraAccounts, type OnduraAccount } from "../../lib/ondura";
@@ -216,6 +217,10 @@ const PROFILE_ICONS: Record<ProfileId, typeof Desktop20Regular> = { desktop: Des
 const PROFILE_LABELS: Record<ProfileId, () => string> = { desktop: () => tl("Desktop"), documents: () => tl("Dokumente"), pictures: () => tl("Bilder") };
 
 export function DriveApp() {
+  return VERSIONS_PATH ? <DriveVersions path={VERSIONS_PATH} /> : <DriveMain />;
+}
+
+function DriveMain() {
   const s = useStyles();
   const [accounts, setAccounts] = useState<OnduraAccount[] | undefined>(undefined);
   const [info, setInfo] = useState<DriveInfo | null>(null);
