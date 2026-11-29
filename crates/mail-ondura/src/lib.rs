@@ -15,6 +15,7 @@
 //! cover (automatic replies, the address book, the organisation chart), goes
 //! through the EWS provider given as fallback.
 
+pub mod collab;
 mod push;
 
 use std::collections::{HashMap, HashSet};

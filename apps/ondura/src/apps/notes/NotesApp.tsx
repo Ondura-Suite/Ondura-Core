@@ -58,6 +58,12 @@ import { splashDone } from "../../shell/splash";
 import { openContextMenu } from "../../shell/contextMenu";
 import { TAGS, editorBlocks, htmlText, noteExtensions, setTag, toggleDone } from "./editor";
 import * as one from "./onenote";
+import * as ond from "./ondnotes";
+import { onduraAccounts } from "../../lib/ondura";
+
+/** OneNote or the notebooks of an Ondura Server, by the account (`u-…` is Ondura). */
+const remote = (source: string): typeof one => (source.startsWith("u-") ? (ond as unknown as typeof one) : one);
+const isOndura = (source: string | undefined) => !!source?.startsWith("u-");
 import { HIGHLIGHTER_COLORS, PEN_COLORS, PEN_WIDTHS, drawState, hasDrawing, insertDrawing, isDrawing, onDrawState, setDrawState, type DrawTool } from "./drawing";
 import { SpellCheck, spell } from "../text/spell/spell";
 import { useSpellMenu } from "../text/spell/SpellMenu";
@@ -299,7 +305,7 @@ export function NotesApp() {
   const loadOneBooks = useCallback(async (account: string) => {
     setOneBooks((m) => ({ ...m, [account]: "loading" }));
     try {
-      const list = await one.notebooks(account);
+      const list = await remote(account).notebooks(account);
       setOneBooks((m) => ({ ...m, [account]: list }));
       return list;
     } catch (e) {
@@ -356,7 +362,9 @@ export function NotesApp() {
     void (async () => {
       setTimeout(splashDone, 50);
       const list = await refreshLocal();
-      const accs = await microsoftAccounts();
+      // Notebooks of the Ondura Server first, then OneNote.
+      const ondura = (await onduraAccounts()).filter((a) => a.cloud).map((a) => ({ key: a.key, email: a.email, name: a.name, personal: false, fromMail: false, ondura: true }));
+      const accs = [...ondura, ...(await microsoftAccounts())];
       setAccounts(accs);
       let last: (NbRef & { section?: string; page?: string }) | null = null;
       try {
@@ -439,8 +447,8 @@ export function NotesApp() {
     setNothingShown(false);
     void (async () => {
       try {
-        const c = await one.pageContent(nb.source, pageId);
-        const html = await one.inlineImages(nb.source, c.blocks.map((b) => b.html).join(""));
+        const c = await remote(nb.source).pageContent(nb.source, pageId);
+        const html = await remote(nb.source).inlineImages(nb.source, c.blocks.map((b) => b.html).join(""));
         if (cancelled) return;
         setTitle(c.title);
         setCreated(c.created || pages.find((p) => p.id === pageId)?.created || "");
@@ -511,6 +519,12 @@ export function NotesApp() {
     }
     const base = baseline.current;
     if (!base) return;
+    if (isOndura(ref.source)) {
+      await ond.savePage(ref.source, pid, t, base.title, ed.getHTML());
+      baseline.current = { ...base, title: t };
+      setPages((ps) => ps.map((p) => (p.id === pid ? { ...p, title: t, modified: new Date().toISOString() } : p)));
+      return;
+    }
     const after = editorBlocks(ed);
     const cmds = one.diffBlocks(base.blocks, after, base.title, t);
     if (!cmds.length) return;
@@ -518,7 +532,7 @@ export function NotesApp() {
     const sent = await one.drawingsToImages(cmds);
     await one.patchPage(ref.source, pid, sent.cmds, sent.parts);
     // New ids of inserted and replaced blocks: align the fresh page with the editor.
-    const fresh = await one.pageContent(ref.source, pid);
+    const fresh = await remote(ref.source).pageContent(ref.source, pid);
     if (current.current.pageId !== pid) return;
     // A drawing is a picture on the server.
     const key = (html: string) => (isDrawing(html) ? "img|" : `${/^<(\w+)/.exec(html)?.[1] ?? ""}|${htmlText(html)}`);
@@ -530,7 +544,7 @@ export function NotesApp() {
     const missing = now.some((b, i) => !ids.has(i) && (htmlText(b.html) || /<(img|table)/i.test(b.html) || (isDrawing(b.html) && b.html.includes("<path"))));
     if (missing) {
       // Could not match every block: reload the page to stay in sync.
-      const html = await one.inlineImages(ref.source, fresh.blocks.map((b) => b.html).join(""));
+      const html = await remote(ref.source).inlineImages(ref.source, fresh.blocks.map((b) => b.html).join(""));
       setEditorContent(html);
     } else {
       silent.current = true;
@@ -662,7 +676,7 @@ export function NotesApp() {
       setPageId(p.id);
     } else {
       try {
-        const p = await one.createPage(nb.source, sectionId, tl("Unbenannte Seite"));
+        const p = await remote(nb.source).createPage(nb.source, sectionId, tl("Unbenannte Seite"));
         setPages((ps) => [...ps, p]);
         setPageId(p.id);
       } catch (e) {
@@ -684,7 +698,7 @@ export function NotesApp() {
       await updateLocal((doc) => ({ ...doc, sections: doc.sections.map((x) => (x.id !== sectionId ? x : { ...x, pages: x.pages.filter((p) => p.id !== id) })) }));
     } else {
       try {
-        await one.deletePage(nb.source, id);
+        await remote(nb.source).deletePage(nb.source, id);
         setPages((ps) => ps.filter((p) => p.id !== id));
       } catch (e) {
         return notify(tl("Löschen fehlgeschlagen"), errorMessage(e), "error");
@@ -722,7 +736,7 @@ export function NotesApp() {
       const target = sections.find((x) => x.id === targetSection)?.name;
       notify(tl("Seite wird verschoben …"), target, "info");
       try {
-        await one.movePage(nb.source, id, targetSection);
+        await remote(nb.source).movePage(nb.source, id, targetSection);
         setPages((ps) => ps.filter((p) => p.id !== id));
         if (id === pageId) setPageId(pages.find((p) => p.id !== id)?.id ?? null);
         notify(tl("Seite verschoben"), target, "success");
@@ -791,7 +805,7 @@ export function NotesApp() {
           setPageId(null);
         } else if (oneNb) {
           try {
-            const sec = await one.createSection(nb.source, oneNb.id, name);
+            const sec = await remote(nb.source).createSection(nb.source, oneNb.id, name);
             setOneNb({ ...oneNb, sections: [...oneNb.sections, sec] });
             setOneBooks((m) => ({ ...m, [nb.source]: Array.isArray(m[nb.source]) ? (m[nb.source] as one.OneNotebook[]).map((b) => (b.id === oneNb.id ? { ...b, sections: [...b.sections, sec] } : b)) : m[nb.source] }));
             setSectionId(sec.id);
@@ -832,8 +846,8 @@ export function NotesApp() {
             await refreshLocal();
             await openNotebook({ source: "local", id, name });
           } else {
-            const book = await one.createNotebook(source, name);
-            const sec = await one.createSection(source, book.id, tl("Neuer Abschnitt"));
+            const book = await remote(source).createNotebook(source, name);
+            const sec = await remote(source).createSection(source, book.id, tl("Neuer Abschnitt"));
             book.sections.push(sec);
             setOneBooks((m) => ({ ...m, [source]: [...(Array.isArray(m[source]) ? (m[source] as one.OneNotebook[]) : []), book] }));
             setOneNb(book);
@@ -1126,7 +1140,7 @@ export function NotesApp() {
             return (
               <MenuGroup key={a.key}>
                 <MenuDivider />
-                <MenuGroupHeader>{tl("OneNote – {0}", a.email)}</MenuGroupHeader>
+                <MenuGroupHeader>{isOndura(a.key) ? tl("Ondura – {0}", a.email) : tl("OneNote – {0}", a.email)}</MenuGroupHeader>
                 {books === "loading" || books === undefined ? (
                   <MenuItem disabled icon={<Spinner size="extra-tiny" />}>
                     {tl("Wird geladen …")}
@@ -1145,7 +1159,7 @@ export function NotesApp() {
                       </MenuItem>
                     ))}
                     <MenuItem icon={<Add20Regular />} onClick={() => newNotebook(a.key)}>
-                      {tl("Neues Notizbuch in OneNote")}
+                      {isOndura(a.key) ? tl("Neues Notizbuch") : tl("Neues Notizbuch in OneNote")}
                     </MenuItem>
                   </>
                 )}
@@ -1242,11 +1256,11 @@ export function NotesApp() {
         </button>
       ));
 
-  const savingText = saving === "pending" || saving === "saving" ? tl("Wird gespeichert …") : saving === "error" ? tl("Nicht gespeichert") : nb && !isLocal(nb) ? tl("In OneNote gespeichert") : tl("Gespeichert");
+  const savingText = saving === "pending" || saving === "saving" ? tl("Wird gespeichert …") : saving === "error" ? tl("Nicht gespeichert") : nb && !isLocal(nb) ? (isOndura(nb.source) ? tl("Auf dem Ondura Server gespeichert") : tl("In OneNote gespeichert")) : tl("Gespeichert");
 
   return (
     <div className={s.root}>
-      <SuiteHeader appName={tlc("app", "Notizen")} logo="/notes.svg" center={nb ? `${nb.name}${nb.source !== "local" ? " – OneNote" : ""}` : undefined} />
+      <SuiteHeader appName={tlc("app", "Notizen")} logo="/notes.svg" center={nb ? `${nb.name}${nb.source !== "local" ? (isOndura(nb.source) ? " – Ondura" : " – OneNote") : ""}` : undefined} />
       <div style={{ padding: "0 0 8px" }}>
         <OfficeRibbon tabs={tabs} active={tab} onTab={setTab} onFile={() => setNavOpen(true)} color={COLOR} />
       </div>

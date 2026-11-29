@@ -326,6 +326,21 @@ pub async fn ondura_upload(request: tauri::ipc::Request<'_>) -> CmdResult<Value>
     Request { account: &a, password: pw }.upload(&path, &query, &ct, data.clone()).await
 }
 
+/// A collaborative document of the server (a notebook page): its Markdown.
+#[tauri::command]
+pub async fn ondura_doc_get(key: String, id: i64) -> CmdResult<ondura_mail_ondura::collab::Document> {
+    let (a, pw) = request(&key)?;
+    ondura_mail_ondura::collab::get(http(), &a.server, &a.email, &pw, id).await.map_err(|e| e.to_string())
+}
+
+/// Writes a document's whole text (merged with what others edit meanwhile);
+/// returns the new revision.
+#[tauri::command]
+pub async fn ondura_doc_set(key: String, id: i64, content: String) -> CmdResult<i64> {
+    let (a, pw) = request(&key)?;
+    ondura_mail_ondura::collab::set(&a.server, &a.email, &pw, id, &content).await.map_err(|e| e.to_string())
+}
+
 /// A system notification of Ondura Meet (new message, call); a click
 /// opens Ondura Meet.
 #[tauri::command]

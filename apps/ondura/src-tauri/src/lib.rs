@@ -219,6 +219,8 @@ pub fn run() -> i32 {
             ondura_account::ondura_download_to,
             ondura_account::ondura_upload,
             ondura_account::ondura_notify,
+            ondura_account::ondura_doc_get,
+            ondura_account::ondura_doc_set,
             cloud::cloud_accounts,
             cloud::cloud_sign_in,
             cloud::cloud_sign_out,
