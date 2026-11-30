@@ -516,6 +516,7 @@ mod imp {
         let program = Some(exe.with_file_name("ondura-drive.exe")).filter(|p| p.exists()).unwrap_or(exe);
         let applies = roots.iter().map(|root| format!("System.ItemPathDisplay:~<\"{}\\\"", root.display())).collect::<Vec<_>>().join(" OR ");
         let verbs = [
+            ("OnduraShareDialog", ondura_i18n::tr!("Freigeben"), "--share-dialog", false),
             ("OnduraShare", ondura_i18n::tr!("Ondura-Link kopieren"), "--share", false),
             ("OnduraOnline", ondura_i18n::tr!("Im Browser anzeigen"), "--online", false),
             ("OnduraVersions", ondura_i18n::tr!("Versionsverlauf"), "--versions", true),

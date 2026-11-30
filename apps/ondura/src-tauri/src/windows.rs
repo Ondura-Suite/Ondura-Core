@@ -464,14 +464,26 @@ fn open_app_window_with(app: &AppHandle, app_id: &str, extra_script: &str) -> ta
 /// The version history of a file in the Ondura folder (Explorer context
 /// menu): a small window of Ondura Drive.
 pub fn open_drive_versions(app: &AppHandle, path: &str) -> tauri::Result<()> {
-    if let Some(old) = app.get_webview_window("drive-versions") {
+    open_drive_tool(app, "versions", path, &ondura_i18n::tr!("Versionsverlauf"))
+}
+
+/// "Share" of a file in the Ondura folder (Explorer context menu): links
+/// with view or edit rights, expiry and password, like OneDrive's dialog.
+pub fn open_drive_share(app: &AppHandle, path: &str) -> tauri::Result<()> {
+    open_drive_tool(app, "share", path, &ondura_i18n::tr!("Freigeben"))
+}
+
+fn open_drive_tool(app: &AppHandle, kind: &str, path: &str, title: &str) -> tauri::Result<()> {
+    let label = format!("drive-{kind}");
+    if let Some(old) = app.get_webview_window(&label) {
         let _ = old.destroy();
     }
-    let script = format!("window.__ONDURA_APP__ = \"drive\"; window.__ONDURA_VERSIONS__ = {};", serde_json::to_string(path).unwrap_or_default());
-    let window = WebviewWindowBuilder::new(app, "drive-versions", WebviewUrl::App("index.html".into()))
+    let script = format!("window.__ONDURA_APP__ = \"drive\"; window.__ONDURA_DRIVE_TOOL__ = {{ kind: {}, path: {} }};", serde_json::to_string(kind).unwrap_or_default(), serde_json::to_string(path).unwrap_or_default());
+    let window = WebviewWindowBuilder::new(app, &label, WebviewUrl::App("index.html".into()))
         .initialization_script(script)
-        .title(ondura_i18n::tr!("Versionsverlauf"));
-    let window = chrome(sized(app, window, (520.0, 560.0), (400.0, 360.0))).center().build()?;
+        .title(title);
+    let size = if kind == "share" { (660.0, 620.0) } else { (520.0, 560.0) };
+    let window = chrome(sized(app, window, size, (400.0, 360.0))).center().build()?;
     set_app_identity(&window, "drive", "Ondura Drive");
     window.set_focus()
 }
