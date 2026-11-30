@@ -40,6 +40,8 @@ Ondura_<version>_x64_SilentInstall.exe /S /D=D:\Apps\Ondura   :: other folder (/
 
 Without `/MAILONLY` or `/OFFICEONLY`, an update keeps the apps chosen at the last installation (stored in `HKLM\Software\MirraNET\Ondura`). Running Ondura apps are closed by the installer. Uninstall silently with `"C:\Program Files\Ondura\uninstall.exe" /S`; user data stays in the user profiles (see [Data and credentials](#data-and-credentials)).
 
+Desktop shortcuts: `/DESKTOP` creates them, `/NODESKTOP` removes them; the choice is remembered. A silent installation over an existing one (an update, or the installer run by the Microsoft Store) creates desktop shortcuts only if an Ondura shortcut is still on the desktop, so shortcuts a user deleted are not brought back.
+
 **Default apps.** The installer registers Ondura under `HKLM\Software\RegisteredApplications` (capabilities in `HKLM\Software\MirraNET\Ondura\Capabilities`: `.docx`, `.odt`, `.xlsx`, `.ods`, `.pptx`, `.odp`, `.pdf`, `.drawio`, `.ondform` and `mailto:` links, depending on the apps installed), so it appears under *Settings › Apps › Default apps*. Windows does not allow an installer to make itself the default; interactive installations offer to open that settings page. For managed PCs, set the defaults with a default associations file, e.g. `Dism /Online /Import-DefaultAppAssociations:ondura.xml`:
 
 ```xml
