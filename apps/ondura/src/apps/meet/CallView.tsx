@@ -21,6 +21,8 @@ import {
   VideoBackgroundEffect20Regular,
   VideoOff20Regular,
   Record20Regular,
+  Pin16Regular,
+  PinOff16Regular,
   Settings20Regular,
 } from "@fluentui/react-icons";
 import type { CallSession } from "./call";
@@ -33,9 +35,14 @@ const useStyles = makeStyles({
   top: { display: "flex", alignItems: "center", gap: "12px", padding: "10px 16px" },
   title: { flex: 1, fontWeight: tokens.fontWeightSemibold, overflow: "hidden", textOverflow: "ellipsis", whiteSpace: "nowrap" },
   body: { flex: 1, display: "flex", minHeight: 0 },
-  grid: { flex: 1, display: "grid", gap: "10px", padding: "10px", alignContent: "center", minWidth: 0 },
-  tile: { position: "relative", borderRadius: "12px", overflow: "hidden", backgroundColor: "#24242e", aspectRatio: "16 / 9", display: "flex", alignItems: "center", justifyContent: "center", outline: "3px solid transparent", transition: "outline-color 0.15s" },
+  grid: { flex: 1, display: "grid", gap: "10px", padding: "10px", alignContent: "center", justifyContent: "center", minWidth: 0, minHeight: 0, overflow: "hidden" },
+  tile: { position: "relative", "&:hover button": { opacity: 1 }, borderRadius: "12px", overflow: "hidden", backgroundColor: "#24242e", aspectRatio: "16 / 9", display: "flex", alignItems: "center", justifyContent: "center", outline: "3px solid transparent", transition: "outline-color 0.15s" },
   speaking: { outlineColor: "#4ade80" },
+  stage: { flex: 1, display: "flex", flexDirection: "column", gap: "10px", padding: "10px", minWidth: 0, minHeight: 0 },
+  strip: { display: "flex", gap: "10px", height: "120px", flexShrink: 0, overflowX: "auto", "& > *": { height: "100%", flexShrink: 0 } },
+  bigTile: { flex: 1, minHeight: 0, aspectRatio: "auto" },
+  contain: { objectFit: "contain" },
+  pin: { position: "absolute", top: "6px", left: "6px", color: "#fff", backgroundColor: "rgba(0,0,0,0.45)", opacity: 0, ":focus-visible": { opacity: 1 }, ":hover": { backgroundColor: "rgba(0,0,0,0.7)", color: "#fff" } },
   video: { position: "absolute", inset: 0, width: "100%", height: "100%", objectFit: "cover", backgroundColor: "#000" },
   mirror: { transform: "scaleX(-1)" },
   label: { position: "absolute", left: "10px", bottom: "8px", display: "flex", alignItems: "center", gap: "6px", padding: "2px 8px", borderRadius: "6px", backgroundColor: "rgba(0,0,0,0.55)", fontSize: tokens.fontSizeBase200 },
@@ -95,7 +102,7 @@ function DeviceSettings({ call, onError }: { call: CallSession; onError: (e: unk
     return (
       <Field label={label}>
         <Dropdown
-          value={selected ? name(selected, list.indexOf(selected)) : tl("Standard")}
+          value={selected ? name(selected, list.indexOf(selected)) : tl("Systemstandard")}
           selectedOptions={[selected?.deviceId ?? ""]}
           onOptionSelect={(_, d) => {
             try {
@@ -106,7 +113,7 @@ function DeviceSettings({ call, onError }: { call: CallSession; onError: (e: unk
             }
           }}
         >
-          <Option value="">{tl("Standard")}</Option>
+          <Option value="">{tl("Systemstandard")}</Option>
           {list.map((d, i) => (
             <Option key={d.deviceId} value={d.deviceId}>
               {name(d, i)}
@@ -165,6 +172,18 @@ export function CallView({ call, myName, meetingUrl, onLeave, onAdmit, onError, 
     }
   };
   const [mini, setMini] = useState(false);
+  // The grid's size, so the 16:9 tiles fit without scrolling.
+  const [area, setArea] = useState({ w: 0, h: 0 });
+  const observer = useRef<ResizeObserver | null>(null);
+  const gridRef = (el: HTMLDivElement | null) => {
+    observer.current?.disconnect();
+    if (!el) return;
+    observer.current = new ResizeObserver(([e]) => setArea({ w: e.contentRect.width, h: e.contentRect.height }));
+    observer.current.observe(el);
+  };
+  /** Pinned person (`-1`: nobody, not even a shared screen). */
+  const [pinned, setPinnedState] = useState<number | null>(null);
+  const setPinned = (id: number | null) => setPinnedState(id ?? -1);
   const [talkOpen, setTalkOpen] = useState(false);
   const [text, setText] = useState("");
   const [, tick] = useState(0);
@@ -176,6 +195,8 @@ export function CallView({ call, myName, meetingUrl, onLeave, onAdmit, onError, 
   useEffect(() => talkEnd.current?.scrollIntoView({ block: "end" }), [call.talk.length, talkOpen]);
   const me = call.myState;
   const peers = call.peerList;
+  // A pinned person, else someone sharing their screen, fills the stage.
+  const focus = (pinned !== null && peers.some((p) => p.id === pinned) ? pinned : null) ?? (pinned === -1 ? null : (peers.find((p) => p.state?.screen)?.id ?? null));
   const lobby = Object.entries(call.lobby);
   const status = !call.answered && !peers.length ? tl("Es klingelt …") : duration(Date.now() - call.started);
   const run = (f: () => unknown) => () => {
@@ -210,8 +231,7 @@ export function CallView({ call, myName, meetingUrl, onLeave, onAdmit, onError, 
           <Tooltip content={tl("Vergrößern")} relationship="label">
             <Button className={s.btn} icon={<ArrowMaximize20Regular />} onClick={() => setMini(false)} />
           </Tooltip>
-          <DeviceSettings call={call} onError={onError} />
-        <Tooltip content={tl("Auflegen")} relationship="label">
+          <Tooltip content={tl("Auflegen")} relationship="label">
             <Button className={mergeClasses(s.btn, s.end)} icon={<CallEnd20Filled />} onClick={onLeave} />
           </Tooltip>
         </div>
@@ -221,6 +241,8 @@ export function CallView({ call, myName, meetingUrl, onLeave, onAdmit, onError, 
 
   const count = peers.length + 1;
   const cols = count <= 1 ? 1 : count <= 4 ? 2 : 3;
+  const rows = Math.ceil(count / cols);
+  const tileW = area.w ? Math.max(120, Math.min((area.w - (cols - 1) * 10) / cols, ((area.h - (rows - 1) * 10) / rows) * (16 / 9))) : 0;
   return (
     <div className={s.full} role="dialog" aria-label={call.title}>
       {audio}
@@ -238,22 +260,29 @@ export function CallView({ call, myName, meetingUrl, onLeave, onAdmit, onError, 
         </Tooltip>
       </div>
       <div className={s.body}>
-        <div className={s.grid} style={{ gridTemplateColumns: `repeat(${cols}, minmax(0, 1fr))` }}>
-          <div className={mergeClasses(s.tile, call.meSpeaking && s.speaking)}>
-            {me.cam || me.screen ? <Video stream={me.screen ? call.local : (call.selfView ?? call.local)} muted mirror={!me.screen} className={s.video} /> : <Avatar name={myName} size={96} color="colorful" />}
-            {me.hand && <span className={s.hand}>✋</span>}
-            <span className={s.label}>
-              {!me.mic && <MicOff16Filled />}
-              {tl("Sie")}
-            </span>
-          </div>
-          {peers.map((p) => (
-            <div key={p.id} className={mergeClasses(s.tile, p.speaking && s.speaking)}>
-              {hasVideo(p.stream) && p.state?.cam !== false ? <Video stream={p.stream} muted className={s.video} /> : <Avatar name={p.name} size={96} color="colorful" />}
+        {(() => {
+          const mine = (
+            <div key="me" className={mergeClasses(s.tile, call.meSpeaking && s.speaking)}>
+              {me.cam || me.screen ? <Video stream={me.screen ? call.local : (call.selfView ?? call.local)} muted mirror={!me.screen} className={s.video} /> : <Avatar name={myName} size={96} color="colorful" />}
+              {me.hand && <span className={s.hand}>✋</span>}
+              <span className={s.label}>
+                {!me.mic && <MicOff16Filled />}
+                {tl("Sie")}
+              </span>
+            </div>
+          );
+          const tile = (p: (typeof peers)[number], big: boolean) => (
+            <div key={p.id} className={mergeClasses(s.tile, p.speaking && s.speaking, big && s.bigTile)} onDoubleClick={() => setPinned(focus === p.id ? null : p.id)}>
+              {hasVideo(p.stream) && p.state?.cam !== false ? <Video stream={p.stream} muted className={mergeClasses(s.video, p.state?.screen && s.contain)} /> : <Avatar name={p.name} size={96} color="colorful" />}
               {p.state?.hand && (
                 <span className={s.hand}>
                   <HandRight16Filled />
                 </span>
+              )}
+              {peers.length > 1 && (
+                <Tooltip content={focus === p.id ? tl("Nicht mehr anheften") : tl("Anheften")} relationship="label">
+                  <Button className={s.pin} size="small" appearance="subtle" icon={focus === p.id ? <PinOff16Regular /> : <Pin16Regular />} onClick={() => setPinned(focus === p.id ? null : p.id)} />
+                </Tooltip>
               )}
               <span className={s.label}>
                 {p.state?.mic === false && <MicOff16Filled />}
@@ -261,8 +290,25 @@ export function CallView({ call, myName, meetingUrl, onLeave, onAdmit, onError, 
                 {p.connection !== "connected" && p.connection !== "new" ? ` · ${p.connection === "failed" || p.connection === "disconnected" ? tl("Verbindung wird wiederhergestellt …") : tl("Verbindet …")}` : ""}
               </span>
             </div>
-          ))}
-        </div>
+          );
+          const big = peers.find((p) => p.id === focus);
+          if (big)
+            return (
+              <div className={s.stage}>
+                {tile(big, true)}
+                <div className={s.strip}>
+                  {mine}
+                  {peers.filter((p) => p !== big).map((p) => tile(p, false))}
+                </div>
+              </div>
+            );
+          return (
+            <div ref={gridRef} className={s.grid} style={{ gridTemplateColumns: tileW ? `repeat(${cols}, ${Math.floor(tileW)}px)` : `repeat(${cols}, minmax(0, 1fr))` }}>
+              {mine}
+              {peers.map((p) => tile(p, false))}
+            </div>
+          );
+        })()}
         {(talkOpen || lobby.length > 0) && (
           <aside className={s.side}>
             {lobby.length > 0 && (
@@ -339,6 +385,7 @@ export function CallView({ call, myName, meetingUrl, onLeave, onAdmit, onError, 
         <Tooltip content={tl("Chat im Anruf")} relationship="label">
           <Button className={mergeClasses(s.btn, talkOpen && s.on)} icon={<Chat20Regular />} onClick={() => setTalkOpen((o) => !o)} />
         </Tooltip>
+        <DeviceSettings call={call} onError={onError} />
         <Tooltip content={tl("Auflegen")} relationship="label">
           <Button className={mergeClasses(s.btn, s.end)} icon={<CallEnd20Filled />} onClick={onLeave} style={{ minWidth: 72 }} />
         </Tooltip>
