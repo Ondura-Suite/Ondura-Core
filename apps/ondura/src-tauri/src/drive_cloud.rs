@@ -32,7 +32,8 @@ pub struct LocalState {
 
 /// Downloads the content of drive item `id` (for a file opened while only in
 /// the cloud). Set by drive_sync.
-pub type Fetcher = dyn Fn(i64) -> Result<Vec<u8>, String> + Send + Sync;
+/// Downloads an item, handing its bytes to the sink piece by piece.
+pub type Fetcher = dyn Fn(i64, &mut dyn FnMut(&[u8]) -> Result<(), String>) -> Result<(), String> + Send + Sync;
 
 #[cfg(windows)]
 pub use imp::*;
@@ -326,28 +327,40 @@ mod imp {
         let fetch = FETCH.get().and_then(|f| f.lock().unwrap().clone());
         // The download happens on its own thread; Windows waits for the data.
         std::thread::spawn(move || {
-            let data = match fetch {
-                Some(f) if id > 0 => f(id),
+            // Windows takes the data in pieces of whole 4 KiB pages (only
+            // the last piece may be shorter): collected up to CHUNK, sent on.
+            let total = size.max(0) as usize;
+            let mut buf: Vec<u8> = Vec::with_capacity(CHUNK);
+            let mut offset = 0usize;
+            let send = |buf: &mut Vec<u8>, offset: &mut usize, last: bool| -> Result<(), String> {
+                let take = if last { buf.len() } else { buf.len() / CHUNK * CHUNK };
+                let take = take.min(total.saturating_sub(*offset));
+                if take > 0 {
+                    transfer_data(conn, transfer, request, &buf[..take], *offset as i64, STATUS_SUCCESS).map_err(|e| e.to_string())?;
+                    *offset += take;
+                    buf.drain(..take);
+                }
+                Ok(())
+            };
+            let fetched = match fetch {
+                Some(f) if id > 0 => {
+                    let mut sink = |chunk: &[u8]| -> Result<(), String> {
+                        buf.extend_from_slice(chunk);
+                        if buf.len() >= CHUNK { send(&mut buf, &mut offset, false) } else { Ok(()) }
+                    };
+                    f(id, &mut sink)
+                }
                 _ => Err("no provider".into()),
             };
-            match data {
-                Ok(data) => {
-                    let total = (data.len() as i64).min(size.max(0)).max(0) as usize;
-                    let mut offset = 0usize;
-                    if total == 0 {
-                        let _ = transfer_data(conn, transfer, request, &[], 0, STATUS_SUCCESS);
-                    }
-                    while offset < total {
-                        let end = (offset + CHUNK).min(total);
-                        if transfer_data(conn, transfer, request, &data[offset..end], offset as i64, STATUS_SUCCESS).is_err() {
-                            break;
-                        }
-                        offset = end;
-                    }
+            let result = fetched.and_then(|()| send(&mut buf, &mut offset, true));
+            match result {
+                Ok(()) if offset == 0 && total == 0 => {
+                    let _ = transfer_data(conn, transfer, request, &[], 0, STATUS_SUCCESS);
                 }
+                Ok(()) => {}
                 Err(e) => {
                     tracing::warn!(error = %e, id, "download on demand failed");
-                    let _ = transfer_data(conn, transfer, request, &[], 0, STATUS_UNSUCCESSFUL);
+                    let _ = transfer_data(conn, transfer, request, &[], offset as i64, STATUS_UNSUCCESSFUL);
                 }
             }
         });

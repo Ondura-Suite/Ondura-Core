@@ -520,6 +520,30 @@ impl Remote<'_> {
         if v["id"].as_i64().is_some() { Ok(()) } else { Err(server_error(v["error"].as_str().unwrap_or("upload failed"))) }
     }
 
+    /// Downloads into `path` (through a hidden partial file, so the file is
+    /// never seen half written); its size and modification time.
+    async fn download_file(&self, id: i64, path: &Path) -> CmdResult<(u64, i64)> {
+        use std::io::Write;
+        if let Some(p) = path.parent() {
+            std::fs::create_dir_all(p).map_err(|e| e.to_string())?;
+        }
+        let tmp = path.with_file_name(format!(".ondura-{}.partial", name_of(&path.to_string_lossy())));
+        let mut file = std::io::BufWriter::with_capacity(1 << 20, std::fs::File::create(&tmp).map_err(|e| e.to_string())?);
+        let got = self.req.download_to(&format!("/cloud/download/{id}"), "", |chunk| file.write_all(chunk).map_err(|e| e.to_string())).await;
+        let done = got.and_then(|n| file.flush().map(|_| n).map_err(|e| e.to_string()));
+        drop(file);
+        let size = match done {
+            Ok(n) => n,
+            Err(e) => {
+                let _ = std::fs::remove_file(&tmp);
+                return Err(e);
+            }
+        };
+        std::fs::rename(&tmp, path).map_err(|e| e.to_string())?;
+        Ok((size, std::fs::metadata(path).map(|m| mtime(&m)).unwrap_or(0)))
+    }
+
+    #[cfg(test)]
     async fn download(&self, id: i64) -> CmdResult<Vec<u8>> {
         Ok(self.req.bytes(&format!("/cloud/download/{id}"), "").await?.1)
     }
@@ -618,17 +642,6 @@ pub fn conflict_name(name: &str, computer: &str) -> String {
 
 fn computer_name() -> String {
     std::env::var("COMPUTERNAME").or_else(|_| std::env::var("HOSTNAME")).ok().filter(|n| !n.is_empty()).unwrap_or_else(|| "PC".into())
-}
-
-/// Writes a download next to its place first, so a half file never shows.
-fn write_file(path: &Path, data: &[u8]) -> std::io::Result<i64> {
-    if let Some(p) = path.parent() {
-        std::fs::create_dir_all(p)?;
-    }
-    let tmp = path.with_file_name(format!(".ondura-{}.partial", name_of(&path.to_string_lossy())));
-    std::fs::write(&tmp, data)?;
-    std::fs::rename(&tmp, path)?;
-    Ok(std::fs::metadata(path).map(|m| mtime(&m)).unwrap_or(0))
 }
 
 /// Runs a blocking Cloud Files call off the async runtime.
@@ -884,9 +897,8 @@ async fn bring_down(remote: &Remote<'_>, pair: &Pair, full: &Path, rn: &RemoteNo
         let m = std::fs::symlink_metadata(full).map(|m| mtime(&m)).unwrap_or(rn.updated);
         return Ok(Seen { id: rn.id, folder: false, size: rn.size, r: rn.updated, l: m });
     }
-    let data = remote.download(rn.id).await?;
-    let m = write_file(full, &data).map_err(|e| e.to_string())?;
-    Ok(Seen { id: rn.id, folder: false, size: data.len() as u64, r: rn.updated, l: m })
+    let (size, m) = remote.download_file(rn.id, full).await?;
+    Ok(Seen { id: rn.id, folder: false, size, r: rn.updated, l: m })
 }
 
 /// Sends a local file to the drive; on a sync root it becomes the in-sync
@@ -1308,12 +1320,12 @@ fn drop_local_folder(dir: &Path, root: &Path, name: &str) -> CmdResult<()> {
 }
 
 /// Downloads a file opened while only in the cloud (Windows callback thread).
-fn fetch_on_demand(id: i64) -> CmdResult<Vec<u8>> {
+fn fetch_on_demand(id: i64, sink: &mut dyn FnMut(&[u8]) -> CmdResult<()>) -> CmdResult<()> {
     let key = config().account.ok_or("not signed in")?;
     tauri::async_runtime::block_on(async move {
         let (account, password) = request(&key)?;
         let req = Request { account: &account, password };
-        Ok(req.bytes(&format!("/cloud/download/{id}"), "").await?.1)
+        req.download_to(&format!("/cloud/download/{id}"), "", sink).await.map(|_| ())
     })
 }
 
@@ -2339,6 +2351,11 @@ mod live {
         assert_eq!(t["Film.mp4"].size, size as u64);
         assert!(!t.keys().any(|k| k.contains(".ondura-upload")), "no hidden piece left");
         assert_eq!(remote.download(t["Film.mp4"].id).await.unwrap(), data);
+        // Another computer gets it written straight to disk.
+        let other = Pair { id: "documents".into(), drive: None, base: None, local: tmp.join("Anderer"), remote: Some(name.clone()), virt: false };
+        sync_pair(&remote, &other, &none, &tmp.join("state2")).await.unwrap();
+        assert!(std::fs::read(tmp.join("Anderer/Film.mp4")).unwrap() == data, "downloaded intact");
+        assert!(!std::fs::read_dir(tmp.join("Anderer")).unwrap().any(|e| e.unwrap().file_name().to_string_lossy().ends_with(".partial")));
 
         // Changed: the new content takes the old one's place.
         let mut changed = data.clone();
