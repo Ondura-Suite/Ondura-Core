@@ -67,16 +67,18 @@ import {
   ArrowImport20Regular,
   CheckmarkCircle20Regular,
   ArrowSync20Regular,
+  Settings20Regular,
+  TextBulletListSquareEdit20Regular,
 } from "@fluentui/react-icons";
 import { invoke } from "@tauri-apps/api/core";
 import { CommentsPane, HistoryPane } from "./DocPanels";
-import { PermissionsDialog, ReviewDialog, ShareDialog, TrashDialog, VersionsDialog } from "./LibraryDialogs";
+import { LibrarySettingsDialog, PermissionsDialog, PropertiesDialog, ReviewDialog, ShareDialog, TrashDialog, VersionsDialog, fieldText } from "./LibraryDialogs";
 import { errorMessage, isTauri } from "../../lib/api";
 import { tl } from "../../lib/i18n";
 import { formatSize } from "../../lib/cloud";
 import { openDocumentWindow } from "../../lib/office";
 import type { OnduraAccount } from "../../lib/ondura";
-import { canWrite, cloudPath, officeAppFor, type DriveEntry, type Role, type SitesApi } from "./api";
+import { canWrite, cloudPath, officeAppFor, type DriveEntry, type LibraryColumn, type Role, type SitesApi } from "./api";
 import { Confirm, fmtDateTime, Markdown, useSiteStyles } from "./ui";
 
 /** Opens a library entry: an office file in its app, other files are saved. */
@@ -107,7 +109,10 @@ export function LibraryPage({ api, account, drive, name, role, onOpenDoc, syncNa
   const [error, setError] = useState<string | null>(null);
   const [ask, setAsk] = useState<{ title: string; label: string; value: string; then: (v: string) => Promise<unknown> } | null>(null);
   const [dialog, setDialog] = useState<{ kind: "trash" } | { kind: "versions" | "share" | "permissions" | "review"; entry: DriveEntry } | null>(null);
-  const [rights, setRights] = useState({ canManage: false, libraryOwner: false });
+  const [rights, setRights] = useState({ canManage: false, libraryOwner: false, requireApproval: false });
+  const [columns, setColumns] = useState<LibraryColumn[]>([]);
+  const [settingsOpen, setSettingsOpen] = useState(false);
+  const [props, setProps] = useState<DriveEntry | null>(null);
   const [confirm, setConfirm] = useState<{ text: string; then: () => void } | null>(null);
   const [busy, setBusy] = useState(false);
   const folder = path[path.length - 1].id;
@@ -117,7 +122,8 @@ export function LibraryPage({ api, account, drive, name, role, onOpenDoc, syncNa
     try {
       const r = await api.listing(drive, folder);
       const list = r.items;
-      setRights({ canManage: r.canManage, libraryOwner: r.libraryOwner });
+      setRights({ canManage: r.canManage, libraryOwner: r.libraryOwner, requireApproval: r.requireApproval });
+      setColumns(r.columns ?? []);
       list.sort((a, b) => ((a.kind === "folder") !== (b.kind === "folder") ? (a.kind === "folder" ? -1 : 1) : a.name.localeCompare(b.name)));
       setItems(list);
       setError(null);
@@ -223,6 +229,11 @@ export function LibraryPage({ api, account, drive, name, role, onOpenDoc, syncNa
         <Button appearance="subtle" icon={<Delete20Regular />} onClick={() => setDialog({ kind: "trash" })}>
           {tl("Papierkorb")}
         </Button>
+        {rights.libraryOwner && (
+          <Tooltip content={tl("Bibliothekseinstellungen")} relationship="label">
+            <Button appearance="subtle" icon={<Settings20Regular />} onClick={() => setSettingsOpen(true)} />
+          </Tooltip>
+        )}
       </div>
       {error && (
         <MessageBar intent="error">
@@ -241,6 +252,11 @@ export function LibraryPage({ api, account, drive, name, role, onOpenDoc, syncNa
                 <th style={{ cursor: "default" }}>{tl("Name")}</th>
                 <th style={{ cursor: "default" }}>{tl("Geändert")}</th>
                 <th style={{ cursor: "default" }}>{tl("Größe")}</th>
+                {columns.map((c) => (
+                  <th key={c.id} style={{ cursor: "default" }}>
+                    {c.name}
+                  </th>
+                ))}
                 <th style={{ cursor: "default", width: 40 }} />
               </tr>
             </thead>
@@ -252,6 +268,13 @@ export function LibraryPage({ api, account, drive, name, role, onOpenDoc, syncNa
                       {e.kind === "folder" ? <Folder20Filled style={{ color: "#c19c00" }} /> : e.kind === "doc" ? <DocumentText20Regular style={{ color: "#0f6cbd" }} /> : <Document20Regular />}
                       <span className={s.ellipsis}>{e.name}</span>
                       {e.favorite && <Star16Filled style={{ color: "#c19c00", flexShrink: 0 }} />}
+                      {e.label && (
+                        <Tooltip content={e.label.description || e.label.name} relationship="label">
+                          <span className={s.pill} style={{ background: `color-mix(in srgb, ${e.label.color || "#888"} 18%, transparent)`, color: tokens.colorNeutralForeground1 }}>
+                            {e.label.name}
+                          </span>
+                        </Tooltip>
+                      )}
                       {e.restricted && (
                         <Tooltip content={tl("Eigene Berechtigungen")} relationship="label">
                           <LockClosed16Regular style={{ flexShrink: 0 }} />
@@ -277,6 +300,11 @@ export function LibraryPage({ api, account, drive, name, role, onOpenDoc, syncNa
                   <td className={s.muted} style={{ whiteSpace: "nowrap" }}>
                     {e.kind === "file" ? formatSize(e.size) : ""}
                   </td>
+                  {columns.map((c) => (
+                    <td key={c.id} style={{ whiteSpace: "nowrap" }}>
+                      {fieldText(c, e.fields?.[String(c.id)])}
+                    </td>
+                  ))}
                   <td>
                     {
                       <Menu>
@@ -329,6 +357,11 @@ export function LibraryPage({ api, account, drive, name, role, onOpenDoc, syncNa
                               </MenuItem>
                             )}
                             {writable && (
+                              <MenuItem icon={<TextBulletListSquareEdit20Regular />} onClick={() => setProps(e)}>
+                                {tl("Eigenschaften")}
+                              </MenuItem>
+                            )}
+                            {writable && (
                               <MenuItem icon={<Rename20Regular />} onClick={() => setAsk({ title: tl("Umbenennen"), label: tl("Name"), value: e.name, then: (v) => api.rename(e.id, v) })}>
                                 {tl("Umbenennen")}
                               </MenuItem>
@@ -347,7 +380,7 @@ export function LibraryPage({ api, account, drive, name, role, onOpenDoc, syncNa
               ))}
               {items.length === 0 && (
                 <tr>
-                  <td colSpan={4} className={s.muted}>
+                  <td colSpan={4 + columns.length} className={s.muted}>
                     {tl("Dieser Ordner ist leer.")}
                   </td>
                 </tr>
@@ -362,6 +395,8 @@ export function LibraryPage({ api, account, drive, name, role, onOpenDoc, syncNa
       {dialog?.kind === "permissions" && <PermissionsDialog api={api} entry={dialog.entry} onClose={() => setDialog(null)} onChanged={() => void load()} />}
       {dialog?.kind === "review" && <ReviewDialog api={api} entry={dialog.entry} onClose={() => setDialog(null)} onChanged={() => void load()} />}
       {dialog?.kind === "share" && <ShareDialog api={api} account={account} entry={dialog.entry} onClose={() => setDialog(null)} />}
+      {settingsOpen && <LibrarySettingsDialog api={api} drive={drive} columns={columns} requireApproval={rights.requireApproval} onClose={() => setSettingsOpen(false)} onChanged={() => void load()} />}
+      {props && <PropertiesDialog api={api} entry={props} columns={columns} onClose={() => setProps(null)} onChanged={() => void load()} />}
       <Confirm text={confirm?.text ?? null} onAnswer={(yes) => (yes && confirm?.then(), setConfirm(null))} />
     </div>
   );
