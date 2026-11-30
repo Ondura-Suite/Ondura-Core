@@ -613,10 +613,23 @@ async fn sync_pair(remote: &Remote<'_>, pair: &Pair, skip: &HashSet<String>, dir
             }
         }
     };
-    let r = remote.walk(base, skip).await?;
+    let mut r = remote.walk(base, skip).await?;
     // Left out at the top: on both sides.
-    let l: BTreeMap<String, LocalNode> = walk_local(&pair.local).into_iter().filter(|(p, _)| !skip.contains(p.split('/').next().unwrap_or(p))).collect();
+    let local_tree = || -> BTreeMap<String, LocalNode> { walk_local(&pair.local).into_iter().filter(|(p, _)| !skip.contains(p.split('/').next().unwrap_or(p))).collect() };
+    let mut l = local_tree();
     let mut seen = load_state(dir, pair);
+    // Renamed or moved on one side: the same on the other (instead of a
+    // delete and a new copy, which would lose versions and links).
+    let (moved_up, moved_down) = follow_moves(remote, pair, base, &l, &r, &mut seen).await;
+    if moved_up {
+        r = remote.walk(base, skip).await?;
+    }
+    if moved_down {
+        l = local_tree();
+    }
+    if moved_up || moved_down {
+        save_state(dir, pair, &seen);
+    }
     let mut ids: HashMap<String, i64> = r.iter().map(|(p, n)| (p.clone(), n.id)).collect();
     let mut paths: Vec<String> = r.keys().chain(l.keys()).chain(seen.keys()).cloned().collect::<HashSet<_>>().into_iter().collect();
     // Parents before their contents.
@@ -678,6 +691,118 @@ async fn sync_pair(remote: &Remote<'_>, pair: &Pair, skip: &HashSet<String>, dir
         return Err(e.clone());
     }
     Ok(seen.values().filter(|s| !s.folder).count())
+}
+
+/// Renames and moves since the last pass: in the drive (an item's id at a
+/// new path) they are done on the computer; on the computer (a file or
+/// folder gone from its place and the same appearing elsewhere) they are
+/// done in the drive. `seen` follows. Returns whether something was moved
+/// in the drive and on the computer.
+async fn follow_moves(remote: &Remote<'_>, pair: &Pair, base: Option<i64>, l: &BTreeMap<String, LocalNode>, r: &BTreeMap<String, RemoteNode>, seen: &mut HashMap<String, Seen>) -> (bool, bool) {
+    let (mut up, mut down) = (false, false);
+    let rekey = |seen: &mut HashMap<String, Seen>, from: &str, to: &str| {
+        let prefix = format!("{from}/");
+        let keys: Vec<String> = seen.keys().filter(|k| *k == from || k.starts_with(&prefix)).cloned().collect();
+        for k in keys {
+            if let Some(v) = seen.remove(&k) {
+                seen.insert(format!("{to}{}", &k[from.len()..]), v);
+            }
+        }
+    };
+    let by_id: HashMap<i64, &String> = r.iter().map(|(p, n)| (n.id, p)).collect();
+    // Moved in the drive. Shallow paths first, so a renamed folder takes its contents along.
+    let mut gone: Vec<(String, Seen)> = seen.iter().filter(|(p, _)| !r.contains_key(*p)).map(|(p, s)| (p.clone(), s.clone())).collect();
+    gone.sort_by_key(|(p, _)| p.matches('/').count());
+    let mut done: Vec<String> = Vec::new();
+    for (from, s) in gone {
+        if done.iter().any(|d| from.starts_with(&format!("{d}/"))) {
+            continue;
+        }
+        let Some(to) = by_id.get(&s.id).map(|t| t.to_string()) else { continue };
+        if seen.contains_key(&to) || l.contains_key(&to) {
+            continue;
+        }
+        let Some(ln) = l.get(&from) else { continue };
+        // Changed here meanwhile: the normal pass keeps both.
+        if !ln.folder && (ln.size != s.size || ln.mtime != s.l) {
+            continue;
+        }
+        let (a, b) = (pair.local.join(&from), pair.local.join(&to));
+        if let Some(parent) = b.parent()
+            && std::fs::create_dir_all(parent).is_ok()
+            && std::fs::rename(&a, &b).is_ok()
+        {
+            rekey(seen, &from, &to);
+            note(&to, "download");
+            done.push(from);
+            down = true;
+        }
+    }
+    if down {
+        return (up, down);
+    }
+    // Moved on the computer: what is new here and not in the drive.
+    let fresh: Vec<&String> = l.keys().filter(|p| !seen.contains_key(*p) && !r.contains_key(*p)).collect();
+    let missing: Vec<(String, Seen)> = seen.iter().filter(|(p, _)| !l.contains_key(*p) && r.get(*p).is_some_and(|n| n.id == seen[*p].id)).map(|(p, s)| (p.clone(), s.clone())).collect();
+    let files_below = |m: &dyn Fn(&str) -> Option<u64>, root: &str, keys: &mut dyn Iterator<Item = &String>| -> BTreeMap<String, u64> {
+        let prefix = format!("{root}/");
+        keys.filter_map(|k| k.strip_prefix(&prefix).and_then(|rest| m(k).map(|size| (rest.to_string(), size)))).collect()
+    };
+    let mut done: Vec<String> = Vec::new();
+    // Folders moved in this pass: their new place and id.
+    let mut placed: HashMap<String, i64> = HashMap::new();
+    let mut missing_sorted = missing;
+    missing_sorted.sort_by_key(|(p, s)| (p.matches('/').count(), !s.folder));
+    for (from, s) in missing_sorted {
+        if done.iter().any(|d| from.starts_with(&format!("{d}/"))) {
+            continue;
+        }
+        let candidate = fresh.iter().find(|to| {
+            let Some(ln) = l.get(to.as_str()) else { return false };
+            if ln.folder != s.folder || done.iter().any(|d| to.starts_with(&format!("{d}/"))) {
+                return false;
+            }
+            if !s.folder {
+                return ln.size == s.size && ln.mtime == s.l;
+            }
+            // A folder: the files it had (names and sizes) are in it (more
+            // may have been added since).
+            let was = files_below(&|k| seen.get(k).filter(|x| !x.folder).map(|x| x.size), &from, &mut seen.keys());
+            let now = files_below(&|k| l.get(k).filter(|x| !x.folder).map(|x| x.size), to, &mut l.keys());
+            !was.is_empty() && was.iter().all(|(k, v)| now.get(k) == Some(v))
+        });
+        let Some(to) = candidate.map(|t| t.to_string()) else { continue };
+        let parent = match parent_of(&to) {
+            None => base,
+            Some(p) => match placed.get(p).copied().or_else(|| r.get(p).map(|n| n.id)) {
+                Some(id) => Some(id),
+                None => continue,
+            },
+        };
+        let moved = async {
+            if parent_of(&from) != parent_of(&to) {
+                remote.req.json("POST", "/cloud/move", "", Some(&json!({ "item": s.id, "parent": parent }))).await?;
+            }
+            if name_of(&from) != name_of(&to) {
+                remote.req.json("POST", "/cloud/rename", "", Some(&json!({ "item": s.id, "name": name_of(&to) }))).await?;
+            }
+            Ok::<_, String>(())
+        }
+        .await;
+        match moved {
+            Ok(()) => {
+                rekey(seen, &from, &to);
+                note(&to, "upload");
+                if s.folder {
+                    placed.insert(to.clone(), s.id);
+                }
+                done.push(from);
+                up = true;
+            }
+            Err(e) => tracing::warn!(error = %e, from, to, "move not done in the drive"),
+        }
+    }
+    (up, down)
 }
 
 /// Whether anything below `folder` on one side is new or changed since
@@ -1899,6 +2024,55 @@ mod live {
         let t = remote.walk(Some(folder), &HashSet::new()).await.unwrap();
         assert!(t.contains_key("Neu.txt"));
         remote.delete(folder).await.unwrap();
+        let _ = std::fs::remove_dir_all(&tmp);
+    }
+
+    #[tokio::test]
+    #[ignore]
+    async fn follows_renames_and_moves() {
+        let Ok(spec) = std::env::var("ONDURA_SERVER_TEST") else { return };
+        let (rest, password) = spec.rsplit_once(':').unwrap();
+        let (server, email) = rest.rsplit_once(':').unwrap();
+        let store = Arc::new(Store::open_in_memory().unwrap());
+        let secrets: Arc<dyn ondura_mail_core::SecretStore> = Arc::new(ondura_mail_core::secrets::MemorySecretStore::default());
+        crate::ondura_account::init(store, secrets);
+        let key = crate::ondura_account::test_account(server, email, password);
+        let (account, password) = request(&key).unwrap();
+        let req = Request { account: &account, password };
+        let drive = personal_drive(&req).await.unwrap();
+        let remote = Remote { req, drive };
+        let tmp = std::env::temp_dir().join(format!("ondura-drive-mv-{}", std::process::id()));
+        let local = tmp.join("Ordner");
+        let state = tmp.join("state");
+        std::fs::create_dir_all(local.join("Alt")).unwrap();
+        for f in ["Alt/a.txt", "Alt/b.txt", "c.txt"] {
+            std::fs::write(local.join(f), f.as_bytes()).unwrap();
+            age(&local.join(f));
+        }
+        let name = format!("MoveTest {}", std::process::id());
+        let pair = Pair { id: format!("mv-{}", std::process::id()), drive: None, base: None, local: local.clone(), remote: Some(name.clone()), virt: false };
+        let none = HashSet::new();
+        sync_pair(&remote, &pair, &none, &state).await.unwrap();
+        let t0 = tree(&remote, &name).await.1;
+
+        // Renamed and moved on the computer: the same items in the drive.
+        std::fs::rename(local.join("Alt"), local.join("Neu")).unwrap();
+        std::fs::rename(local.join("c.txt"), local.join("Neu/c2.txt")).unwrap();
+        sync_pair(&remote, &pair, &none, &state).await.unwrap();
+        let t1 = tree(&remote, &name).await.1;
+        assert_eq!(t1["Neu"].id, t0["Alt"].id);
+        assert_eq!(t1["Neu/a.txt"].id, t0["Alt/a.txt"].id);
+        assert_eq!(t1["Neu/c2.txt"].id, t0["c.txt"].id);
+        assert!(!t1.contains_key("Alt") && !t1.contains_key("c.txt"));
+
+        // Renamed in the drive: renamed on the computer.
+        remote.req.json("POST", "/cloud/rename", "", Some(&json!({ "item": t1["Neu"].id, "name": "Neuer" }))).await.unwrap();
+        sync_pair(&remote, &pair, &none, &state).await.unwrap();
+        assert!(local.join("Neuer/a.txt").exists() && !local.join("Neu").exists());
+        assert_eq!(tree(&remote, &name).await.1["Neuer/a.txt"].id, t0["Alt/a.txt"].id);
+
+        let (base, _) = tree(&remote, &name).await;
+        remote.delete(base.unwrap()).await.unwrap();
         let _ = std::fs::remove_dir_all(&tmp);
     }
 
