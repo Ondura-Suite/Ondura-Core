@@ -25,6 +25,7 @@ import { api, errorMessage, type MailDiscovery, type OnduraServer } from "../../
 import { CertificateTrust } from "./CertificateTrust";
 import { certTargets, imapTargets, isCertificateError, type CertTarget } from "../../lib/certs";
 import { tl } from "../../lib/i18n";
+import { onduraAccounts, onduraChanged, onduraSignIn, onduraSignInBrowser } from "../../lib/ondura";
 
 const useStyles = makeStyles({
   choices: { display: "flex", flexDirection: "column", gap: "8px", marginTop: "8px" },
@@ -195,6 +196,28 @@ export function AccountDialog({ open, onClose, onAdded, pim }: AccountDialogProp
     }
   };
 
+  /** Signs in through the browser (single sign-on, two-step sign-in), as the suite's Ondura account. */
+  const signInBrowser = async () => {
+    setBusy(true);
+    setError(null);
+    try {
+      let server = ondura;
+      if (!server || server.hostname.toLowerCase() !== onduraHost.trim().toLowerCase()) {
+        server = await api.detectOnduraServer(onduraHost);
+        setOndura(server);
+      }
+      await onduraSignInBrowser(serverOrigin(server), email.trim());
+      onduraChanged();
+      const added = (await api.listAccounts()).find((a) => a.email.toLowerCase() === email.trim().toLowerCase());
+      if (added) onAdded(added);
+      onClose();
+    } catch (e) {
+      setError(errorMessage(e));
+    } finally {
+      setBusy(false);
+    }
+  };
+
   const submit = async () => {
     setBusy(true);
     setError(null);
@@ -204,6 +227,18 @@ export function AccountDialog({ open, onClose, onAdded, pim }: AccountDialogProp
       if (step === "ondura" && (!server || server.hostname.toLowerCase() !== onduraHost.trim().toLowerCase())) {
         server = await api.detectOnduraServer(onduraHost);
         setOndura(server);
+      }
+      // The first Ondura Server account is the suite's Ondura account: signed in
+      // once, for Mail and every other app (its mailbox is added to Mail then).
+      if (step === "ondura" && server && !username.trim() && !(await onduraAccounts()).length) {
+        await onduraSignIn(serverOrigin(server), email.trim(), password);
+        onduraChanged();
+        const added = (await api.listAccounts()).find((a) => a.email.toLowerCase() === email.trim().toLowerCase());
+        if (added) {
+          onAdded(added);
+          onClose();
+          return;
+        }
       }
       const account =
         step === "ondura" && server
@@ -486,11 +521,19 @@ export function AccountDialog({ open, onClose, onAdded, pim }: AccountDialogProp
                     onKeyDown={(e) => e.key === "Enter" && canSubmit && !busy && void submit()}
                   />
                 </Field>
-                {onduraCompact && (
-                  <Button appearance="transparent" size="small" className={s.full} style={{ justifySelf: "start", padding: 0 }} onClick={() => setOnduraAdvanced(true)}>
-                    {tl("Erweitert")}
+                <div className={s.full} style={{ display: "flex", gap: 12, alignItems: "center", flexWrap: "wrap" }}>
+                  <Button size="small" disabled={busy || !email || !onduraHost.trim()} onClick={() => void signInBrowser()}>
+                    {tl("Im Browser anmelden")}
                   </Button>
-                )}
+                  <Text size={200} style={{ color: tokens.colorNeutralForeground3, flex: 1, minWidth: 200 }}>
+                    {tl("Für Single Sign-on und Zwei-Schritt-Anmeldung. Ondura bekommt dabei ein eigenes App-Passwort.")}
+                  </Text>
+                  {onduraCompact && (
+                    <Button appearance="transparent" size="small" style={{ padding: 0 }} onClick={() => setOnduraAdvanced(true)}>
+                      {tl("Erweitert")}
+                    </Button>
+                  )}
+                </div>
               </div>
             )}
 
@@ -587,4 +630,13 @@ export function AccountDialog({ open, onClose, onAdded, pim }: AccountDialogProp
       </DialogSurface>
     </Dialog>
   );
+}
+
+/** `https://host[:port]` of an Ondura Server found by autodiscovery. */
+function serverOrigin(server: OnduraServer): string {
+  try {
+    return new URL(server.ewsUrl).origin;
+  } catch {
+    return `https://${server.hostname}`;
+  }
 }
