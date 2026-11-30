@@ -2,8 +2,8 @@
 // and its sharing links (like OneDrive/SharePoint).
 
 import { useCallback, useEffect, useState } from "react";
-import { Button, Checkbox, Dialog, DialogActions, DialogBody, DialogContent, DialogSurface, DialogTitle, Dropdown, Field, Input, MessageBar, MessageBarBody, Option, Spinner, Text, Textarea } from "@fluentui/react-components";
-import { ArrowDownload16Regular, ArrowUndo16Regular, Copy16Regular, Delete16Regular, DocumentText20Regular, Document20Regular, Folder20Filled } from "@fluentui/react-icons";
+import { Button, Checkbox, Dialog, DialogActions, DialogBody, DialogContent, DialogSurface, DialogTitle, Dropdown, Field, Input, Menu, MenuDivider, MenuItem, MenuList, MenuPopover, MenuTrigger, MessageBar, MessageBarBody, Option, Spinner, Text, Textarea } from "@fluentui/react-components";
+import { ArrowDownload16Regular, ArrowUndo16Regular, Copy16Regular, Delete16Regular, Edit16Regular, DocumentText20Regular, Document20Regular, Folder20Filled } from "@fluentui/react-icons";
 import { errorMessage, isTauri } from "../../lib/api";
 import { LOCALE, tl } from "../../lib/i18n";
 import { formatSize } from "../../lib/cloud";
@@ -254,6 +254,37 @@ export function ShareDialog({ api, account, entry, onClose }: { api: SitesApi; a
             </Text>
           </div>
           <Button size="small" appearance="subtle" icon={<Copy16Regular />} aria-label={tl("Link kopieren")} onClick={() => void copy(l.token)} />
+          <Menu>
+            <MenuTrigger disableButtonEnhancement>
+              <Button size="small" appearance="subtle" icon={<Edit16Regular />} aria-label={tl("Link ändern")} />
+            </MenuTrigger>
+            <MenuPopover>
+              <MenuList>
+                {(() => {
+                  // The expiry starts again from now; what is not changed stays.
+                  const keepDays = l.expires ? Math.max(1, Math.ceil((l.expires - Date.now() / 1000) / 86_400)) : 0;
+                  const change = (write: boolean, d: number, pw?: string) => void api.updateLink(l.token, write, d, pw).then(load, (e) => setError(errorMessage(e)));
+                  return (
+                    <>
+                      <MenuItem onClick={() => change(!l.canWrite, keepDays)}>{l.canWrite ? tl("Nur ansehen") : tl("Darf bearbeiten")}</MenuItem>
+                      <MenuDivider />
+                      {EXPIRY.map(([d, label]) => (
+                        <MenuItem key={d} onClick={() => change(l.canWrite, d)}>
+                          {label}
+                        </MenuItem>
+                      ))}
+                      {l.hasPassword && (
+                        <>
+                          <MenuDivider />
+                          <MenuItem onClick={() => change(l.canWrite, keepDays, "")}>{tl("Kennwort entfernen")}</MenuItem>
+                        </>
+                      )}
+                    </>
+                  );
+                })()}
+              </MenuList>
+            </MenuPopover>
+          </Menu>
           <Button size="small" appearance="subtle" icon={<Delete16Regular />} aria-label={tl("Link entfernen")} onClick={() => void api.revokeLink(l.token).then(load, (e) => setError(errorMessage(e)))} />
         </div>
       ))}
