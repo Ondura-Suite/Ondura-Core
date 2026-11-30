@@ -51,6 +51,7 @@ import {
   Globe20Regular,
   Image20Regular,
   Library20Regular,
+  Share20Regular,
   FolderLink20Regular,
   Dismiss16Regular,
   Pause20Regular,
@@ -556,6 +557,20 @@ function ActivityCard({ info, flat }: { info: DriveInfo; flat?: boolean }) {
                   {ACTIVITY[a.kind]()} · {ago(a.at)}
                 </Text>
               </div>
+              {openable(a) && isTauri && (
+                <Tooltip content={tl("Freigeben")} relationship="label">
+                  <Button
+                    className={mergeClasses(s.reveal, "reveal")}
+                    size="small"
+                    appearance="subtle"
+                    icon={<Share20Regular />}
+                    onClick={(e) => {
+                      e.stopPropagation();
+                      invoke("drive_activity_tool", { path: a.path, kind: "share" }).catch((err) => setError(errorMessage(err)));
+                    }}
+                  />
+                </Tooltip>
+              )}
               {openable(a) && (
                 <Tooltip content={tl("Speicherort öffnen")} relationship="label">
                   <Button
