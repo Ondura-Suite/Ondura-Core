@@ -991,6 +991,7 @@
  "Dauer": "Duration",
  "Dauer (Minuten)": "Length (minutes)",
  "Dauer: {0} min {1} s · {2} Wörter": "Duration: {0} min {1} s · {2} words",
+ "Dazu kommen bei Nachrichten Ihres Ondura Servers dessen QuickSteps ({0}); bearbeitet werden sie in seiner Web-App.": "Messages of your Ondura Server also get its quick steps ({0}); they are edited in its web app.",
  "Deaktivieren": "Turn off",
  "Deckblatt": "Cover page",
  "Deckkraft: {0} %": "Opacity: {0} %",
