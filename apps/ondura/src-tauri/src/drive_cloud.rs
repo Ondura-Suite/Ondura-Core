@@ -110,7 +110,61 @@ mod other {
         #[cfg(not(target_os = "linux"))]
         let _ = (root, on);
     }
-    pub fn context_menu(_roots: &[&Path], _on: bool) {}
+    /// "Share", "Copy Ondura link", "View online" and "Version history" for
+    /// files: scripts of GNOME Files (Nautilus) and a service menu of KDE's
+    /// Dolphin. They act on files in the Ondura folder only.
+    pub fn context_menu(_roots: &[&Path], on: bool) {
+        #[cfg(target_os = "linux")]
+        {
+            use std::os::unix::fs::PermissionsExt;
+            let Some(base) = directories::BaseDirs::new() else { return };
+            let exe = std::env::current_exe().unwrap_or_default();
+            let exe = exe.to_string_lossy().replace('"', "");
+            let verbs = [
+                (ondura_i18n::tr!("Freigeben"), "--share-dialog"),
+                (ondura_i18n::tr!("Ondura-Link kopieren"), "--share"),
+                (ondura_i18n::tr!("Im Browser anzeigen"), "--online"),
+                (ondura_i18n::tr!("Versionsverlauf"), "--versions"),
+            ];
+            // Nautilus: one script per command (menu "Scripts").
+            let scripts = base.data_dir().join("nautilus").join("scripts");
+            if let Ok(entries) = std::fs::read_dir(&scripts) {
+                for e in entries.flatten() {
+                    if e.file_name().to_string_lossy().starts_with("Ondura – ") {
+                        let _ = std::fs::remove_file(e.path());
+                    }
+                }
+            }
+            if on && scripts.parent().is_some_and(|p| p.exists()) {
+                let _ = std::fs::create_dir_all(&scripts);
+                for (label, arg) in &verbs {
+                    let file = scripts.join(format!("Ondura – {label}"));
+                    let body = format!("#!/bin/sh\nexec \"{exe}\" --app drive {arg} \"$1\"\n");
+                    if std::fs::write(&file, body).is_ok() {
+                        let _ = std::fs::set_permissions(&file, std::fs::Permissions::from_mode(0o755));
+                    }
+                }
+            }
+            // Dolphin: a service menu.
+            let menus = base.data_dir().join("kio").join("servicemenus");
+            let file = menus.join("ondura-drive.desktop");
+            if on {
+                let mut text = String::from("[Desktop Entry]\nType=Service\nMimeType=all/allfiles;inode/directory;\nX-KDE-Submenu=Ondura\nActions=");
+                text.push_str(&(0..verbs.len()).map(|i| format!("ondura{i}")).collect::<Vec<_>>().join(";"));
+                text.push('\n');
+                for (i, (label, arg)) in verbs.iter().enumerate() {
+                    text.push_str(&format!("\n[Desktop Action ondura{i}]\nName={label}\nIcon=ondura-drive\nExec=\"{exe}\" --app drive {arg} %f\n"));
+                }
+                if std::fs::create_dir_all(&menus).is_ok() && std::fs::write(&file, text).is_ok() {
+                    let _ = std::fs::set_permissions(&file, std::fs::Permissions::from_mode(0o755));
+                }
+            } else {
+                let _ = std::fs::remove_file(&file);
+            }
+        }
+        #[cfg(not(target_os = "linux"))]
+        let _ = on;
+    }
 }
 
 #[cfg(windows)]
@@ -548,5 +602,25 @@ mod imp {
         let mut c = std::process::Command::new(program);
         c.creation_flags(0x0800_0000);
         c
+    }
+}
+
+#[cfg(all(test, target_os = "linux"))]
+mod tests {
+    #[test]
+    fn file_manager_menus() {
+        let home = std::env::temp_dir().join(format!("ondura-menu-{}", std::process::id()));
+        // SAFETY: the test sets the variable before anything reads it.
+        unsafe { std::env::set_var("XDG_DATA_HOME", &home) };
+        std::fs::create_dir_all(home.join("nautilus")).unwrap();
+        super::context_menu(&[], true);
+        let scripts: Vec<String> = std::fs::read_dir(home.join("nautilus/scripts")).unwrap().map(|e| e.unwrap().file_name().to_string_lossy().into_owned()).collect();
+        assert_eq!(scripts.len(), 4);
+        let menu = std::fs::read_to_string(home.join("kio/servicemenus/ondura-drive.desktop")).unwrap();
+        assert!(menu.contains("--share-dialog %f") && menu.contains("Actions=ondura0;ondura1;ondura2;ondura3"));
+        super::context_menu(&[], false);
+        assert_eq!(std::fs::read_dir(home.join("nautilus/scripts")).unwrap().count(), 0);
+        assert!(!home.join("kio/servicemenus/ondura-drive.desktop").exists());
+        let _ = std::fs::remove_dir_all(&home);
     }
 }
