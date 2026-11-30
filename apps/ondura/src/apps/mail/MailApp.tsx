@@ -639,8 +639,23 @@ export function MailApp() {
       loadMessages();
     });
 
+  /** The Ondura account through which the server snoozes a message (it comes back also while Ondura is closed). */
+  const serverSnooze = async (m: MessageSummary) =>
+    onduraIds.has(m.accountId) && /^\d+$/.test(m.remoteId) ? await onduraFor(accounts?.find((a) => a.id === m.accountId)?.email).catch(() => null) : null;
+  /** In the server's "Snoozed" folder. */
+  const snoozedOnServer = (m: MessageSummary) => onduraIds.has(m.accountId) && folders[m.accountId]?.find((f) => f.id === m.folderId)?.name === "Snoozed";
+
   const snooze = (m: MessageSummary, at: Date | null) =>
     run(tl("Zurückstellen fehlgeschlagen"), async () => {
+      const o = !m.snoozedUntil && (!at || at.getTime() > Date.now() + 90_000) ? await serverSnooze(m) : null;
+      if (o && (at || snoozedOnServer(m))) {
+        removeFromList(m);
+        if (at) await onduraApi(o.key, "POST", "/snooze", {}, { id: Number(m.remoteId), until: Math.floor(at.getTime() / 1000) });
+        else await onduraApi(o.key, "POST", "/unsnooze", {}, { id: Number(m.remoteId) });
+        if (at) notify(tl("Zurückgestellt bis {0}", at.toLocaleString(LOCALE, { weekday: "short", day: "2-digit", month: "2-digit", hour: "2-digit", minute: "2-digit" })), m.subject || undefined, "success");
+        api.syncFolder(m.folderId).catch(() => {});
+        return;
+      }
       if (at) removeFromList(m);
       await api.snooze(m.id, at ? at.toISOString() : null);
       if (at) notify(tl("Zurückgestellt bis {0}", at.toLocaleString(LOCALE, { weekday: "short", day: "2-digit", month: "2-digit", hour: "2-digit", minute: "2-digit" })), m.subject || undefined, "success");
@@ -847,7 +862,7 @@ export function MailApp() {
             (e) => notify(tl("Aufgabe konnte nicht angelegt werden"), errorMessage(e), "error"),
           ),
       },
-      { label: tl("Zurückstellen"), items: snoozeMenu((at) => snooze(m, at), () => setSnoozeFor(m), !!m.snoozedUntil) },
+      { label: tl("Zurückstellen"), items: snoozeMenu((at) => snooze(m, at), () => setSnoozeFor(m), !!m.snoozedUntil || snoozedOnServer(m)) },
       { label: tl("QuickSteps"), items: quickStepMenu(m) },
       "divider",
       { label: tl("Verschieben"), disabled: !targets.length, items: targets },
@@ -1196,7 +1211,7 @@ export function MailApp() {
                 onAutoReplies={() => setAutoReplyFor({ accountId: currentFolder?.accountId ?? null })}
                 onSharedMailbox={() => setSharedOpen(true)}
                 onPin={() => selected && togglePin(selected)}
-                onSnoozeMenu={(e) => selected && openContextMenu(e, snoozeMenu((at) => snooze(selected, at), () => setSnoozeFor(selected), !!selected.snoozedUntil))}
+                onSnoozeMenu={(e) => selected && openContextMenu(e, snoozeMenu((at) => snooze(selected, at), () => setSnoozeFor(selected), !!selected.snoozedUntil || snoozedOnServer(selected)))}
                 onSweep={() => selected && setSweepFor(selected)}
                 onBlock={() => selected && blockSender(selected)}
                 onPrint={() => detail && printMessage(detail)}
