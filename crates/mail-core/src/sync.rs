@@ -23,7 +23,7 @@ use tracing::{debug, info, warn};
 use crate::error::{Error, Result};
 use crate::model::*;
 use crate::preview::attachment_bytes;
-use crate::provider::{MailProvider, RemoteFolder};
+use crate::provider::{MailProvider, RemoteFolder, ServerScheduled};
 use crate::store::Store;
 
 /// Number of newest messages per folder whose bodies are downloaded eagerly
@@ -74,6 +74,16 @@ pub enum SweepAction {
     Move { folder_id: FolderId },
 }
 
+/// Messages sent later than this (seconds) are handed to servers that can
+/// send them later themselves.
+const HAND_OFF_AFTER: i64 = 120;
+
+/// When a queued message is to go out, if that is more than half a minute
+/// ahead (servers refuse to schedule anything sooner).
+fn later(message: &OutgoingMessage) -> Option<i64> {
+    message.send_at.map(|t| t.timestamp()).filter(|t| *t > now() + 30)
+}
+
 /// An entry of the outbox as shown in the UI.
 #[derive(Debug, Clone, Serialize)]
 #[serde(rename_all = "camelCase")]
@@ -83,6 +93,10 @@ pub struct OutboxItem {
     pub error: Option<String>,
     /// Delayed sending: unix seconds when the message goes out.
     pub send_at: Option<i64>,
+    /// Kept by the server (sent also while the app is closed): its id there.
+    /// `op_id` is 0 then.
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub server_id: Option<String>,
 }
 
 /// Setting with the certificates of other people (JSON list of base64 DER).
@@ -327,6 +341,7 @@ impl SyncEngine {
     async fn sync_account_inner(&self, account_id: &str) -> Result<()> {
         let provider = self.provider(account_id)?;
         let mut remote = provider.list_folders().await?;
+        self.refresh_scheduled(account_id, &*provider).await;
         self.store.sync_folders(account_id, &remote)?;
         self.emit(SyncEvent::FoldersChanged { account_id: account_id.into() });
 
@@ -1368,7 +1383,13 @@ impl SyncEngine {
         if let Some(key) = &message.draft_key {
             self.finish_draft(account_id, key)?;
         }
-        let send_at = message.send_at.map(|t| t.timestamp()).filter(|t| *t > now());
+        let mut send_at = message.send_at.map(|t| t.timestamp()).filter(|t| *t > now());
+        // Much later: offered to the server right away (see `execute`), so it
+        // goes out also while the app is closed. Short delays ("undo send")
+        // stay here.
+        if send_at.is_some_and(|t| t > now() + HAND_OFF_AFTER) {
+            send_at = None;
+        }
         let id = self.store.enqueue_op_at(account_id, None, None, &PendingOp::Send { message: message.clone() }, send_at)?;
         self.update_status(account_id, |_| {});
         self.flush.notify_one();
@@ -1428,18 +1449,57 @@ impl SyncEngine {
         }
     }
 
-    pub fn outbox(&self, account_id: &str) -> Result<Vec<OutboxItem>> {
+    /// The outbox: messages queued here, then those the server keeps to send
+    /// later (left out while it can't be reached).
+    pub async fn outbox(&self, account_id: &str) -> Result<Vec<OutboxItem>> {
+        let mut items = self.local_outbox(account_id)?;
+        if let Ok(provider) = self.provider(account_id) {
+            for s in self.refresh_scheduled(account_id, &*provider).await {
+                let to = s.to.split(',').map(str::trim).filter(|a| !a.is_empty()).map(|a| Address::new(None, a)).collect();
+                let message = OutgoingMessage { subject: s.subject, to, ..Default::default() };
+                items.push(OutboxItem { op_id: 0, message, error: None, send_at: Some(s.send_at), server_id: Some(s.id) });
+            }
+        }
+        Ok(items)
+    }
+
+    /// The server's scheduled messages; their number goes into the status.
+    async fn refresh_scheduled(&self, account_id: &str, provider: &dyn MailProvider) -> Vec<ServerScheduled> {
+        let list = provider.scheduled().await.unwrap_or_else(|e| {
+            debug!(account_id, error = %e, "scheduled messages not listed");
+            Vec::new()
+        });
+        let count = list.len() as u32;
+        if self.status.lock().unwrap().get(account_id).map_or(0, |s| s.scheduled) != count {
+            self.update_status(account_id, |s| s.scheduled = count);
+        }
+        list
+    }
+
+    /// Takes a message back from the server's schedule; it is filed into
+    /// Drafts there and shows up with the next sync of that folder.
+    pub async fn cancel_scheduled(&self, account_id: &str, server_id: &str) -> Result<()> {
+        let provider = self.provider(account_id)?;
+        provider.cancel_scheduled(server_id).await?;
+        self.refresh_scheduled(account_id, &*provider).await;
+        if let Ok(Some(drafts)) = self.store.folder_by_role(account_id, FolderRole::Drafts) {
+            let _ = self.sync_folder(&drafts.id).await;
+        }
+        Ok(())
+    }
+
+    fn local_outbox(&self, account_id: &str) -> Result<Vec<OutboxItem>> {
         Ok(self
             .store
             .due_ops(account_id, PARKED)?
             .into_iter()
             .filter_map(|(op_id, _, op)| match op {
-                PendingOp::Send { message } => Some(OutboxItem { op_id, message, error: None, send_at: None }),
+                PendingOp::Send { message } => Some(OutboxItem { op_id, message, error: None, send_at: None, server_id: None }),
                 _ => None,
             })
             .map(|mut item| {
                 item.error = self.store.op_error(item.op_id).ok().flatten();
-                item.send_at = self.store.op_send_at(item.op_id).ok().flatten().filter(|t| *t > now());
+                item.send_at = self.store.op_send_at(item.op_id).ok().flatten().filter(|t| *t > now()).or_else(|| later(&item.message));
                 item
             })
             .collect())
@@ -1504,6 +1564,15 @@ impl SyncEngine {
             PendingOp::Delete { folder_remote_id, message_remote_id } => provider.delete_message(folder_remote_id, message_remote_id).await,
             PendingOp::Send { message } => {
                 let attachments = self.resolve_attachments(message).await?;
+                if let Some(at) = later(message) {
+                    if provider.send_later(message, &attachments, at).await? {
+                        self.refresh_scheduled(account_id, provider).await;
+                    } else {
+                        // The server can't: the message waits here until then.
+                        self.store.enqueue_op_at(account_id, None, None, op, Some(at))?;
+                    }
+                    return Ok(());
+                }
                 provider.send(message, &attachments).await
             }
             PendingOp::SaveDraft { message } => {
@@ -1560,6 +1629,8 @@ impl SyncEngine {
                     self.store.complete_op(id)?;
                     self.mark_reachable(account_id);
                     match &op {
+                        // Handed to the server or put back until its time: not sent yet.
+                        PendingOp::Send { message } if later(message).is_some() => {}
                         PendingOp::Send { message } => {
                             self.emit(SyncEvent::MessageSent { account_id: account_id.into(), subject: message.subject.clone() });
                             resync.push(FolderRole::Sent);
@@ -1753,7 +1824,7 @@ mod tests {
         assert_eq!(provider.calls.load(Ordering::SeqCst), 0, "waits for its time");
         let back = engine.unsend("a", op).unwrap().expect("taken back");
         assert_eq!(back.subject, "Doch nicht");
-        assert!(engine.outbox("a").unwrap().is_empty());
+        assert!(engine.outbox("a").await.unwrap().is_empty());
         assert!(engine.unsend("a", op).unwrap().is_none(), "only once");
 
         // A message without a time is on its way and stays.
@@ -1771,7 +1842,7 @@ mod tests {
         engine.send("a", &msg).await.unwrap();
         engine.flush_account("a").await.unwrap();
 
-        let outbox = engine.outbox("a").unwrap();
+        let outbox = engine.outbox("a").await.unwrap();
         assert_eq!(outbox.len(), 1);
         assert!(outbox[0].error.as_deref().unwrap().contains("550"));
         assert_eq!(store.op_counts("a").unwrap().outbox, 1);
@@ -1783,10 +1854,10 @@ mod tests {
 
         // Parked: not retried automatically …
         engine.flush_account("a").await.unwrap();
-        assert_eq!(engine.outbox("a").unwrap().len(), 1);
+        assert_eq!(engine.outbox("a").await.unwrap().len(), 1);
         // … and can be discarded.
         engine.discard_op("a", outbox[0].op_id).unwrap();
-        assert!(engine.outbox("a").unwrap().is_empty());
+        assert!(engine.outbox("a").await.unwrap().is_empty());
     }
 
     /// Server with a drafts folder that keeps what was saved.
@@ -1798,6 +1869,9 @@ mod tests {
         sent: Mutex<Vec<String>>,
         /// Ends compose session "k" while a save is running (send/discard race).
         end_during_save: Mutex<Option<Arc<Store>>>,
+        /// Sends later itself: what it keeps, as (id, subject, time).
+        schedules: bool,
+        kept: Mutex<Vec<(String, String, i64)>>,
     }
 
     fn remote(id: &str, subject: &str) -> RemoteMessage {
@@ -1863,6 +1937,24 @@ mod tests {
             self.sent.lock().unwrap().push(m.subject.clone());
             Ok(())
         }
+        async fn send_later(&self, m: &OutgoingMessage, _a: &[ResolvedAttachment], at: i64) -> Result<bool> {
+            if self.schedules {
+                let id = format!("s{}", self.next.fetch_add(1, Ordering::SeqCst));
+                self.kept.lock().unwrap().push((id, m.subject.clone(), at));
+            }
+            Ok(self.schedules)
+        }
+        async fn scheduled(&self) -> Result<Vec<ServerScheduled>> {
+            let kept = self.kept.lock().unwrap();
+            Ok(kept.iter().map(|(id, subject, at)| ServerScheduled { id: id.clone(), send_at: *at, subject: subject.clone(), to: "x@y.z, v@w.x".into() }).collect())
+        }
+        async fn cancel_scheduled(&self, id: &str) -> Result<()> {
+            let mut kept = self.kept.lock().unwrap();
+            let Some(i) = kept.iter().position(|k| k.0 == id) else { return Err(Error::NotFound(id.into())) };
+            let (_, subject, _) = kept.remove(i);
+            self.drafts.lock().unwrap().push((id.to_string(), subject));
+            Ok(())
+        }
         async fn save_draft(&self, m: &OutgoingMessage, _a: &[ResolvedAttachment]) -> Result<Option<String>> {
             self.saves.fetch_add(1, Ordering::SeqCst);
             let id = format!("d{}", self.next.fetch_add(1, Ordering::SeqCst));
@@ -1875,6 +1967,10 @@ mod tests {
     }
 
     async fn draft_setup() -> (Arc<SyncEngine>, Arc<Store>, Arc<DraftServer>) {
+        draft_setup_with(false).await
+    }
+
+    async fn draft_setup_with(schedules: bool) -> (Arc<SyncEngine>, Arc<Store>, Arc<DraftServer>) {
         let store = Arc::new(Store::open_in_memory().unwrap());
         store
             .upsert_account(&Account {
@@ -1887,7 +1983,7 @@ mod tests {
                 dav: None,
             })
             .unwrap();
-        let server = Arc::new(DraftServer::default());
+        let server = Arc::new(DraftServer { schedules, ..Default::default() });
         let engine = SyncEngine::new(store.clone());
         engine.register("a", server.clone(), false);
         engine.sync_account("a").await.unwrap();
@@ -1977,5 +2073,57 @@ mod tests {
         engine.delete_category("Wichtig").await.unwrap();
         assert_eq!(store.get_message(&m.id).unwrap().categories, ["Kunde A"]);
         assert!(!engine.category_list().await.unwrap().iter().any(|c| c.name == "Wichtig"));
+    }
+
+    #[tokio::test]
+    async fn much_later_waits_here_when_the_server_cannot() {
+        let (engine, _store, server) = draft_setup().await;
+        let at = Utc::now() + chrono::Duration::hours(2);
+        let msg = OutgoingMessage { subject: "Morgen".into(), to: vec![Address::new(None, "x@y.z")], send_at: Some(at), ..Default::default() };
+
+        // This server can't: the message waits here, nothing goes out.
+        engine.send("a", &msg).await.unwrap();
+        engine.flush_account("a").await.unwrap();
+        assert!(server.sent.lock().unwrap().is_empty());
+        let outbox = engine.outbox("a").await.unwrap();
+        assert_eq!(outbox.len(), 1);
+        assert_eq!(outbox[0].send_at, Some(at.timestamp()));
+        assert!(outbox[0].server_id.is_none());
+        engine.discard_op("a", outbox[0].op_id).unwrap();
+    }
+
+    #[tokio::test]
+    async fn the_server_keeps_messages_sent_much_later() {
+        let (engine, _store, server) = draft_setup_with(true).await;
+        let mut events = engine.subscribe();
+        let at = Utc::now() + chrono::Duration::hours(2);
+        let msg = OutgoingMessage { subject: "Morgen".into(), to: vec![Address::new(None, "x@y.z")], send_at: Some(at), ..Default::default() };
+        engine.send("a", &msg).await.unwrap();
+        engine.flush_account("a").await.unwrap();
+        assert!(server.sent.lock().unwrap().is_empty());
+        assert_eq!(server.kept.lock().unwrap().len(), 1);
+        while let Ok(e) = events.try_recv() {
+            assert!(!matches!(e, SyncEvent::MessageSent { .. }), "not sent yet");
+        }
+        assert_eq!(engine.statuses()[0].scheduled, 1);
+
+        let outbox = engine.outbox("a").await.unwrap();
+        assert_eq!(outbox.len(), 1);
+        assert_eq!(outbox[0].message.to.len(), 2);
+        assert_eq!(outbox[0].send_at, Some(at.timestamp()));
+        let id = outbox[0].server_id.clone().expect("kept by the server");
+
+        // Taken back: a draft again.
+        engine.cancel_scheduled("a", &id).await.unwrap();
+        assert!(engine.outbox("a").await.unwrap().is_empty());
+        assert_eq!(engine.statuses()[0].scheduled, 0);
+        assert_eq!(server.drafts.lock().unwrap().len(), 1);
+
+        // "Undo send" delays stay here.
+        let soon = OutgoingMessage { send_at: Some(Utc::now() + chrono::Duration::seconds(10)), ..msg };
+        engine.send("a", &soon).await.unwrap();
+        engine.flush_account("a").await.unwrap();
+        assert!(server.kept.lock().unwrap().is_empty());
+        assert_eq!(engine.outbox("a").await.unwrap().len(), 1);
     }
 }

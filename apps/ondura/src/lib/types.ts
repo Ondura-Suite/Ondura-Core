@@ -47,6 +47,8 @@ export interface AccountStatus {
   needsAuth: boolean;
   pendingOps: number;
   outbox: number;
+  /** Messages the server keeps to send later (also while Ondura is closed). */
+  scheduled?: number;
 }
 
 export interface AppSettings {
@@ -221,6 +223,8 @@ export interface OutboxItem {
   error: string | null;
   /** Unix seconds of a delayed send. */
   sendAt?: number | null;
+  /** Kept by the server to send later: its id there (`opId` is 0). */
+  serverId?: string;
 }
 
 /** Client-side rule for new mail (mirrors `MailRule` in mail-core). */

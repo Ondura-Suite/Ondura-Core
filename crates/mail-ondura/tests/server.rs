@@ -436,3 +436,31 @@ async fn inbox_rules_run_on_the_server() {
     p.delete_message(&target.remote_id, &moved[0].remote_id).await.unwrap();
     engine.delete_folder(&target.id).await.unwrap();
 }
+
+#[tokio::test]
+#[ignore]
+async fn send_later_waits_on_the_server() {
+    let (engine, store, p) = engine_for("test@example.com");
+    engine.sync_account("acc").await.unwrap();
+    let tag = format!("Später {}", std::process::id());
+    let at = chrono::Utc::now() + chrono::Duration::hours(3);
+    let msg = OutgoingMessage { to: vec![Address::new(None, "anna@example.com")], subject: tag.clone(), body_html: "<p>x</p>".into(), send_at: Some(at), ..Default::default() };
+    engine.send("acc", &msg).await.unwrap();
+    engine.flush_account("acc").await.unwrap();
+
+    // Kept by the server, not sent and not waiting here.
+    let outbox = engine.outbox("acc").await.unwrap();
+    let kept = outbox.iter().find(|i| i.message.subject == tag).expect("listed");
+    assert_eq!(kept.send_at, Some(at.timestamp()));
+    assert_eq!(kept.message.to[0].email, "anna@example.com");
+    let id = kept.server_id.clone().expect("on the server");
+    assert_eq!(store.op_counts("acc").unwrap().outbox, 0);
+
+    // Taken back: in Drafts.
+    engine.cancel_scheduled("acc", &id).await.unwrap();
+    assert!(!engine.outbox("acc").await.unwrap().iter().any(|i| i.message.subject == tag));
+    let drafts = store.folder_by_role("acc", FolderRole::Drafts).unwrap().unwrap();
+    let draft = store.list_messages(&drafts.id, 0, 50).unwrap().into_iter().find(|m| m.subject == tag).expect("a draft again");
+    p.delete_message(&drafts.remote_id, &draft.remote_id).await.unwrap();
+    assert!(engine.cancel_scheduled("acc", &id).await.is_err(), "only once");
+}

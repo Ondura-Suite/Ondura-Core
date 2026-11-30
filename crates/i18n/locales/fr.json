@@ -63,6 +63,7 @@
  "Der Schlüssel passt nicht zur Nachricht": "La clé ne correspond pas au message",
  "Der Server antwortet mit {0}": "Le serveur a répondu {0}",
  "Der Server hat kein Zertifikat gesendet": "Le serveur n'a pas envoyé de certificat",
+ "Der Server plant keine Nachrichten": "Le serveur ne planifie pas de messages",
  "Der Update-Dienst antwortet nicht.": "Le service de mise à jour ne répond pas.",
  "Der Update-Dienst hat das Update abgelehnt (Details in %ProgramData%\\Ondura\\update.log).": "Le service de mise à jour a refusé la mise à jour (détails dans %ProgramData%\\Ondura\\update.log).",
  "Der private Schlüssel des Zertifikats fehlt": "La clé privée du certificat est manquante",

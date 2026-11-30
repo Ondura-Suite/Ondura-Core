@@ -806,8 +806,14 @@ pub async fn save_draft(state: State<'_, AppState>, account_id: String, message:
 }
 
 #[tauri::command]
-pub fn outbox(state: State<'_, AppState>, account_id: String) -> CmdResult<Vec<OutboxItem>> {
-    state.engine.outbox(&account_id).map_err(err)
+pub async fn outbox(state: State<'_, AppState>, account_id: String) -> CmdResult<Vec<OutboxItem>> {
+    state.engine.outbox(&account_id).await.map_err(err)
+}
+
+/// Takes a message back that the server keeps to send later (into Drafts).
+#[tauri::command]
+pub async fn cancel_scheduled(state: State<'_, AppState>, account_id: String, server_id: String) -> CmdResult<()> {
+    state.engine.cancel_scheduled(&account_id, &server_id).await.map_err(err)
 }
 
 #[tauri::command]

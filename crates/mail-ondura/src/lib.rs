@@ -28,7 +28,7 @@ use base64::engine::general_purpose::STANDARD as B64;
 use chrono::{DateTime, Utc};
 use ondura_mail_core::model::{Address, AutoReply, CategoryDef, DirectoryEntry, MailRule, FolderRole, Importance, OrgInfo, OutgoingMessage, Photo, Quota, ResolvedAttachment};
 use ondura_mail_core::preview::{attachment_bytes, parse_body, parse_headers};
-use ondura_mail_core::provider::{FetchedBody, FolderChanges, MailProvider, RemoteFolder, RemoteMessage};
+use ondura_mail_core::provider::{FetchedBody, FolderChanges, MailProvider, RemoteFolder, RemoteMessage, ServerScheduled};
 use ondura_mail_core::{Error, Result, categories};
 use reqwest::{Method, StatusCode};
 use serde::Deserialize;
@@ -60,7 +60,8 @@ pub struct OnduraProvider {
     from: Address,
     http: reqwest::Client,
     fallback: Arc<dyn MailProvider>,
-    native: OnceCell<bool>,
+    /// The client API's features, `None` without the API (asked once).
+    native: OnceCell<Option<Vec<String>>>,
     /// Last change feed: (since, fetched at, feed).
     feed: Mutex<Option<(i64, Instant, Arc<Feed>)>>,
     /// Drafts folder id, from the last folder list.
@@ -92,15 +93,24 @@ fn http_client() -> reqwest::Client {
 /// for a server without it; network errors are reported, so a temporary
 /// problem never decides the protocol.
 pub async fn has_client_api(origin: &str) -> Result<bool> {
+    Ok(client_api(origin).await?.is_some())
+}
+
+/// The features the server's client API lists (additions to v1); `None`
+/// without the API.
+async fn client_api(origin: &str) -> Result<Option<Vec<String>>> {
     let resp = http_client().get(format!("{origin}/api/v1/identity")).send().await.map_err(net_err)?;
     if resp.status().is_server_error() {
         return Err(Error::Network(format!("HTTP {}", resp.status())));
     }
     if !resp.status().is_success() {
-        return Ok(false);
+        return Ok(None);
     }
     let v: Value = resp.json().await.unwrap_or(Value::Null);
-    Ok(v["api"] == "ondura-client")
+    if v["api"] != "ondura-client" {
+        return Ok(None);
+    }
+    Ok(Some(v["features"].as_array().map(|a| a.iter().filter_map(|f| f.as_str().map(str::to_string)).collect()).unwrap_or_default()))
 }
 
 fn net_err(e: reqwest::Error) -> Error {
@@ -430,14 +440,34 @@ impl OnduraProvider {
 
     /// Whether this server is used through the native API (asked once).
     pub async fn native(&self) -> Result<bool> {
+        Ok(self.api().await?.is_some())
+    }
+
+    async fn api(&self) -> Result<&Option<Vec<String>>> {
         self.native
             .get_or_try_init(|| async {
-                let native = has_client_api(&self.origin).await?;
-                debug!(origin = %self.origin, native, "Ondura Server client API");
-                Ok::<_, Error>(native)
+                let api = client_api(&self.origin).await?;
+                debug!(origin = %self.origin, ?api, "Ondura Server client API");
+                Ok::<_, Error>(api)
             })
             .await
-            .copied()
+    }
+
+    /// The server sends messages later itself (`/submit` takes `sendAt`).
+    async fn sends_later(&self) -> Result<bool> {
+        Ok(self.api().await?.as_ref().is_some_and(|f| f.iter().any(|f| f == "sendAt")))
+    }
+
+    async fn submit(&self, message: &OutgoingMessage, attachments: &[ResolvedAttachment], at: Option<i64>) -> Result<Value> {
+        let msg = ondura_mail_imap::build_message(&self.from, message, attachments)?;
+        let raw = ondura_mail_core::smime::protect_outgoing(msg.formatted(), &self.from.email, message)?;
+        // The envelope carries Bcc, which the message itself does not.
+        let recipients: Vec<String> = msg.envelope().to().iter().map(ToString::to_string).collect();
+        let mut body = json!({ "mime": B64.encode(&raw), "recipients": recipients, "saveCopy": true });
+        if let Some(at) = at {
+            body["sendAt"] = json!(at);
+        }
+        self.post("/submit", body).await
     }
 
     fn request(&self, method: Method, path: &str) -> reqwest::RequestBuilder {
@@ -701,12 +731,49 @@ impl MailProvider for OnduraProvider {
         if !self.native().await? {
             return self.fallback.send(message, attachments).await;
         }
-        let msg = ondura_mail_imap::build_message(&self.from, message, attachments)?;
-        let raw = ondura_mail_core::smime::protect_outgoing(msg.formatted(), &self.from.email, message)?;
-        // The envelope carries Bcc, which the message itself does not.
-        let recipients: Vec<String> = msg.envelope().to().iter().map(ToString::to_string).collect();
-        self.post("/submit", json!({ "mime": B64.encode(&raw), "recipients": recipients, "saveCopy": true })).await?;
+        self.submit(message, attachments, None).await?;
         Ok(())
+    }
+
+    async fn send_later(&self, message: &OutgoingMessage, attachments: &[ResolvedAttachment], at: i64) -> Result<bool> {
+        if !self.sends_later().await? {
+            return Ok(false);
+        }
+        let v = self.submit(message, attachments, Some(at)).await?;
+        if v["scheduled"].is_null() {
+            // Sent right away after all (the time had nearly come).
+            debug!("send later: the server sent the message right away");
+        }
+        Ok(true)
+    }
+
+    async fn scheduled(&self) -> Result<Vec<ServerScheduled>> {
+        if !self.sends_later().await? {
+            return Ok(Vec::new());
+        }
+        #[derive(Deserialize)]
+        #[serde(rename_all = "camelCase")]
+        struct Item {
+            id: i64,
+            send_at: i64,
+            #[serde(default)]
+            subject: String,
+            #[serde(default)]
+            to: String,
+        }
+        #[derive(Deserialize)]
+        struct List {
+            #[serde(default)]
+            items: Vec<Item>,
+        }
+        let l: List = self.get_json("/scheduled").await?;
+        Ok(l.items.into_iter().map(|i| ServerScheduled { id: i.id.to_string(), send_at: i.send_at, subject: i.subject, to: i.to }).collect())
+    }
+
+    async fn cancel_scheduled(&self, id: &str) -> Result<()> {
+        let id: i64 = id.parse().map_err(|_| Error::NotFound(id.to_string()))?;
+        // Not found: sent meanwhile, or taken back already.
+        self.post("/scheduled/cancel", json!({ "id": id })).await.map(|_| ())
     }
 
     async fn save_draft(&self, message: &OutgoingMessage, attachments: &[ResolvedAttachment]) -> Result<Option<String>> {

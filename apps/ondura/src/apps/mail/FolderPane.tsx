@@ -252,11 +252,11 @@ export function FolderPane(p: FolderPaneProps) {
                 </span>
               </div>
             )}
-            {open && !!st?.outbox && (
+            {open && !!(st?.outbox || st?.scheduled) && (
               <button className={s.folder} style={{ paddingLeft: 8 }} onClick={() => p.onOpenOutbox(account)}>
                 <Mailbox20Regular />
                 <span className={mergeClasses(s.label, s.unreadLabel)}>{tl("Postausgang")}</span>
-                <span className={s.unread}>{st.outbox}</span>
+                <span className={s.unread}>{st.outbox + (st.scheduled ?? 0)}</span>
               </button>
             )}
             {open && !!p.quarantine?.[account.id] && (

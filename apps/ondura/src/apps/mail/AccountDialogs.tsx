@@ -125,6 +125,18 @@ export function OutboxDialog({
     load();
   };
 
+  // Kept by the server: back into Drafts there (to edit or delete it).
+  const takeBack = async (item: OutboxItem) => {
+    if (!account || !item.serverId) return;
+    setError(null);
+    try {
+      await api.cancelScheduled(account.id, item.serverId);
+    } catch (e) {
+      setError(errorMessage(e));
+    }
+    load();
+  };
+
   return (
     <Dialog open={!!account} onOpenChange={(_, d) => !d.open && onClose()}>
       <DialogSurface style={{ maxWidth: 620 }}>
@@ -137,7 +149,7 @@ export function OutboxDialog({
               <Text>{tl("Der Postausgang ist leer.")}</Text>
             ) : (
               items.map((item) => (
-                <div key={item.opId} className={s.item}>
+                <div key={item.serverId ?? item.opId} className={s.item}>
                   <div className={s.itemText}>
                     <Text weight="semibold" className={s.ellipsis}>{item.message.subject || tl("(Kein Betreff)")}</Text>
                     <Text size={200} className={s.ellipsis}>{tl("An:")} {item.message.to.map(displayName).join("; ")}</Text>
@@ -146,10 +158,19 @@ export function OutboxDialog({
                         {tl("Wird gesendet am")} {new Date(item.sendAt * 1000).toLocaleString(LOCALE, { weekday: "short", day: "2-digit", month: "2-digit", hour: "2-digit", minute: "2-digit" })}
                       </Text>
                     )}
+                    {item.serverId && (
+                      <Text size={200} className={s.ellipsis}>{tl("Liegt auf dem Server und wird auch gesendet, wenn Ondura geschlossen ist.")}</Text>
+                    )}
                     {item.error && <span className={s.error}>{item.error}</span>}
                   </div>
-                  <Button size="small" onClick={() => (onEdit(account!.id, item.message), discard(item), onClose())}>{tl("Bearbeiten")}</Button>
-                  <Button size="small" appearance="subtle" onClick={() => discard(item)}>{tl("Verwerfen")}</Button>
+                  {item.serverId ? (
+                    <Button size="small" onClick={() => takeBack(item)} title={tl("Nicht senden; die Nachricht kommt zurück in die Entwürfe")}>{tl("Zurückholen")}</Button>
+                  ) : (
+                    <>
+                      <Button size="small" onClick={() => (onEdit(account!.id, item.message), discard(item), onClose())}>{tl("Bearbeiten")}</Button>
+                      <Button size="small" appearance="subtle" onClick={() => discard(item)}>{tl("Verwerfen")}</Button>
+                    </>
+                  )}
                 </div>
               ))
             )}
@@ -160,7 +181,7 @@ export function OutboxDialog({
             )}
           </DialogContent>
           <DialogActions>
-            {items && items.length > 0 && (
+            {items?.some((i) => !i.serverId) && (
               <Button appearance="primary" onClick={() => account && api.retryPending(account.id).then(onClose)}>{tl("Erneut senden")}</Button>
             )}
             <Button onClick={onClose}>{tl("Schließen")}</Button>
