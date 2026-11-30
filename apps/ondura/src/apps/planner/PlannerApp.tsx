@@ -26,6 +26,7 @@ import {
   TaskListSquareLtr20Regular,
   ArrowClockwise20Regular,
   Save20Regular,
+  Person20Regular,
 } from "@fluentui/react-icons";
 import { errorMessage, isTauri } from "../../lib/api";
 import { LOCALE, tl, tlc } from "../../lib/i18n";
@@ -44,6 +45,7 @@ import { TaskDialog } from "./TaskDialog";
 import { PlannerTimeline } from "./PlannerTimeline";
 import { NewOnduraPlanDialog, SaveTemplateDialog } from "./OnduraPlanDialogs";
 import { PlannerCharts } from "./PlannerCharts";
+import { MyTasks } from "./MyTasks";
 
 const COLOR = "#0b7a75";
 const LAST = "ondura.planner.last";
@@ -177,6 +179,8 @@ export function PlannerApp() {
   const isOnd = !!ref && ref.source.startsWith("u-");
   const [newOndPlan, setNewOndPlan] = useState<string | null>(null);
   const [saveTemplate, setSaveTemplate] = useState(false);
+  /** "My tasks" across every plan is shown instead of a plan. */
+  const [mine, setMine] = useState(false);
 
   // ------------------------------------------------------------ plans --
 
@@ -208,6 +212,7 @@ export function PlannerApp() {
 
   const openPlan = useCallback(
     async (r: PlanRef) => {
+      setMine(false);
       setRef(r);
       setPlan(null);
       setOpenTask(null);
@@ -862,6 +867,14 @@ export function PlannerApp() {
 
   const rail = (
     <div className={s.rail}>
+      <div style={{ padding: "6px 6px 0" }}>
+        <button className={mergeClasses(s.planItem, mine && s.planOn)} onClick={() => (setMine(true), setOpenTask(null))}>
+          <span className={s.planIcon} style={{ backgroundColor: tokens.colorBrandBackground }}>
+            <Person20Regular />
+          </span>
+          <span className={s.ellipsis}>{tl("Meine Aufgaben")}</span>
+        </button>
+      </div>
       <div className={s.railHead}>
         <span>{tl("Auf diesem Computer")}</span>
         <Tooltip content={tl("Neuer Plan")} relationship="label">
@@ -872,7 +885,7 @@ export function PlannerApp() {
         {localList.map((d) => (
           <button
             key={d.id}
-            className={mergeClasses(s.planItem, ref?.source === "local" && ref.id === d.id && s.planOn)}
+            className={mergeClasses(s.planItem, !mine && ref?.source === "local" && ref.id === d.id && s.planOn)}
             onClick={() => void openPlan({ source: "local", id: d.id, name: d.name })}
             onContextMenu={(e) => ref?.id === d.id && openContextMenu(e, [{ label: tl("Umbenennen"), onClick: renamePlan }, { label: tl("Plan löschen"), icon: <Delete20Regular />, onClick: () => void deletePlan(), disabled: localList.length < 2 }])}
           >
@@ -908,7 +921,7 @@ export function PlannerApp() {
               ) : (
                 <>
                   {list.map((p) => (
-                    <button key={p.id} className={mergeClasses(s.planItem, ref?.source === a.key && ref.id === p.id && s.planOn)} onClick={() => void openPlan({ source: a.key, id: p.id, name: p.name, groupId: p.groupId })}>
+                    <button key={p.id} className={mergeClasses(s.planItem, !mine && ref?.source === a.key && ref.id === p.id && s.planOn)} onClick={() => void openPlan({ source: a.key, id: p.id, name: p.name, groupId: p.groupId })}>
                       {planIcon(p.name, "#4f52b2")}
                       <span className={s.ellipsis}>{p.name}</span>
                     </button>
@@ -947,7 +960,20 @@ export function PlannerApp() {
   const task = plan?.tasks.find((t) => t.id === openTask) ?? null;
 
   let body: ReactNode;
-  if (consent)
+  if (mine)
+    body = (
+      <MyTasks
+        local={localList}
+        accounts={accounts.filter((a) => Array.isArray(msPlans[a.key]))}
+        onOpen={(r, id) =>
+          void openPlan(r).then(() => {
+            setView("board");
+            setOpenTask(id);
+          })
+        }
+      />
+    );
+  else if (consent)
     body = (
       <MessageBar intent="warning" className={s.bar}>
         <MessageBarBody>{tl("Für Microsoft Planner braucht Ondura Ihre Zustimmung ({0}).", accounts.find((a) => a.key === consent)?.email ?? "")}</MessageBarBody>
@@ -972,6 +998,12 @@ export function PlannerApp() {
       <div className={s.main}>
         {rail}
         <div className={s.content}>
+          {mine ? (
+            <div className={s.top}>
+              <span className={s.planTitle}>{tl("Meine Aufgaben")}</span>
+            </div>
+          ) : (
+          <>
           <div className={s.top}>
             {plan && planIcon(plan.name, isMs ? "#4f52b2" : COLOR)}
             <span className={s.planTitle} onDoubleClick={renamePlan} title={isMs ? undefined : tl("Doppelklick zum Umbenennen")}>
@@ -1028,12 +1060,14 @@ export function PlannerApp() {
               </Button>
             )}
           </div>
+          </>
+          )}
           {body}
         </div>
       </div>
       {newOndPlan && <NewOnduraPlanDialog account={newOndPlan} library={ref?.source === newOndPlan ? (ref.groupId ?? null) : null} onClose={(c) => void ondPlanCreated(newOndPlan, c)} />}
       {saveTemplate && plan && ref && <SaveTemplateDialog account={ref.source} plan={ref.id} name={plan.name} onClose={(saved) => (setSaveTemplate(false), saved && notify(tl("Vorlage gespeichert"), tl("Neue Pläne können jetzt aus „{0}“ erstellt werden.", plan.name), "success"))} />}
-      {plan && task && (
+      {plan && task && !mine && (
         <TaskDialog
           key={task.id}
           plan={plan}

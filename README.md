@@ -178,6 +178,7 @@ The user interface is available in German, English and French.
 
 - Plans with **buckets** and **task cards**: labels, priority, progress, start and due dates, assignees, notes and checklists (optionally shown on the card).
 - **Board** with drag and drop, grouped by bucket, progress, priority, due date, assignee or label; **grid**, monthly **schedule**, **timeline** (drag bars to move them, their ends to change start or due; arrows show what a task waits for) and **charts**.
+- **My tasks** lists what is assigned to you in every plan – on your computer, on the Ondura Server and in Microsoft Planner – by due date.
 - Plans live **on your computer**, on your **Ondura Server** (in a library: dependencies between tasks, comments and attachments, plans from templates – project, event, onboarding or your own – and *Save as template*) or in **Microsoft Planner** (work or school accounts: the plans of your groups, with people search for assignments).
 
 ### Ondura Diagrams
