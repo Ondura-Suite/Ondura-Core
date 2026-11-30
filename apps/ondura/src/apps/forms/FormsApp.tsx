@@ -1,10 +1,10 @@
-// Ondura Formulare: surveys, registrations and quizzes without a
-// server: the form is filled in here, as a fillable PDF
-// or as a web form (HTML file) whose answers come back by e-mail; Ondura
-// collects them from the mailbox or from the returned files and evaluates
-// them with charts.
+// Ondura Formulare: surveys, registrations and quizzes on the Ondura Server.
+// Every form lives on the server of the Ondura account; people answer through
+// its link (in the browser, signed in or not, as the form allows) and the
+// answers arrive there, so nothing is collected by mail or from files. The
+// web app edits the same forms. Changes are saved as they are made.
 
-import { useCallback, useEffect, useRef, useState, type ReactNode } from "react";
+import { useCallback, useEffect, useMemo, useRef, useState, type ReactNode } from "react";
 import {
   Button,
   Checkbox,
@@ -30,67 +30,75 @@ import {
 } from "@fluentui/react-components";
 import {
   Add20Regular,
+  ArrowClockwise20Regular,
   ArrowDown20Regular,
   ArrowDownload20Regular,
+  ArrowLeft20Regular,
   ArrowUp20Regular,
   ChevronLeft20Regular,
   ChevronRight20Regular,
   Copy20Regular,
   Delete20Regular,
-  DocumentPdf20Regular,
   Eye20Regular,
   FolderOpen20Regular,
   Globe20Regular,
-  MailInbox20Regular,
-  Save20Regular,
+  Link20Regular,
+  Mail20Regular,
+  MoreHorizontal20Regular,
   Star24Filled,
   Star24Regular,
   Table20Regular,
-  ArrowUpload20Regular,
-  DocumentAdd20Regular,
   Dismiss20Regular,
 } from "@fluentui/react-icons";
 import { api, errorMessage, isTauri } from "../../lib/api";
-import { LOCALE, tl, tlc } from "../../lib/i18n";
+import { LANG, LOCALE, tl, tlc } from "../../lib/i18n";
 import { guardClose, initialFile, setWindowTitle } from "../../lib/office";
-import { download, openTextFile, pickSaveFile, readTextFile, saveFile, writeBytes, type FileFilter } from "../../lib/files";
+import { openTextFile, pickSaveFile, readTextFile, saveFile, type FileFilter } from "../../lib/files";
+import { onduraAccounts, type OnduraAccount } from "../../lib/ondura";
 import { SuiteHeader } from "../../shell/SuiteHeader";
 import { useNotify } from "../../shell/notify";
 import { splashDone } from "../../shell/splash";
-import { useUnsavedPrompt } from "../../shell/office";
+import { CloudSignInDialog } from "../../shell/cloud";
+import { formsApi, type FormsApi } from "./api";
+import { installFormsDemo } from "./demo";
 import {
+  DEFAULT_COLOR,
   FORM_TEMPLATES,
+  KINDS,
+  KIND_LABEL,
+  SCORED,
   THEME_COLORS,
-  TYPE_LABEL,
   answerText,
-  decodeResponses,
-  mailSubject,
-  mergeResponses,
+  fromLegacy,
+  laterSections,
   missingRequired,
   newQuestion,
+  nextPage,
+  pages,
   responseRows,
-  rid,
   summarize,
   toCsv,
   type Answer,
+  type FileAnswer,
   type Form,
+  type Kind,
   type Question,
-  type QuestionType,
   type Response,
+  type Spec,
 } from "./model";
-import { formToPdf, responseFromPdf } from "./pdfForm";
-import { formToHtml } from "./htmlForm";
 
 const COLOR = "#c27c0e";
-const FILTER: FileFilter = { name: tl("Ondura-Formular"), extensions: ["ondform"] };
+const LEGACY: FileFilter = { name: tl("Ondura-Formular"), extensions: ["ondform"] };
+const LAST_KEY = "ondura.forms.last";
 
-type View = "questions" | "responses" | "share" | "fill";
+type View = "questions" | "responses" | "share" | "preview";
 
 const useStyles = makeStyles({
   root: { height: "100%", display: "flex", flexDirection: "column", backgroundColor: tokens.colorNeutralBackground3 },
   bar: { display: "flex", alignItems: "center", gap: "10px", padding: "4px 16px 8px", flexWrap: "wrap" },
   body: { flex: 1, minHeight: 0, overflowY: "auto", padding: "8px 16px 48px" },
-  col: { maxWidth: "760px", margin: "0 auto", display: "flex", flexDirection: "column", gap: "12px" },
+  col: { maxWidth: "780px", margin: "0 auto", display: "flex", flexDirection: "column", gap: "12px" },
+  wide: { maxWidth: "1040px", margin: "0 auto", display: "flex", flexDirection: "column", gap: "16px" },
   card: { backgroundColor: tokens.colorNeutralBackground1, borderRadius: tokens.borderRadiusXLarge, boxShadow: tokens.shadow4, padding: "18px 22px", display: "flex", flexDirection: "column", gap: "10px" },
   head: { overflow: "hidden", padding: 0 },
   band: { height: "10px" },
@@ -114,317 +122,830 @@ const useStyles = makeStyles({
   err: { boxShadow: `0 0 0 2px ${tokens.colorPaletteRedBorder2}` },
   starBtn: { border: "none", background: "none", cursor: "pointer", padding: 0, color: "#c8c8c8" },
   scaleBtn: { minWidth: "38px" },
-  start: { position: "absolute", inset: 0, zIndex: 20, display: "flex", flexDirection: "column", alignItems: "center", justifyContent: "center", gap: "20px", backgroundColor: "var(--nx-solid-bg, #f6f6fa)", padding: "24px" },
-  tpls: { display: "flex", gap: "16px", flexWrap: "wrap", justifyContent: "center" },
-  tpl: { width: "170px", height: "120px", borderRadius: tokens.borderRadiusLarge, border: "2px solid transparent", backgroundColor: tokens.colorNeutralBackground1, boxShadow: tokens.shadow8, cursor: "pointer", display: "flex", flexDirection: "column", overflow: "hidden", padding: 0, fontFamily: "inherit", color: tokens.colorNeutralForeground1, ":hover": { border: `2px solid ${COLOR}` } },
-  shareGrid: { display: "grid", gridTemplateColumns: "repeat(auto-fit, minmax(300px, 1fr))", gap: "12px" },
+  tpls: { display: "flex", gap: "16px", flexWrap: "wrap" },
+  tpl: { width: "170px", height: "110px", borderRadius: tokens.borderRadiusLarge, border: "2px solid transparent", backgroundColor: tokens.colorNeutralBackground1, boxShadow: tokens.shadow8, cursor: "pointer", display: "flex", flexDirection: "column", overflow: "hidden", padding: 0, fontFamily: "inherit", color: tokens.colorNeutralForeground1, ":hover": { border: `2px solid ${COLOR}` } },
+  list: { display: "grid", gridTemplateColumns: "repeat(auto-fill, minmax(280px, 1fr))", gap: "14px" },
+  item: { textAlign: "left", fontFamily: "inherit", color: tokens.colorNeutralForeground1, border: `1px solid ${tokens.colorNeutralStroke2}`, borderRadius: tokens.borderRadiusXLarge, backgroundColor: tokens.colorNeutralBackground1, boxShadow: tokens.shadow4, padding: 0, overflow: "hidden", cursor: "pointer", display: "flex", flexDirection: "column", ":hover": { boxShadow: tokens.shadow8 } },
+  itemBody: { padding: "12px 14px", display: "flex", flexDirection: "column", gap: "4px" },
+  empty: { flex: 1, display: "flex", flexDirection: "column", alignItems: "center", justifyContent: "center", gap: "14px", textAlign: "center", padding: "24px" },
+  likert: { overflowX: "auto" },
+  table: { borderCollapse: "collapse", width: "100%", fontSize: tokens.fontSizeBase300, "& th, & td": { padding: "6px", textAlign: "center", borderBottom: `1px solid ${tokens.colorNeutralStroke2}` }, "& tbody th": { textAlign: "left", fontWeight: tokens.fontWeightRegular } },
+  quiz: { display: "flex", flexDirection: "column", gap: "6px", padding: "10px 12px", borderRadius: tokens.borderRadiusMedium, backgroundColor: tokens.colorNeutralBackground2 },
+  link: { fontFamily: "monospace", fontSize: tokens.fontSizeBase200, wordBreak: "break-all", padding: "8px 10px", borderRadius: tokens.borderRadiusMedium, backgroundColor: tokens.colorNeutralBackground2 },
+  saveState: { fontSize: tokens.fontSizeBase200, color: tokens.colorNeutralForeground3 },
 });
 
 const clone = <T,>(v: T): T => JSON.parse(JSON.stringify(v)) as T;
+const colorOf = (f: { spec: Spec }) => f.spec.color || DEFAULT_COLOR;
+const copy = (text: string) => navigator.clipboard.writeText(text);
 
-// ---------------------------------------------------------------- fill --
+// ------------------------------------------------------------ account --
 
-function FillView({ form, onSubmit, preview }: { form: Form; onSubmit?: (r: Response) => void; preview?: boolean }) {
+export function FormsApp() {
   const s = useStyles();
-  const [answers, setAnswers] = useState<Record<string, Answer>>({});
-  const [errors, setErrors] = useState<string[]>([]);
-  const [done, setDone] = useState(false);
-  const [other, setOther] = useState<Record<string, string>>({});
-  const set = (id: string, a: Answer) => setAnswers((x) => ({ ...x, [id]: a }));
-  const submit = () => {
-    const missing = missingRequired(form, answers);
-    setErrors(missing);
-    if (missing.length) return document.getElementById(`fill-${missing[0]}`)?.scrollIntoView({ behavior: "smooth", block: "center" });
-    onSubmit?.({ id: rid("r"), submitted: new Date().toISOString(), answers, source: "app" });
-    setDone(true);
-  };
-  if (done)
+  const [account, setAccount] = useState<OnduraAccount | null | undefined>(undefined);
+  const [signIn, setSignIn] = useState(false);
+  useEffect(() => {
+    if (!isTauri) installFormsDemo();
+    const load = () => void onduraAccounts().then((l) => setAccount(l[0] ?? null));
+    load();
+    const onStorage = (e: StorageEvent) => e.key === "ondura.accounts.changed" && load();
+    window.addEventListener("ondura-accounts-changed", load);
+    window.addEventListener("storage", onStorage);
+    return () => {
+      window.removeEventListener("ondura-accounts-changed", load);
+      window.removeEventListener("storage", onStorage);
+    };
+  }, []);
+  useEffect(() => {
+    if (account !== undefined) setTimeout(splashDone, 50);
+  }, [account]);
+  useEffect(() => void setWindowTitle(tl("Ondura Formulare")), []);
+
+  if (account === undefined) return <div className={s.root} />;
+  if (!account)
     return (
-      <div className={s.col}>
-        <div className={mergeClasses(s.card, s.head)}>
-          <div className={s.band} style={{ backgroundColor: form.color }} />
-          <div className={s.headInner} style={{ alignItems: "center", textAlign: "center", padding: 32 }}>
-            <Text className={s.title}>{form.thanks}</Text>
-            {preview && <Text className={s.muted}>{tl("Vorschau – die Antwort wurde nicht gespeichert.")}</Text>}
-            <Button appearance="primary" onClick={() => (setAnswers({}), setOther({}), setDone(false))} style={{ backgroundColor: form.color }}>
-              {tl("Weitere Antwort senden")}
-            </Button>
-          </div>
+      <div className={s.root}>
+        <SuiteHeader appName={tlc("app", "Formulare")} logo="/forms.svg" />
+        <div className={s.empty}>
+          <img src="/forms.svg" alt="" width={72} height={72} />
+          <Text size={500} weight="semibold">
+            {tl("Ondura Formulare")}
+          </Text>
+          <Text style={{ maxWidth: 480 }}>{tl("Umfragen, Anmeldungen und Quizze auf Ihrem Ondura Server: Sie teilen einen Link, die Antworten kommen direkt auf dem Server an und werden hier ausgewertet. Melden Sie sich dazu mit Ihrem Ondura-Konto an.")}</Text>
+          <Button appearance="primary" onClick={() => setSignIn(true)}>
+            {tl("Mit Ondura-Konto anmelden")}
+          </Button>
         </div>
+        <CloudSignInDialog open={signIn} onClose={() => setSignIn(false)} onSignedIn={() => window.dispatchEvent(new Event("ondura-accounts-changed"))} />
       </div>
     );
-  let n = 0;
+  return <Forms key={account.key} account={account} />;
+}
+
+// --------------------------------------------------------------- list --
+
+function Forms({ account }: { account: OnduraAccount }) {
+  const s = useStyles();
+  const notify = useNotify();
+  const fapi = useMemo(() => formsApi(account.key), [account.key]);
+  const [forms, setForms] = useState<Form[] | null>(null);
+  const [error, setError] = useState<string | null>(null);
+  const [open, setOpen] = useState<Form | null>(null);
+  const [filter, setFilter] = useState("");
+  const [busy, setBusy] = useState(false);
+
+  const load = useCallback(
+    () =>
+      fapi.list().then(
+        (l) => (setForms(l), setError(null), l),
+        (e) => (setError(errorMessage(e)), [] as Form[]),
+      ),
+    [fapi],
+  );
+
+  /** An older form file (.ondform) goes to the server as a new form. */
+  const importLegacy = useCallback(
+    async (text: string, name: string) => {
+      try {
+        const { title, spec, answers } = fromLegacy(text);
+        const f = await fapi.save(title, spec);
+        notify(tl("Formular auf den Ondura Server übernommen"), answers ? tl("{0}: Die {1} Antworten aus der Datei bleiben in der Datei.", name, answers) : name, "success");
+        void load();
+        setOpen(f);
+      } catch (e) {
+        notify(tl("Übernehmen fehlgeschlagen"), errorMessage(e), "error");
+      }
+    },
+    [fapi, load, notify],
+  );
+
+  useEffect(() => {
+    void load().then((l) => {
+      const file = initialFile();
+      if (file) return void readTextFile(file).then((t) => importLegacy(t, file.split(/[\\/]/).pop() ?? file), (e) => notify(tl("Öffnen fehlgeschlagen"), errorMessage(e), "error"));
+      const last = Number(sessionStorage.getItem(LAST_KEY));
+      const f = last ? l.find((x) => x.id === last) : undefined;
+      if (f) setOpen(f);
+    });
+    // Once, when the app starts.
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, []);
+  useEffect(() => {
+    try {
+      if (open) sessionStorage.setItem(LAST_KEY, String(open.id));
+      else sessionStorage.removeItem(LAST_KEY);
+    } catch {
+      /* storage unavailable */
+    }
+  }, [open]);
+
+  const create = async (template: string) => {
+    setBusy(true);
+    try {
+      const { title, spec } = (FORM_TEMPLATES.find((t) => t.id === template) ?? FORM_TEMPLATES[0]).make();
+      const f = await fapi.save(title, spec);
+      setForms((l) => [f, ...(l ?? [])]);
+      setOpen(f);
+    } catch (e) {
+      notify(tl("Das Formular konnte nicht angelegt werden"), errorMessage(e), "error");
+    } finally {
+      setBusy(false);
+    }
+  };
+
+  const remove = async (f: Form) => {
+    if (!confirm(tl("Das Formular „{0}“ mit allen Antworten löschen?", f.title))) return;
+    try {
+      await fapi.remove(f.id);
+      setForms((l) => (l ?? []).filter((x) => x.id !== f.id));
+    } catch (e) {
+      notify(tl("Löschen fehlgeschlagen"), errorMessage(e), "error");
+    }
+  };
+
+  const duplicate = async (f: Form) => {
+    try {
+      const c = await fapi.save(tl("{0} (Kopie)", f.title), clone(f.spec));
+      setForms((l) => [c, ...(l ?? [])]);
+      setOpen(c);
+    } catch (e) {
+      notify(tl("Kopieren fehlgeschlagen"), errorMessage(e), "error");
+    }
+  };
+
+  const openFile = async () => {
+    const f = await openTextFile([LEGACY]);
+    if (f) await importLegacy(f.text, f.path?.split(/[\\/]/).pop() ?? tl("Datei"));
+  };
+
+  if (open)
+    return (
+      <Editor
+        key={open.id}
+        fapi={fapi}
+        initial={open}
+        onBack={(changed) => {
+          setOpen(null);
+          if (changed) setForms((l) => (l ?? []).map((x) => (x.id === changed.id ? changed : x)));
+          void load();
+        }}
+      />
+    );
+
+  const shown = (forms ?? []).filter((f) => !filter || f.title.toLowerCase().includes(filter.toLowerCase()));
   return (
-    <div className={s.col}>
-      <div className={mergeClasses(s.card, s.head)}>
-        <div className={s.band} style={{ backgroundColor: form.color }} />
-        <div className={s.headInner}>
-          <Text className={s.title}>{form.title}</Text>
-          {form.description && <Text style={{ whiteSpace: "pre-wrap" }}>{form.description}</Text>}
-        </div>
-      </div>
-      {form.questions.map((q) => {
-        if (q.type === "section")
-          return (
-            <div key={q.id} style={{ padding: "12px 4px 0" }}>
-              <Text size={500} weight="semibold" style={{ color: form.color }}>
-                {q.title}
-              </Text>
-              {q.description && <Text block className={s.muted}>{q.description}</Text>}
-            </div>
-          );
-        n++;
-        const a = answers[q.id];
-        let input: ReactNode;
-        switch (q.type) {
-          case "text":
-            input = <Input value={String(a ?? "")} onChange={(_, d) => set(q.id, d.value)} />;
-            break;
-          case "longtext":
-            input = <Textarea resize="vertical" rows={4} value={String(a ?? "")} onChange={(_, d) => set(q.id, d.value)} />;
-            break;
-          case "number":
-            input = <Input type="number" value={a === null || a === undefined ? "" : String(a)} onChange={(_, d) => set(q.id, d.value === "" ? null : Number(d.value))} style={{ maxWidth: 220 }} />;
-            break;
-          case "date":
-            input = <Input type="date" value={String(a ?? "")} onChange={(_, d) => set(q.id, d.value || null)} style={{ maxWidth: 220 }} />;
-            break;
-          case "dropdown":
-            input = (
-              <Dropdown placeholder={tl("Bitte auswählen")} value={String(a ?? "")} selectedOptions={a ? [String(a)] : []} onOptionSelect={(_, d) => set(q.id, d.optionValue ?? null)} style={{ maxWidth: 320 }}>
-                {(q.options ?? []).map((o) => (
-                  <Option key={o} value={o}>
-                    {o}
-                  </Option>
-                ))}
-              </Dropdown>
-            );
-            break;
-          case "choice":
-          case "multi": {
-            const multi = q.type === "multi";
-            const picked = multi ? ((a as string[] | undefined) ?? []) : a ? [String(a)] : [];
-            const otherOn = picked.some((p) => !(q.options ?? []).includes(p));
-            const toggle = (o: string, on: boolean) => {
-              if (multi) set(q.id, on ? [...picked.filter((p) => p !== o), o] : picked.filter((p) => p !== o));
-              else set(q.id, on ? o : null);
-            };
-            input = (
-              <div style={{ display: "flex", flexDirection: "column" }}>
-                {(q.options ?? []).map((o) =>
-                  multi ? (
-                    <Checkbox key={o} label={o} checked={picked.includes(o)} onChange={(_, d) => toggle(o, !!d.checked)} />
-                  ) : (
-                    <label key={o} style={{ display: "flex", gap: 8, alignItems: "center", padding: "5px 0", cursor: "pointer" }}>
-                      <input type="radio" name={`fill-${q.id}`} checked={picked.includes(o)} onChange={() => toggle(o, true)} style={{ accentColor: form.color }} />
-                      {o}
-                    </label>
-                  ),
-                )}
-                {q.other && (
-                  <div className={s.row} style={{ paddingTop: 4 }}>
-                    <Checkbox
-                      shape={multi ? "square" : "circular"}
-                      label={tl("Sonstiges:")}
-                      checked={otherOn}
-                      onChange={(_, d) => {
-                        const v = other[q.id] || tl("Sonstiges");
-                        if (multi) set(q.id, d.checked ? [...picked.filter((p) => (q.options ?? []).includes(p)), v] : picked.filter((p) => (q.options ?? []).includes(p)));
-                        else set(q.id, d.checked ? v : null);
-                      }}
-                    />
-                    <Input
-                      size="small"
-                      value={other[q.id] ?? ""}
-                      onChange={(_, d) => {
-                        setOther((x) => ({ ...x, [q.id]: d.value }));
-                        const base = picked.filter((p) => (q.options ?? []).includes(p));
-                        set(q.id, multi ? [...base, d.value || tl("Sonstiges")] : d.value || tl("Sonstiges"));
-                      }}
-                    />
-                  </div>
-                )}
-              </div>
-            );
-            break;
-          }
-          case "rating":
-            input = (
-              <div className={s.row}>
-                {Array.from({ length: q.max ?? 5 }, (_, i) => (
-                  <button key={i} className={s.starBtn} onClick={() => set(q.id, i + 1)} aria-label={String(i + 1)} style={{ color: Number(a) > i ? "#f7b500" : undefined }}>
-                    {Number(a) > i ? <Star24Filled style={{ width: 30, height: 30 }} /> : <Star24Regular style={{ width: 30, height: 30 }} />}
-                  </button>
-                ))}
-              </div>
-            );
-            break;
-          case "scale":
-            input = (
-              <div>
-                <div className={s.row}>
-                  {Array.from({ length: (q.max ?? 10) + 1 }, (_, i) => (
-                    <Button key={i} className={s.scaleBtn} appearance={a === i ? "primary" : "outline"} onClick={() => set(q.id, i)} style={a === i ? { backgroundColor: form.color } : undefined}>
-                      {i}
-                    </Button>
-                  ))}
-                </div>
-                <div className={s.row} style={{ justifyContent: "space-between" }}>
-                  <Text size={200} className={s.muted}>
-                    {q.minLabel}
-                  </Text>
-                  <Text size={200} className={s.muted}>
-                    {q.maxLabel}
-                  </Text>
-                </div>
-              </div>
-            );
-            break;
-        }
-        return (
-          <div key={q.id} id={`fill-${q.id}`} className={mergeClasses(s.card, s.fillQ, errors.includes(q.id) && s.err)}>
-            <Text weight="semibold" size={400}>
-              {n}. {q.title}
-              {q.required && <span style={{ color: "#c50f1f" }}> *</span>}
-            </Text>
-            {q.description && <Text className={s.muted}>{q.description}</Text>}
-            {input}
-            {errors.includes(q.id) && <Text style={{ color: "#c50f1f" }}>{tl("Bitte beantworten Sie diese Frage.")}</Text>}
-          </div>
-        );
-      })}
-      <div>
-        <Button appearance="primary" size="large" onClick={submit} disabled={form.closed && !preview} style={{ backgroundColor: form.color }}>
-          {tl("Absenden")}
-        </Button>
-        {form.closed && !preview && (
-          <Text className={s.muted} style={{ marginLeft: 12 }}>
-            {tl("Dieses Formular nimmt keine Antworten mehr an.")}
+    <div className={s.root}>
+      <SuiteHeader appName={tlc("app", "Formulare")} logo="/forms.svg" searchPlaceholder={tl("Formulare suchen")} onSearch={setFilter} />
+      <div className={s.body}>
+        <div className={s.wide}>
+          <Text size={500} weight="semibold">
+            {tl("Neues Formular")}
           </Text>
-        )}
+          <div className={s.tpls}>
+            {FORM_TEMPLATES.map((t) => {
+              const f = t.make();
+              return (
+                <button key={t.id} className={s.tpl} disabled={busy} onClick={() => void create(t.id)}>
+                  <div style={{ height: 30, backgroundColor: f.spec.color, flexShrink: 0 }} />
+                  <div style={{ padding: "10px 12px", textAlign: "left", display: "flex", flexDirection: "column", gap: 4 }}>
+                    <Text weight="semibold">{t.label()}</Text>
+                    <Text size={200} className={s.muted}>
+                      {f.spec.questions.length ? tl("{0} Fragen", f.spec.questions.length) : tl("Ohne Fragen")}
+                    </Text>
+                  </div>
+                </button>
+              );
+            })}
+          </div>
+          <div className={s.row} style={{ justifyContent: "space-between", marginTop: 12 }}>
+            <Text size={500} weight="semibold">
+              {tl("Meine Formulare")}
+            </Text>
+            <div className={s.row}>
+              <Tooltip content={tl("Ein Formular aus einer älteren Ondura-Version (.ondform) auf den Server übernehmen")} relationship="description">
+                <Button appearance="subtle" icon={<FolderOpen20Regular />} onClick={() => void openFile()}>
+                  {tl("Formulardatei übernehmen")}
+                </Button>
+              </Tooltip>
+              <Button appearance="subtle" icon={<ArrowClockwise20Regular />} onClick={() => void load()}>
+                {tl("Aktualisieren")}
+              </Button>
+            </div>
+          </div>
+          {error && <Text style={{ color: tokens.colorPaletteRedForeground1 }}>{error}</Text>}
+          {!forms && !error && <Spinner size="small" />}
+          {forms && !shown.length && <Text className={s.muted}>{filter ? tl("Keine Formulare gefunden.") : tl("Noch keine Formulare. Legen Sie oben eines an, teilen Sie den Link und sehen Sie die Antworten hier.")}</Text>}
+          <div className={s.list}>
+            {shown.map((f) => (
+              <div key={f.id} role="button" tabIndex={0} className={s.item} onClick={() => setOpen(f)} onKeyDown={(e) => e.key === "Enter" && setOpen(f)}>
+                <div style={{ height: 8, backgroundColor: colorOf(f) }} />
+                <div className={s.itemBody}>
+                  <Text weight="semibold" size={400} truncate wrap={false}>
+                    {f.title || tl("Unbenanntes Formular")}
+                  </Text>
+                  <Text size={200} className={s.muted}>
+                    {tl("{0} Fragen", f.spec.questions.filter((q) => q.k !== "section").length)} · {f.responses === 1 ? tl("1 Antwort") : tl("{0} Antworten", f.responses)}
+                    {f.spec.open === false || (f.spec.closes && f.spec.closes * 1000 < Date.now()) ? ` · ${tl("geschlossen")}` : ""}
+                    {f.spec.quiz ? ` · ${tl("Quiz")}` : ""}
+                  </Text>
+                  <Text size={200} className={s.muted}>
+                    {tl("Geändert: {0}", new Date(f.updated * 1000).toLocaleString(LOCALE, { dateStyle: "medium", timeStyle: "short" }))}
+                  </Text>
+                  <div className={s.row} onClick={(e) => e.stopPropagation()}>
+                    <Button size="small" appearance="subtle" icon={<Link20Regular />} onClick={() => void copy(f.url).then(() => notify(tl("Link kopiert"), f.url, "success"))}>
+                      {tl("Link kopieren")}
+                    </Button>
+                    <Menu>
+                      <MenuTrigger disableButtonEnhancement>
+                        <Button size="small" appearance="subtle" icon={<MoreHorizontal20Regular />} aria-label={tl("Weitere Aktionen")} />
+                      </MenuTrigger>
+                      <MenuPopover>
+                        <MenuList>
+                          <MenuItem icon={<Globe20Regular />} onClick={() => void api.openExternal(f.url)}>
+                            {tl("Im Browser öffnen")}
+                          </MenuItem>
+                          <MenuItem icon={<Copy20Regular />} onClick={() => void duplicate(f)}>
+                            {tl("Kopie anlegen")}
+                          </MenuItem>
+                          <MenuItem icon={<Delete20Regular />} onClick={() => void remove(f)}>
+                            {tl("Löschen")}
+                          </MenuItem>
+                        </MenuList>
+                      </MenuPopover>
+                    </Menu>
+                  </div>
+                </div>
+              </div>
+            ))}
+          </div>
+        </div>
       </div>
     </div>
   );
 }
 
-// ------------------------------------------------------------ designer --
+// ------------------------------------------------------------- editor --
 
-function QuestionEditor({ q, index, color, onChange, onMove, onDuplicate, onDelete, last }: { q: Question; index: number; color: string; onChange: (q: Question) => void; onMove: (d: number) => void; onDuplicate: () => void; onDelete: () => void; last: boolean }) {
+type SaveState = "saved" | "pending" | "saving" | "error";
+
+function Editor({ fapi, initial, onBack }: { fapi: FormsApi; initial: Form; onBack: (changed: Form | null) => void }) {
   const s = useStyles();
-  const hasOptions = q.type === "choice" || q.type === "multi" || q.type === "dropdown";
-  const setOpt = (i: number, v: string) => onChange({ ...q, options: (q.options ?? []).map((o, j) => (j === i ? v : o)) });
+  const notify = useNotify();
+  const [form, setForm] = useState<Form>(initial);
+  const [view, setView] = useState<View>(initial.responses ? "responses" : "questions");
+  const [state, setState] = useState<SaveState>("saved");
+  const [saveError, setSaveError] = useState("");
+  const formRef = useRef(form);
+  formRef.current = form;
+  const pending = useRef(false);
+  const timer = useRef<number | undefined>(undefined);
+  const color = colorOf(form);
+
+  useEffect(() => void setWindowTitle(`${form.title} – ${tl("Ondura Formulare")}`), [form.title]);
+
+  /** Saves the form now; the server's cleaned spec comes back (ids, limits). */
+  const flush = useCallback(async (): Promise<boolean> => {
+    window.clearTimeout(timer.current);
+    if (!pending.current) return true;
+    pending.current = false;
+    setState("saving");
+    const sent = formRef.current;
+    try {
+      const saved = await fapi.save(sent.title, sent.spec, sent.id);
+      // Edits made while saving stay; the next save sends them.
+      if (formRef.current === sent) setForm((f) => ({ ...f, spec: saved.spec, updated: saved.updated, url: saved.url }));
+      setState(pending.current ? "pending" : "saved");
+      setSaveError("");
+      return true;
+    } catch (e) {
+      pending.current = true;
+      setState("error");
+      setSaveError(errorMessage(e));
+      return false;
+    }
+  }, [fapi]);
+
+  const update = useCallback(
+    (fn: (f: Form) => Form) => {
+      setForm((f) => fn(f));
+      pending.current = true;
+      setState("pending");
+      window.clearTimeout(timer.current);
+      timer.current = window.setTimeout(() => void flush(), 1200);
+    },
+    [flush],
+  );
+  const setSpec = useCallback((fn: (sp: Spec) => Spec) => update((f) => ({ ...f, spec: fn(f.spec) })), [update]);
+
+  useEffect(() => guardClose(() => pending.current, async () => "save", flush), [flush]);
+  useEffect(() => () => window.clearTimeout(timer.current), []);
+  useEffect(() => {
+    const onKey = (e: KeyboardEvent) => {
+      if ((e.ctrlKey || e.metaKey) && e.key.toLowerCase() === "s") {
+        e.preventDefault();
+        void flush();
+      }
+    };
+    window.addEventListener("keydown", onKey);
+    return () => window.removeEventListener("keydown", onKey);
+  }, [flush]);
+
+  const back = async () => {
+    if (!(await flush()) && !confirm(tl("Die letzten Änderungen konnten nicht gespeichert werden. Trotzdem zurück?"))) return;
+    onBack(formRef.current);
+  };
+
+  // ------------------------------------------------------- answers --
+
+  const [responses, setResponses] = useState<Response[] | null>(null);
+  const [loadingAnswers, setLoadingAnswers] = useState(false);
+  const loadResponses = useCallback(async () => {
+    setLoadingAnswers(true);
+    try {
+      const r = await fapi.responses(form.id);
+      setResponses(r.responses.slice().sort((a, b) => a.created - b.created));
+      setForm((f) => ({ ...f, responses: r.responses.length }));
+    } catch (e) {
+      notify(tl("Antworten konnten nicht geladen werden"), errorMessage(e), "error");
+    } finally {
+      setLoadingAnswers(false);
+    }
+  }, [fapi, form.id, notify]);
+  useEffect(() => void loadResponses(), [loadResponses]);
+  // New answers arrive on the server; look again while the answers are shown.
+  useEffect(() => {
+    if (view !== "responses") return;
+    const t = window.setInterval(() => document.visibilityState === "visible" && void loadResponses(), 20_000);
+    return () => window.clearInterval(t);
+  }, [view, loadResponses]);
+
+  // ---------------------------------------------------------- view --
+
+  let body: ReactNode;
+  if (view === "responses") body = <ResponsesView form={form} fapi={fapi} responses={responses} loading={loadingAnswers} reload={loadResponses} />;
+  else if (view === "share") body = <ShareView form={form} setSpec={setSpec} />;
+  else if (view === "preview") body = <FillView key={JSON.stringify(form.spec)} title={form.title} spec={form.spec} />;
+  else body = <QuestionsView form={form} update={update} setSpec={setSpec} />;
+
+  const stateText = state === "saved" ? tl("Auf dem Server gespeichert") : state === "error" ? tl("Nicht gespeichert: {0}", saveError) : tl("Wird gespeichert …");
+  return (
+    <div className={s.root}>
+      <SuiteHeader appName={tlc("app", "Formulare")} logo="/forms.svg" center={form.title} />
+      <div className={s.bar}>
+        <Tooltip content={tl("Alle Formulare")} relationship="label">
+          <Button appearance="subtle" icon={<ArrowLeft20Regular />} onClick={() => void back()} />
+        </Tooltip>
+        <TabList selectedValue={view} onTabSelect={(_, d) => setView(d.value as View)}>
+          <Tab value="questions">{tl("Fragen")}</Tab>
+          <Tab value="responses">{tl("Antworten ({0})", responses?.length ?? form.responses)}</Tab>
+          <Tab value="share">{tl("Teilen und Einstellungen")}</Tab>
+          <Tab value="preview" icon={<Eye20Regular />}>
+            {tl("Vorschau")}
+          </Tab>
+        </TabList>
+        <div style={{ flex: 1 }} />
+        <span className={s.saveState} style={state === "error" ? { color: tokens.colorPaletteRedForeground1 } : undefined}>
+          {stateText}
+        </span>
+        {state === "error" && (
+          <Button size="small" onClick={() => void flush()}>
+            {tl("Erneut versuchen")}
+          </Button>
+        )}
+        <Button appearance="primary" icon={<Link20Regular />} onClick={() => void copy(form.url).then(() => notify(tl("Link kopiert"), form.url, "success"))} style={{ backgroundColor: COLOR }}>
+          {tl("Link kopieren")}
+        </Button>
+      </div>
+      <div className={s.body} style={{ background: `color-mix(in srgb, ${color} 7%, transparent)` }}>
+        {body}
+      </div>
+    </div>
+  );
+}
+
+// ---------------------------------------------------------- questions --
+
+function QuestionsView({ form, update, setSpec }: { form: Form; update: (fn: (f: Form) => Form) => void; setSpec: (fn: (sp: Spec) => Spec) => void }) {
+  const s = useStyles();
+  const spec = form.spec;
+  const color = colorOf(form);
+  const qs = spec.questions;
+  const setQ = (q: Question) => setSpec((sp) => ({ ...sp, questions: sp.questions.map((x) => (x.id === q.id ? q : x)) }));
+  const addQ = (k: Kind) => {
+    setSpec((sp) => ({ ...sp, questions: [...sp.questions, newQuestion(k, sp.questions)] }));
+    setTimeout(() => document.getElementById("forms-end")?.scrollIntoView({ behavior: "smooth" }), 50);
+  };
+  const moveQ = (i: number, d: number) =>
+    setSpec((sp) => {
+      const j = i + d;
+      if (j < 0 || j >= sp.questions.length) return sp;
+      const list = [...sp.questions];
+      [list[i], list[j]] = [list[j], list[i]];
+      return { ...sp, questions: list };
+    });
+  let n = 0;
+  return (
+    <div className={s.col}>
+      <div className={mergeClasses(s.card, s.head)}>
+        <div className={s.band} style={{ backgroundColor: color }} />
+        <div className={s.headInner}>
+          <Input appearance="underline" className={s.title} value={form.title} onChange={(_, d) => update((f) => ({ ...f, title: d.value }))} input={{ style: { fontSize: 24, fontWeight: 600 } }} aria-label={tl("Titel des Formulars")} />
+          <Textarea resize="vertical" placeholder={tl("Beschreibung des Formulars")} value={spec.description} onChange={(_, d) => setSpec((sp) => ({ ...sp, description: d.value }))} />
+        </div>
+      </div>
+      {qs.map((q, i) => {
+        if (q.k !== "section") n++;
+        return (
+          <QuestionEditor
+            key={q.id}
+            q={q}
+            index={n}
+            i={i}
+            spec={spec}
+            color={color}
+            onChange={setQ}
+            onMove={(d) => moveQ(i, d)}
+            onDuplicate={() => setSpec((sp) => ({ ...sp, questions: [...sp.questions.slice(0, i + 1), { ...clone(q), id: newQuestion(q.k, sp.questions).id, go: undefined }, ...sp.questions.slice(i + 1)] }))}
+            onDelete={() => setSpec((sp) => ({ ...sp, questions: sp.questions.filter((x) => x.id !== q.id) }))}
+          />
+        );
+      })}
+      {!qs.length && <Text className={s.muted}>{tl("Noch keine Fragen. Fügen Sie unten die erste hinzu.")}</Text>}
+      <div id="forms-end" className={s.row}>
+        <Menu>
+          <MenuTrigger disableButtonEnhancement>
+            <Button appearance="primary" icon={<Add20Regular />} style={{ backgroundColor: color }}>
+              {tl("Neue Frage")}
+            </Button>
+          </MenuTrigger>
+          <MenuPopover>
+            <MenuList>
+              {KINDS.map((k) => (
+                <MenuItem key={k} onClick={() => addQ(k)}>
+                  {KIND_LABEL[k]()}
+                </MenuItem>
+              ))}
+            </MenuList>
+          </MenuPopover>
+        </Menu>
+        {(["choice", "text", "rating", "section"] as Kind[]).map((k) => (
+          <Button key={k} appearance="subtle" onClick={() => addQ(k)}>
+            {KIND_LABEL[k]()}
+          </Button>
+        ))}
+      </div>
+    </div>
+  );
+}
+
+function Lines({ value, onChange, placeholder, rows }: { value: string[]; onChange: (v: string[]) => void; placeholder: string; rows?: number }) {
+  // Kept as typed (blank lines too) while editing; the list without them goes out.
+  const [text, setText] = useState(value.join("\n"));
+  const last = useRef(value.join("\n"));
+  useEffect(() => {
+    const v = value.join("\n");
+    if (v !== last.current && v !== text.split("\n").map((l) => l.trim()).filter(Boolean).join("\n")) setText(v);
+    last.current = v;
+  }, [value, text]);
+  return (
+    <Textarea
+      resize="vertical"
+      rows={rows ?? Math.max(2, value.length + 1)}
+      placeholder={placeholder}
+      value={text}
+      onChange={(_, d) => {
+        setText(d.value);
+        onChange(
+          d.value
+            .split("\n")
+            .map((l) => l.trim())
+            .filter(Boolean),
+        );
+      }}
+    />
+  );
+}
+
+function QuestionEditor({ q, index, i, spec, color, onChange, onMove, onDuplicate, onDelete }: { q: Question; index: number; i: number; spec: Spec; color: string; onChange: (q: Question) => void; onMove: (d: number) => void; onDuplicate: () => void; onDelete: () => void }) {
+  const s = useStyles();
+  const later = laterSections(spec.questions, i);
+  const last = i === spec.questions.length - 1;
+  const opts = q.opts ?? [];
+  const setOpt = (j: number, v: string) => onChange({ ...q, opts: opts.map((o, x) => (x === j ? v : o)) });
+  const target = (value: string | undefined, usual: string, set: (v: string | undefined) => void) => (
+    <Dropdown size="small" style={{ minWidth: 200 }} value={value === "end" ? tl("Formular beenden") : (later.find((x) => x.id === value)?.q ?? usual) || tl("Abschnitt")} selectedOptions={[value ?? ""]} onOptionSelect={(_, d) => set(d.optionValue || undefined)}>
+      <Option value="">{usual}</Option>
+      {later.map((x) => (
+        <Option key={x.id} value={x.id} text={x.q || tl("Abschnitt")}>
+          {tl("Weiter mit „{0}“", x.q || tl("Abschnitt"))}
+        </Option>
+      ))}
+      <Option value="end">{tl("Formular beenden")}</Option>
+    </Dropdown>
+  );
+  const kindPicker = (
+    <Dropdown size="small" style={{ minWidth: 160 }} value={KIND_LABEL[q.k]()} selectedOptions={[q.k]} onOptionSelect={(_, d) => onChange(newQuestion(d.optionValue as Kind, spec.questions, q))}>
+      {KINDS.map((k) => (
+        <Option key={k} value={k}>
+          {KIND_LABEL[k]()}
+        </Option>
+      ))}
+    </Dropdown>
+  );
+  const tools = (
+    <>
+      <Tooltip content={tl("Nach oben")} relationship="label">
+        <Button size="small" appearance="subtle" icon={<ArrowUp20Regular />} onClick={() => onMove(-1)} disabled={i === 0} />
+      </Tooltip>
+      <Tooltip content={tl("Nach unten")} relationship="label">
+        <Button size="small" appearance="subtle" icon={<ArrowDown20Regular />} onClick={() => onMove(1)} disabled={last} />
+      </Tooltip>
+      <Tooltip content={tl("Duplizieren")} relationship="label">
+        <Button size="small" appearance="subtle" icon={<Copy20Regular />} onClick={onDuplicate} />
+      </Tooltip>
+      <Tooltip content={tl("Löschen")} relationship="label">
+        <Button size="small" appearance="subtle" icon={<Delete20Regular />} onClick={onDelete} />
+      </Tooltip>
+    </>
+  );
+
+  if (q.k === "section")
+    return (
+      <div className={s.card} style={{ borderTop: `4px solid ${color}`, marginTop: 12 }}>
+        <div className={s.qHead}>
+          <span className={s.num} style={{ color }}>
+            §
+          </span>
+          <Input appearance="underline" style={{ flex: 1 }} placeholder={tl("Abschnittstitel")} value={q.q} onChange={(_, d) => onChange({ ...q, q: d.value })} input={{ style: { fontWeight: 600 } }} />
+          {kindPicker}
+        </div>
+        <Textarea resize="vertical" rows={2} placeholder={tl("Text (optional)")} value={q.help ?? ""} onChange={(_, d) => onChange({ ...q, help: d.value || undefined })} />
+        <div className={s.row} style={{ justifyContent: "space-between" }}>
+          <div className={s.row}>
+            <Text size={200}>{tl("Danach")}</Text>
+            {target(q.next, tl("Nächster Abschnitt"), (v) => onChange({ ...q, next: v }))}
+          </div>
+          <div className={s.row}>{tools}</div>
+        </div>
+      </div>
+    );
+
+  const quiz = spec.quiz && SCORED.includes(q.k);
   return (
     <div className={s.card} style={{ borderLeft: `4px solid ${color}` }}>
       <div className={s.qHead}>
-        {q.type !== "section" && <span className={s.num}>{index}.</span>}
-        <Input appearance="underline" style={{ flex: 1 }} placeholder={q.type === "section" ? tl("Abschnittstitel") : tl("Frage")} value={q.title} onChange={(_, d) => onChange({ ...q, title: d.value })} />
-        <Dropdown
-          size="small"
-          style={{ minWidth: 150 }}
-          value={TYPE_LABEL[q.type]()}
-          selectedOptions={[q.type]}
-          onOptionSelect={(_, d) => {
-            const t = d.optionValue as QuestionType;
-            const fresh = newQuestion(t);
-            onChange({ ...fresh, id: q.id, title: q.title, description: q.description, required: q.required, options: (t === "choice" || t === "multi" || t === "dropdown") && q.options?.length ? q.options : fresh.options });
-          }}
-        >
-          {(Object.keys(TYPE_LABEL) as QuestionType[]).map((t) => (
-            <Option key={t} value={t}>
-              {TYPE_LABEL[t]()}
-            </Option>
-          ))}
-        </Dropdown>
+        <span className={s.num}>{index}.</span>
+        <Input appearance="underline" style={{ flex: 1 }} placeholder={tl("Frage")} value={q.q} onChange={(_, d) => onChange({ ...q, q: d.value })} />
+        {kindPicker}
       </div>
-      <Input size="small" appearance="underline" placeholder={tl("Beschreibung (optional)")} value={q.description ?? ""} onChange={(_, d) => onChange({ ...q, description: d.value || undefined })} />
-      {hasOptions && (
+      <Input size="small" appearance="underline" placeholder={tl("Beschreibung (optional)")} value={q.help ?? ""} onChange={(_, d) => onChange({ ...q, help: d.value || undefined })} />
+      {(q.k === "choice" || q.k === "multi" || q.k === "ranking") && (
         <div className={s.opts}>
-          {(q.options ?? []).map((o, i) => (
-            <div key={i} className={s.opt}>
-              <span style={{ width: 16, color: tokens.colorNeutralForeground3 }}>{q.type === "multi" ? "☐" : q.type === "choice" ? "○" : `${i + 1}.`}</span>
-              <Input size="small" style={{ flex: 1 }} value={o} onChange={(_, d) => setOpt(i, d.value)} onKeyDown={(e) => e.key === "Enter" && onChange({ ...q, options: [...(q.options ?? []).slice(0, i + 1), "", ...(q.options ?? []).slice(i + 1)] })} />
-              <Button size="small" appearance="subtle" icon={<Dismiss20Regular />} aria-label={tl("Option entfernen")} onClick={() => onChange({ ...q, options: (q.options ?? []).filter((_, j) => j !== i) })} disabled={(q.options ?? []).length < 2} />
+          {opts.map((o, j) => (
+            <div key={j} className={s.opt}>
+              <span style={{ width: 16, color: tokens.colorNeutralForeground3 }}>{q.k === "multi" ? "☐" : q.k === "choice" ? "○" : `${j + 1}.`}</span>
+              <Input size="small" style={{ flex: 1 }} value={o} onChange={(_, d) => setOpt(j, d.value)} onKeyDown={(e) => e.key === "Enter" && onChange({ ...q, opts: [...opts.slice(0, j + 1), "", ...opts.slice(j + 1)] })} />
+              {q.go && later.length > 0 && q.k === "choice" && target(q.go[o], tl("Wie üblich"), (v) => onChange({ ...q, go: Object.fromEntries(Object.entries({ ...q.go, [o]: v }).filter(([, x]) => x)) as Record<string, string> }))}
+              <Button size="small" appearance="subtle" icon={<Dismiss20Regular />} aria-label={tl("Option entfernen")} onClick={() => onChange({ ...q, opts: opts.filter((_, x) => x !== j) })} disabled={opts.length < (q.k === "ranking" ? 3 : 2)} />
             </div>
           ))}
           <div className={s.row}>
-            <Button size="small" appearance="subtle" icon={<Add20Regular />} onClick={() => onChange({ ...q, options: [...(q.options ?? []), tl("Option {0}", (q.options?.length ?? 0) + 1)] })}>
+            <Button size="small" appearance="subtle" icon={<Add20Regular />} onClick={() => onChange({ ...q, opts: [...opts, tl("Option {0}", opts.length + 1)] })}>
               {tl("Option hinzufügen")}
             </Button>
-            {q.type !== "dropdown" && <Checkbox label={tl("„Sonstiges“ erlauben")} checked={!!q.other} onChange={(_, d) => onChange({ ...q, other: !!d.checked })} />}
+            {(q.k === "choice" || q.k === "multi") && <Checkbox label={tl("„Sonstiges“ erlauben")} checked={!!q.other} onChange={(_, d) => onChange({ ...q, other: !!d.checked || undefined })} />}
+            {q.k === "choice" && <Checkbox label={tl("Als Dropdown-Liste")} checked={!!q.drop} onChange={(_, d) => onChange({ ...q, drop: !!d.checked || undefined })} />}
+            {q.k === "choice" && later.length > 0 && <Checkbox label={tl("Verzweigung je Antwort")} checked={!!q.go} onChange={(_, d) => onChange({ ...q, go: d.checked ? {} : undefined })} />}
           </div>
         </div>
       )}
-      {q.type === "rating" && (
+      {q.k === "likert" && (
+        <div className={s.row} style={{ alignItems: "flex-start" }}>
+          <Field label={tl("Aussagen, eine pro Zeile")} style={{ flex: 1, minWidth: 220 }}>
+            <Lines value={q.rows ?? []} onChange={(rows) => onChange({ ...q, rows })} placeholder={tl("Aussage")} />
+          </Field>
+          <Field label={tl("Stufen, eine pro Zeile")} style={{ flex: 1, minWidth: 220 }}>
+            <Lines value={opts} onChange={(o) => onChange({ ...q, opts: o })} placeholder={tl("Stufe")} />
+          </Field>
+        </div>
+      )}
+      {q.k === "rating" && (
         <div className={s.row}>
           <Text size={200}>{tl("Anzahl der Sterne")}</Text>
           <Dropdown size="small" style={{ minWidth: 80 }} value={String(q.max ?? 5)} selectedOptions={[String(q.max ?? 5)]} onOptionSelect={(_, d) => onChange({ ...q, max: Number(d.optionValue) })}>
-            {[3, 4, 5, 7, 10].map((n) => (
-              <Option key={n} value={String(n)}>
-                {String(n)}
+            {[3, 4, 5, 6, 7, 8, 9, 10].map((v) => (
+              <Option key={v} value={String(v)}>
+                {String(v)}
               </Option>
             ))}
           </Dropdown>
         </div>
       )}
-      {q.type === "scale" && (
+      {q.k === "scale" && (
         <div className={s.row}>
-          <Input size="small" placeholder={tl("Beschriftung 0")} value={q.minLabel ?? ""} onChange={(_, d) => onChange({ ...q, minLabel: d.value })} />
-          <Input size="small" placeholder={tl("Beschriftung 10")} value={q.maxLabel ?? ""} onChange={(_, d) => onChange({ ...q, maxLabel: d.value })} />
+          <Text size={200}>{tl("Von 0 bis")}</Text>
+          <Dropdown size="small" style={{ minWidth: 80 }} value={String(q.max ?? 10)} selectedOptions={[String(q.max ?? 10)]} onOptionSelect={(_, d) => onChange({ ...q, max: Number(d.optionValue) })}>
+            {[1, 2, 3, 4, 5, 6, 7, 8, 9, 10].map((v) => (
+              <Option key={v} value={String(v)}>
+                {String(v)}
+              </Option>
+            ))}
+          </Dropdown>
+          <Input size="small" placeholder={tl("Beschriftung links")} value={q.lo ?? ""} onChange={(_, d) => onChange({ ...q, lo: d.value || undefined })} />
+          <Input size="small" placeholder={tl("Beschriftung rechts")} value={q.hi ?? ""} onChange={(_, d) => onChange({ ...q, hi: d.value || undefined })} />
         </div>
       )}
+      {q.k === "file" && (
+        <div className={s.row}>
+          <Text size={200}>{tl("Größte Datei (MB)")}</Text>
+          <Input size="small" type="number" min={1} max={25} style={{ width: 90 }} value={String(q.max ?? 10)} onChange={(_, d) => onChange({ ...q, max: Math.min(25, Math.max(1, Number(d.value) || 10)) })} />
+        </div>
+      )}
+      {quiz && <QuizEditor q={q} onChange={onChange} />}
       <div className={s.row} style={{ justifyContent: "flex-end" }}>
-        {q.type !== "section" && <Switch label={tl("Erforderlich")} checked={q.required} onChange={(_, d) => onChange({ ...q, required: d.checked })} />}
-        <Tooltip content={tl("Nach oben")} relationship="label">
-          <Button size="small" appearance="subtle" icon={<ArrowUp20Regular />} onClick={() => onMove(-1)} disabled={index === 1 && q.type !== "section"} />
-        </Tooltip>
-        <Tooltip content={tl("Nach unten")} relationship="label">
-          <Button size="small" appearance="subtle" icon={<ArrowDown20Regular />} onClick={() => onMove(1)} disabled={last} />
-        </Tooltip>
-        <Tooltip content={tl("Duplizieren")} relationship="label">
-          <Button size="small" appearance="subtle" icon={<Copy20Regular />} onClick={onDuplicate} />
-        </Tooltip>
-        <Tooltip content={tl("Löschen")} relationship="label">
-          <Button size="small" appearance="subtle" icon={<Delete20Regular />} onClick={onDelete} />
-        </Tooltip>
+        <Switch label={tl("Erforderlich")} checked={!!q.req} onChange={(_, d) => onChange({ ...q, req: d.checked })} />
+        {tools}
       </div>
     </div>
   );
 }
 
-// ----------------------------------------------------------- summaries --
-
-function QuestionSummary({ q, index, form }: { q: Question; index: number; form: Form }) {
+function QuizEditor({ q, onChange }: { q: Question; onChange: (q: Question) => void }) {
   const s = useStyles();
-  const sum = summarize(q, form.responses);
-  const total = form.responses.length;
-  const bar = (label: string, count: number, base: number) => (
-    <div key={label} className={s.barRow}>
+  const opts = q.opts ?? [];
+  let right: ReactNode;
+  if (q.k === "choice")
+    right = (
+      <Dropdown size="small" placeholder={tl("Richtige Antwort wählen")} value={typeof q.ans === "string" ? q.ans : ""} selectedOptions={typeof q.ans === "string" ? [q.ans] : []} onOptionSelect={(_, d) => onChange({ ...q, ans: d.optionValue })}>
+        {opts.map((o) => (
+          <Option key={o} value={o}>
+            {o}
+          </Option>
+        ))}
+      </Dropdown>
+    );
+  else if (q.k === "multi") {
+    const set = Array.isArray(q.ans) ? q.ans : [];
+    right = (
+      <div className={s.row}>
+        {opts.map((o) => (
+          <Checkbox key={o} label={o} checked={set.includes(o)} onChange={(_, d) => onChange({ ...q, ans: d.checked ? [...set, o] : set.filter((x) => x !== o) })} />
+        ))}
+      </div>
+    );
+  } else if (q.k === "number") right = <Input size="small" style={{ width: 140 }} value={q.ans === undefined ? "" : String(q.ans)} onChange={(_, d) => onChange({ ...q, ans: d.value.trim() === "" || isNaN(Number(d.value.replace(",", "."))) ? undefined : Number(d.value.replace(",", ".")) })} />;
+  else right = <Lines value={Array.isArray(q.ans) ? q.ans : typeof q.ans === "string" ? [q.ans] : []} onChange={(v) => onChange({ ...q, ans: v.length ? v : undefined })} placeholder={tl("Akzeptierte Antworten, eine pro Zeile (Groß-/Kleinschreibung egal)")} rows={2} />;
+  return (
+    <div className={s.quiz}>
+      <Field label={q.k === "multi" ? tl("Richtige Antworten") : tl("Richtige Antwort")}>{right}</Field>
+      <div className={s.row}>
+        <Field label={tl("Punkte")}>
+          <Input size="small" type="number" min={0} max={1000} step={0.5} style={{ width: 100 }} value={String(q.pts ?? 1)} onChange={(_, d) => onChange({ ...q, pts: Math.max(0, Number(d.value) || 0) })} />
+        </Field>
+        <Field label={tl("Erklärung (wird mit dem Ergebnis gezeigt, optional)")} style={{ flex: 1, minWidth: 240 }}>
+          <Input size="small" value={q.why ?? ""} onChange={(_, d) => onChange({ ...q, why: d.value || undefined })} />
+        </Field>
+      </div>
+    </div>
+  );
+}
+
+// -------------------------------------------------------------- share --
+
+function ShareView({ form, setSpec }: { form: Form; setSpec: (fn: (sp: Spec) => Spec) => void }) {
+  const s = useStyles();
+  const notify = useNotify();
+  const spec = form.spec;
+  const closes = spec.closes ? new Date(spec.closes * 1000 - 1).toISOString().slice(0, 10) : "";
+  const mail = () => {
+    const subject = encodeURIComponent(form.title);
+    const body = encodeURIComponent(`${spec.description ? spec.description + "\n\n" : ""}${tl("Bitte füllen Sie das Formular aus:")}\n${form.url}`);
+    void api.openExternal(`mailto:?subject=${subject}&body=${body}`);
+  };
+  return (
+    <div className={s.col}>
+      <div className={s.card}>
+        <Text weight="semibold" size={400}>
+          {tl("Link zum Formular")}
+        </Text>
+        <Text className={s.muted}>{spec.who === "anyone" ? tl("Jede Person mit dem Link kann antworten, auch ohne Konto. Die Antworten kommen direkt auf Ihrem Ondura Server an.") : tl("Personen Ihrer Organisation antworten angemeldet über den Link. Die Antworten kommen direkt auf Ihrem Ondura Server an.")}</Text>
+        <div className={s.link}>{form.url}</div>
+        <div className={s.row}>
+          <Button appearance="primary" icon={<Copy20Regular />} style={{ backgroundColor: colorOf(form) }} onClick={() => void copy(form.url).then(() => notify(tl("Link kopiert"), form.url, "success"))}>
+            {tl("Link kopieren")}
+          </Button>
+          <Button icon={<Globe20Regular />} onClick={() => void api.openExternal(form.url)}>
+            {tl("Im Browser öffnen")}
+          </Button>
+          <Button icon={<Mail20Regular />} onClick={mail}>
+            {tl("Per E-Mail senden")}
+          </Button>
+        </div>
+        <Text size={200} className={s.muted}>
+          {tl("Zum Ausfüllen an diesem Computer (z. B. am Empfang) öffnen Sie den Link im Browser.")}
+        </Text>
+      </div>
+      <div className={s.card}>
+        <Text weight="semibold" size={400}>
+          {tl("Wer antworten darf")}
+        </Text>
+        <Dropdown value={spec.who === "anyone" ? tl("Alle mit dem Link") : tl("Personen der Organisation (angemeldet)")} selectedOptions={[spec.who]} onOptionSelect={(_, d) => setSpec((sp) => ({ ...sp, who: d.optionValue === "anyone" ? "anyone" : "org" }))}>
+          <Option value="org">{tl("Personen der Organisation (angemeldet)")}</Option>
+          <Option value="anyone">{tl("Alle mit dem Link")}</Option>
+        </Dropdown>
+        <Switch checked={spec.once} label={tl("Eine Antwort pro Person (angemeldet)")} onChange={(_, d) => setSpec((sp) => ({ ...sp, once: d.checked }))} />
+      </div>
+      <div className={s.card}>
+        <Text weight="semibold" size={400}>
+          {tl("Antworten annehmen")}
+        </Text>
+        <Switch checked={spec.open} label={spec.open ? tl("Nimmt Antworten an") : tl("Geschlossen – keine neuen Antworten")} onChange={(_, d) => setSpec((sp) => ({ ...sp, open: d.checked }))} />
+        <Field label={tl("Keine Antworten mehr nach dem")}>
+          <Input type="date" style={{ maxWidth: 220 }} value={closes} onChange={(_, d) => setSpec((sp) => ({ ...sp, closes: d.value ? Math.floor(new Date(`${d.value}T23:59:59`).getTime() / 1000) + 1 : undefined }))} />
+        </Field>
+        <Switch checked={spec.notify} label={tl("Bei jeder Antwort benachrichtigen")} onChange={(_, d) => setSpec((sp) => ({ ...sp, notify: d.checked }))} />
+        <Field label={tl("Text nach dem Absenden")}>
+          <Input value={spec.thanks} placeholder={tl("Danke, Ihre Antwort wurde gesendet.")} onChange={(_, d) => setSpec((sp) => ({ ...sp, thanks: d.value }))} />
+        </Field>
+      </div>
+      <div className={s.card}>
+        <Text weight="semibold" size={400}>
+          {tl("Quiz")}
+        </Text>
+        <Switch checked={spec.quiz} label={tl("Quiz: Fragen haben richtige Antworten und Punkte")} onChange={(_, d) => setSpec((sp) => ({ ...sp, quiz: d.checked, reveal: d.checked ? (sp.reveal ?? true) : sp.reveal }))} />
+        {spec.quiz && <Switch checked={spec.reveal !== false} label={tl("Nach dem Absenden Ergebnis und richtige Antworten zeigen")} onChange={(_, d) => setSpec((sp) => ({ ...sp, reveal: d.checked }))} />}
+        {spec.quiz && <Text size={200} className={s.muted}>{tl("Richtige Antworten und Punkte legen Sie bei Auswahl-, Mehrfachauswahl-, Zahl- und Textfragen unter „Fragen“ fest.")}</Text>}
+      </div>
+      <div className={s.card}>
+        <Text weight="semibold" size={400}>
+          {tl("Design")}
+        </Text>
+        <div className={s.row}>
+          {THEME_COLORS.map((c) => (
+            <button key={c} className={mergeClasses(s.swatch, colorOf(form) === c && s.swatchOn)} style={{ backgroundColor: c }} onClick={() => setSpec((sp) => ({ ...sp, color: c }))} aria-label={c} />
+          ))}
+        </div>
+      </div>
+    </div>
+  );
+}
+
+// ---------------------------------------------------------- responses --
+
+function Bar({ label, count, base, color }: { label: string; count: number; base: number; color: string }) {
+  const s = useStyles();
+  return (
+    <div className={s.barRow}>
       <span style={{ overflow: "hidden", textOverflow: "ellipsis", whiteSpace: "nowrap" }} title={label}>
         {label}
       </span>
       <div className={s.barTrack}>
-        <div style={{ width: `${base ? (count / base) * 100 : 0}%`, height: "100%", backgroundColor: form.color }} />
+        <div style={{ width: `${base ? (count / base) * 100 : 0}%`, height: "100%", backgroundColor: color }} />
       </div>
       <span className={s.muted}>
         {count} ({base ? Math.round((count / base) * 100) : 0} %)
       </span>
     </div>
   );
+}
+
+function QuestionSummary({ q, index, form, responses, onFile }: { q: Question; index: number; form: Form; responses: Response[]; onFile: (f: FileAnswer) => void }) {
+  const s = useStyles();
+  const color = colorOf(form);
+  const sum = summarize(q, responses);
+  const fmt = (n: number) => n.toLocaleString(LOCALE, { maximumFractionDigits: 2 });
   return (
     <div className={s.card}>
       <Text weight="semibold" size={400}>
-        {index}. {q.title || tl("Frage")}
+        {index}. {q.q || tl("Frage")}
       </Text>
       <Text size={200} className={s.muted}>
-        {tl("{0} von {1} Antworten", sum.count, total)}
+        {tl("{0} von {1} Antworten", sum.count, responses.length)}
+        {form.spec.quiz && SCORED.includes(q.k) && (q.ans === undefined ? ` · ${tl("keine richtige Antwort festgelegt")}` : sum.right !== undefined ? ` · ${tl("Richtig: {0}", answerText(q, q.ans as Answer))} · ${tl("{0} % richtig beantwortet", sum.right)}` : "")}
       </Text>
-      {sum.options && <div className={s.bars}>{sum.options.map((o) => bar(o.label, o.count, q.type === "multi" ? sum.count : sum.count))}</div>}
+      {sum.options && (
+        <div className={s.bars}>
+          {sum.options.map((o) => (
+            <Bar key={o.label} label={o.label} count={o.count} base={sum.count} color={color} />
+          ))}
+        </div>
+      )}
+      {sum.own && (
+        <div className={s.texts}>
+          {sum.own.map((t, i) => (
+            <div key={i} className={s.textItem}>
+              {t}
+            </div>
+          ))}
+        </div>
+      )}
       {sum.average !== undefined && (
         <div className={s.row} style={{ gap: 24 }}>
           <div>
-            <div className={s.big}>{sum.average.toLocaleString(LOCALE, { maximumFractionDigits: 2 })}</div>
+            <div className={s.big}>{fmt(sum.average)}</div>
             <Text size={200} className={s.muted}>
-              {q.type === "rating" ? tl("Durchschnitt (von {0} Sternen)", q.max ?? 5) : tl("Durchschnitt")}
+              {q.k === "rating" ? tl("Durchschnitt (von {0} Sternen)", q.max ?? 5) : q.k === "scale" ? tl("Durchschnitt (0 bis {0})", q.max ?? 10) : tl("Durchschnitt")}
             </Text>
           </div>
           {sum.nps !== undefined && (
@@ -437,7 +958,47 @@ function QuestionSummary({ q, index, form }: { q: Question; index: number; form:
           )}
         </div>
       )}
-      {sum.distribution && <div className={s.bars}>{sum.distribution.map((d) => bar(d.label, d.count, sum.count))}</div>}
+      {sum.distribution && (
+        <div className={s.bars}>
+          {sum.distribution.map((d) => (
+            <Bar key={d.label} label={d.label} count={d.count} base={sum.count} color={color} />
+          ))}
+        </div>
+      )}
+      {sum.likert?.map((l) => (
+        <div key={l.row} className={s.bars}>
+          <Text weight="semibold" size={300}>
+            {l.row}
+          </Text>
+          {l.levels.map((d) => (
+            <Bar key={d.label} label={d.label} count={d.count} base={sum.count} color={color} />
+          ))}
+        </div>
+      ))}
+      {sum.ranks && sum.count > 0 && (
+        <div className={s.bars}>
+          <Text size={200} className={s.muted}>
+            {tl("Durchschnittlicher Platz")}
+          </Text>
+          {sum.ranks.map((r, i) => (
+            <div key={r.label} className={s.row} style={{ justifyContent: "space-between" }}>
+              <span>
+                {i + 1}. {r.label}
+              </span>
+              <b>{fmt(r.place)}</b>
+            </div>
+          ))}
+        </div>
+      )}
+      {sum.files && (
+        <div className={s.texts}>
+          {sum.files.map((f) => (
+            <Button key={`${f.response}-${f.file.f}`} appearance="subtle" icon={<ArrowDownload20Regular />} style={{ justifyContent: "flex-start" }} onClick={() => onFile(f.file)}>
+              {f.file.name ?? tl("Datei")}
+            </Button>
+          ))}
+        </div>
+      )}
       {sum.texts && (
         <div className={s.texts}>
           {sum.texts.map((t, i) => (
@@ -445,220 +1006,57 @@ function QuestionSummary({ q, index, form }: { q: Question; index: number; form:
               {t}
             </div>
           ))}
-          {!sum.texts.length && <Text className={s.muted}>{tl("Noch keine Antworten.")}</Text>}
         </div>
       )}
+      {sum.count === 0 && <Text className={s.muted}>{tl("Noch keine Antworten.")}</Text>}
     </div>
   );
 }
 
-// ----------------------------------------------------------------- app --
-
-export function FormsApp() {
+function ResponsesView({ form, fapi, responses, loading, reload }: { form: Form; fapi: FormsApi; responses: Response[] | null; loading: boolean; reload: () => Promise<void> }) {
   const s = useStyles();
   const notify = useNotify();
-  const unsaved = useUnsavedPrompt();
-  const [form, setForm] = useState<Form>(() => FORM_TEMPLATES[0].make());
-  const [view, setView] = useState<View>("questions");
-  const [path, setPath] = useState<string | null>(null);
-  const [dirty, setDirty] = useState(false);
-  const [startOpen, setStartOpen] = useState(() => !initialFile());
-  const [preview, setPreview] = useState(false);
   const [one, setOne] = useState<number | null>(null);
-  const [fetching, setFetching] = useState(false);
-  const formRef = useRef(form);
-  formRef.current = form;
-  const dirtyRef = useRef(dirty);
-  dirtyRef.current = dirty;
-
-  const update = useCallback((fn: (f: Form) => Form) => {
-    setForm((f) => fn(f));
-    setDirty(true);
-  }, []);
-
-  // ---------------------------------------------------------- file --
-
-  const load = useCallback(
-    (text: string, file: string | null) => {
-      try {
-        const f = JSON.parse(text) as Form;
-        if (!f.id || !Array.isArray(f.questions)) throw new Error(tl("Keine gültige Formulardatei"));
-        setForm({ ...f, responses: f.responses ?? [] });
-        setPath(file);
-        setDirty(false);
-        setStartOpen(false);
-        setView(f.responses?.length ? "responses" : "questions");
-      } catch (e) {
-        notify(tl("Öffnen fehlgeschlagen"), errorMessage(e), "error");
-      }
-    },
-    [notify],
-  );
-
-  useEffect(() => {
-    setTimeout(splashDone, 50);
-    const f = initialFile();
-    if (f) void readTextFile(f).then((t) => load(t, f), (e) => notify(tl("Öffnen fehlgeschlagen"), errorMessage(e), "error"));
-    const tpl = localStorage.getItem("ondura.forms.template");
-    if (tpl && !f) {
-      localStorage.removeItem("ondura.forms.template");
-      setForm((FORM_TEMPLATES.find((t) => t.id === tpl) ?? FORM_TEMPLATES[0]).make());
-      setStartOpen(false);
-    }
-  }, [load, notify]);
-
-  useEffect(() => {
-    void setWindowTitle(`${form.title}${dirty ? " •" : ""} – ${tl("Ondura Formulare")}`);
-  }, [form.title, dirty]);
-
+  const list = responses ?? [];
+  const asked = form.spec.questions.filter((q) => q.k !== "section");
   const fileName = (form.title || tl("Formular")).replace(/[\\/:*?"<>|]+/g, " ").trim();
 
-  const save = useCallback(
-    async (as = false): Promise<boolean> => {
-      try {
-        const target = await saveFile(as ? null : path, fileName, FILTER, JSON.stringify(formRef.current, null, 1), "application/json");
-        if (!target) return false;
-        if (isTauri) setPath(target);
-        setDirty(false);
-        notify(tl("Gespeichert"), target.split(/[\\/]/).pop());
-        return true;
-      } catch (e) {
-        notify(tl("Speichern fehlgeschlagen"), errorMessage(e), "error");
-        return false;
-      }
-    },
-    [path, fileName, notify],
-  );
-
-  useEffect(() => guardClose(() => dirtyRef.current, () => unsaved.ask(formRef.current.title), () => save()), [save, unsaved]);
-
-  useEffect(() => {
-    const onKey = (e: KeyboardEvent) => {
-      if ((e.ctrlKey || e.metaKey) && e.key.toLowerCase() === "s") {
-        e.preventDefault();
-        void save(e.shiftKey);
-      }
-    };
-    window.addEventListener("keydown", onKey);
-    return () => window.removeEventListener("keydown", onKey);
-  }, [save]);
-
-  const openFile = async () => {
-    const f = await openTextFile([FILTER]);
-    if (!f) return;
-    if ((dirtyRef.current || path) && isTauri && f.path) {
-      const { invoke } = await import("@tauri-apps/api/core");
-      return void invoke("open_document", { appId: "forms", path: f.path });
-    }
-    load(f.text, f.path);
-  };
-
-  const newFrom = async (id: string) => {
-    if ((dirtyRef.current || path) && isTauri) {
-      localStorage.setItem("ondura.forms.template", id);
-      const { invoke } = await import("@tauri-apps/api/core");
-      return void invoke("open_document", { appId: "forms", path: null });
-    }
-    setForm((FORM_TEMPLATES.find((t) => t.id === id) ?? FORM_TEMPLATES[0]).make());
-    setPath(null);
-    setDirty(false);
-    setStartOpen(false);
-    setView("questions");
-  };
-
-  // ----------------------------------------------------- questions --
-
-  const setQ = (q: Question) => update((f) => ({ ...f, questions: f.questions.map((x) => (x.id === q.id ? q : x)) }));
-  const addQ = (type: QuestionType) => {
-    update((f) => ({ ...f, questions: [...f.questions, newQuestion(type)] }));
-    setTimeout(() => document.getElementById("forms-end")?.scrollIntoView({ behavior: "smooth" }), 50);
-  };
-  const moveQ = (id: string, d: number) =>
-    update((f) => {
-      const i = f.questions.findIndex((q) => q.id === id);
-      const j = i + d;
-      if (j < 0 || j >= f.questions.length) return f;
-      const list = [...f.questions];
-      [list[i], list[j]] = [list[j], list[i]];
-      return { ...f, questions: list };
-    });
-
-  // ----------------------------------------------------- responses --
-
-  const addResponses = (incoming: Response[], from: string) => {
-    const { form: next, added } = mergeResponses(formRef.current, incoming);
-    if (added) {
-      setForm(next);
-      setDirty(true);
-    }
-    notify(added ? (added === 1 ? tl("1 neue Antwort") : tl("{0} neue Antworten", added)) : tl("Keine neuen Antworten"), from, added ? "success" : "info");
-  };
-
-  /** Responses of the web form, collected from the mailboxes of Ondura Mail. */
-  const fetchFromMail = async () => {
-    setFetching(true);
+  const downloadFile = async (f: FileAnswer) => {
     try {
-      const hits = await api.search(`Ondura-Formular ${form.id}`);
-      const found: Response[] = [];
-      for (const h of hits) {
-        if (!h.subject?.includes(form.id)) continue;
-        const m = await api.getMessage(h.id).catch(() => null);
-        const text = m ? (m.body.text ?? m.body.html?.replace(/<br\s*\/?>/gi, "\n").replace(/<[^>]+>/g, "") ?? "") : "";
-        for (const e of decodeResponses(text)) if (e.f === form.id) found.push({ id: e.r, submitted: e.t, answers: e.a, source: "mail", respondent: h.from?.name || h.from?.email });
-      }
-      addResponses(found, tl("aus Ondura Mail"));
+      if (!isTauri) throw new Error(tl("In der Vorschau nicht verfügbar"));
+      const target = await pickSaveFile(f.name ?? tl("Datei"), { name: tl("Alle Dateien"), extensions: ["*"] });
+      if (!target) return;
+      await fapi.fileTo(form.id, f.f, target);
+      notify(tl("Gespeichert"), target.split(/[\\/]/).pop());
     } catch (e) {
-      notify(tl("Antworten konnten nicht abgerufen werden"), errorMessage(e), "error");
-    } finally {
-      setFetching(false);
+      notify(tl("Download fehlgeschlagen"), errorMessage(e), "error");
     }
   };
 
-  /** Returned PDF forms and response files (.ondresponse, saved mails). */
-  const importFiles = async () => {
-    const files = await new Promise<File[]>((resolve) => {
-      const input = document.createElement("input");
-      input.type = "file";
-      input.multiple = true;
-      input.accept = ".pdf,.ondresponse,.txt,.eml";
-      input.onchange = () => resolve(Array.from(input.files ?? []));
-      input.oncancel = () => resolve([]);
-      input.click();
-    });
-    if (!files.length) return;
-    const found: Response[] = [];
-    let foreign = 0;
-    for (const f of files) {
-      try {
-        if (f.name.toLowerCase().endsWith(".pdf")) {
-          const r = await responseFromPdf(form, new Uint8Array(await f.arrayBuffer()), f.name);
-          if (r) found.push(r);
-          else foreign++;
-        } else {
-          const list = decodeResponses(await f.text()).filter((e) => e.f === form.id);
-          if (!list.length) foreign++;
-          for (const e of list) found.push({ id: e.r, submitted: e.t, answers: e.a, source: "import", respondent: f.name });
-        }
-      } catch {
-        foreign++;
+  const exportCsv = async () => {
+    try {
+      if (isTauri) {
+        const target = await pickSaveFile(`${fileName} – ${tl("Antworten")}`, { name: "CSV", extensions: ["csv"] });
+        if (!target) return;
+        await fapi.csvTo(form.id, target, LANG);
+        notify(tl("Exportiert"), target.split(/[\\/]/).pop());
+      } else {
+        await saveFile(null, `${fileName} – ${tl("Antworten")}`, { name: "CSV", extensions: ["csv"] }, toCsv(responseRows(form, list, LOCALE)), "text/csv");
       }
+    } catch (e) {
+      notify(tl("Export fehlgeschlagen"), errorMessage(e), "error");
     }
-    addResponses(found, foreign === 1 ? tl("1 Datei gehört nicht zu diesem Formular.") : foreign ? tl("{0} Dateien gehören nicht zu diesem Formular.", foreign) : files.length === 1 ? tl("aus 1 Datei") : tl("aus {0} Dateien", files.length));
   };
 
-  const exportResponses = async (kind: "csv" | "xlsx") => {
-    const rows = responseRows(form);
-    if (kind === "csv" || !isTauri) {
-      const target = await saveFile(null, `${fileName} – ${tl("Antworten")}`, { name: "CSV", extensions: ["csv"] }, toCsv(rows), "text/csv");
-      if (target) notify(tl("Exportiert"), target.split(/[\\/]/).pop());
-      return;
-    }
+  /** The answers as a workbook, opened in Ondura Sheets. */
+  const openInSheets = async () => {
+    const rows = responseRows(form, list, LOCALE);
     const target = await pickSaveFile(`${fileName} – ${tl("Antworten")}`, { name: tl("Excel-Arbeitsmappe"), extensions: ["xlsx"] });
     if (!target) return;
     const col = (i: number) => {
-      let s2 = "";
-      for (let n = i + 1; n > 0; n = Math.floor((n - 1) / 26)) s2 = String.fromCharCode(65 + ((n - 1) % 26)) + s2;
-      return s2;
+      let c = "";
+      for (let n = i + 1; n > 0; n = Math.floor((n - 1) / 26)) c = String.fromCharCode(65 + ((n - 1) % 26)) + c;
+      return c;
     };
     const cells: Record<string, { v?: string | number; s?: number }> = {};
     rows.forEach((r, ri) => r.forEach((v, ci) => v !== "" && (cells[`${col(ci)}${ri + 1}`] = ri === 0 ? { v, s: 1 } : { v })));
@@ -679,295 +1077,378 @@ export function FormsApp() {
     }
   };
 
-  // --------------------------------------------------------- share --
-
-  const savePdf = async () => {
+  const removeOne = async (r: Response) => {
+    if (!confirm(tl("Diese Antwort löschen?"))) return;
     try {
-      const bytes = await formToPdf(form);
-      const target = await saveFile(null, fileName, { name: tl("PDF-Dokument"), extensions: ["pdf"] }, bytes, "application/pdf");
-      if (target) notify(tl("PDF-Formular gespeichert"), tl("Verschicken Sie die Datei. Ausgefüllte PDFs importieren Sie unter „Antworten“."));
+      await fapi.removeResponses(form.id, r.id);
+      setOne((o) => (o === null ? null : Math.max(0, o - 1)));
+      await reload();
     } catch (e) {
-      notify(tl("Speichern fehlgeschlagen"), errorMessage(e), "error");
+      notify(tl("Löschen fehlgeschlagen"), errorMessage(e), "error");
+    }
+  };
+  const removeAll = async () => {
+    if (!confirm(tl("Alle Antworten zu diesem Formular löschen?"))) return;
+    try {
+      await fapi.removeResponses(form.id);
+      setOne(null);
+      await reload();
+    } catch (e) {
+      notify(tl("Löschen fehlgeschlagen"), errorMessage(e), "error");
     }
   };
 
-  const saveHtml = async () => {
-    try {
-      const html = formToHtml(form);
-      if (isTauri) {
-        const target = await pickSaveFile(fileName, { name: tl("Web-Formular"), extensions: ["html"] });
-        if (!target) return;
-        await writeBytes(target, new TextEncoder().encode(html));
-      } else download(`${fileName}.html`, new Blob([html], { type: "text/html" }));
-      notify(tl("Web-Formular gespeichert"), form.replyTo ? tl("Antworten kommen per E-Mail an {0}.", form.replyTo) : tl("Ohne E-Mail-Adresse speichern die Teilnehmer ihre Antwort als Datei."));
-    } catch (e) {
-      notify(tl("Speichern fehlgeschlagen"), errorMessage(e), "error");
-    }
-  };
-
-  // ----------------------------------------------------------- view --
-
-  const answerable = form.questions.filter((q) => q.type !== "section");
-  let qn = 0;
-  const questionsView = (
-    <div className={s.col}>
-      <div className={mergeClasses(s.card, s.head)}>
-        <div className={s.band} style={{ backgroundColor: form.color }} />
-        <div className={s.headInner}>
-          <Input appearance="underline" className={s.title} value={form.title} onChange={(_, d) => update((f) => ({ ...f, title: d.value }))} input={{ style: { fontSize: 24, fontWeight: 600 } }} />
-          <Textarea resize="vertical" placeholder={tl("Beschreibung des Formulars")} value={form.description} onChange={(_, d) => update((f) => ({ ...f, description: d.value }))} />
-          <div className={s.row}>
-            <Text size={200} className={s.muted}>
-              {tl("Design")}
-            </Text>
-            {THEME_COLORS.map((c) => (
-              <button key={c} className={mergeClasses(s.swatch, form.color === c && s.swatchOn)} style={{ backgroundColor: c }} onClick={() => update((f) => ({ ...f, color: c }))} aria-label={c} />
-            ))}
-          </div>
-        </div>
+  if (!responses)
+    return (
+      <div className={s.col}>
+        <Spinner />
       </div>
-      {form.questions.map((q, i) => {
-        if (q.type !== "section") qn++;
-        return (
-          <QuestionEditor
-            key={q.id}
-            q={q}
-            index={qn}
-            color={form.color}
-            last={i === form.questions.length - 1}
-            onChange={setQ}
-            onMove={(d) => moveQ(q.id, d)}
-            onDuplicate={() => update((f) => ({ ...f, questions: [...f.questions.slice(0, i + 1), { ...clone(q), id: rid("q") }, ...f.questions.slice(i + 1)] }))}
-            onDelete={() => update((f) => ({ ...f, questions: f.questions.filter((x) => x.id !== q.id) }))}
-          />
-        );
-      })}
-      <div id="forms-end" className={s.row}>
-        <Menu>
-          <MenuTrigger disableButtonEnhancement>
-            <Button appearance="primary" icon={<Add20Regular />} style={{ backgroundColor: form.color }}>
-              {tl("Neue Frage")}
-            </Button>
-          </MenuTrigger>
-          <MenuPopover>
-            <MenuList>
-              {(Object.keys(TYPE_LABEL) as QuestionType[]).map((t) => (
-                <MenuItem key={t} onClick={() => addQ(t)}>
-                  {TYPE_LABEL[t]()}
-                </MenuItem>
-              ))}
-            </MenuList>
-          </MenuPopover>
-        </Menu>
-        {(["choice", "text", "rating", "date"] as QuestionType[]).map((t) => (
-          <Button key={t} appearance="subtle" onClick={() => addQ(t)}>
-            {TYPE_LABEL[t]()}
-          </Button>
-        ))}
-      </div>
-      <div className={s.card}>
-        <Field label={tl("Text nach dem Absenden")}>
-          <Input value={form.thanks} onChange={(_, d) => update((f) => ({ ...f, thanks: d.value }))} />
-        </Field>
-      </div>
-    </div>
-  );
-
-  const responsesView = (
+    );
+  const current = one !== null ? list[one] : undefined;
+  const avgScore = form.spec.quiz && list.length ? list.reduce((a, r) => a + (r.quiz?.score ?? 0), 0) / list.length : undefined;
+  const maxScore = list.find((r) => r.quiz)?.quiz?.max;
+  let n = 0;
+  return (
     <div className={s.col}>
       <div className={s.card}>
         <div className={s.row} style={{ justifyContent: "space-between" }}>
-          <div>
-            <div className={s.big}>{form.responses.length}</div>
-            <Text className={s.muted}>{tl("Antworten")}</Text>
+          <div className={s.row} style={{ gap: 32 }}>
+            <div>
+              <div className={s.big}>{list.length}</div>
+              <Text className={s.muted}>{tl("Eingegangene Antworten")}</Text>
+            </div>
+            {avgScore !== undefined && (
+              <div>
+                <div className={s.big}>{avgScore.toLocaleString(LOCALE, { maximumFractionDigits: 1 })}</div>
+                <Text className={s.muted}>{tl("Punkte im Durchschnitt (von {0})", maxScore ?? 0)}</Text>
+              </div>
+            )}
           </div>
-          {form.responses.length > 0 && (
+          {list.length > 0 && (
             <div>
               <Text block>{tl("Letzte Antwort")}</Text>
-              <Text className={s.muted}>{new Date(form.responses[form.responses.length - 1].submitted).toLocaleString(LOCALE)}</Text>
+              <Text className={s.muted}>{new Date(list[list.length - 1].created * 1000).toLocaleString(LOCALE)}</Text>
             </div>
           )}
         </div>
         <div className={s.row}>
-          {isTauri && (
-            <Button icon={fetching ? <Spinner size="extra-tiny" /> : <MailInbox20Regular />} onClick={() => void fetchFromMail()} disabled={fetching}>
-              {tl("Antworten aus Ondura Mail abrufen")}
-            </Button>
-          )}
-          <Button icon={<ArrowUpload20Regular />} onClick={() => void importFiles()}>
-            {tl("Antwortdateien importieren")}
-          </Button>
-          <Button icon={<Table20Regular />} onClick={() => void exportResponses("xlsx")} disabled={!form.responses.length}>
-            {isTauri ? tl("In Excel öffnen") : tl("Als CSV exportieren")}
+          <Button icon={loading ? <Spinner size="extra-tiny" /> : <ArrowClockwise20Regular />} onClick={() => void reload()} disabled={loading}>
+            {tl("Aktualisieren")}
           </Button>
           {isTauri && (
-            <Button appearance="subtle" icon={<ArrowDownload20Regular />} onClick={() => void exportResponses("csv")} disabled={!form.responses.length}>
-              {tl("CSV")}
+            <Button icon={<Table20Regular />} onClick={() => void openInSheets()} disabled={!list.length}>
+              {tl("In Ondura Sheets öffnen")}
             </Button>
           )}
-          <Button appearance="subtle" icon={<Eye20Regular />} onClick={() => setOne(one === null ? 0 : null)} disabled={!form.responses.length}>
+          <Button appearance="subtle" icon={<ArrowDownload20Regular />} onClick={() => void exportCsv()} disabled={!list.length}>
+            {tl("CSV")}
+          </Button>
+          <Button appearance="subtle" icon={<Eye20Regular />} onClick={() => setOne(one === null ? list.length - 1 : null)} disabled={!list.length}>
             {one === null ? tl("Einzelne Antworten") : tl("Zusammenfassung")}
           </Button>
+          {list.length > 0 && (
+            <Button appearance="subtle" icon={<Delete20Regular />} onClick={() => void removeAll()}>
+              {tl("Alle Antworten löschen")}
+            </Button>
+          )}
         </div>
       </div>
-      {one !== null && form.responses[one] ? (
+      {current ? (
         <div className={s.card}>
           <div className={s.row} style={{ justifyContent: "space-between" }}>
             <div className={s.row}>
-              <Button appearance="subtle" icon={<ChevronLeft20Regular />} disabled={one === 0} onClick={() => setOne(one - 1)} />
-              <Text weight="semibold">{tl("Antwort {0} von {1}", one + 1, form.responses.length)}</Text>
-              <Button appearance="subtle" icon={<ChevronRight20Regular />} disabled={one >= form.responses.length - 1} onClick={() => setOne(one + 1)} />
+              <Button appearance="subtle" icon={<ChevronLeft20Regular />} disabled={one === 0} onClick={() => setOne((one ?? 0) - 1)} aria-label={tl("Vorherige Antwort")} />
+              <Text weight="semibold">{tl("Antwort {0} von {1}", (one ?? 0) + 1, list.length)}</Text>
+              <Button appearance="subtle" icon={<ChevronRight20Regular />} disabled={(one ?? 0) >= list.length - 1} onClick={() => setOne((one ?? 0) + 1)} aria-label={tl("Nächste Antwort")} />
             </div>
-            <Button
-              appearance="subtle"
-              icon={<Delete20Regular />}
-              onClick={() => {
-                if (!confirm(tl("Diese Antwort löschen?"))) return;
-                update((f) => ({ ...f, responses: f.responses.filter((_, i) => i !== one) }));
-                setOne(Math.max(0, one - 1));
-              }}
-            >
+            <Button appearance="subtle" icon={<Delete20Regular />} onClick={() => void removeOne(current)}>
               {tl("Löschen")}
             </Button>
           </div>
           <Text size={200} className={s.muted}>
-            {new Date(form.responses[one].submitted).toLocaleString(LOCALE)} · {form.responses[one].respondent ?? form.responses[one].source}
+            {new Date(current.created * 1000).toLocaleString(LOCALE)} · {current.who || tl("ohne Namen")}
+            {current.quiz ? ` · ${tl("{0} von {1} Punkten", current.quiz.score, current.quiz.max)}` : ""}
           </Text>
-          {answerable.map((q, i) => (
-            <div key={q.id}>
-              <Text weight="semibold" block>
-                {i + 1}. {q.title}
-              </Text>
-              <Text block style={{ whiteSpace: "pre-wrap" }}>
-                {answerText(form.responses[one].answers[q.id]) || <span className={s.muted}>–</span>}
-              </Text>
-            </div>
-          ))}
+          {asked.map((q, i) => {
+            const a = current.answers[q.id];
+            const mark = current.quiz && q.id in current.quiz.each ? (current.quiz.each[q.id] ? " ✓" : " ✗") : "";
+            return (
+              <div key={q.id}>
+                <Text weight="semibold" block>
+                  {i + 1}. {q.q}
+                  {mark && <span style={{ color: mark === " ✓" ? tokens.colorPaletteGreenForeground1 : tokens.colorPaletteRedForeground1 }}>{mark}</span>}
+                </Text>
+                {q.k === "file" && a ? (
+                  <Button appearance="subtle" icon={<ArrowDownload20Regular />} onClick={() => void downloadFile(a as FileAnswer)}>
+                    {(a as FileAnswer).name ?? tl("Datei")}
+                  </Button>
+                ) : (
+                  <Text block style={{ whiteSpace: "pre-wrap" }}>
+                    {answerText(q, a) || <span className={s.muted}>–</span>}
+                  </Text>
+                )}
+              </div>
+            );
+          })}
         </div>
       ) : (
-        answerable.map((q, i) => <QuestionSummary key={q.id} q={q} index={i + 1} form={form} />)
+        form.spec.questions.map((q) =>
+          q.k === "section" ? (
+            <Text key={q.id} size={500} weight="semibold" style={{ color: colorOf(form), paddingTop: 8 }}>
+              {q.q || tl("Abschnitt")}
+            </Text>
+          ) : (
+            <QuestionSummary key={q.id} q={q} index={++n} form={form} responses={list} onFile={(f) => void downloadFile(f)} />
+          ),
+        )
       )}
-      {!form.responses.length && (
+      {!list.length && (
         <Text className={s.muted} style={{ textAlign: "center", padding: 24 }}>
-          {tl("Noch keine Antworten. Verteilen Sie das Formular unter „Verteilen“.")}
+          {tl("Noch keine Antworten. Teilen Sie den Link unter „Teilen und Einstellungen“.")}
         </Text>
       )}
     </div>
   );
+}
 
-  const shareView = (
-    <div className={s.col}>
-      <div className={s.shareGrid}>
-        <div className={s.card}>
-          <Text weight="semibold" size={400}>
-            {tl("Hier ausfüllen")}
-          </Text>
-          <Text className={s.muted}>{tl("Teilnehmende füllen das Formular an diesem Computer aus, z. B. am Empfang oder auf einem Messestand. Jede Antwort wird sofort gespeichert.")}</Text>
-          <Button appearance="primary" icon={<DocumentAdd20Regular />} onClick={() => (setPreview(false), setView("fill"))} style={{ backgroundColor: form.color, alignSelf: "flex-start" }}>
-            {tl("Ausfüllen starten")}
-          </Button>
-        </div>
-        <div className={s.card}>
-          <Text weight="semibold" size={400}>
-            {tl("Web-Formular")}
-          </Text>
-          <Text className={s.muted}>{tl("Eine HTML-Datei, die in jedem Browser läuft – verschicken Sie sie per E-Mail oder legen Sie sie auf Ihre Website. Die Antworten kommen per E-Mail zurück; Ondura holt sie aus Ihrem Postfach.")}</Text>
-          <Field label={tl("Antworten per E-Mail an")}>
-            <Input type="email" placeholder="name@example.com" value={form.replyTo} onChange={(_, d) => update((f) => ({ ...f, replyTo: d.value.trim() }))} />
-          </Field>
-          <Button icon={<Globe20Regular />} onClick={() => void saveHtml()} style={{ alignSelf: "flex-start" }}>
-            {tl("Web-Formular speichern")}
-          </Button>
-          <Text size={200} className={s.muted}>
-            {tl("Betreff der Antworten: {0}", mailSubject(form))}
-          </Text>
-        </div>
-        <div className={s.card}>
-          <Text weight="semibold" size={400}>
-            {tl("PDF-Formular")}
-          </Text>
-          <Text className={s.muted}>{tl("Ein ausfüllbares PDF für Acrobat, Ondura PDF, den Browser oder das Smartphone. Zurückgeschickte PDFs importieren Sie unter „Antworten“.")}</Text>
-          <Button icon={<DocumentPdf20Regular />} onClick={() => void savePdf()} style={{ alignSelf: "flex-start" }}>
-            {tl("PDF-Formular speichern")}
-          </Button>
-        </div>
-        <div className={s.card}>
-          <Text weight="semibold" size={400}>
-            {tl("Antworten annehmen")}
-          </Text>
-          <Switch checked={!form.closed} label={form.closed ? tl("Geschlossen – keine neuen Antworten") : tl("Nimmt Antworten an")} onChange={(_, d) => update((f) => ({ ...f, closed: !d.checked }))} />
-        </div>
+// ------------------------------------------------------------ preview --
+
+/** The form as people see it, page by page along their path; nothing is sent. */
+function FillView({ title, spec }: { title: string; spec: Spec }) {
+  const s = useStyles();
+  const color = spec.color || DEFAULT_COLOR;
+  const groups = useMemo(() => pages(spec.questions), [spec.questions]);
+  const [answers, setAnswers] = useState<Record<string, Answer>>({});
+  const [own, setOwn] = useState<Record<string, string>>({});
+  const [errors, setErrors] = useState<string[]>([]);
+  const [trail, setTrail] = useState<number[]>(() => [groups[0].length || groups.length < 2 ? 0 : 1]);
+  const [done, setDone] = useState(false);
+  const cur = trail[trail.length - 1];
+  const set = (id: string, a: Answer) => setAnswers((x) => ({ ...x, [id]: a }));
+  const next = nextPage(groups, cur, answers);
+  const go = () => {
+    const missing = missingRequired(groups[cur], answers);
+    setErrors(missing);
+    if (missing.length) return document.getElementById(`fill-${missing[0]}`)?.scrollIntoView({ behavior: "smooth", block: "center" });
+    if (next < 0) return setDone(true);
+    setTrail((t) => [...t, next]);
+  };
+  const restart = () => (setAnswers({}), setOwn({}), setErrors([]), setTrail([groups[0].length || groups.length < 2 ? 0 : 1]), setDone(false));
+
+  const header = (
+    <div className={mergeClasses(s.card, s.head)}>
+      <div className={s.band} style={{ backgroundColor: color }} />
+      <div className={s.headInner}>
+        <Text className={s.title}>{title}</Text>
+        {spec.description && <Text style={{ whiteSpace: "pre-wrap" }}>{spec.description}</Text>}
+        <Text size={200} className={s.muted}>
+          {tl("Vorschau – Antworten werden nicht gesendet.")}
+        </Text>
       </div>
     </div>
   );
-
-  let body: ReactNode;
-  if (view === "fill") body = <FillView key={preview ? "p" : "f"} form={form} preview={preview} onSubmit={preview ? undefined : (r) => update((f) => ({ ...f, responses: [...f.responses, r] }))} />;
-  else if (view === "responses") body = responsesView;
-  else if (view === "share") body = shareView;
-  else body = questionsView;
-
+  if (done)
+    return (
+      <div className={s.col}>
+        {header}
+        <div className={s.card} style={{ alignItems: "center", textAlign: "center" }}>
+          <Text size={500}>{spec.thanks || tl("Danke, Ihre Antwort wurde gesendet.")}</Text>
+          <Button appearance="primary" onClick={restart} style={{ backgroundColor: color }}>
+            {tl("Noch einmal")}
+          </Button>
+        </div>
+      </div>
+    );
+  let n = groups.slice(0, cur).reduce((a, g) => a + g.filter((q) => q.k !== "section").length, 0);
   return (
-    <div className={s.root} style={{ position: "relative" }}>
-      <SuiteHeader appName={tlc("app", "Formulare")} logo="/forms.svg" center={`${form.title}${dirty ? " •" : ""}${!path ? tl(" – nicht gespeichert") : ""}`} />
-      <div className={s.bar}>
-        <TabList selectedValue={view === "fill" ? (preview ? "preview" : "fill") : view} onTabSelect={(_, d) => (d.value === "preview" ? (setPreview(true), setView("fill")) : setView(d.value as View))}>
-          <Tab value="questions">{tl("Fragen")}</Tab>
-          <Tab value="responses">{tl("Antworten ({0})", form.responses.length)}</Tab>
-          <Tab value="share">{tl("Verteilen")}</Tab>
-          <Tab value="preview" icon={<Eye20Regular />}>
-            {tl("Vorschau")}
-          </Tab>
-          {view === "fill" && !preview && <Tab value="fill">{tl("Ausfüllen")}</Tab>}
-        </TabList>
-        <div style={{ flex: 1 }} />
-        <Button appearance="subtle" icon={<DocumentAdd20Regular />} onClick={() => setStartOpen(true)}>
-          {tl("Neu")}
-        </Button>
-        <Button appearance="subtle" icon={<FolderOpen20Regular />} onClick={() => void openFile()}>
-          {tl("Öffnen")}
-        </Button>
-        <Button appearance="primary" icon={<Save20Regular />} onClick={() => void save()} style={{ backgroundColor: COLOR }}>
-          {tl("Speichern")}
+    <div className={s.col}>
+      {header}
+      {groups[cur].map((q) => {
+        if (q.k === "section")
+          return (
+            <div key={q.id} style={{ padding: "12px 4px 0" }}>
+              <Text size={500} weight="semibold" style={{ color }}>
+                {q.q}
+              </Text>
+              {q.help && <Text block className={s.muted}>{q.help}</Text>}
+            </div>
+          );
+        n++;
+        return (
+          <div key={q.id} id={`fill-${q.id}`} className={mergeClasses(s.card, s.fillQ, errors.includes(q.id) && s.err)}>
+            <Text weight="semibold" size={400}>
+              {n}. {q.q}
+              {q.req && <span style={{ color: "#c50f1f" }}> *</span>}
+            </Text>
+            {q.help && <Text className={s.muted}>{q.help}</Text>}
+            <AnswerInput q={q} a={answers[q.id]} set={(a) => set(q.id, a)} own={own[q.id] ?? ""} setOwn={(t) => setOwn((x) => ({ ...x, [q.id]: t }))} color={color} />
+            {errors.includes(q.id) && <Text style={{ color: "#c50f1f" }}>{q.k === "likert" ? tl("Bitte beantworten Sie jede Zeile.") : tl("Bitte beantworten Sie diese Frage.")}</Text>}
+          </div>
+        );
+      })}
+      <div className={s.row}>
+        {trail.length > 1 && <Button onClick={() => setTrail((t) => t.slice(0, -1))}>{tl("Zurück")}</Button>}
+        <Button appearance="primary" size="large" onClick={go} style={{ backgroundColor: color }}>
+          {next < 0 ? tl("Absenden") : tl("Weiter")}
         </Button>
       </div>
-      <div className={s.body} style={{ background: `color-mix(in srgb, ${form.color} 7%, transparent)` }}>
-        {body}
-      </div>
-      {startOpen && (
-        <div className={s.start}>
-          <Text size={600} weight="semibold">
-            {tl("Neues Formular")}
-          </Text>
-          <div className={s.tpls}>
-            {FORM_TEMPLATES.map((t) => {
-              const f = t.make();
-              return (
-                <button key={t.id} className={s.tpl} onClick={() => void newFrom(t.id)}>
-                  <div style={{ height: 34, backgroundColor: f.color, flexShrink: 0 }} />
-                  <div style={{ padding: "10px 12px", textAlign: "left", display: "flex", flexDirection: "column", gap: 4 }}>
-                    <Text weight="semibold">{t.label()}</Text>
-                    <Text size={200} className={s.muted}>
-                      {f.questions.length ? tl("{0} Fragen", f.questions.length) : tl("Ohne Fragen")}
-                    </Text>
-                  </div>
-                </button>
-              );
-            })}
-          </div>
-          <div className={s.row}>
-            <Button icon={<FolderOpen20Regular />} onClick={() => void openFile()}>
-              {tl("Öffnen …")}
-            </Button>
-            {(form.questions.length > 0 || path) && (
-              <Button appearance="subtle" icon={<Dismiss20Regular />} onClick={() => setStartOpen(false)}>
-                {tl("Zurück zum Formular")}
-              </Button>
-            )}
-          </div>
-        </div>
-      )}
-      {unsaved.dialog}
     </div>
   );
+}
+
+function AnswerInput({ q, a, set, own, setOwn, color }: { q: Question; a: Answer | undefined; set: (a: Answer) => void; own: string; setOwn: (t: string) => void; color: string }) {
+  const s = useStyles();
+  const opts = q.opts ?? [];
+  switch (q.k) {
+    case "text":
+      return <Input value={String(a ?? "")} onChange={(_, d) => set(d.value)} />;
+    case "long":
+      return <Textarea resize="vertical" rows={4} value={String(a ?? "")} onChange={(_, d) => set(d.value)} />;
+    case "number":
+      return <Input inputMode="decimal" value={a === null || a === undefined ? "" : String(a)} onChange={(_, d) => set(d.value === "" ? null : d.value)} style={{ maxWidth: 220 }} />;
+    case "date":
+      return <Input type="date" value={String(a ?? "")} onChange={(_, d) => set(d.value || null)} style={{ maxWidth: 220 }} />;
+    case "file":
+      return (
+        <Text size={200} className={s.muted}>
+          {tl("Hier wird eine Datei bis {0} MB hochgeladen.", q.max ?? 10)}
+        </Text>
+      );
+    case "choice":
+    case "multi": {
+      const multi = q.k === "multi";
+      const picked = multi ? ((a as string[] | undefined) ?? []) : a ? [String(a)] : [];
+      const mine = picked.find((p) => !opts.includes(p));
+      const toggle = (o: string, on: boolean) => {
+        if (multi) set(on ? [...picked.filter((p) => p !== o), o] : picked.filter((p) => p !== o));
+        else set(on ? o : null);
+      };
+      const ownOn = (on: boolean, text = own) => {
+        const base = picked.filter((p) => opts.includes(p));
+        if (multi) set(on && text.trim() ? [...base, text.trim()] : base);
+        else set(on && text.trim() ? text.trim() : null);
+      };
+      if (q.drop)
+        return (
+          <div className={s.fillQ}>
+            <Dropdown placeholder={tl("Bitte auswählen")} value={mine !== undefined ? tl("Sonstiges") : String(a ?? "")} selectedOptions={mine !== undefined ? ["\u0000"] : a ? [String(a)] : []} onOptionSelect={(_, d) => (d.optionValue === "\u0000" ? ownOn(true) : set(d.optionValue ?? null))} style={{ maxWidth: 320 }}>
+              {opts.map((o) => (
+                <Option key={o} value={o}>
+                  {o}
+                </Option>
+              ))}
+              {q.other ? <Option value={"\u0000"}>{tl("Sonstiges")}</Option> : <></>}
+            </Dropdown>
+            {q.other && <Input placeholder={tl("Sonstiges:")} value={own} style={{ maxWidth: 320 }} onChange={(_, d) => (setOwn(d.value), ownOn(!!d.value.trim(), d.value))} />}
+          </div>
+        );
+      return (
+        <div style={{ display: "flex", flexDirection: "column" }}>
+          {opts.map((o) =>
+            multi ? (
+              <Checkbox key={o} label={o} checked={picked.includes(o)} onChange={(_, d) => toggle(o, !!d.checked)} />
+            ) : (
+              <label key={o} style={{ display: "flex", gap: 8, alignItems: "center", padding: "5px 0", cursor: "pointer" }}>
+                <input type="radio" name={`fill-${q.id}`} checked={picked.includes(o)} onChange={() => toggle(o, true)} style={{ accentColor: color }} />
+                {o}
+              </label>
+            ),
+          )}
+          {q.other && (
+            <div className={s.row} style={{ paddingTop: 4 }}>
+              <Checkbox shape={multi ? "square" : "circular"} label={tl("Sonstiges:")} checked={mine !== undefined} onChange={(_, d) => ownOn(!!d.checked)} />
+              <Input size="small" value={own} onChange={(_, d) => (setOwn(d.value), ownOn(!!d.value.trim(), d.value))} />
+            </div>
+          )}
+        </div>
+      );
+    }
+    case "rating":
+      return (
+        <div className={s.row}>
+          {Array.from({ length: q.max ?? 5 }, (_, i) => (
+            <button key={i} className={s.starBtn} onClick={() => set(i + 1)} aria-label={String(i + 1)} style={{ color: Number(a) > i ? "#f7b500" : undefined }}>
+              {Number(a) > i ? <Star24Filled style={{ width: 30, height: 30 }} /> : <Star24Regular style={{ width: 30, height: 30 }} />}
+            </button>
+          ))}
+        </div>
+      );
+    case "scale":
+      return (
+        <div>
+          <div className={s.row}>
+            {Array.from({ length: (q.max ?? 10) + 1 }, (_, i) => (
+              <Button key={i} className={s.scaleBtn} appearance={a === i ? "primary" : "outline"} onClick={() => set(i)} style={a === i ? { backgroundColor: color } : undefined}>
+                {i}
+              </Button>
+            ))}
+          </div>
+          {(q.lo || q.hi) && (
+            <div className={s.row} style={{ justifyContent: "space-between" }}>
+              <Text size={200} className={s.muted}>
+                {q.lo}
+              </Text>
+              <Text size={200} className={s.muted}>
+                {q.hi}
+              </Text>
+            </div>
+          )}
+        </div>
+      );
+    case "likert": {
+      const v = (a as Record<string, string> | undefined) ?? {};
+      return (
+        <div className={s.likert}>
+          <table className={s.table}>
+            <thead>
+              <tr>
+                <th />
+                {opts.map((o) => (
+                  <th key={o}>{o}</th>
+                ))}
+              </tr>
+            </thead>
+            <tbody>
+              {(q.rows ?? []).map((row) => (
+                <tr key={row}>
+                  <th>{row}</th>
+                  {opts.map((o) => (
+                    <td key={o}>
+                      <input type="radio" name={`fill-${q.id}-${row}`} aria-label={`${row}: ${o}`} checked={v[row] === o} onChange={() => set({ ...v, [row]: o })} style={{ accentColor: color }} />
+                    </td>
+                  ))}
+                </tr>
+              ))}
+            </tbody>
+          </table>
+        </div>
+      );
+    }
+    case "ranking": {
+      const order = (a as string[] | undefined) ?? opts;
+      const move = (i: number, d: number) => {
+        const list = [...order];
+        [list[i], list[i + d]] = [list[i + d], list[i]];
+        set(list);
+      };
+      return (
+        <div className={s.bars}>
+          <Text size={200} className={s.muted}>
+            {tl("Mit den Pfeilen in die Reihenfolge bringen (oben = zuerst).")}
+          </Text>
+          {order.map((o, i) => (
+            <div key={o} className={s.row}>
+              <span style={{ flex: 1 }}>
+                {i + 1}. {o}
+              </span>
+              <Button size="small" appearance="subtle" icon={<ArrowUp20Regular />} disabled={i === 0} onClick={() => move(i, -1)} aria-label={tl("Nach oben")} />
+              <Button size="small" appearance="subtle" icon={<ArrowDown20Regular />} disabled={i === order.length - 1} onClick={() => move(i, 1)} aria-label={tl("Nach unten")} />
+            </div>
+          ))}
+        </div>
+      );
+    }
+    default:
+      return null;
+  }
 }

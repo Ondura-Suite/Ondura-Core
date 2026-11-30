@@ -79,7 +79,7 @@ The source code is public, but you don't need it to use Ondura – just install 
 | **Ondura Notes** | Notebooks with sections and pages – on your computer, on your Ondura Server or in OneNote |
 | **Ondura Planner** | Plans with buckets and task cards – on your computer, on your Ondura Server or in Microsoft Planner |
 | **Ondura Diagrams** | Flowcharts, org charts and network plans; saved as `.drawio` |
-| **Ondura Forms** | Surveys, registrations and polls with charts of the responses – no server needed |
+| **Ondura Forms** | Surveys, registrations, polls and quizzes on the Ondura Server, answered through a link, with charts of the responses |
 | **Ondura Meet** | Chats, audio and video calls and meetings with the people of your Ondura Server |
 | **Ondura Sites** | The team sites of your Ondura Server, like SharePoint: pages and news, lists, document libraries, a calendar and members |
 | **Ondura Drive** | Keeps your files and your Desktop, Documents and Pictures folders in sync with your Ondura Server, like OneDrive |
@@ -193,9 +193,12 @@ The user interface is available in German, English and French.
 
 ![Ondura Forms](docs/screenshots/forms.png)
 
-- Questions with choice, multiple choice, dropdown, text, number, date, **star rating** and **0–10 scale** (with net promoter score), sections, required answers, themes and templates.
-- Collect answers **without a server**: fill in on this computer (kiosk mode), send a **fillable PDF form** and import the returned PDFs, or send a **web form** (one HTML file for any browser) whose answers come back by e-mail – Ondura picks them up from your mailbox.
-- Responses as **charts per question**, one by one, and as an `.xlsx` or CSV table.
+- Forms live on your **Ondura Server**: share a link, people answer in the browser – everyone in your organisation signed in, or anyone with the link – and the answers arrive on the server straight away. The web app of the server edits the same forms.
+- Questions with choice (also as a drop-down list, with an answer of one's own), multiple choice, text, number, date, **star rating**, **scale** (with net promoter score), **Likert scale**, **ranking** and **file upload**; sections with **branching** by answer, required answers, colours and templates.
+- **Quizzes** with right answers, points and explanations; people see their result after sending.
+- Settings: who may answer, one answer per person, a closing date, a notice for each answer.
+- Answers as **charts per question**, one by one, in Ondura Sheets or as a CSV table; uploaded files download from the answers.
+- Forms of earlier versions (`.ondform`) move to the server when you open them.
 
 ### Ondura Meet
 
