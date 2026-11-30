@@ -215,6 +215,82 @@ export function TemplatesButton({ email, subject, html, onInsert }: { email: str
   );
 }
 
+// ---------------------------------------------------- focused senders --
+
+/** The senders an Ondura Server keeps in Focused or Other ("always move"), per account; also set in its web app. */
+export function FocusedSendersDialog({ accounts, onClose }: { accounts: Account[]; onClose: () => void }) {
+  const [items, setItems] = useState<{ account: Account; key: string; senders: { sender: string; focused: boolean }[] }[] | null>(null);
+  const [email, setEmail] = useState("");
+  const [other, setOther] = useState(false);
+  const [error, setError] = useState<string | null>(null);
+  const load = useCallback(async () => {
+    const list = await Promise.all(
+      accounts.map(async (account) => {
+        const o = await onduraFor(account.email).catch(() => null);
+        if (!o?.mail) return null;
+        const r = await onduraApi<{ senders: { sender: string; focused: boolean }[] }>(o.key, "GET", "/focused/senders").catch(() => null);
+        return r ? { account, key: o.key, senders: r.senders } : null;
+      }),
+    );
+    setItems(list.filter((x): x is NonNullable<typeof x> => !!x));
+  }, [accounts]);
+  useEffect(() => void load(), [load]);
+  const set = async (key: string, sender: string, focused: boolean | null) => {
+    setError(null);
+    try {
+      await onduraApi(key, "POST", "/focused/sender", {}, { sender, focused });
+      await load();
+    } catch (e) {
+      setError(errorMessage(e));
+    }
+  };
+  return (
+    <Dialog open onOpenChange={(_, d) => !d.open && onClose()}>
+      <DialogSurface style={{ maxWidth: 560 }}>
+        <DialogBody>
+          <DialogTitle>{tl("Absender für „Relevant“ und „Sonstige“")}</DialogTitle>
+          <DialogContent style={{ display: "flex", flexDirection: "column", gap: 12 }}>
+            <Text size={200}>{tl("Nachrichten dieser Absender landen immer im gewählten Bereich – auf dem Server, also auch in der Web-App und auf dem Telefon.")}</Text>
+            {!items && <Spinner size="small" />}
+            {items?.map((it) => (
+              <div key={it.account.id} style={{ display: "flex", flexDirection: "column", gap: 6 }}>
+                {items.length > 1 && <Text weight="semibold">{it.account.email}</Text>}
+                <div style={{ display: "flex", gap: 8, alignItems: "flex-end" }}>
+                  <Field label={tl("Absender")} style={{ flex: 1 }}>
+                    <Input value={email} placeholder="name@example.com" onChange={(_, d) => setEmail(d.value)} />
+                  </Field>
+                  <Button appearance={other ? "subtle" : "primary"} onClick={() => setOther(false)}>{tl("Relevant")}</Button>
+                  <Button appearance={other ? "primary" : "subtle"} onClick={() => setOther(true)}>{tl("Sonstige")}</Button>
+                  <Button disabled={!/^[^@\s]+@[^@\s]+$/.test(email.trim())} onClick={() => void set(it.key, email.trim(), !other).then(() => setEmail(""))}>
+                    {tl("Hinzufügen")}
+                  </Button>
+                </div>
+                {it.senders.length === 0 && <Text size={200}>{tl("Noch keine Absender festgelegt.")}</Text>}
+                {it.senders.map((x) => (
+                  <div key={x.sender} style={{ display: "flex", alignItems: "center", gap: 8 }}>
+                    <Text style={{ flex: 1, minWidth: 0, overflow: "hidden", textOverflow: "ellipsis" }}>{x.sender}</Text>
+                    <Badge appearance="tint" color={x.focused ? "brand" : "informative"}>{x.focused ? tl("Relevant") : tl("Sonstige")}</Badge>
+                    <Button size="small" appearance="subtle" onClick={() => void set(it.key, x.sender, !x.focused)}>{tl("Wechseln")}</Button>
+                    <Button size="small" appearance="subtle" onClick={() => void set(it.key, x.sender, null)}>{tl("Entfernen")}</Button>
+                  </div>
+                ))}
+              </div>
+            ))}
+            {error && (
+              <MessageBar intent="error">
+                <MessageBarBody>{error}</MessageBarBody>
+              </MessageBar>
+            )}
+          </DialogContent>
+          <DialogActions>
+            <Button onClick={onClose}>{tl("Schließen")}</Button>
+          </DialogActions>
+        </DialogBody>
+      </DialogSurface>
+    </Dialog>
+  );
+}
+
 // ------------------------------------------------------ read receipts --
 
 interface ReceiptInfo {

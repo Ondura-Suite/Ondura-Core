@@ -70,6 +70,7 @@ import {
   ArrowSortUp24Regular,
   MailArrowUp24Regular,
   ChevronDown16Regular,
+  PersonSettingsRegular,
 } from "@fluentui/react-icons";
 import { type MessageSort, SORT_LABELS } from "./MessageList";
 import type React from "react";
@@ -139,6 +140,8 @@ export interface RibbonProps {
   onManageQuickSteps: () => void;
   focusedInbox: boolean;
   onToggleFocusedInbox: () => void;
+  /** Sender rules of Focused Inbox on an Ondura Server (only with such an account). */
+  onFocusedSenders?: () => void;
   /** Outlook parity: ignore, junk, folder commands, view options. */
   onIgnore?: () => void;
   onJunk?: (junk: boolean) => void;
@@ -422,6 +425,11 @@ export function Ribbon(p: RibbonProps) {
           <ToolbarButton icon={<Filter24Regular />} appearance={p.focusedInbox ? "primary" : "subtle"} onClick={p.onToggleFocusedInbox}>
             {tl("Relevanter Posteingang")}
           </ToolbarButton>
+          {p.onFocusedSenders && (
+            <ToolbarButton icon={<PersonSettingsRegular fontSize={24} />} onClick={p.onFocusedSenders}>
+              {tl("Absender")}
+            </ToolbarButton>
+          )}
           <ToolbarButton icon={<TextBulletListSquareEdit24Regular />} onClick={p.onRules}>{tl("Regeln")}</ToolbarButton>
           <ToolbarButton icon={<CalendarArrowRight24Regular />} onClick={p.onAutoReplies}>{tl("Automatische Antworten")}</ToolbarButton>
           <ToolbarDivider />
