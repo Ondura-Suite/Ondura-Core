@@ -186,6 +186,13 @@ export async function renameSection(account: string, section: string, to: string
   return sectionId(notebook, to);
 }
 
+/** Turns one of the account's notes into a shared document in its files (the note goes); the document's id. */
+export async function noteToDocument(account: string, id: string): Promise<number> {
+  const r = await onduraApi<{ doc: number }>(account, "POST", "/note/to-document", {}, { id: noteId(id) });
+  await loadNotes(account);
+  return r.doc;
+}
+
 /** Deletes a shared notebook with its pages (its owners; site notebooks: the site's owners). */
 export async function deleteNotebook(account: string, id: string): Promise<void> {
   await onduraApi(account, "POST", "/notebook/delete", {}, { id: Number(id) });

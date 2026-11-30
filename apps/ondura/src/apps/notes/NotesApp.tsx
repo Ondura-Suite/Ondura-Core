@@ -887,6 +887,25 @@ export function NotesApp() {
     });
   };
 
+  /** Other Ondura notebooks a page can move to: a note into any, a page of a shared notebook into other shared ones. */
+  const otherBooks = (ref: NbRef): one.OneNotebook[] => {
+    const list = oneBooks[ref.source];
+    return Array.isArray(list) ? list.filter((b) => b.id !== ref.id && (ond.isPersonal(ref.id) || !ond.isPersonal(b.id))) : [];
+  };
+
+  const shareAsDocument = async (id: string, pageTitle: string) => {
+    if (!nb) return;
+    await flushSave();
+    try {
+      await ond.noteToDocument(nb.source, id);
+      setPages((ps) => ps.filter((x) => x.id !== id));
+      if (id === pageId) setPageId(null);
+      notify(tl("Als gemeinsames Dokument in „Meine Dateien“ gespeichert"), pageTitle, "success");
+    } catch (e) {
+      notify(tl("Nicht als Dokument geteilt"), errorMessage(e), "error");
+    }
+  };
+
   const deleteRemoteNotebook = async () => {
     if (!nb || !isShared(nb)) return;
     if (!confirm(tl("Notizbuch „{0}“ mit allen Seiten für alle Mitglieder löschen? Das kann nicht rückgängig gemacht werden.", nb.name))) return;
@@ -1342,6 +1361,13 @@ export function NotesApp() {
               localNb && (p.level ? { label: tl("Unterseite höherstufen"), onClick: () => void setLevel(p.id, 0) } : { label: tl("Als Unterseite"), onClick: () => void setLevel(p.id, 1) }),
               localNb && "divider",
               nb && isOndura(nb.source) && { label: tl("Als Seitenvorlage speichern"), onClick: () => void flushSave().then(() => setSaveTemplate({ page: p.id, title: p.title })) },
+              nb &&
+                isOndura(nb.source) &&
+                otherBooks(nb).length > 0 && {
+                  label: tl("In anderes Notizbuch verschieben"),
+                  items: otherBooks(nb).map((b) => ({ label: b.name, items: b.sections.map((x) => ({ label: x.name, onClick: () => void placePage(p.id, x.id, null) })) })),
+                },
+              nb && isOndura(nb.source) && ond.isPersonal(nb.id) && { label: tl("Als Dokument teilen"), onClick: () => void shareAsDocument(p.id, p.title) },
               { label: tl("Seite löschen"), icon: <Delete20Regular />, onClick: () => void deletePage(p.id) },
             ])
           }
