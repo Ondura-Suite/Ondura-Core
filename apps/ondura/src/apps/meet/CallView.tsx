@@ -3,7 +3,7 @@
 // people keep working.
 
 import { useEffect, useRef, useState } from "react";
-import { Avatar, Button, Input, Text, Tooltip, makeStyles, mergeClasses, tokens } from "@fluentui/react-components";
+import { Avatar, Button, Dropdown, Field, Input, Option, Popover, PopoverSurface, PopoverTrigger, Text, Tooltip, makeStyles, mergeClasses, tokens } from "@fluentui/react-components";
 import {
   ArrowMaximize20Regular,
   ArrowMinimize20Regular,
@@ -21,9 +21,11 @@ import {
   VideoBackgroundEffect20Regular,
   VideoOff20Regular,
   Record20Regular,
+  Settings20Regular,
 } from "@fluentui/react-icons";
 import type { CallSession } from "./call";
 import { CallRecorder } from "./record";
+import { canChooseSpeaker, devices, listDevices } from "./devices";
 import { tl } from "../../lib/i18n";
 
 const useStyles = makeStyles({
@@ -63,12 +65,71 @@ function Video({ stream, muted, mirror, className }: { stream: MediaStream; mute
 }
 
 /** Plays a stream's audio (video tiles without video still need it). */
-function Audio({ stream }: { stream: MediaStream }) {
+function Audio({ stream, sink }: { stream: MediaStream; sink: string }) {
   const ref = useRef<HTMLAudioElement>(null);
   useEffect(() => {
     if (ref.current && ref.current.srcObject !== stream) ref.current.srcObject = stream;
   }, [stream]);
+  useEffect(() => {
+    const el = ref.current as (HTMLAudioElement & { setSinkId?: (id: string) => Promise<void> }) | null;
+    if (canChooseSpeaker && el?.setSinkId) void el.setSinkId(sink).catch(() => {});
+  }, [sink]);
   return <audio ref={ref} autoPlay />;
+}
+
+/** Microphone, camera and speaker of the call. */
+function DeviceSettings({ call, onError }: { call: CallSession; onError: (e: unknown) => void }) {
+  const s = useStyles();
+  const [lists, setLists] = useState<Record<"audioinput" | "videoinput" | "audiooutput", MediaDeviceInfo[]> | null>(null);
+  const load = () =>
+    void Promise.all([listDevices("audioinput"), listDevices("videoinput"), listDevices("audiooutput")]).then(([a, v, o]) => setLists({ audioinput: a, videoinput: v, audiooutput: o }));
+  const current = (kind: MediaDeviceKind) => {
+    const track = kind === "audioinput" ? call.local.getAudioTracks()[0] : kind === "videoinput" ? call.cam : null;
+    return (kind === "audiooutput" ? call.speaker : track?.getSettings().deviceId) || devices()[kind === "audioinput" ? "mic" : kind === "videoinput" ? "cam" : "speaker"];
+  };
+  const pick = (kind: MediaDeviceKind, label: string, choose: (id: string) => unknown) => {
+    const list = lists?.[kind as keyof typeof lists] ?? [];
+    const id = current(kind);
+    const name = (d: MediaDeviceInfo, i: number) => d.label || tl("Gerät {0}", i + 1);
+    const selected = list.find((d) => d.deviceId === id);
+    return (
+      <Field label={label}>
+        <Dropdown
+          value={selected ? name(selected, list.indexOf(selected)) : tl("Standard")}
+          selectedOptions={[selected?.deviceId ?? ""]}
+          onOptionSelect={(_, d) => {
+            try {
+              const r = choose(d.optionValue ?? "");
+              if (r instanceof Promise) r.catch(onError);
+            } catch (e) {
+              onError(e);
+            }
+          }}
+        >
+          <Option value="">{tl("Standard")}</Option>
+          {list.map((d, i) => (
+            <Option key={d.deviceId} value={d.deviceId}>
+              {name(d, i)}
+            </Option>
+          ))}
+        </Dropdown>
+      </Field>
+    );
+  };
+  return (
+    <Popover positioning="above" onOpenChange={(_, d) => d.open && load()}>
+      <PopoverTrigger disableButtonEnhancement>
+        <Tooltip content={tl("Geräteeinstellungen")} relationship="label">
+          <Button className={s.btn} icon={<Settings20Regular />} />
+        </Tooltip>
+      </PopoverTrigger>
+      <PopoverSurface style={{ width: 320, display: "flex", flexDirection: "column", gap: 10 }}>
+        {pick("audioinput", tl("Mikrofon"), (id) => call.setMic(id))}
+        {canChooseSpeaker && pick("audiooutput", tl("Lautsprecher"), (id) => call.setSpeaker(id))}
+        {pick("videoinput", tl("Kamera"), (id) => call.setCamera(id))}
+      </PopoverSurface>
+    </Popover>
+  );
 }
 
 const hasVideo = (stream: MediaStream) => stream.getVideoTracks().some((t) => t.readyState === "live" && !t.muted);
@@ -126,7 +187,7 @@ export function CallView({ call, myName, meetingUrl, onLeave, onAdmit, onError, 
     }
   };
   // Every remote stream plays, also in the small window.
-  const audio = peers.map((p) => <Audio key={`a${p.id}`} stream={p.stream} />);
+  const audio = peers.map((p) => <Audio key={`a${p.id}`} stream={p.stream} sink={call.speaker} />);
 
   if (mini) {
     const first = peers.find((p) => hasVideo(p.stream));
@@ -149,7 +210,8 @@ export function CallView({ call, myName, meetingUrl, onLeave, onAdmit, onError, 
           <Tooltip content={tl("Vergrößern")} relationship="label">
             <Button className={s.btn} icon={<ArrowMaximize20Regular />} onClick={() => setMini(false)} />
           </Tooltip>
-          <Tooltip content={tl("Auflegen")} relationship="label">
+          <DeviceSettings call={call} onError={onError} />
+        <Tooltip content={tl("Auflegen")} relationship="label">
             <Button className={mergeClasses(s.btn, s.end)} icon={<CallEnd20Filled />} onClick={onLeave} />
           </Tooltip>
         </div>

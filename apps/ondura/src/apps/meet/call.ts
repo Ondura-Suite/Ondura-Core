@@ -15,6 +15,7 @@
 
 import { tl } from "../../lib/i18n";
 import { BlurredCamera } from "./blur";
+import { audioConstraints, devices, rememberDevice, videoConstraints } from "./devices";
 import type { Call, MeetApi } from "./api";
 
 export interface PeerState {
@@ -115,11 +116,11 @@ export class CallSession {
     }
     let local: MediaStream | null = null;
     try {
-      local = await navigator.mediaDevices.getUserMedia({ audio: { echoCancellation: true, noiseSuppression: true }, video: video ? { width: { ideal: 1280 }, height: { ideal: 720 } } : false });
+      local = await navigator.mediaDevices.getUserMedia({ audio: audioConstraints(), video: video ? videoConstraints() : false });
     } catch {
       if (video)
         try {
-          local = await navigator.mediaDevices.getUserMedia({ audio: true });
+          local = await navigator.mediaDevices.getUserMedia({ audio: audioConstraints() });
         } catch {
           /* no microphone either */
         }
@@ -383,6 +384,50 @@ export class CallSession {
     this.changed();
   }
 
+  /** Switches to another microphone (muted stays muted). */
+  async setMic(deviceId: string) {
+    rememberDevice("mic", deviceId);
+    const old = this.local.getAudioTracks()[0];
+    const s = await navigator.mediaDevices.getUserMedia({ audio: audioConstraints() });
+    const track = s.getAudioTracks()[0];
+    track.enabled = old ? old.enabled : true;
+    if (old) {
+      this.local.removeTrack(old);
+      old.stop();
+    }
+    this.local.addTrack(track);
+    for (const p of Object.values(this.peers)) {
+      const tr = p.pc.getTransceivers().find((x) => x.receiver.track?.kind === "audio");
+      if (tr) await tr.sender.replaceTrack(track).catch(() => {});
+    }
+    this.myLevel = this.listen(new MediaStream([track]));
+    this.changed();
+  }
+
+  /** Switches to another camera (also while it is off: used next time). */
+  async setCamera(deviceId: string) {
+    rememberDevice("cam", deviceId);
+    if (!this.cam) return this.changed();
+    const blur = !!this.blurred;
+    const s = await navigator.mediaDevices.getUserMedia({ video: videoConstraints() });
+    this.stopBlur();
+    this.cam.stop();
+    this.local.removeTrack(this.cam);
+    this.cam = s.getVideoTracks()[0];
+    this.local.addTrack(this.cam);
+    if (blur) await this.startBlur().catch(() => {});
+    await this.setVideo();
+  }
+
+  /** The speaker the call plays on (`""`: the system's default). */
+  speaker = devices().speaker;
+
+  setSpeaker(deviceId: string) {
+    rememberDevice("speaker", deviceId);
+    this.speaker = deviceId;
+    this.changed();
+  }
+
   toggleMic() {
     const a = this.local.getAudioTracks()[0];
     if (a) a.enabled = !a.enabled;
@@ -397,7 +442,7 @@ export class CallSession {
       this.local.removeTrack(this.cam);
       this.cam = null;
     } else {
-      const s = await navigator.mediaDevices.getUserMedia({ video: { width: { ideal: 1280 }, height: { ideal: 720 } } });
+      const s = await navigator.mediaDevices.getUserMedia({ video: videoConstraints() });
       this.cam = s.getVideoTracks()[0];
       this.local.addTrack(this.cam);
       if (wantsBlur()) await this.startBlur().catch(() => {});
