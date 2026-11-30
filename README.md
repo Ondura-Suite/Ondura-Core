@@ -86,6 +86,8 @@ The source code is public, but you don't need it to use Ondura – just install 
 
 The user interface is available in German, English and French.
 
+![The start page: every app and the recent documents, on this computer and on your Ondura Server](docs/screenshots/launcher.png)
+
 ### Ondura Mail
 
 | Calendar | Contacts | Tasks |
@@ -170,7 +172,9 @@ The user interface is available in German, English and French.
 
 ### Ondura Planner
 
-![Ondura Planner](docs/screenshots/planner.png)
+| Board | Timeline |
+| --- | --- |
+| ![Ondura Planner](docs/screenshots/planner.png) | ![Timeline in Ondura Planner](docs/screenshots/planner-timeline.png) |
 
 - Plans with **buckets** and **task cards**: labels, priority, progress, start and due dates, assignees, notes and checklists (optionally shown on the card).
 - **Board** with drag and drop, grouped by bucket, progress, priority, due date, assignee or label; **grid**, monthly **schedule**, **timeline** (drag bars to move them, their ends to change start or due; arrows show what a task waits for) and **charts**.
@@ -194,12 +198,16 @@ The user interface is available in German, English and French.
 
 ### Ondura Meet
 
+![Ondura Meet: a site channel with a thread](docs/screenshots/meet.png)
+
 - **Chats** one to one, in groups and in the channels of your sites, with files and pictures, reactions, replies, editing, @mentions, "is typing" and read receipts. New messages arrive right away and as system notifications.
 - **Audio and video calls** with the people of a conversation (up to 8): mute, camera, **screen sharing**, raise hand, a chat beside the call, and a small window while you keep working. Calls ring in Ondura and in the Ondura web app.
 - **Meetings**: start one with a link to share, join from a link, see today's meetings with *Join*; guests wait in the lobby until someone lets them in.
 - Needs an Ondura account (an [Ondura Server](https://github.com/Ondura-Suite/Ondura-Server)); calls connect the computers directly.
 
 ### Ondura Sites
+
+![Ondura Sites](docs/screenshots/sites.png)
 
 - The **sites** of your Ondura Server, like SharePoint: create one from a template (team, project, event) or empty, edit it and its members (owners, editors, readers).
 - **Pages and news** with sections of one to three columns and web parts – text (Markdown), news, events, a list, files, a picture gallery, links, people, a notebook and a document – and an editor for all of them.
@@ -210,6 +218,8 @@ The user interface is available in German, English and French.
 
 ### Ondura Drive
 
+<img src="docs/screenshots/drive.png" alt="The Ondura Drive panel above the tray icon" width="380" align="right">
+
 - The **Ondura folder** (`Ondura` in your user folder, can be moved) holds the files of your personal drive on the server. Changes on either side are synced both ways as soon as they happen – the file system reports local changes, the server reports changes in the drive (like OneDrive, no polling); works offline and catches up later.
 - **Windows, like OneDrive:** the Ondura folder has its own entry in the navigation pane of the Explorer and every file shows its state (only in the cloud, on this device, always on this device). With **Files On-Demand** files are downloaded when you open them; *Always keep on this device* and *Free up space* in the Explorer's context menu work as with OneDrive. *Copy Ondura link* and *View online* are in the context menu too. Ondura Drive lives in the tray: its icon shows the state, a click opens the panel with the recent activity.
 - **Folder backup:** Desktop, Documents and Pictures are saved in your drive – the same on every computer you sign in on. On Windows they are moved into the Ondura folder, as OneDrive does (turning it off leaves the files there); on Linux and macOS they are synced where they are.
@@ -218,7 +228,10 @@ The user interface is available in German, English and French.
 - **Shared folders**: *Add to My files* (Ondura Sites › *Shared with me*) puts a folder someone shared with you into the Ondura folder.
 - Deleting many files at once on the computer (a folder moved away by mistake) asks before they are deleted in the drive too; a nearly full drive is reported.
 - In the office apps, documents in the Ondura folder get **AutoSave**, *Share* (a link to the drive's copy) and their **version history** (*File › Info*); the Explorer's context menu has *Version history* as well.
+- Renaming or moving a file or folder is done the same way on the other side, so its versions and sharing links stay. The panel lists **sync problems** (which file, and why), pauses for 2, 8 or 24 hours and – on Windows – on metered connections, like OneDrive.
 - Starts when you sign in to the computer (can be turned off). On Linux the Ondura folder is in the sidebar of the file manager.
+
+<br clear="right">
 
 ## Getting started
 

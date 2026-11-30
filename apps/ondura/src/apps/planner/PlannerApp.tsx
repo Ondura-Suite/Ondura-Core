@@ -242,7 +242,8 @@ export function PlannerApp() {
       setTimeout(splashDone, 50);
       const list = await refreshLocal();
       // Plans of the Ondura Server first, then Microsoft Planner.
-      const ondura = (await onduraAccounts()).filter((a) => a.cloud).map((a) => ({ key: a.key, email: a.email, name: a.name, personal: false, fromMail: false, ondura: true }));
+      // The browser preview has no Ondura plans to show.
+      const ondura = (isTauri ? await onduraAccounts() : []).filter((a) => a.cloud).map((a) => ({ key: a.key, email: a.email, name: a.name, personal: false, fromMail: false, ondura: true }));
       const accs = [...ondura, ...(await microsoftAccounts()).filter((a) => !a.personal)];
       setAccounts(accs);
       accs.forEach((a) => void loadMsPlans(a.key));
