@@ -13,6 +13,8 @@
 // The side that called first offers; a dropped connection (new network,
 // sleep) is reconnected by it with fresh candidates.
 
+import { tl } from "../../lib/i18n";
+import { BlurredCamera } from "./blur";
 import type { Call, MeetApi } from "./api";
 
 export interface PeerState {
@@ -130,6 +132,7 @@ export class CallSession {
     if (!mic) local.getAudioTracks().forEach((t) => (t.enabled = false));
     s.myLevel = s.listen(new MediaStream(local.getAudioTracks()));
     s.levelTimer = setInterval(() => s.measure(), 200);
+    if (s.cam && wantsBlur()) await s.startBlur().catch(() => {});
     for (const m of call.members) if (m.id !== me) await s.connect(m.id);
     return s;
   }
@@ -166,9 +169,61 @@ export class CallSession {
     return Object.entries(this.peers).map(([id, p]) => ({ id: +id, name: this.names[+id] ?? "", stream: p.stream, state: this.states[+id] ?? null, connection: p.pc.connectionState, speaking: !!p.level?.on }));
   }
 
-  /** The video sent: the shared screen or the camera. */
+  /** The video sent: the shared screen or the camera (blurred or not). */
   private get video(): MediaStreamTrack | null {
-    return this.screen ?? this.cam;
+    return this.screen ?? this.blurred?.track ?? this.cam;
+  }
+
+  /** The camera with a blurred background, while that is on. */
+  private blurred: BlurredCamera | null = null;
+  private blurBusy = false;
+
+  /** The background is blurred (also the choice for turning the camera on). */
+  get blur(): boolean {
+    return this.blurred !== null || (this.blurBusy && wantsBlur());
+  }
+
+  /** The camera picture this window shows of itself (as the others see it). */
+  get selfView(): MediaStream | null {
+    const t = this.blurred?.track ?? this.cam;
+    if (!t) return null;
+    if (this.selfStream?.getVideoTracks()[0] !== t) this.selfStream = new MediaStream([t]);
+    return this.selfStream;
+  }
+  private selfStream: MediaStream | null = null;
+
+  /** Turns background blur on or off (remembered for the next calls). */
+  async toggleBlur() {
+    const on = !this.blurred;
+    rememberBlur(on);
+    if (on)
+      try {
+        await this.startBlur();
+      } catch {
+        rememberBlur(false);
+        this.changed();
+        throw new Error(tl("Der Hintergrund kann auf diesem Gerät nicht weichgezeichnet werden."));
+      }
+    else this.stopBlur();
+    await this.setVideo();
+  }
+
+  private async startBlur() {
+    if (!this.cam || this.blurred || this.blurBusy) return;
+    this.blurBusy = true;
+    this.changed();
+    try {
+      const b = await BlurredCamera.start(this.cam);
+      if (this.ended || !this.cam) b.stop();
+      else this.blurred = b;
+    } finally {
+      this.blurBusy = false;
+    }
+  }
+
+  private stopBlur() {
+    this.blurred?.stop();
+    this.blurred = null;
   }
 
   private send(to: number, data: unknown) {
@@ -337,6 +392,7 @@ export class CallSession {
 
   async toggleCam() {
     if (this.cam) {
+      this.stopBlur();
       this.cam.stop();
       this.local.removeTrack(this.cam);
       this.cam = null;
@@ -344,6 +400,7 @@ export class CallSession {
       const s = await navigator.mediaDevices.getUserMedia({ video: { width: { ideal: 1280 }, height: { ideal: 720 } } });
       this.cam = s.getVideoTracks()[0];
       this.local.addTrack(this.cam);
+      if (wantsBlur()) await this.startBlur().catch(() => {});
     }
     await this.setVideo();
   }
@@ -417,9 +474,28 @@ export class CallSession {
     if (this.levelTimer) clearInterval(this.levelTimer);
     for (const p of Object.values(this.peers)) p.pc.close();
     this.peers = {};
+    this.stopBlur();
     this.local.getTracks().forEach((t) => t.stop());
     this.screen?.stop();
     void this.audio?.close().catch(() => {});
     await this.api.leaveCall(this.id).catch(() => {});
+  }
+}
+
+const BLUR_KEY = "ondura.meet.blur";
+
+function wantsBlur(): boolean {
+  try {
+    return localStorage.getItem(BLUR_KEY) === "1";
+  } catch {
+    return false;
+  }
+}
+
+function rememberBlur(on: boolean) {
+  try {
+    localStorage.setItem(BLUR_KEY, on ? "1" : "0");
+  } catch {
+    /* not remembered */
   }
 }

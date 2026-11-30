@@ -18,6 +18,7 @@ import {
   ShareScreenStart20Regular,
   ShareScreenStop20Regular,
   Video20Regular,
+  VideoBackgroundEffect20Regular,
   VideoOff20Regular,
   Record20Regular,
 } from "@fluentui/react-icons";
@@ -177,7 +178,7 @@ export function CallView({ call, myName, meetingUrl, onLeave, onAdmit, onError, 
       <div className={s.body}>
         <div className={s.grid} style={{ gridTemplateColumns: `repeat(${cols}, minmax(0, 1fr))` }}>
           <div className={mergeClasses(s.tile, call.meSpeaking && s.speaking)}>
-            {me.cam || me.screen ? <Video stream={call.local} muted mirror={!me.screen} className={s.video} /> : <Avatar name={myName} size={96} color="colorful" />}
+            {me.cam || me.screen ? <Video stream={me.screen ? call.local : (call.selfView ?? call.local)} muted mirror={!me.screen} className={s.video} /> : <Avatar name={myName} size={96} color="colorful" />}
             {me.hand && <span className={s.hand}>✋</span>}
             <span className={s.label}>
               {!me.mic && <MicOff16Filled />}
@@ -255,6 +256,11 @@ export function CallView({ call, myName, meetingUrl, onLeave, onAdmit, onError, 
         <Tooltip content={me.cam ? tl("Kamera ausschalten") : tl("Kamera einschalten")} relationship="label">
           <Button className={s.btn} icon={me.cam ? <Video20Regular /> : <VideoOff20Regular />} onClick={run(() => call.toggleCam())} />
         </Tooltip>
+        {me.cam && (
+          <Tooltip content={call.blur ? tl("Hintergrund nicht mehr weichzeichnen") : tl("Hintergrund weichzeichnen")} relationship="label">
+            <Button className={mergeClasses(s.btn, call.blur && s.on)} icon={<VideoBackgroundEffect20Regular />} onClick={run(() => call.toggleBlur())} />
+          </Tooltip>
+        )}
         {"getDisplayMedia" in (navigator.mediaDevices ?? {}) && (
           <Tooltip content={me.screen ? tl("Freigabe beenden") : tl("Bildschirm freigeben")} relationship="label">
             <Button className={mergeClasses(s.btn, me.screen && s.on)} icon={me.screen ? <ShareScreenStop20Regular /> : <ShareScreenStart20Regular />} onClick={run(() => call.toggleScreen())} />

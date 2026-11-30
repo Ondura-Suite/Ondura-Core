@@ -16,6 +16,7 @@
     "@cantoo/pdf-lib": "^2.11.1",
     "@fluentui/react-components": "^9.75.2",
     "@fluentui/react-icons": "^2.0.346",
+    "@mediapipe/selfie_segmentation": "^0.1.1675465747",
     "@tauri-apps/api": "^2.12.5",
     "@tauri-apps/plugin-dialog": "^2.8.4",
     "@tesseract.js-data/deu": "^1.0.0",

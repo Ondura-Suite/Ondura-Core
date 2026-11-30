@@ -43,26 +43,43 @@ const OCR_FILES: Record<string, string> = {
   ...Object.fromEntries(["deu", "eng"].map((l) => [`ocr/lang/${l}.traineddata.gz`, `@tesseract.js-data/${l}/4.0.0_best_int/${l}.traineddata.gz`])),
 };
 function ocrAssets(): Plugin {
+  return fileAssets("ondura-ocr-assets", OCR_FILES);
+}
+
+// Ondura Meet background blur: the MediaPipe selfie segmentation (script,
+// WebAssembly and model), bundled so it works offline (served in dev,
+// copied into the build), loaded only when someone blurs their background.
+const SEG = "@mediapipe/selfie_segmentation";
+const SEG_FILES: Record<string, string> = Object.fromEntries(
+  ["selfie_segmentation.js", "selfie_segmentation.binarypb", "selfie_segmentation.tflite", "selfie_segmentation_landscape.tflite", "selfie_segmentation_solution_simd_wasm_bin.js", "selfie_segmentation_solution_simd_wasm_bin.wasm", "selfie_segmentation_solution_simd_wasm_bin.data", "selfie_segmentation_solution_wasm_bin.js", "selfie_segmentation_solution_wasm_bin.wasm"].map((f) => [`mediapipe/${f}`, `${SEG}/${f}`]),
+);
+function segmentationAssets(): Plugin {
+  return fileAssets("ondura-segmentation-assets", SEG_FILES);
+}
+
+/** Files of node_modules served at fixed paths (dev) and copied into the build. */
+function fileAssets(name: string, files: Record<string, string>): Plugin {
+  const types: Record<string, string> = { js: "text/javascript", wasm: "application/wasm" };
   return {
-    name: "ondura-ocr-assets",
+    name,
     configureServer(server) {
       server.middlewares.use((req, res, next) => {
         const key = (req.url ?? "").replace(/^\//, "").replace(/[?#].*$/, "");
-        const src = OCR_FILES[key];
+        const src = files[key];
         if (!src) return next();
-        res.setHeader("Content-Type", key.endsWith(".js") ? "text/javascript" : "application/octet-stream");
+        res.setHeader("Content-Type", types[key.split(".").pop() ?? ""] ?? "application/octet-stream");
         res.end(readFileSync(join(NM, src)));
       });
     },
     generateBundle() {
-      for (const [fileName, src] of Object.entries(OCR_FILES)) this.emitFile({ type: "asset", fileName, source: readFileSync(join(NM, src)) });
+      for (const [fileName, src] of Object.entries(files)) this.emitFile({ type: "asset", fileName, source: readFileSync(join(NM, src)) });
     },
   };
 }
 
 // Tauri expects a fixed dev port and no screen clearing.
 export default defineConfig({
-  plugins: [react(), pdfjsAssets(), ocrAssets()],
+  plugins: [react(), pdfjsAssets(), ocrAssets(), segmentationAssets()],
   // Hunspell dictionaries for the spell checker (the packages only export JS).
   resolve: {
     alias: {
