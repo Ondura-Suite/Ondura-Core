@@ -377,6 +377,8 @@ export function sitesApi(key: string) {
     links: (item: number) => get<{ links: { token: string; canWrite: boolean; created: number; expires: number | null; hasPassword: boolean }[] }>("/cloud/links", { item }).then((r) => r.links),
     createLink: (item: number, write: boolean, expiresDays: number, password: string) => post<{ token: string }>("/cloud/link", { item, write, expires_days: expiresDays, password: password || null }).then((r) => r.token),
     revokeLink: (token: string) => post("/cloud/link/revoke", { token }),
+    /** Changes a link: what it allows and its expiry (from now); a password `""` removes it, `undefined` keeps it. */
+    updateLink: (token: string, write: boolean, expiresDays: number, password?: string) => post("/cloud/link/update", { token, write, expires_days: expiresDays, password }),
     blob: (e: DriveEntry) => onduraBlob(key, `/cloud/download/${e.id}`, e.contentType ?? ""),
 
     doc: (id: number): Promise<CollabDoc> => (isTauri ? invoke<CollabDoc>("ondura_doc_get", { key, id }) : onduraApi<CollabDoc>(key, "GET", `/collab/doc/${id}`)),
