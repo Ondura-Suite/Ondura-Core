@@ -1,5 +1,5 @@
 // Mail features of an Ondura Server for its accounts: sensitivity labels
-// when writing, recalling a sent message, and the spam quarantine (mail the
+// and templates when writing, recalling a sent message, and the spam quarantine (mail the
 // server held back). They use the server's API (`/api/v1`, see Ondura-Server
 // `docs/client-api.md`) with the Ondura account of the mail account.
 
@@ -13,7 +13,11 @@ import {
   DialogContent,
   DialogSurface,
   DialogTitle,
+  Field,
+  Input,
   Menu,
+  MenuDivider,
+  MenuItem,
   MenuItemRadio,
   MenuList,
   MenuPopover,
@@ -26,7 +30,7 @@ import {
   makeStyles,
   tokens,
 } from "@fluentui/react-components";
-import { Tag20Regular } from "@fluentui/react-icons";
+import { Delete20Regular, DocumentText20Regular, Save20Regular, Tag20Regular } from "@fluentui/react-icons";
 import { errorMessage } from "../../lib/api";
 import { LOCALE, tl } from "../../lib/i18n";
 import { onduraApi, onduraFor, type OnduraAccount } from "../../lib/ondura";
@@ -90,6 +94,122 @@ export function LabelPicker({ labels, value, onChange }: { labels: SensitivityLa
         </MenuList>
       </MenuPopover>
     </Menu>
+  );
+}
+
+// ---------------------------------------------------------- templates --
+
+export interface MailTemplate {
+  id: number;
+  name: string;
+  subject: string;
+  html: string;
+}
+
+/** "My templates" of the Ondura Server of a mail account (shared with its web app). */
+export function TemplatesButton({ email, subject, html, onInsert }: { email: string | undefined; subject: () => string; html: () => string; onInsert: (t: MailTemplate) => void }) {
+  const [ondura, setOndura] = useState<OnduraAccount | null>(null);
+  const [list, setList] = useState<MailTemplate[]>([]);
+  const [saving, setSaving] = useState<string | null>(null);
+  const [error, setError] = useState<string | null>(null);
+  const load = useCallback(async (o: OnduraAccount) => {
+    const r = await onduraApi<{ templates: MailTemplate[] }>(o.key, "GET", "/templates").catch(() => null);
+    if (r) setList(r.templates);
+  }, []);
+  useEffect(() => {
+    let live = true;
+    setOndura(null);
+    setList([]);
+    void onduraFor(email).then((o) => {
+      if (!live || !o?.mail) return;
+      setOndura(o);
+      void load(o);
+    });
+    return () => {
+      live = false;
+    };
+  }, [email, load]);
+  if (!ondura) return null;
+
+  const save = async () => {
+    if (!saving?.trim()) return;
+    setError(null);
+    try {
+      // A template of the same name is replaced.
+      const same = list.find((t) => t.name.toLowerCase() === saving.trim().toLowerCase());
+      await onduraApi(ondura.key, "POST", "/template", {}, { id: same?.id, name: saving.trim(), subject: subject(), html: html() });
+      setSaving(null);
+      void load(ondura);
+    } catch (e) {
+      setError(errorMessage(e));
+    }
+  };
+  const remove = async (t: MailTemplate) => {
+    await onduraApi(ondura.key, "POST", "/template/delete", {}, { id: t.id }).catch(() => {});
+    void load(ondura);
+  };
+
+  return (
+    <>
+      <Menu onOpenChange={(_, d) => d.open && void load(ondura)}>
+        <MenuTrigger disableButtonEnhancement>
+          <Button appearance="subtle" icon={<DocumentText20Regular />}>{tl("Vorlagen")}</Button>
+        </MenuTrigger>
+        <MenuPopover>
+          <MenuList>
+            {list.length === 0 && <MenuItem disabled>{tl("Noch keine Vorlagen")}</MenuItem>}
+            {list.map((t) => (
+              <MenuItem key={t.id} secondaryContent={t.subject} onClick={() => onInsert(t)}>
+                {t.name}
+              </MenuItem>
+            ))}
+            <MenuDivider />
+            <MenuItem icon={<Save20Regular />} onClick={() => setSaving(subject() || tl("Vorlage"))}>
+              {tl("Nachricht als Vorlage speichern …")}
+            </MenuItem>
+            {list.length > 0 && (
+              <Menu>
+                <MenuTrigger disableButtonEnhancement>
+                  <MenuItem icon={<Delete20Regular />}>{tl("Vorlage löschen")}</MenuItem>
+                </MenuTrigger>
+                <MenuPopover>
+                  <MenuList>
+                    {list.map((t) => (
+                      <MenuItem key={t.id} onClick={() => void remove(t)}>
+                        {t.name}
+                      </MenuItem>
+                    ))}
+                  </MenuList>
+                </MenuPopover>
+              </Menu>
+            )}
+          </MenuList>
+        </MenuPopover>
+      </Menu>
+      <Dialog open={saving !== null} onOpenChange={(_, d) => !d.open && setSaving(null)}>
+        <DialogSurface style={{ maxWidth: 420 }}>
+          <DialogBody>
+            <DialogTitle>{tl("Als Vorlage speichern")}</DialogTitle>
+            <DialogContent style={{ display: "flex", flexDirection: "column", gap: 10 }}>
+              <Text size={200}>{tl("Betreff und Text dieser Nachricht werden auf Ihrem Ondura Server gespeichert; die Web-App zeigt dieselben Vorlagen.")}</Text>
+              <Field label={tl("Name der Vorlage")} required>
+                <Input value={saving ?? ""} autoFocus onChange={(_, d) => setSaving(d.value)} onKeyDown={(e) => e.key === "Enter" && void save()} />
+              </Field>
+              {list.some((t) => t.name.toLowerCase() === saving?.trim().toLowerCase()) && <Text size={200}>{tl("Die Vorlage mit diesem Namen wird ersetzt.")}</Text>}
+              {error && (
+                <MessageBar intent="error">
+                  <MessageBarBody>{error}</MessageBarBody>
+                </MessageBar>
+              )}
+            </DialogContent>
+            <DialogActions>
+              <Button appearance="primary" disabled={!saving?.trim()} onClick={() => void save()}>{tl("Speichern")}</Button>
+              <Button onClick={() => setSaving(null)}>{tl("Abbrechen")}</Button>
+            </DialogActions>
+          </DialogBody>
+        </DialogSurface>
+      </Dialog>
+    </>
   );
 }
 
@@ -234,7 +354,7 @@ export function useQuarantine(accounts: Account[]): { counts: Record<string, num
         const o = await onduraFor(email).catch(() => null);
         if (!o?.mail) continue;
         const r = await onduraApi<{ items: QuarantineEntry[] }>(o.key, "GET", "/quarantine").catch(() => null);
-        if (r?.items.length) out[id] = r.items.length;
+        if (r?.items?.length) out[id] = r.items.length;
       }
       setCounts(out);
     })();

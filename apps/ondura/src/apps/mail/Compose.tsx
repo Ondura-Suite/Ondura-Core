@@ -57,7 +57,7 @@ import { DropOverlay, fileBase64, useFileDrop } from "../../shell/fileDrop";
 import { RecipientInput } from "./RecipientInput";
 import { SendLaterButton } from "./SendLater";
 import { CloudAttachDialog } from "./CloudAttach";
-import { LabelPicker, useLabels } from "./onduraMail";
+import { LabelPicker, TemplatesButton, useLabels } from "./onduraMail";
 import { escapeHtml, formatAddress, longDate, parseAddresses } from "../../lib/format";
 import { sanitizeHtml } from "../../lib/html";
 import { api } from "../../lib/api";
@@ -410,6 +410,34 @@ export function Compose({ state, accounts, onSend, onSaveDraft, onClose }: Compo
     setDirty(true);
   };
 
+  /** Puts the caret at the end of the text unless it is in the text already. */
+  const caretInText = () => {
+    editor.current?.focus();
+    const sel = window.getSelection();
+    if (!sel || !sel.rangeCount || !editor.current?.contains(sel.anchorNode)) {
+      const r = document.createRange();
+      r.selectNodeContents(editor.current!);
+      r.collapse(false);
+      sel?.removeAllRanges();
+      sel?.addRange(r);
+    }
+  };
+
+  /** The text for a new template: without the signature, which new messages bring themselves. */
+  const templateHtml = () => {
+    const div = document.createElement("div");
+    div.innerHTML = editor.current?.innerHTML ?? "";
+    div.querySelectorAll(".ondura-signature").forEach((el) => el.remove());
+    return div.innerHTML;
+  };
+
+  /** A template: its text at the caret, its subject if there is none yet. */
+  const insertTemplate = (t: { subject: string; html: string }) => {
+    if (t.subject && !subject.trim()) setSubject(t.subject);
+    caretInText();
+    exec("insertHTML", sanitizeHtml(t.html));
+  };
+
   const insertVote = (options: string[]) => {
     const opts = options.map((o) => o.trim()).filter(Boolean);
     if (opts.length < 2) return;
@@ -578,6 +606,7 @@ export function Compose({ state, accounts, onSend, onSaveDraft, onClose }: Compo
             {tl("Entwurf gespeichert {0}", savedAt.toLocaleTimeString(LOCALE, { hour: "2-digit", minute: "2-digit" }))}
           </span>
         )}
+        <TemplatesButton email={accounts.find((a) => a.id === accountId)?.email} subject={() => subject} html={templateHtml} onInsert={insertTemplate} />
         <LabelPicker
           labels={labels}
           value={label}
