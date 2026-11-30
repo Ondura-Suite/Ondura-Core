@@ -147,6 +147,7 @@ let demo: DriveInfo = {
     error: null,
     files: 128,
     used: 1_850_000_000,
+    problems: [["C:\\Users\\Niklas\\Ondura\\Projekte\\Angebot.docx", "checked out by someone else"]],
     quota: 10_000_000_000,
     folders: [],
     activity: [
