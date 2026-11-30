@@ -205,13 +205,12 @@ impl PimEngine {
             CollectionKind::Tasks => {
                 let known = self.store.known_tasks(&col.id)?;
                 let mut changes = provider.sync_tasks(&remote, state.as_deref(), &known).await?;
-                if !provider.keeps_task_details() {
-                    // Steps and repetition the server can't hold stay as they were here.
+                if !provider.keeps_task_steps() {
+                    // Steps the server doesn't hand out stay as they were here.
                     let local: HashMap<String, Task> = self.store.list_tasks(Some(&col.id))?.into_iter().map(|t| (t.remote_id.clone(), t)).collect();
                     for t in &mut changes.upserted {
                         if let Some(old) = local.get(&t.remote_id) {
                             t.steps = old.steps.clone();
-                            t.recurrence = old.recurrence.clone();
                         }
                     }
                 }

@@ -141,9 +141,9 @@ pub trait PimProvider: Send + Sync {
         unsupported("calendar")
     }
 
-    /// `false` if the server keeps no checklist and repetition of tasks:
-    /// those stay on this computer (EWS on an Ondura Server).
-    fn keeps_task_details(&self) -> bool {
+    /// `false` if the server doesn't hand out the checklist ("steps") of
+    /// tasks: it stays as it is on this computer (Ondura Server).
+    fn keeps_task_steps(&self) -> bool {
         true
     }
 

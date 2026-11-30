@@ -29,6 +29,7 @@ ondura-mail-ews.workspace = true
 ondura-mail-ondura.workspace = true
 ondura-pim-core.workspace = true
 ondura-pim-dav.workspace = true
+async-trait.workspace = true
 ondura-office.workspace = true
 ondura-smime.workspace = true
 chrono.workspace = true
