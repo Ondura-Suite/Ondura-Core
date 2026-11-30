@@ -44,8 +44,13 @@ const INTERVAL: Duration = Duration::from_secs(300);
 /// Local changes are collected this long after the last one (an app saving
 /// a file writes several times).
 const QUIET: Duration = Duration::from_millis(1500);
-/// The server takes files up to this size.
+/// The server takes files up to this size in one request; bigger ones are
+/// sent in pieces.
 const MAX_FILE: u64 = 100 * 1024 * 1024;
+/// Size of the pieces of a big file.
+const CHUNK: usize = 64 * 1024 * 1024;
+/// Files grow to this size on the server (pieces appended).
+const LARGEST: u64 = 4 * 1024 * 1024 * 1024;
 /// Files changed this recently may still be written: next pass.
 const SETTLE_SECS: i64 = 3;
 
@@ -509,6 +514,12 @@ impl Remote<'_> {
         v["id"].as_i64().ok_or_else(|| server_error(v["error"].as_str().unwrap_or("upload failed")))
     }
 
+    /// Adds `data` to the end of one's own file (big files go in pieces).
+    async fn append(&self, id: i64, data: Vec<u8>) -> CmdResult<()> {
+        let v = self.req.upload("/cloud/upload", &query(&[("append", id.to_string())]), "application/octet-stream", data).await?;
+        if v["id"].as_i64().is_some() { Ok(()) } else { Err(server_error(v["error"].as_str().unwrap_or("upload failed"))) }
+    }
+
     async fn download(&self, id: i64) -> CmdResult<Vec<u8>> {
         Ok(self.req.bytes(&format!("/cloud/download/{id}"), "").await?.1)
     }
@@ -880,9 +891,15 @@ async fn bring_down(remote: &Remote<'_>, pair: &Pair, full: &Path, rn: &RemoteNo
 
 /// Sends a local file to the drive; on a sync root it becomes the in-sync
 /// placeholder of the new item.
-async fn send_up(remote: &Remote<'_>, pair: &Pair, full: &Path, name: &str, parent: Option<i64>, ln: &LocalNode) -> CmdResult<Seen> {
-    let data = std::fs::read(full).map_err(|e| e.to_string())?;
-    let id = remote.upload(parent, name, data).await?;
+/// `replace`: the drive's item of the same name (a big file takes its place).
+#[allow(clippy::too_many_arguments)]
+async fn send_up(remote: &Remote<'_>, pair: &Pair, full: &Path, name: &str, parent: Option<i64>, ln: &LocalNode, replace: Option<i64>) -> CmdResult<Seen> {
+    let id = if ln.size > MAX_FILE {
+        send_big(remote, full, name, parent, replace).await?
+    } else {
+        let data = std::fs::read(full).map_err(|e| e.to_string())?;
+        remote.upload(parent, name, data).await?
+    };
     if pair.virt {
         let f = full.to_path_buf();
         if let Err(e) = blocking(move || cloud::mark_in_sync(&f, id)).await {
@@ -891,6 +908,40 @@ async fn send_up(remote: &Remote<'_>, pair: &Pair, full: &Path, name: &str, pare
     }
     let m = std::fs::symlink_metadata(full).map(|m| mtime(&m)).unwrap_or(ln.mtime);
     Ok(Seen { id, folder: false, size: ln.size, r: 0, l: m })
+}
+
+/// A file over the server's request size: sent in pieces under a hidden
+/// name (which sync clients leave out), then put in place, so nobody sees
+/// it half written. An older drive item of the same name goes to the
+/// recycle bin.
+async fn send_big(remote: &Remote<'_>, full: &Path, name: &str, parent: Option<i64>, replace: Option<i64>) -> CmdResult<i64> {
+    use std::io::Read;
+    let mut file = std::fs::File::open(full).map_err(|e| e.to_string())?;
+    let piece = |file: &mut std::fs::File| -> CmdResult<Vec<u8>> {
+        let mut buf = Vec::with_capacity(CHUNK);
+        file.by_ref().take(CHUNK as u64).read_to_end(&mut buf).map_err(|e| e.to_string())?;
+        Ok(buf)
+    };
+    let first = piece(&mut file)?;
+    let id = remote.upload(parent, &format!(".ondura-upload-{name}"), first).await?;
+    let rest = async {
+        loop {
+            let next = piece(&mut file)?;
+            if next.is_empty() {
+                break;
+            }
+            remote.append(id, next).await?;
+        }
+        if let Some(old) = replace {
+            remote.delete(old).await?;
+        }
+        remote.req.json("POST", "/cloud/rename", "", Some(&json!({ "item": id, "name": name }))).await.map(|_| ())
+    };
+    if let Err(e) = rest.await {
+        let _ = remote.delete(id).await;
+        return Err(e);
+    }
+    Ok(id)
 }
 
 /// Syncs one path. `Some(folder)`: a folder was deleted with everything
@@ -938,11 +989,11 @@ async fn sync_path(remote: &Remote<'_>, pair: &Pair, path: &str, l: &BTreeMap<St
                     }
                 }
                 (true, false) => {
-                    if ln.size > MAX_FILE {
+                    if ln.size > LARGEST {
                         note(path, "skipped");
                         return Ok(None);
                     }
-                    let new = send_up(remote, pair, &full, name_of(path), parent, ln).await?;
+                    let new = send_up(remote, pair, &full, name_of(path), parent, ln, Some(rn.id)).await?;
                     note(path, "upload");
                     seen.insert(path.into(), new);
                 }
@@ -982,11 +1033,11 @@ async fn sync_path(remote: &Remote<'_>, pair: &Pair, path: &str, l: &BTreeMap<St
                 if now - ln.mtime < SETTLE_SECS {
                     return Ok(None);
                 }
-                if ln.size > MAX_FILE {
+                if ln.size > LARGEST {
                     note(path, "skipped");
                     return Ok(None);
                 }
-                let new = send_up(remote, pair, &full, name_of(path), parent, ln).await?;
+                let new = send_up(remote, pair, &full, name_of(path), parent, ln, None).await?;
                 note(path, "upload");
                 seen.insert(path.into(), new);
             }
@@ -1040,8 +1091,8 @@ async fn keep_both(remote: &Remote<'_>, pair: &Pair, path: &str, full: &Path, ln
     let moved = full.with_file_name(&other);
     std::fs::rename(full, &moved).map_err(|e| e.to_string())?;
     let other_path = parent_of(path).map_or(other.clone(), |p| format!("{p}/{other}"));
-    if ln.size <= MAX_FILE {
-        let new = send_up(remote, pair, &moved, &other, parent, ln).await?;
+    if ln.size <= LARGEST {
+        let new = send_up(remote, pair, &moved, &other, parent, ln, None).await?;
         seen.insert(other_path, new);
     }
     let new = bring_down(remote, pair, full, rn, None).await?;
@@ -2254,6 +2305,51 @@ mod live {
         assert_eq!(safe_name("  Projekt. "), "Projekt");
         assert_eq!(safe_name("???"), "___");
         assert_eq!(safe_name(""), "Library");
+    }
+
+    #[tokio::test]
+    #[ignore]
+    async fn sends_big_files_in_pieces() {
+        let Ok(spec) = std::env::var("ONDURA_SERVER_TEST") else { return };
+        let (rest, password) = spec.rsplit_once(':').unwrap();
+        let (server, email) = rest.rsplit_once(':').unwrap();
+        let store = Arc::new(Store::open_in_memory().unwrap());
+        let secrets: Arc<dyn ondura_mail_core::SecretStore> = Arc::new(ondura_mail_core::secrets::MemorySecretStore::default());
+        crate::ondura_account::init(store, secrets);
+        let key = crate::ondura_account::test_account(server, email, password);
+        let (account, password) = request(&key).unwrap();
+        let req = Request { account: &account, password };
+        let drive = personal_drive(&req).await.unwrap();
+        let remote = Remote { req, drive };
+
+        let tmp = std::env::temp_dir().join(format!("ondura-drive-big-{}", std::process::id()));
+        let local = tmp.join("Videos");
+        let state = tmp.join("state");
+        std::fs::create_dir_all(&local).unwrap();
+        // 150 MB: three pieces.
+        let size = 150 * 1024 * 1024;
+        let data: Vec<u8> = (0..size).map(|i| (i % 251) as u8).collect();
+        std::fs::write(local.join("Film.mp4"), &data).unwrap();
+        age(&local.join("Film.mp4"));
+        let name = format!("BigTest {}", std::process::id());
+        let pair = Pair { id: "documents".into(), drive: None, base: None, local: local.clone(), remote: Some(name.clone()), virt: false };
+        let none = HashSet::new();
+        assert_eq!(sync_pair(&remote, &pair, &none, &state).await.unwrap(), 1);
+        let (_, t) = tree(&remote, &name).await;
+        assert_eq!(t["Film.mp4"].size, size as u64);
+        assert!(!t.keys().any(|k| k.contains(".ondura-upload")), "no hidden piece left");
+        assert_eq!(remote.download(t["Film.mp4"].id).await.unwrap(), data);
+
+        // Changed: the new content takes the old one's place.
+        let mut changed = data.clone();
+        changed[size - 1] = 7;
+        std::fs::write(local.join("Film.mp4"), &changed).unwrap();
+        age(&local.join("Film.mp4"));
+        sync_pair(&remote, &pair, &none, &state).await.unwrap();
+        let (_, t2) = tree(&remote, &name).await;
+        assert_eq!(t2.len(), 1);
+        assert_eq!(remote.download(t2["Film.mp4"].id).await.unwrap().last(), Some(&7));
+        let _ = std::fs::remove_dir_all(&tmp);
     }
 
     #[tokio::test]
