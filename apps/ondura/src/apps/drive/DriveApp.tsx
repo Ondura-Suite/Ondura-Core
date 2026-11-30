@@ -109,6 +109,8 @@ export interface DriveStatus {
   pendingDeletes?: number | null;
   /** Paused because the connection is metered. */
   metered?: boolean;
+  /** Files the last pass couldn't sync: `[local path, why]`. */
+  problems?: [string, string][];
 }
 
 export interface DriveInfo {
@@ -370,6 +372,7 @@ function DriveMain() {
     return shell(
       <div className={s.body}>
         {!PANEL && <StatusCard info={info} account={account} onSave={save} onError={setError} />}
+        {!PANEL && <ProblemsCard info={info} />}
         {!PANEL && <ActivityCard info={info} />}
         <SettingsView info={info} onSave={save} />
       </div>,
@@ -378,6 +381,7 @@ function DriveMain() {
   return shell(
     <div className={s.body}>
       <StatusCard info={info} account={account} onSave={save} onError={setError} />
+      <ProblemsCard info={info} flat />
       <ActivityCard info={info} flat />
     </div>,
     <div className={s.footer}>
@@ -467,6 +471,35 @@ function StatusCard({ info, account, onSave, onError }: { info: DriveInfo; accou
           </Button>
         </div>
       )}
+    </section>
+  );
+}
+
+/** "Sync problems" (like OneDrive's): files that couldn't be synced, and why. */
+function ProblemsCard({ info, flat }: { info: DriveInfo; flat?: boolean }) {
+  const s = useStyles();
+  const list = info.status.problems ?? [];
+  if (!list.length) return null;
+  const folderOf = (p: string) => p.replace(/[\\/][^\\/]*$/, "");
+  return (
+    <section className={mergeClasses(s.card, flat && s.flat)}>
+      <Text className={s.heading}>{list.length === 1 ? tl("1 Synchronisierungsproblem") : tl("{0} Synchronisierungsprobleme", list.length)}</Text>
+      {list.slice(0, 20).map(([path, why]) => (
+        <div key={path} className={s.activity}>
+          <Warning16Regular className={s.bad} />
+          <div className={s.activityText}>
+            <Tooltip content={path} relationship="description">
+              <span className={s.ellipsis}>{path.split(/[\\/]/).pop()}</span>
+            </Tooltip>
+            <Text size={200} className={mergeClasses(s.muted, s.ellipsis)} title={why}>
+              {why}
+            </Text>
+          </div>
+          <Tooltip content={tl("Speicherort öffnen")} relationship="label">
+            <Button size="small" appearance="subtle" icon={<FolderOpen20Regular />} onClick={() => void openFolder(folderOf(path)).catch(() => {})} />
+          </Tooltip>
+        </div>
+      ))}
     </section>
   );
 }

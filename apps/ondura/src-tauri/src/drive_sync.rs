@@ -131,7 +131,12 @@ pub struct Status {
     pub pending_deletes: Option<usize>,
     /// Paused because the connection is metered.
     pub metered: bool,
+    /// Files the last pass couldn't sync: `(local path, why)`.
+    pub problems: Vec<(String, String)>,
 }
+
+/// Problems of the running pass.
+static PROBLEMS: Mutex<Vec<(String, String)>> = Mutex::new(Vec::new());
 
 /// Deleting this many files in the drive at once (and at least a fifth of
 /// the folder) needs a confirmation.
@@ -681,6 +686,7 @@ async fn sync_pair(remote: &Remote<'_>, pair: &Pair, skip: &HashSet<String>, dir
                 tracing::warn!(path, error = %e, "not synced");
                 note(&path, "error");
                 errors.push(format!("{path}: {e}"));
+                PROBLEMS.lock().unwrap().push((pair.local.join(&path).to_string_lossy().into_owned(), e.clone()));
                 if errors.len() >= 5 {
                     break;
                 }
@@ -1034,6 +1040,14 @@ async fn personal_drive(req: &Request<'_>) -> CmdResult<i64> {
 
 /// One pass over every pair of the configuration.
 async fn sync_all(dir: &Path) -> CmdResult<usize> {
+    PROBLEMS.lock().unwrap().clear();
+    let result = sync_all_pairs(dir).await;
+    let problems = std::mem::take(&mut *PROBLEMS.lock().unwrap());
+    set_status(|s| s.problems = problems);
+    result
+}
+
+async fn sync_all_pairs(dir: &Path) -> CmdResult<usize> {
     let c = config();
     let Some(key) = c.account.clone() else { return Ok(0) };
     let (account, password) = request(&key)?;
