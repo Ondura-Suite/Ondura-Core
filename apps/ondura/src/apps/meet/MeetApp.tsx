@@ -42,6 +42,7 @@ import {
   ArrowDownload16Regular,
   ArrowReply16Regular,
   Attach20Regular,
+  Poll20Regular,
   Call20Regular,
   ChatAdd20Regular,
   ChatMultiple24Regular,
@@ -71,6 +72,7 @@ import { LOCALE, tl } from "../../lib/i18n";
 import { JOIN_MEETING_KEY, OPEN_CHAT_KEY, onduraAccounts, onduraDownloadTo, type OnduraAccount } from "../../lib/ondura";
 import { formatSize } from "../../lib/cloud";
 import { chatTitle, meetApi, meetingToken, REACTIONS, type Call, type Chat, type ChatFile, type MeetApi, type Meeting, type Message, type Signal } from "./api";
+import { PollCard, PollDialog } from "./polls";
 import { CallSession } from "./call";
 import { CallView } from "./CallView";
 import { installDemo } from "./demo";
@@ -471,8 +473,20 @@ function Meet({ account, notify }: { account: OnduraAccount; notify: ReturnType<
         if (currentRef.current === sig.chat) setActiveCall(null);
         return;
       }
+      // Breakout rooms: moved into a room or back (the signal names the new call).
+      if (sig.kind === "moved" && cur) {
+        const d = sig.data as { members?: { id: number; name: string }[]; name?: string; main?: number; until?: number };
+        notify(d.name ? tl("Sie sind jetzt in „{0}“.", d.name) : tl("Zurück im Hauptanruf."));
+        await cur.moved(sig.call, d.members ?? [], d.name ?? "", Number(d.main) || sig.call, Number(d.until) || 0);
+        return;
+      }
       if (!cur || cur.id !== sig.call) return;
-      if (sig.kind === "joined") cur.joined(sig.from, sig.name ?? "");
+      if (sig.kind === "announce") {
+        notify(`📢 ${String(sig.data.text ?? "")}`);
+        cur.announce(sig.from, String(sig.data.text ?? ""), tl("Moderation"));
+      } else if (sig.kind === "rooms-open") cur.setRoomsLive(true);
+      else if (sig.kind === "rooms-closed") cur.setRoomsLive(false);
+      else if (sig.kind === "joined") cur.joined(sig.from, sig.name ?? "");
       else if (sig.kind === "left") {
         cur.drop(sig.from);
         const chat = chatsRef.current?.find((c) => c.id === cur.chat);
@@ -811,6 +825,7 @@ function Meet({ account, notify }: { account: OnduraAccount; notify: ReturnType<
             redraw((n) => n + 1);
           }}
           onError={report}
+          meet={api}
           recordKey={account.key}
           onNotice={(t) => notify(t)}
         />
@@ -862,6 +877,7 @@ function Conversation(p: {
   const threadInput = useRef<HTMLTextAreaElement>(null);
   useEffect(() => setThread(null), [chat.id]);
   const [sending, setSending] = useState(false);
+  const [pollOpen, setPollOpen] = useState(false);
   const [rename, setRename] = useState<string | null>(null);
   const [add, setAdd] = useState<string | null>(null);
   const list = useRef<HTMLDivElement>(null);
@@ -870,7 +886,9 @@ function Conversation(p: {
   const lastTyping = useRef(0);
   const stick = useRef(true);
   useEffect(() => sessionStorage.setItem(`ondura.meet.draft.${chat.id}`, text), [chat.id, text]);
-  useEffect(() => input.current?.focus(), [chat.id]);
+  useEffect(() => {
+    input.current?.focus();
+  }, [chat.id]);
   // New messages scroll into view when the list was at the bottom.
   useEffect(() => {
     const el = list.current;
@@ -989,7 +1007,17 @@ function Conversation(p: {
               <span className={s.deleted}>{tl("Diese Nachricht wurde gelöscht.")}</span>
             ) : (
               <>
-                {m.body && <RichText text={m.body} mentionOf={mentionOf} />}
+                {m.poll ? (
+                  <PollCard
+                    poll={m.poll}
+                    names={(u) => chat.members.find((x) => x.userId === u)?.name ?? ""}
+                    canEnd={mine}
+                    onVote={(choices) => void api.vote(m.id, choices).then(p.onChanged, p.report)}
+                    onEnd={() => void api.endPoll(m.id).then(p.onChanged, p.report)}
+                  />
+                ) : (
+                  m.body && <RichText text={m.body} mentionOf={mentionOf} />
+                )}
                 {m.file &&
                   (m.file.contentType.startsWith("image/") && !m.file.contentType.includes("svg") ? (
                     <Picture api={api} file={m.file} onOpen={p.onPicture} />
@@ -1172,6 +1200,9 @@ function Conversation(p: {
           </div>
         )}
         <div className={s.composeBox}>
+          <Tooltip content={tl("Umfrage")} relationship="label">
+            <Button appearance="subtle" icon={<Poll20Regular />} disabled={sending || !!editing} onClick={() => setPollOpen(true)} />
+          </Tooltip>
           <Tooltip content={tl("Datei senden (bis 25 MB)")} relationship="label">
             <Button appearance="subtle" icon={<Attach20Regular />} disabled={sending || !!editing} onClick={() => fileInput.current?.click()} />
           </Tooltip>
@@ -1260,6 +1291,15 @@ function Conversation(p: {
           </div>
         </aside>
       )}
+      <PollDialog
+        open={pollOpen}
+        onClose={() => setPollOpen(false)}
+        onCreate={(poll) => {
+          setPollOpen(false);
+          stick.current = true;
+          void api.poll(chat.id, poll).then(p.onChanged, p.report);
+        }}
+      />
       <Dialog open={rename !== null} onOpenChange={(_, d) => !d.open && setRename(null)}>
         <DialogSurface style={{ maxWidth: 420 }}>
           <DialogBody>

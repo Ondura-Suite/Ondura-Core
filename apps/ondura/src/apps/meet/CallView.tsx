@@ -24,17 +24,28 @@ import {
   Pin16Regular,
   PinOff16Regular,
   Settings20Regular,
+  ClosedCaption20Regular,
+  Whiteboard20Regular,
+  Poll20Regular,
+  ArrowDownload16Regular,
+  GroupList20Regular,
 } from "@fluentui/react-icons";
-import type { CallSession } from "./call";
+import { CallSession, type CallPoll } from "./call";
+import { PollCard, PollDialog, type PollView } from "./polls";
+import { RoomsDialog } from "./rooms";
+import type { MeetApi } from "./api";
+import { boardUrl, callBoard } from "./board";
+import { api } from "../../lib/api";
+import { saveFile } from "../../lib/files";
 import { CallRecorder } from "./record";
 import { canChooseSpeaker, devices, listDevices } from "./devices";
-import { tl } from "../../lib/i18n";
+import { LANG, tl } from "../../lib/i18n";
 
 const useStyles = makeStyles({
   full: { position: "fixed", inset: 0, zIndex: 1000, display: "flex", flexDirection: "column", backgroundColor: "#16161d", color: "#fff" },
   top: { display: "flex", alignItems: "center", gap: "12px", padding: "10px 16px" },
   title: { flex: 1, fontWeight: tokens.fontWeightSemibold, overflow: "hidden", textOverflow: "ellipsis", whiteSpace: "nowrap" },
-  body: { flex: 1, display: "flex", minHeight: 0 },
+  body: { flex: 1, display: "flex", minHeight: 0, position: "relative" },
   grid: { flex: 1, display: "grid", gap: "10px", padding: "10px", alignContent: "center", justifyContent: "center", minWidth: 0, minHeight: 0, overflow: "hidden" },
   tile: { position: "relative", "&:hover button": { opacity: 1 }, borderRadius: "12px", overflow: "hidden", backgroundColor: "#24242e", aspectRatio: "16 / 9", display: "flex", alignItems: "center", justifyContent: "center", outline: "3px solid transparent", transition: "outline-color 0.15s" },
   speaking: { outlineColor: "#4ade80" },
@@ -52,6 +63,11 @@ const useStyles = makeStyles({
   talk: { flex: 1, overflowY: "auto", padding: "0 12px", display: "flex", flexDirection: "column", gap: "8px" },
   talkLine: { fontSize: tokens.fontSizeBase200, lineHeight: "1.4", wordBreak: "break-word" },
   talkForm: { padding: "10px 12px", display: "flex", gap: "6px" },
+  pollBox: { padding: "8px 10px", borderRadius: "10px", backgroundColor: tokens.colorNeutralBackground1, color: tokens.colorNeutralForeground1 },
+  captions: { position: "absolute", left: "50%", bottom: "16px", transform: "translateX(-50%)", maxWidth: "80%", display: "flex", flexDirection: "column", gap: "4px", pointerEvents: "none", zIndex: 2 },
+  caption: { padding: "6px 12px", borderRadius: "8px", backgroundColor: "rgba(0,0,0,0.72)", fontSize: tokens.fontSizeBase400, lineHeight: "1.35" },
+  banner: { display: "flex", alignItems: "center", gap: "10px", padding: "6px 16px", backgroundColor: "#2b3a67" },
+  sideTools: { display: "flex", gap: "4px", alignItems: "center" },
   lobbyRow: { display: "flex", alignItems: "center", gap: "8px", padding: "6px 12px" },
   bar: { display: "flex", justifyContent: "center", gap: "10px", padding: "12px" },
   btn: { minWidth: "48px", height: "44px", borderRadius: "22px", color: "#fff", backgroundColor: "#2f2f3a", border: "none", ":hover": { backgroundColor: "#3d3d4a", color: "#fff" } },
@@ -149,7 +165,7 @@ function duration(ms: number) {
   return h ? `${h}:${two(m % 60)}:${two(s % 60)}` : `${m}:${two(s % 60)}`;
 }
 
-export function CallView({ call, myName, meetingUrl, onLeave, onAdmit, onError, recordKey, onNotice }: { call: CallSession; myName: string; meetingUrl: string | null; onLeave: () => void; onAdmit: (guest: number, admit: boolean) => void; onError: (e: unknown) => void; /** The Ondura account the recording is saved with. */ recordKey?: string; onNotice?: (text: string) => void }) {
+export function CallView({ call, myName, meetingUrl, onLeave, onAdmit, onError, recordKey, onNotice, meet }: { call: CallSession; myName: string; meetingUrl: string | null; onLeave: () => void; onAdmit: (guest: number, admit: boolean) => void; onError: (e: unknown) => void; /** The Ondura account the recording is saved with. */ recordKey?: string; onNotice?: (text: string) => void; /** The server's call API (breakout rooms). */ meet?: MeetApi }) {
   const s = useStyles();
   const recorder = useRef<CallRecorder | null>(null);
   useEffect(() => () => recorder.current?.stop(), []);
@@ -185,6 +201,8 @@ export function CallView({ call, myName, meetingUrl, onLeave, onAdmit, onError, 
   const [pinned, setPinnedState] = useState<number | null>(null);
   const setPinned = (id: number | null) => setPinnedState(id ?? -1);
   const [talkOpen, setTalkOpen] = useState(false);
+  const [pollOpen, setPollOpen] = useState(false);
+  const [roomsOpen, setRoomsOpen] = useState(false);
   const [text, setText] = useState("");
   const [, tick] = useState(0);
   useEffect(() => {
@@ -192,7 +210,10 @@ export function CallView({ call, myName, meetingUrl, onLeave, onAdmit, onError, 
     return () => clearInterval(t);
   }, []);
   const talkEnd = useRef<HTMLDivElement>(null);
-  useEffect(() => talkEnd.current?.scrollIntoView({ block: "end" }), [call.talk.length, talkOpen]);
+  // Newer engines return a promise from scrollIntoView; an effect must return nothing.
+  useEffect(() => {
+    talkEnd.current?.scrollIntoView({ block: "end" });
+  }, [call.talk.length, talkOpen]);
   const me = call.myState;
   const peers = call.peerList;
   // A pinned person, else someone sharing their screen, fills the stage.
@@ -206,6 +227,16 @@ export function CallView({ call, myName, meetingUrl, onLeave, onAdmit, onError, 
     } catch (e) {
       onError(e);
     }
+  };
+  const saveTranscript = async () => {
+    const d = new Date();
+    const name = `${tl("Mitschrift")} ${call.title.replace(/[\\/:*?"<>|]/g, " ").trim()} ${d.toISOString().slice(0, 10)}`;
+    await saveFile(null, name, { name: tl("Textdatei"), extensions: ["txt"] }, call.transcriptText(), "text/plain");
+  };
+  const openBoard = async () => {
+    if (!recordKey) return;
+    const board = await callBoard(recordKey, call);
+    await api.openExternal(await boardUrl(recordKey, board));
   };
   // Every remote stream plays, also in the small window.
   const audio = peers.map((p) => <Audio key={`a${p.id}`} stream={p.stream} sink={call.speaker} />);
@@ -259,6 +290,25 @@ export function CallView({ call, myName, meetingUrl, onLeave, onAdmit, onError, 
           <Button className={s.btn} icon={<ArrowMinimize20Regular />} onClick={() => setMini(true)} />
         </Tooltip>
       </div>
+      {(call.breakout || call.roomsLive) && (
+        <div className={s.banner}>
+          <span style={{ flex: 1 }}>
+            {call.breakout ? tl("Breakout-Raum „{0}“", call.breakout.name) : tl("Breakout-Räume sind offen")}
+            {call.breakout?.until ? ` · ${tl("noch {0}", left(call.breakout.until))}` : ""}
+          </span>
+          {call.breakout && meet ? (
+            <Button size="small" onClick={run(() => meet.moveTo(call.id, call.breakout!.main))}>
+              {tl("Zurück zum Hauptanruf")}
+            </Button>
+          ) : (
+            meet && (
+              <Button size="small" onClick={() => setRoomsOpen(true)}>
+                {tl("Anzeigen")}
+              </Button>
+            )
+          )}
+        </div>
+      )}
       <div className={s.body}>
         {(() => {
           const mine = (
@@ -332,14 +382,37 @@ export function CallView({ call, myName, meetingUrl, onLeave, onAdmit, onError, 
             )}
             {talkOpen && (
               <>
-                <div className={s.sideHead}>{tl("Chat im Anruf")}</div>
+                <div className={s.sideHead} style={{ display: "flex", alignItems: "center", gap: 6 }}>
+                  <span style={{ flex: 1 }}>{tl("Chat im Anruf")}</span>
+                  <span className={s.sideTools}>
+                    {call.transcript.length > 0 && (
+                      <Tooltip content={tl("Mitschrift speichern")} relationship="label">
+                        <Button size="small" className={s.btn} style={{ height: 30, minWidth: 30 }} icon={<ArrowDownload16Regular />} onClick={run(() => saveTranscript())} />
+                      </Tooltip>
+                    )}
+                    <Tooltip content={tl("Umfrage")} relationship="label">
+                      <Button size="small" className={s.btn} style={{ height: 30, minWidth: 30 }} icon={<Poll20Regular />} onClick={() => setPollOpen(true)} />
+                    </Tooltip>
+                  </span>
+                </div>
                 <div className={s.talk}>
                   {call.talk.length === 0 && <Text style={{ color: "#999" }}>{tl("Nachrichten sehen nur die Personen im Anruf, solange er läuft.")}</Text>}
-                  {call.talk.map((l, i) => (
-                    <div key={i} className={s.talkLine}>
-                      <b>{l.from === call.me ? tl("Sie") : l.name}</b> {l.text}
-                    </div>
-                  ))}
+                  {call.talk.map((l, i) => {
+                    const poll = l.poll ? call.polls.find((x) => x.id === l.poll) : undefined;
+                    if (l.poll && !poll) return null;
+                    return poll ? (
+                      <div key={i} className={s.talkLine}>
+                        <b>{l.from === call.me ? tl("Sie") : l.name}</b>
+                        <div className={s.pollBox}>
+                          <PollCard poll={pollView(poll, call.me)} names={(u) => (u === call.me ? myName : (call.names[u] ?? ""))} canEnd={poll.from === call.me} onVote={(c) => call.vote(poll.id, c)} onEnd={() => call.endPoll(poll.id)} />
+                        </div>
+                      </div>
+                    ) : (
+                      <div key={i} className={s.talkLine}>
+                        <b>{l.from === call.me ? tl("Sie") : l.name}</b> {l.text}
+                      </div>
+                    );
+                  })}
                   <div ref={talkEnd} />
                 </div>
                 <form
@@ -356,7 +429,29 @@ export function CallView({ call, myName, meetingUrl, onLeave, onAdmit, onError, 
             )}
           </aside>
         )}
+        {(call.ccView || call.captioning) && (
+          <div className={s.captions} aria-live="polite">
+            {Object.entries(call.caps)
+              .filter(([, c]) => Date.now() - c.at < 5000 && c.text)
+              .slice(-3)
+              .map(([uid, c]) => (
+                <div key={uid} className={s.caption}>
+                  <b>{+uid === call.me ? tl("Sie") : c.name}:</b> {c.text}
+                </div>
+              ))}
+          </div>
+        )}
       </div>
+      {roomsOpen && meet && <RoomsDialog api={meet} call={call} me={call.me} onClose={() => setRoomsOpen(false)} />}
+      <PollDialog
+        open={pollOpen}
+        onClose={() => setPollOpen(false)}
+        onCreate={(p) => {
+          setPollOpen(false);
+          setTalkOpen(true);
+          call.askPoll(p.question, p.options, p.multi, p.anon, myName);
+        }}
+      />
       <div className={s.bar}>
         <Tooltip content={me.mic ? tl("Stummschalten") : tl("Stummschaltung aufheben")} relationship="label">
           <Button className={mergeClasses(s.btn, !me.mic && s.on)} icon={me.mic ? <Mic20Regular /> : <MicOff20Regular />} onClick={run(() => call.toggleMic())} />
@@ -385,6 +480,19 @@ export function CallView({ call, myName, meetingUrl, onLeave, onAdmit, onError, 
         <Tooltip content={tl("Chat im Anruf")} relationship="label">
           <Button className={mergeClasses(s.btn, talkOpen && s.on)} icon={<Chat20Regular />} onClick={() => setTalkOpen((o) => !o)} />
         </Tooltip>
+        {meet && (
+          <Tooltip content={tl("Breakout-Räume")} relationship="label">
+            <Button className={mergeClasses(s.btn, roomsOpen && s.on)} icon={<GroupList20Regular />} onClick={() => setRoomsOpen(true)} />
+          </Tooltip>
+        )}
+        <Tooltip content={call.captioning || call.ccView ? tl("Live-Untertitel ausschalten") : CallSession.canCaption ? tl("Live-Untertitel einschalten") : tl("Untertitel der anderen zeigen (eigene Sprache erkennt dieses System nicht)")} relationship="label">
+          <Button className={mergeClasses(s.btn, (call.captioning || call.ccView) && s.on)} icon={<ClosedCaption20Regular />} onClick={() => call.toggleCaptions(LANG, myName, onError)} />
+        </Tooltip>
+        {recordKey && (
+          <Tooltip content={call.board ? tl("Whiteboard des Anrufs öffnen") : tl("Whiteboard für den Anruf anlegen")} relationship="label">
+            <Button className={s.btn} icon={<Whiteboard20Regular />} onClick={run(() => openBoard())} />
+          </Tooltip>
+        )}
         <DeviceSettings call={call} onError={onError} />
         <Tooltip content={tl("Auflegen")} relationship="label">
           <Button className={mergeClasses(s.btn, s.end)} icon={<CallEnd20Filled />} onClick={onLeave} style={{ minWidth: 72 }} />
@@ -392,4 +500,27 @@ export function CallView({ call, myName, meetingUrl, onLeave, onAdmit, onError, 
       </div>
     </div>
   );
+}
+
+/** A poll of the call as the card shows it. */
+function pollView(p: CallPoll, me: number): PollView {
+  const counts = p.opts.map(() => 0);
+  const who: number[][] = p.opts.map(() => []);
+  let voters = 0;
+  for (const [uid, choices] of Object.entries(p.votes)) {
+    if (!choices.length) continue;
+    voters++;
+    for (const c of choices)
+      if (c >= 0 && c < counts.length) {
+        counts[c]++;
+        who[c].push(+uid);
+      }
+  }
+  return { question: p.q, opts: p.opts, multi: p.multi, anon: p.anon, closed: p.closed, counts, voters, mine: p.votes[me] ?? [], who: p.anon ? undefined : who };
+}
+
+/** Minutes and seconds until `until` (unix seconds). */
+function left(until: number): string {
+  const sec = Math.max(0, until - Math.floor(Date.now() / 1000));
+  return `${Math.floor(sec / 60)}:${String(sec % 60).padStart(2, "0")}`;
 }
