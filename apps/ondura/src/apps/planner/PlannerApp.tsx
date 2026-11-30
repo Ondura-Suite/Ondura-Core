@@ -27,6 +27,8 @@ import {
   ArrowClockwise20Regular,
   Save20Regular,
   Person20Regular,
+  ArrowLeft20Regular,
+  ArrowRight20Regular,
 } from "@fluentui/react-icons";
 import { errorMessage, isTauri } from "../../lib/api";
 import { LOCALE, tl, tlc } from "../../lib/i18n";
@@ -369,6 +371,22 @@ export function PlannerApp() {
     }
   };
 
+  /** Moves a bucket one place to the left (-1) or right (1). */
+  const moveBucket = async (b: Bucket, dir: -1 | 1) => {
+    if (!plan) return;
+    const others = [...plan.buckets].sort(byOrder).filter((x) => x.id !== b.id);
+    const at = [...plan.buckets].sort(byOrder).findIndex((x) => x.id === b.id) + dir;
+    if (at < 0 || at > others.length) return;
+    const prev = others[at - 1];
+    const next = others[at];
+    try {
+      const moved = isMs ? await backend(ref!.source).moveBucket(ref!.source, b, prev, next, at) : { ...b, order: orderBetween(prev?.order, next?.order) };
+      setAndPersist((p) => ({ ...p, buckets: p.buckets.map((x) => (x.id === b.id ? moved : x)) }));
+    } catch (e) {
+      notify(tl("Verschieben fehlgeschlagen"), errorMessage(e), "error");
+    }
+  };
+
   const deleteBucket = async (b: Bucket) => {
     const n = plan?.tasks.filter((t) => t.bucketId === b.id).length ?? 0;
     if (!confirm(n ? tl("Bucket „{0}“ mit {1} Aufgaben löschen?", b.name, n) : tl("Bucket „{0}“ löschen?", b.name))) return;
@@ -694,6 +712,12 @@ export function PlannerApp() {
                   <MenuList>
                     <MenuItem icon={<Rename20Regular />} onClick={() => void renameBucket(col.bucket!)}>
                       {tl("Umbenennen")}
+                    </MenuItem>
+                    <MenuItem icon={<ArrowLeft20Regular />} disabled={columns[0]?.id === col.id} onClick={() => void moveBucket(col.bucket!, -1)}>
+                      {tl("Nach links verschieben")}
+                    </MenuItem>
+                    <MenuItem icon={<ArrowRight20Regular />} disabled={columns.at(-1)?.id === col.id} onClick={() => void moveBucket(col.bucket!, 1)}>
+                      {tl("Nach rechts verschieben")}
                     </MenuItem>
                     <MenuItem icon={<Delete20Regular />} onClick={() => void deleteBucket(col.bucket!)}>
                       {tl("Löschen")}
