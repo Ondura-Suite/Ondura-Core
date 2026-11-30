@@ -1,5 +1,6 @@
 import { useEffect, useRef, useState } from "react";
-import { Button, Dialog, DialogActions, DialogBody, DialogContent, DialogSurface, DialogTitle, Field, Input, MessageBar, MessageBarBody, Switch, Tab, TabList, Text, makeStyles, mergeClasses, tokens } from "@fluentui/react-components";
+import { Button, Dialog, DialogActions, DialogBody, DialogContent, DialogSurface, DialogTitle, Dropdown, Field, Option, Input, MessageBar, MessageBarBody, Switch, Tab, TabList, Text, makeStyles, mergeClasses, tokens } from "@fluentui/react-components";
+import { UNDO_CHOICES, setUndoSeconds, undoSeconds } from "./undoSend";
 import { SpinButton } from "../../shell/SpinButton";
 import type { Account, AppSettings, Folder, MailRule } from "../../lib/types";
 import { RulesEditor } from "./RulesEditor";
@@ -155,6 +156,7 @@ export function SettingsDialog(p: SettingsDialogProps) {
                       <Button onClick={() => setCategories(true)}>{tl("Kategorien verwalten …")}</Button>
                     </div>
                   </Field>
+                  <UndoSendField />
                   <Switch checked={settings.notifications} onChange={(_, d) => set("notifications", d.checked)} label={tl("Benachrichtigung bei neuen E-Mails")} />
                   <Switch
                     checked={settings.runInBackground}
@@ -258,4 +260,29 @@ function accountType(a: Account): string {
     default:
       return `IMAP · ${a.kind.imapHost}`;
   }
+}
+
+/** "Undo send": how long a message waits before it goes out. */
+function UndoSendField() {
+  const [secs, setSecs] = useState(undoSeconds);
+  return (
+    <Field label={tl("Senden rückgängig machen")} hint={tl("So lange wartet eine Nachricht, bevor sie gesendet wird – Zeit für „Rückgängig“.")}>
+      <Dropdown
+        value={secs ? tl("{0} Sekunden", secs) : tl("Aus")}
+        selectedOptions={[String(secs)]}
+        onOptionSelect={(_, d) => {
+          const n = Number(d.optionValue);
+          setUndoSeconds(n);
+          setSecs(n);
+        }}
+        style={{ minWidth: 160, width: 160 }}
+      >
+        {UNDO_CHOICES.map((n) => (
+          <Option key={n} value={String(n)}>
+            {n ? tl("{0} Sekunden", n) : tl("Aus")}
+          </Option>
+        ))}
+      </Dropdown>
+    </Field>
+  );
 }

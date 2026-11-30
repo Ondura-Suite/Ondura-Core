@@ -991,6 +991,14 @@ impl Store {
         Ok(conn.last_insert_rowid())
     }
 
+    /// Takes a queued action back if it is still waiting for a time after
+    /// `after` (so it can't be running): "Undo send".
+    pub fn take_scheduled_op(&self, id: i64, after: i64) -> Result<Option<PendingOp>> {
+        let conn = self.conn();
+        let payload: Option<String> = conn.query_row("DELETE FROM pending_ops WHERE id = ?1 AND send_at > ?2 RETURNING payload", params![id, after], |r| r.get(0)).optional()?;
+        Ok(payload.and_then(|p| serde_json::from_str(&p).ok()))
+    }
+
     /// Scheduled time of a queued action (delayed sending).
     pub fn op_send_at(&self, id: i64) -> Result<Option<i64>> {
         Ok(self

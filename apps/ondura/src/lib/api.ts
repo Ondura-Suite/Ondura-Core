@@ -713,16 +713,23 @@ export const api = {
   },
 
   /** Queues a message; the outcome arrives as `messageSent` / `sendFailed`. */
-  async send(accountId: string, message: OutgoingMessage): Promise<void> {
+  /** Queues a message; the id of the queued action (for "Undo send"). */
+  async send(accountId: string, message: OutgoingMessage): Promise<number | null> {
     if (!isTauri) {
       setTimeout(() => {
         mockSend(accountId, message);
         mockEmit({ type: "messageSent", accountId, subject: message.subject });
         mockEmit({ type: "folderUpdated", accountId, folderId: "" });
       }, 700);
-      return;
+      return null;
     }
     return invoke("send_message", { accountId, message });
+  },
+
+  /** "Undo send": the message back, `null` when it is already on its way. */
+  async unsend(accountId: string, opId: number): Promise<OutgoingMessage | null> {
+    if (!isTauri) return null;
+    return invoke("unsend_message", { accountId, opId });
   },
 
   /** Bcc recipients of a draft (not part of the message list). */

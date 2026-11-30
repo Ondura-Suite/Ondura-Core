@@ -21,6 +21,7 @@ import type { Account, AppSettings, MessageDetail, OutgoingMessage } from "../..
 import { api, errorMessage, isTauri } from "../../lib/api";
 import { SuiteHeader } from "../../shell/SuiteHeader";
 import { useNotify } from "../../shell/notify";
+import { useSendWithUndo } from "./undoSend";
 import { splashDone } from "../../shell/splash";
 import { ReadingPane } from "./ReadingPane";
 import { Compose, type ComposeState } from "./Compose";
@@ -104,10 +105,10 @@ export function MessageWindow({ messageId }: { messageId: string }) {
 
   const reply = (mode: "reply" | "replyAll" | "forward") => detail && setCompose({ mode, accountId: detail.summary.accountId, original: detail });
 
+  const sendWithUndo = useSendWithUndo(useCallback((accountId: string, preset: OutgoingMessage) => setCompose({ mode: "edit", accountId, preset }), []));
   const send = async (accountId: string, message: OutgoingMessage) => {
     try {
-      await api.send(accountId, message);
-      notify(tl("Wird gesendet…"), message.subject || undefined, "info");
+      if (!(await sendWithUndo(accountId, message))) notify(tl("Wird gesendet…"), message.subject || undefined, "info");
       setCompose(null);
       void api.announceMailChange(accountId);
     } catch (e) {

@@ -9,6 +9,7 @@ import { api, errorMessage, isTauri } from "../../lib/api";
 import { SuiteHeader } from "../../shell/SuiteHeader";
 import { AppRail } from "../../shell/AppRail";
 import { useNotify } from "../../shell/notify";
+import { useSendWithUndo } from "./undoSend";
 import { MESSAGE_DRAG, onComposeRequest, onOpenMessage } from "../../lib/bus";
 import { splashDone } from "../../shell/splash";
 import { AppTile, suiteApp, useModuleActive } from "../../suite";
@@ -935,10 +936,13 @@ export function MailApp() {
     setCompose({ mode, accountId, original: mode === "new" ? undefined : detail ?? undefined });
   };
 
+  const sendWithUndo = useSendWithUndo(useCallback((accountId: string, preset: OutgoingMessage) => setCompose({ mode: "edit", accountId, preset }), []));
   const send = async (accountId: string, message: OutgoingMessage) => {
     try {
-      await api.send(accountId, message);
-      if (message.sendAt)
+      const undoable = await sendWithUndo(accountId, message);
+      if (undoable) {
+        /* the toast says it */
+      } else if (message.sendAt)
         notify(
           tl("Geplant für {0}", new Date(message.sendAt).toLocaleString(LOCALE, { weekday: "short", day: "2-digit", month: "2-digit", hour: "2-digit", minute: "2-digit" })),
           tl("{0} wartet im Postausgang.", message.subject || tl("(Kein Betreff)")),
