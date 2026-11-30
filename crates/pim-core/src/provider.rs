@@ -141,6 +141,12 @@ pub trait PimProvider: Send + Sync {
         unsupported("calendar")
     }
 
+    /// `false` if the server keeps no checklist and repetition of tasks:
+    /// those stay on this computer (EWS on an Ondura Server).
+    fn keeps_task_details(&self) -> bool {
+        true
+    }
+
     /// `true` if the server creates the next instance of a completed
     /// recurring task itself (Microsoft To Do).
     fn completes_recurring_tasks(&self) -> bool {

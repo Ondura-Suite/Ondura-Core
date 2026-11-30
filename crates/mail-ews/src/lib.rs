@@ -67,6 +67,8 @@ pub struct EwsProvider {
     well_known: std::sync::Mutex<HashMap<&'static str, String>>,
     /// Shared mailbox opened with this user's rights (`None` = own mailbox).
     mailbox: Option<String>,
+    /// The server is an Ondura Server (offers tasks over EWS).
+    ondura: bool,
 }
 
 /// Point every `DistinguishedFolderId` of a request at `mailbox`.
@@ -299,7 +301,9 @@ const CHANGE_EVENTS: [&str; 5] = ["NewMailEvent", "CreatedEvent", "DeletedEvent"
 
 impl EwsProvider {
     pub fn new(config: EwsConfig, from: Address, password: String) -> Arc<Self> {
+        let ondura = config.is_ondura_server();
         Arc::new(Self {
+            ondura,
             url: config.url,
             username: config.username,
             password,

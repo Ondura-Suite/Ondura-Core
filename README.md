@@ -261,7 +261,7 @@ If your company's IT has to approve Ondura first, Microsoft shows a message duri
 | --- | --- | --- | --- | --- |
 | Microsoft 365, Exchange Online, Outlook.com | ✅ | ✅ | ✅ | ✅ Microsoft To Do |
 | Exchange Server 2013 SP1 and newer | ✅ | ✅ | ✅ | – |
-| Ondura Server | ✅ | ✅ | ✅ | – |
+| Ondura Server | ✅ | ✅ | ✅ | ✅ |
 | IMAP / SMTP (any provider) | ✅ | – | – | – |
 | CalDAV / CardDAV | – | ✅ | ✅ | ✅ |
 | On this computer | – | ✅ | ✅ | ✅ |

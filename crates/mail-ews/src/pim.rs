@@ -1,7 +1,8 @@
 //! Calendars and contacts on Exchange Server via EWS.
 //!
 //! Events are read with `FindItem` + `CalendarView`, which expands
-//! recurring series on the server. Tasks are not offered for EWS.
+//! recurring series on the server. Tasks are offered for Ondura Servers
+//! (their own task lists; Exchange's are left to Microsoft To Do).
 
 use std::collections::HashMap;
 
@@ -342,17 +343,95 @@ impl EwsProvider {
     }
 }
 
+fn task_from_item(t: &Node) -> Option<Task> {
+    let id = t.child("ItemId")?.attr("Id")?.to_string();
+    let completed = t.text_of("IsComplete") == Some("true") || t.text_of("Status") == Some("Completed");
+    Some(Task {
+        remote_id: id,
+        title: t.text_of("Subject").unwrap_or_default().to_string(),
+        notes: t.text_of("Body").unwrap_or_default().to_string(),
+        due: parse_utc(t.text_of("DueDate")).map(local_date),
+        completed,
+        completed_at: if completed { parse_utc(t.text_of("CompleteDate")) } else { None },
+        importance: match t.text_of("Importance") {
+            Some("High") => TaskImportance::High,
+            Some("Low") => TaskImportance::Low,
+            _ => TaskImportance::Normal,
+        },
+        reminder: if t.text_of("ReminderIsSet") == Some("true") { parse_utc(t.text_of("ReminderDueBy")) } else { None },
+        created: parse_utc(t.text_of("DateTimeCreated")).unwrap_or_else(Utc::now),
+        ..Default::default()
+    })
+}
+
+fn task_importance(t: &Task) -> &'static str {
+    match t.importance {
+        TaskImportance::High => "High",
+        TaskImportance::Low => "Low",
+        TaskImportance::Normal => "Normal",
+    }
+}
+
+fn task_create_xml(t: &Task) -> String {
+    let mut x = format!(r#"<t:Task><t:Subject>{}</t:Subject><t:Body BodyType="Text">{}</t:Body><t:Importance>{}</t:Importance>"#, escape(&t.title), escape(&t.notes), task_importance(t));
+    if let Some(r) = t.reminder {
+        x.push_str(&format!("<t:ReminderDueBy>{}</t:ReminderDueBy><t:ReminderIsSet>true</t:ReminderIsSet>", fmt(r)));
+    } else {
+        x.push_str("<t:ReminderIsSet>false</t:ReminderIsSet>");
+    }
+    if let (true, Some(c)) = (t.completed, t.completed_at) {
+        x.push_str(&format!("<t:CompleteDate>{}</t:CompleteDate>", fmt(c)));
+    }
+    if let Some(d) = t.due {
+        x.push_str(&format!("<t:DueDate>{}</t:DueDate>", fmt(local_midnight(d))));
+    }
+    x.push_str(&format!("<t:Status>{}</t:Status></t:Task>", if t.completed { "Completed" } else { "NotStarted" }));
+    x
+}
+
+fn task_update_xml(t: &Task) -> String {
+    let set = |uri: &str, inner: String| format!(r#"<t:SetItemField><t:FieldURI FieldURI="{uri}"/><t:Task>{inner}</t:Task></t:SetItemField>"#);
+    let delete = |uri: &str| format!(r#"<t:DeleteItemField><t:FieldURI FieldURI="{uri}"/></t:DeleteItemField>"#);
+    let mut u = String::new();
+    u.push_str(&set("item:Subject", format!("<t:Subject>{}</t:Subject>", escape(&t.title))));
+    u.push_str(&set("item:Body", format!(r#"<t:Body BodyType="Text">{}</t:Body>"#, escape(&t.notes))));
+    u.push_str(&set("item:Importance", format!("<t:Importance>{}</t:Importance>", task_importance(t))));
+    match t.reminder {
+        Some(r) => {
+            u.push_str(&set("item:ReminderDueBy", format!("<t:ReminderDueBy>{}</t:ReminderDueBy>", fmt(r))));
+            u.push_str(&set("item:ReminderIsSet", "<t:ReminderIsSet>true</t:ReminderIsSet>".into()));
+        }
+        None => u.push_str(&set("item:ReminderIsSet", "<t:ReminderIsSet>false</t:ReminderIsSet>".into())),
+    }
+    match t.due {
+        Some(d) => u.push_str(&set("task:DueDate", format!("<t:DueDate>{}</t:DueDate>", fmt(local_midnight(d))))),
+        None => u.push_str(&delete("task:DueDate")),
+    }
+    if let (true, Some(c)) = (t.completed, t.completed_at) {
+        u.push_str(&set("task:CompleteDate", format!("<t:CompleteDate>{}</t:CompleteDate>", fmt(c))));
+    }
+    u.push_str(&set("task:Status", format!("<t:Status>{}</t:Status>", if t.completed { "Completed" } else { "NotStarted" })));
+    if !t.completed {
+        u.push_str(&set("task:PercentComplete", "<t:PercentComplete>0</t:PercentComplete>".into()));
+    }
+    u
+}
+
 #[async_trait]
 impl PimProvider for EwsProvider {
     async fn list_collections(&self) -> Result<Vec<RemoteCollection>> {
-        let defaults = self.folder_ids(&["calendar", "contacts"]).await;
+        let defaults = self.folder_ids(if self.ondura { &["calendar", "contacts", "tasks"][..] } else { &["calendar", "contacts"][..] }).await;
         let doc = self
             .call(
                 r#"<m:FindFolder Traversal="Deep"><m:FolderShape><t:BaseShape>Default</t:BaseShape><t:AdditionalProperties><t:FieldURI FieldURI="folder:FolderClass"/></t:AdditionalProperties></m:FolderShape><m:ParentFolderIds><t:DistinguishedFolderId Id="msgfolderroot"/></m:ParentFolderIds></m:FindFolder>"#,
             )
             .await?;
         let mut out = Vec::new();
-        for (element, kind, class) in [("CalendarFolder", CollectionKind::Calendar, "IPF.Appointment"), ("ContactsFolder", CollectionKind::Contacts, "IPF.Contact")] {
+        let mut kinds = vec![("CalendarFolder", CollectionKind::Calendar, "IPF.Appointment"), ("ContactsFolder", CollectionKind::Contacts, "IPF.Contact")];
+        if self.ondura {
+            kinds.push(("TasksFolder", CollectionKind::Tasks, "IPF.Task"));
+        }
+        for (element, kind, class) in kinds {
             let mut folders = Vec::new();
             doc.find_all(element, &mut folders);
             for f in folders {
@@ -641,6 +720,64 @@ impl PimProvider for EwsProvider {
         self.call(&format!(
             r#"<m:DeleteItem DeleteType="MoveToDeletedItems"><m:ItemIds><t:ItemId Id="{}"/></m:ItemIds></m:DeleteItem>"#,
             escape(&contact.remote_id)
+        ))
+        .await
+        .map(|_| ())
+    }
+
+    fn keeps_task_details(&self) -> bool {
+        false
+    }
+
+    async fn sync_tasks(&self, col: &RemoteCollection, _state: Option<&str>, _known: &Known) -> Result<Changes<Task>> {
+        let doc = self
+            .call(&format!(
+                r#"<m:FindItem Traversal="Shallow"><m:ItemShape><t:BaseShape>IdOnly</t:BaseShape></m:ItemShape><m:IndexedPageItemView MaxEntriesReturned="2000" Offset="0" BasePoint="Beginning"/><m:ParentFolderIds><t:FolderId Id="{}"/></m:ParentFolderIds></m:FindItem>"#,
+                escape(&col.remote_id)
+            ))
+            .await?;
+        let mut ids = Vec::new();
+        doc.find_all("ItemId", &mut ids);
+        let ids: Vec<String> = ids.iter().filter_map(|i| i.attr("Id").map(str::to_string)).collect();
+        let mut upserted = Vec::new();
+        for chunk in ids.chunks(100) {
+            let item_ids: String = chunk.iter().map(|id| format!(r#"<t:ItemId Id="{}"/>"#, escape(id))).collect();
+            let doc = self
+                .call_lenient(&format!(
+                    r#"<m:GetItem><m:ItemShape><t:BaseShape>AllProperties</t:BaseShape><t:BodyType>Text</t:BodyType></m:ItemShape><m:ItemIds>{item_ids}</m:ItemIds></m:GetItem>"#
+                ))
+                .await?;
+            let mut tasks = Vec::new();
+            doc.find_all("Task", &mut tasks);
+            upserted.extend(tasks.into_iter().filter_map(task_from_item));
+        }
+        Ok(Changes { upserted, removed: vec![], reset: true, new_state: None })
+    }
+
+    async fn save_task(&self, col: &RemoteCollection, task: &Task) -> Result<()> {
+        if task.remote_id.is_empty() {
+            self.call(&format!(
+                r#"<m:CreateItem><m:SavedItemFolderId><t:FolderId Id="{}"/></m:SavedItemFolderId><m:Items>{}</m:Items></m:CreateItem>"#,
+                escape(&col.remote_id),
+                task_create_xml(task)
+            ))
+            .await
+            .map(|_| ())
+        } else {
+            self.call(&format!(
+                r#"<m:UpdateItem ConflictResolution="AlwaysOverwrite"><m:ItemChanges><t:ItemChange><t:ItemId Id="{}"/><t:Updates>{}</t:Updates></t:ItemChange></m:ItemChanges></m:UpdateItem>"#,
+                escape(&task.remote_id),
+                task_update_xml(task)
+            ))
+            .await
+            .map(|_| ())
+        }
+    }
+
+    async fn delete_task(&self, _col: &RemoteCollection, task: &Task) -> Result<()> {
+        self.call(&format!(
+            r#"<m:DeleteItem DeleteType="MoveToDeletedItems"><m:ItemIds><t:ItemId Id="{}"/></m:ItemIds></m:DeleteItem>"#,
+            escape(&task.remote_id)
         ))
         .await
         .map(|_| ())
