@@ -82,4 +82,31 @@ describe.skipIf(!spec)("notebooks on an Ondura Server", () => {
     await ond.deletePageTemplate("u-x", t.id);
     expect((await ond.pageTemplates("u-x", book.id)).notebook.some((x) => x.id === t.id)).toBe(false);
   });
+  it("keeps the account's own notes", async () => {
+    const ond = await import("./ondnotes");
+    const books = await ond.notebooks("u-x");
+    const mine = books.find((b) => b.id === "n")!;
+    expect(ond.isPersonal(mine.id)).toBe(true);
+    await expect(ond.createSection("u-x", mine.id, "X")).rejects.toThrow();
+    const sec = mine.sections[0];
+    const before = (await ond.pages("u-x", sec.id)).length;
+    const page = await ond.createPage("u-x", sec.id, "Liste");
+    const listed = await ond.pages("u-x", sec.id);
+    expect(listed.length).toBe(before + 1);
+    expect(listed.find((p) => p.id === page.id)?.title).toBe("Liste");
+    await ond.savePage("u-x", page.id, "Liste 2", "Liste", "<p>Milch</p>");
+    const c = await ond.pageContent("u-x", page.id);
+    expect(c.title).toBe("Liste 2");
+    expect(c.blocks[0].html).toContain("Milch");
+    expect(await ond.pageMarkdown("u-x", page.id)).toBe("Milch\n");
+    // Into another notebook of one's own notes, then into a shared one.
+    await ond.movePage("u-x", page.id, `nPrivat\u0001Ideen`);
+    expect((await ond.notebooks("u-x")).some((b) => b.id === "nPrivat")).toBe(true);
+    expect((await ond.pages("u-x", `nPrivat\u0001Ideen`)).map((p) => p.title)).toEqual(["Liste 2"]);
+    const book = await ond.createNotebook("u-x", `Geteilt ${Date.now()}`);
+    const shared = await ond.createSection("u-x", book.id, "Ideen");
+    await ond.movePage("u-x", page.id, shared.id);
+    expect(await ond.pages("u-x", `nPrivat\u0001Ideen`)).toEqual([]);
+    expect((await ond.pages("u-x", shared.id)).map((p) => p.title)).toEqual(["Liste 2"]);
+  });
 });

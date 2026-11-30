@@ -169,7 +169,7 @@ The user interface is available in German, English and French.
 
 - Notebooks with sections, pages and subpages; headings, lists, tables, pictures and links; **tags** (to-dos you can tick off, important, question, idea …) and search across the notebook.
 - Notebooks are kept **on your computer** or in **OneNote**: every Microsoft account in Ondura (Ondura Mail or *File › Account*) lists its OneNote notebooks, sections and section groups. Changes are written back to OneNote block by block, so the rest of the page stays as it is.
-- **Ondura Server** notebooks: shared with people (editors or readers, *Share notebook …*) or belonging to a site; **page templates** of your own or of the notebook (*Insert › From template*, *Save as page template* in a page's context menu), **comments** on a page and its **version history** (open or restore an earlier version).
+- **Ondura Server** notebooks: shared with people (editors or readers, *Share notebook …*) or belonging to a site; **page templates** of your own or of the notebook (*Insert › From template*, *Save as page template* in a page's context menu), **comments** on a page and its **version history** (open or restore an earlier version). **My notes** are the account's own notes on the server – the ones its web app and Outlook show – filed by notebook and section; moving one into a shared notebook makes it a page there.
 
 ### Ondura Planner
 

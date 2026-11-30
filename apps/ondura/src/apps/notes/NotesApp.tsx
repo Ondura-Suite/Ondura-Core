@@ -72,6 +72,8 @@ import { onduraAccounts } from "../../lib/ondura";
 /** OneNote or the notebooks of an Ondura Server, by the account (`u-…` is Ondura). */
 const remote = (source: string): typeof one => (source.startsWith("u-") ? (ond as unknown as typeof one) : one);
 const isOndura = (source: string | undefined) => !!source?.startsWith("u-");
+/** A shared notebook of the Ondura Server (pages are documents: comments, history, members). */
+const isShared = (nb: { source: string; id: string } | null | undefined) => !!nb && isOndura(nb.source) && !ond.isPersonal(nb.id);
 import { HIGHLIGHTER_COLORS, PEN_COLORS, PEN_WIDTHS, drawState, hasDrawing, insertDrawing, isDrawing, onDrawState, setDrawState, type DrawTool } from "./drawing";
 import { SpellCheck, spell } from "../text/spell/spell";
 import { useSpellMenu } from "../text/spell/SpellMenu";
@@ -254,7 +256,7 @@ export function NotesApp() {
   const [commentsTick, setCommentsTick] = useState(0);
   const pageText = useRef("");
   useEffect(() => {
-    if (!commentsOpen || !nb || !isOndura(nb.source) || !pageId) return;
+    if (!commentsOpen || !nb || !isShared(nb) || !pageId) return;
     let live = true;
     void ond.pageMarkdown(nb.source, pageId).then(
       (t) => live && (pageText.current = t),
@@ -1149,8 +1151,8 @@ export function NotesApp() {
       content: (
         <RibbonGroup label={tl("Bereiche")}>
           <BigButton icon={<PanelLeft24Regular />} label={tl("Navigation")} pressed={navOpen} onClick={() => setNavOpen((v) => !v)} />
-          {nb && isOndura(nb.source) && <BigButton icon={<Comment24Regular />} label={tl("Kommentare")} pressed={commentsOpen} onClick={() => (setCommentsOpen((v) => !v), setHistoryOpen(false))} disabled={!pageId} />}
-          {nb && isOndura(nb.source) && <BigButton icon={<History24Regular />} label={tl("Versionsverlauf")} pressed={historyOpen} onClick={() => (setHistoryOpen((v) => !v), setCommentsOpen(false))} disabled={!pageId} />}
+          {isShared(nb) && <BigButton icon={<Comment24Regular />} label={tl("Kommentare")} pressed={commentsOpen} onClick={() => (setCommentsOpen((v) => !v), setHistoryOpen(false))} disabled={!pageId} />}
+          {isShared(nb) && <BigButton icon={<History24Regular />} label={tl("Versionsverlauf")} pressed={historyOpen} onClick={() => (setHistoryOpen((v) => !v), setCommentsOpen(false))} disabled={!pageId} />}
         </RibbonGroup>
       ),
     },
@@ -1219,7 +1221,7 @@ export function NotesApp() {
               <MenuItem disabled>{tl("Für OneNote: Microsoft-Konto in Ondura Mail oder unter Datei › Konto hinzufügen.")}</MenuItem>
             </>
           )}
-          {nb && isOndura(nb.source) && (
+          {isShared(nb) && (
             <>
               <MenuDivider />
               <MenuItem icon={<Share20Regular />} onClick={() => setShareNb(true)}>
@@ -1426,7 +1428,7 @@ export function NotesApp() {
             </div>
           )}
         </div>
-        {historyOpen && nb && isOndura(nb.source) && pageId && (
+        {historyOpen && nb && isShared(nb) && pageId && (
           <div style={{ width: 340, flexShrink: 0, overflowY: "auto", padding: "0 8px 8px" }}>
             <HistoryPane
               key={pageId}
@@ -1443,7 +1445,7 @@ export function NotesApp() {
             />
           </div>
         )}
-        {commentsOpen && nb && isOndura(nb.source) && pageId && (
+        {commentsOpen && nb && isShared(nb) && pageId && (
           <div style={{ width: 340, flexShrink: 0, overflowY: "auto", padding: "0 8px 8px" }}>
             <CommentsPane
               key={pageId}
