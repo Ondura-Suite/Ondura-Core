@@ -1,20 +1,23 @@
 // "Recent" on the start page, like the Microsoft 365 home: documents opened
 // in the office apps on this computer and files changed lately on the
-// Ondura Server, newest first.
+// Ondura Server, newest first. The search box looks through the recent
+// files and the files of every cloud account (Ondura Server, OneDrive,
+// SharePoint).
 
 import { useEffect, useState } from "react";
-import { Text, makeStyles, tokens } from "@fluentui/react-components";
-import { DocumentText20Regular } from "@fluentui/react-icons";
+import { Input, Spinner, Text, makeStyles, tokens } from "@fluentui/react-components";
+import { DocumentText20Regular, Search20Regular } from "@fluentui/react-icons";
 import { AppTile, suiteApp } from "../../suite";
 import { tl, LOCALE } from "../../lib/i18n";
-import { isCloudPath, OPEN_DOC_KEY } from "../../lib/cloud";
+import { cloud, isCloudPath, isSharedDoc, openSharedDoc, OPEN_DOC_KEY } from "../../lib/cloud";
 import { openDocumentWindow, recentFiles, type OfficeApp } from "../../lib/office";
 import { onduraApi, primaryOndura } from "../../lib/ondura";
 import { cloudPath, officeAppFor } from "../sites/api";
 
 const useStyles = makeStyles({
   card: { maxWidth: "1100px", marginTop: "28px", display: "flex", flexDirection: "column", gap: "6px" },
-  title: { fontSize: tokens.fontSizeBase500, fontWeight: tokens.fontWeightSemibold, marginBottom: "6px" },
+  head: { display: "flex", alignItems: "center", gap: "12px", marginBottom: "6px", flexWrap: "wrap" },
+  title: { fontSize: tokens.fontSizeBase500, fontWeight: tokens.fontWeightSemibold, flex: 1 },
   list: { background: tokens.colorNeutralBackground1, borderRadius: tokens.borderRadiusLarge, border: `1px solid ${tokens.colorNeutralStroke2}`, overflow: "hidden" },
   row: {
     display: "grid",
@@ -88,9 +91,50 @@ async function server(): Promise<Recent[]> {
   return out;
 }
 
+/** Files of every cloud account whose name matches `query`. */
+async function searchCloud(query: string): Promise<Recent[]> {
+  const accounts = await cloud.accounts().catch(() => []);
+  const lists = await Promise.all(accounts.map((a) => cloud.search(a.key, query).then((l) => l.map((e) => ({ e, a })), () => [])));
+  const out: Recent[] = [];
+  for (const { e, a } of lists.flat()) {
+    if (e.folder || !e.path) continue;
+    const where = a.ondura ? tl("Ondura Server") : a.email;
+    const at = e.modified ? Date.parse(e.modified) : 0;
+    if (isSharedDoc(e)) {
+      out.push({ key: e.path, name: e.name, where, at, app: "doc", open: () => void openSharedDoc(e) });
+      continue;
+    }
+    const app = officeAppFor(e.name);
+    if (app) out.push({ key: e.path, name: e.name, where, at, app, open: () => void openDocumentWindow(app, e.path!) });
+  }
+  return out;
+}
+
 export function RecentCard() {
   const s = useStyles();
   const [items, setItems] = useState<Recent[]>(() => local());
+  const [query, setQuery] = useState("");
+  const [found, setFound] = useState<Recent[] | null>(null);
+  const q = query.trim();
+  useEffect(() => {
+    if (q.length < 2) return setFound(null);
+    let live = true;
+    setFound(null);
+    const t = setTimeout(
+      () =>
+        void searchCloud(q).then((remote) => {
+          if (!live) return;
+          const lower = q.toLowerCase();
+          const seen = new Set<string>();
+          setFound([...items.filter((r) => r.name.toLowerCase().includes(lower)), ...remote].filter((r) => (seen.has(r.key) ? false : (seen.add(r.key), true))));
+        }),
+      300,
+    );
+    return () => {
+      live = false;
+      clearTimeout(t);
+    };
+  }, [q, items]);
   useEffect(() => {
     let live = true;
     server().then(
@@ -106,23 +150,32 @@ export function RecentCard() {
       live = false;
     };
   }, []);
-  if (!items.length) return null;
+  const shown = q.length >= 2 ? found : items;
   const when = (t: number) => {
     const d = new Date(t);
     return d.toDateString() === new Date().toDateString() ? d.toLocaleTimeString(LOCALE, { hour: "2-digit", minute: "2-digit" }) : d.toLocaleDateString(LOCALE, { day: "numeric", month: "short", year: "numeric" });
   };
   return (
     <section className={s.card}>
-      <Text className={s.title}>{tl("Zuletzt verwendet")}</Text>
-      <div className={s.list}>
-        {items.slice(0, 12).map((r) => {
+      <div className={s.head}>
+        <Text className={s.title}>{q.length >= 2 ? tl("Suchergebnisse") : tl("Zuletzt verwendet")}</Text>
+        <Input contentBefore={<Search20Regular />} placeholder={tl("Dateien suchen")} value={query} onChange={(_, d) => setQuery(d.value)} style={{ width: 280 }} aria-label={tl("Dateien suchen")} />
+      </div>
+      {!shown && <Spinner size="small" style={{ alignSelf: "flex-start", margin: 8 }} />}
+      {shown?.length === 0 && (
+        <Text className={s.muted} style={{ padding: "8px 2px" }}>
+          {q.length >= 2 ? tl("Keine Dateien gefunden.") : tl("Hier erscheinen die Dokumente, die Sie zuletzt geöffnet haben.")}
+        </Text>
+      )}
+      <div className={s.list} style={shown?.length ? undefined : { display: "none" }}>
+        {(shown ?? []).slice(0, q.length >= 2 ? 30 : 12).map((r) => {
           const app = r.app === "doc" ? null : suiteApp(r.app);
           return (
             <button key={r.key} className={s.row} onClick={r.open} title={r.where}>
               {app ? <AppTile app={app} size={24} /> : <DocumentText20Regular style={{ color: tokens.colorBrandForeground1 }} />}
               <span className={s.ellipsis}>{r.name}</span>
               <span className={`${s.ellipsis} ${s.muted}`}>{r.where}</span>
-              <span className={s.muted}>{when(r.at)}</span>
+              <span className={s.muted}>{r.at ? when(r.at) : ""}</span>
             </button>
           );
         })}

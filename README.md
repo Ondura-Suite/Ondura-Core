@@ -86,7 +86,7 @@ The source code is public, but you don't need it to use Ondura – just install 
 
 The user interface is available in German, English and French.
 
-![The start page: every app and the recent documents, on this computer and on your Ondura Server](docs/screenshots/launcher.png)
+![The start page: every app, the recent documents on this computer and on your Ondura Server, and a search through the files of all your cloud accounts](docs/screenshots/launcher.png)
 
 ### Ondura Mail
 
