@@ -338,6 +338,8 @@ export function sitesApi(key: string) {
     event: (id: number) => get<{ event: SiteEvent; canEdit: boolean }>("/site/event", { id }).then((r) => r.event),
     saveEvent: (site: number, e: SiteEvent) => post<{ id: number }>("/site/event", { site, ...e }).then((r) => r.id),
     deleteEvent: (id: number) => post("/site/event/delete", { id }),
+    /** One occurrence of a series: changed, or left out (`delete`). */
+    saveOccurrence: (id: number, occurrence: number, change: { title?: string; location?: string; notes?: string; start?: number; end?: number; delete?: boolean }) => post("/site/event/occurrence", { id, occurrence, ...change }),
 
     items: (drive: number, parent: number | null) => get<{ items: DriveEntry[] }>("/cloud/items", { drive, parent: parent ?? undefined }).then((r) => r.items),
     /** A folder of a library with what the caller may do there. */

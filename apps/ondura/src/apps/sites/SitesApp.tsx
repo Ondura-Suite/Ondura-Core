@@ -833,8 +833,13 @@ const fromLocal = (date: string, time: string) => Math.floor(new Date(`${date}T$
 function EventDialog({ api, site, event, writable, onClose }: { api: SitesApi; site: number; event: SiteEvent | null; writable: boolean; onClose: (changed: boolean) => void }) {
   const s = useSiteStyles();
   const series = !!(event?.recurrence || event?.seriesStart);
-  const start0 = event ? (event.seriesStart ?? event.start) : Math.ceil(Date.now() / 1000 / 3600) * 3600;
-  const end0 = event ? (event.seriesEnd ?? event.end) : start0 + 3600;
+  // A series opened at one of its occurrences: that one or the whole series.
+  const occurrence = series ? event?.occurrenceStart : undefined;
+  const [scope, setScope] = useState<"one" | "series">(occurrence ? "one" : "series");
+  const timesFor = (sc: "one" | "series") =>
+    !event ? { s: Math.ceil(Date.now() / 1000 / 3600) * 3600, e: Math.ceil(Date.now() / 1000 / 3600) * 3600 + 3600 } : sc === "one" ? { s: event.start, e: event.end } : { s: event.seriesStart ?? event.start, e: event.seriesEnd ?? event.end };
+  const start0 = timesFor(scope).s;
+  const end0 = timesFor(scope).e;
   const [title, setTitle] = useState(event?.title ?? "");
   const [location, setLocation] = useState(event?.location ?? "");
   const [notes, setNotes] = useState(event?.notes ?? "");
@@ -853,6 +858,11 @@ function EventDialog({ api, site, event, writable, onClose }: { api: SitesApi; s
       const end = allDay ? fromLocal(endDate, "00:00") + day : fromLocal(endDate, endTime);
       if (end <= start) {
         setError(tl("Das Ende liegt vor dem Beginn."));
+        return;
+      }
+      if (event && occurrence && scope === "one") {
+        await api.saveOccurrence(event.id, occurrence, { title: title.trim(), location, notes, start, end });
+        onClose(true);
         return;
       }
       const emails = attendees.split(/[,;\s]+/).filter(Boolean);
@@ -875,10 +885,29 @@ function EventDialog({ api, site, event, writable, onClose }: { api: SitesApi; s
                 <MessageBarBody>{error}</MessageBarBody>
               </MessageBar>
             )}
-            {series && (
-              <Text size={200} className={s.muted}>
-                {tl("Ein Serientermin: Änderungen gelten für die ganze Serie.")}
-              </Text>
+            {series && writable && occurrence ? (
+              <RadioGroup
+                layout="horizontal"
+                value={scope}
+                onChange={(_, d) => {
+                  const sc = d.value as "one" | "series";
+                  const t = timesFor(sc);
+                  setScope(sc);
+                  setDate(toLocal(t.s).date);
+                  setStartTime(toLocal(t.s).time);
+                  setEndDate(toLocal(t.e).date);
+                  setEndTime(toLocal(t.e).time);
+                }}
+              >
+                <Radio value="one" label={tl("Nur dieser Termin")} />
+                <Radio value="series" label={tl("Ganze Serie")} />
+              </RadioGroup>
+            ) : (
+              series && (
+                <Text size={200} className={s.muted}>
+                  {tl("Ein Serientermin: Änderungen gelten für die ganze Serie.")}
+                </Text>
+              )
             )}
             <Field label={tl("Titel")} required>
               <Input value={title} readOnly={ro} onChange={(_, d) => setTitle(d.value)} autoFocus={!event} />
@@ -915,7 +944,7 @@ function EventDialog({ api, site, event, writable, onClose }: { api: SitesApi; s
           <DialogActions>
             {event && writable && (
               <Button style={{ marginRight: "auto" }} icon={<Delete20Regular />} onClick={() => setAsk(true)}>
-                {series ? tl("Serie löschen") : tl("Löschen")}
+                {series && scope === "series" ? tl("Serie löschen") : tl("Löschen")}
               </Button>
             )}
             {writable && (
@@ -933,7 +962,7 @@ function EventDialog({ api, site, event, writable, onClose }: { api: SitesApi; s
           setAsk(false),
           yes &&
             event &&
-            void api.deleteEvent(event.id).then(
+            void (occurrence && scope === "one" ? api.saveOccurrence(event.id, occurrence, { delete: true }) : api.deleteEvent(event.id)).then(
               () => onClose(true),
               (e) => setError(errorMessage(e)),
             )
