@@ -45,6 +45,7 @@ import {
   TextIndentDecreaseLtr24Regular,
   TextT24Regular,
   DocumentCopy24Regular,
+  Comment24Regular,
   Share20Regular,
 } from "@fluentui/react-icons";
 import { api, errorMessage, isTauri } from "../../lib/api";
@@ -62,6 +63,8 @@ import { TAGS, editorBlocks, htmlText, noteExtensions, setTag, toggleDone } from
 import * as one from "./onenote";
 import * as ond from "./ondnotes";
 import { PageTemplatesDialog, SavePageTemplateDialog, ShareNotebookDialog } from "./OnduraNotebookDialogs";
+import { CommentsPane } from "../sites/DocPanels";
+import { sitesApi } from "../sites/api";
 import { onduraAccounts } from "../../lib/ondura";
 
 /** OneNote or the notebooks of an Ondura Server, by the account (`u-…` is Ondura). */
@@ -242,6 +245,21 @@ export function NotesApp() {
   const [pages, setPages] = useState<PageInfo[]>([]);
   const [pagesLoading, setPagesLoading] = useState(false);
   const [pageId, setPageId] = useState<string | null>(null);
+  // Comments of an Ondura page (its text as stored, for their anchors).
+  const [commentsOpen, setCommentsOpen] = useState(false);
+  const [commentsTick, setCommentsTick] = useState(0);
+  const pageText = useRef("");
+  useEffect(() => {
+    if (!commentsOpen || !nb || !isOndura(nb.source) || !pageId) return;
+    let live = true;
+    void ond.pageMarkdown(nb.source, pageId).then(
+      (t) => live && (pageText.current = t),
+      () => {},
+    );
+    return () => {
+      live = false;
+    };
+  }, [commentsOpen, nb, pageId, commentsTick]);
   const [title, setTitle] = useState("");
   const [created, setCreated] = useState<string>("");
   const [pageLoading, setPageLoading] = useState(false);
@@ -528,6 +546,7 @@ export function NotesApp() {
     if (isOndura(ref.source)) {
       await ond.savePage(ref.source, pid, t, base.title, ed.getHTML());
       baseline.current = { ...base, title: t };
+      setCommentsTick((n) => n + 1);
       setPages((ps) => ps.map((p) => (p.id === pid ? { ...p, title: t, modified: new Date().toISOString() } : p)));
       return;
     }
@@ -1124,6 +1143,7 @@ export function NotesApp() {
       content: (
         <RibbonGroup label={tl("Bereiche")}>
           <BigButton icon={<PanelLeft24Regular />} label={tl("Navigation")} pressed={navOpen} onClick={() => setNavOpen((v) => !v)} />
+          {nb && isOndura(nb.source) && <BigButton icon={<Comment24Regular />} label={tl("Kommentare")} pressed={commentsOpen} onClick={() => setCommentsOpen((v) => !v)} disabled={!pageId} />}
         </RibbonGroup>
       ),
     },
@@ -1399,6 +1419,39 @@ export function NotesApp() {
             </div>
           )}
         </div>
+        {commentsOpen && nb && isOndura(nb.source) && pageId && (
+          <div style={{ width: 340, flexShrink: 0, overflowY: "auto", padding: "0 8px 8px" }}>
+            <CommentsPane
+              key={pageId}
+              api={sitesApi(nb.source)}
+              docId={Number(pageId.split(":")[2])}
+              me={accounts.find((a) => a.key === nb.source)?.email ?? ""}
+              canEdit
+              revision={commentsTick}
+              account={nb.source}
+              selection={() => {
+                if (!editor) return null;
+                const { from, to } = editor.state.selection;
+                const quote = editor.state.doc.textBetween(from, to, "\n").trim();
+                const at = quote ? pageText.current.indexOf(quote) : -1;
+                return at < 0 ? null : { start: at, end: at + quote.length, quote };
+              }}
+              onShow={(start, end) => {
+                if (!editor) return;
+                const want = pageText.current.slice(start, end).replace(/[*_`#>[\]]/g, "").trim().slice(0, 40);
+                if (!want) return;
+                let found: number | null = null;
+                editor.state.doc.descendants((n, pos) => {
+                  if (found !== null || !n.isText) return found === null;
+                  const i = (n.text ?? "").indexOf(want);
+                  if (i >= 0) found = pos + i;
+                  return false;
+                });
+                if (found !== null) editor.chain().focus().setTextSelection({ from: found, to: found + want.length }).scrollIntoView().run();
+              }}
+            />
+          </div>
+        )}
       </div>
       <StatusBar>
         <span>{pages.length === 1 ? tl("1 Seite") : tl("{0} Seiten", pages.length)}</span>
