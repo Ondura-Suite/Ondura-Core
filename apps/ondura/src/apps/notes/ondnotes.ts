@@ -5,10 +5,16 @@
 // server with what others edit at the same time.
 //
 // Ids: a section is `<notebook>\u0001<name>`, a page `<notebook>:<page>:<doc>`.
+//
+// The account's own notes (the server's Notes folder, which the web app and
+// Outlook show too) appear as notebooks of their own: one per notebook name
+// the notes are filed under (`n<name>`), pages `n:<note id>`. Their text is
+// Markdown in the note itself, without comments or history.
 
 import { invoke } from "@tauri-apps/api/core";
 import { onduraApi, onduraBlob, onduraUpload } from "../../lib/ondura";
 import { drawingPng, isDrawing, parseDrawing, type Drawing } from "./drawing";
+import { tl } from "../../lib/i18n";
 import { htmlToMarkdown, markdownToHtml } from "./markdown";
 import type { OneNotebook, OnePageInfo, OneSection, PageContent } from "./onenote";
 
@@ -53,17 +59,89 @@ function sectionsOf(id: number, pages: Page[]): OneSection[] {
   return names.map((n) => ({ id: sectionId(id, n), name: n || "—" }));
 }
 
+// ------------------------------------------------------ the account's notes
+
+/** A note of the account as the server lists it. */
+interface Note {
+  id: number;
+  subject: string;
+  body: string;
+  notebook: string;
+  section: string;
+  pinned: boolean;
+  date: number;
+  /** The whole note, sent back with changes so nothing else is lost. */
+  note: Record<string, unknown>;
+}
+
+/** Notebook ids of the account's notes start with this; ids of shared notebooks are numbers. */
+const NOTES = "n";
+export const isPersonal = (id: string) => id.startsWith(NOTES);
+const notesOf = new Map<string, Note[]>();
+/** Sections made in a notes notebook that have no note yet. */
+const newNoteSections = new Map<string, string[]>();
+const noteKey = (n: Note) => `${NOTES}:${n.id}`;
+const noteId = (id: string) => Number(id.slice(NOTES.length + 1));
+const splitNoteSection = (id: string) => {
+  const i = id.indexOf(SEP);
+  return { notebook: id.slice(NOTES.length, i), name: id.slice(i + 1) };
+};
+
+async function loadNotes(account: string): Promise<Note[]> {
+  const r = await onduraApi<{ notes: Note[] }>(account, "GET", "/notes");
+  notesOf.set(account, r.notes);
+  return r.notes;
+}
+
+function noteOf(account: string, id: string): Note | undefined {
+  return notesOf.get(account)?.find((n) => n.id === noteId(id));
+}
+
+/** Notebooks of the account's notes: one per name they are filed under (none: "Notizen"). */
+function noteNotebooks(notes: Note[]): OneNotebook[] {
+  const names = [...new Set(["", ...notes.map((n) => n.notebook)])].sort((a, b) => (!a ? -1 : !b ? 1 : a.localeCompare(b)));
+  return names.map((name) => {
+    const id = NOTES + name;
+    const sections = [...new Set([...notes.filter((n) => n.notebook === name).map((n) => n.section), ...(newNoteSections.get(id) ?? [])])];
+    if (!sections.length) sections.push(NO_SECTION);
+    return { id, name: name ? `${name} (${tl("Meine Notizen")})` : tl("Meine Notizen"), sections: sections.map((s) => ({ id: `${id}${SEP}${s}`, name: s || "—" })) };
+  });
+}
+
+async function saveNote(account: string, id: number | undefined, note: Record<string, unknown>): Promise<number> {
+  const r = await onduraApi<{ id: number }>(account, "POST", "/note", {}, { id, note });
+  await loadNotes(account);
+  return r.id;
+}
+
+const noteInfo = (n: Note, i = 0): OnePageInfo => ({ id: noteKey(n), title: n.subject, created: iso(n.date), modified: iso(n.date), level: 0, order: i });
+
+// ------------------------------------------------------------- notebooks
+
 export async function notebooks(account: string): Promise<OneNotebook[]> {
-  const r = await onduraApi<{ notebooks: { id: number; name: string; siteName?: string }[] }>(account, "GET", "/notebooks");
-  return Promise.all(
+  const [r, notes] = await Promise.all([
+    onduraApi<{ notebooks: { id: number; name: string; siteName?: string }[] }>(account, "GET", "/notebooks"),
+    loadNotes(account).catch(() => null),
+  ]);
+  const shared = await Promise.all(
     r.notebooks.map(async (n) => {
       const pages = await loadNotebook(account, n.id).catch(() => [] as Page[]);
       return { id: String(n.id), name: n.siteName ? `${n.name} (${n.siteName})` : n.name, sections: sectionsOf(n.id, pages) };
     }),
   );
+  return [...(notes ? noteNotebooks(notes) : []), ...shared];
 }
 
 export async function pages(account: string, section: string): Promise<OnePageInfo[]> {
+  if (isPersonal(section)) {
+    const { notebook, name } = splitNoteSection(section);
+    const notes = await loadNotes(account);
+    // Pinned first, then the newest.
+    return notes
+      .filter((n) => n.notebook === notebook && n.section === name)
+      .sort((a, b) => Number(b.pinned) - Number(a.pinned) || b.date - a.date)
+      .map(noteInfo);
+  }
   const { notebook, name } = splitSection(section);
   const all = await loadNotebook(account, notebook);
   return all.filter((p) => p.section === name).map((p, i) => ({ id: pageKey(p), title: p.title, created: iso(p.created), modified: iso(p.updated), level: 0, order: i }));
@@ -77,28 +155,66 @@ export async function createNotebook(account: string, name: string): Promise<One
 
 /** A section exists through its pages: it is kept here until the first one. */
 export async function createSection(_account: string, notebookId: string, name: string): Promise<OneSection> {
+  if (isPersonal(notebookId)) {
+    // The server keeps sections only for notes filed in a notebook.
+    if (notebookId === NOTES) throw new Error(tl("Abschnitte gibt es nur in Notizbüchern."));
+    newNoteSections.set(notebookId, [...(newNoteSections.get(notebookId) ?? []), name]);
+    return { id: `${notebookId}${SEP}${name}`, name };
+  }
   const id = Number(notebookId);
   newSections.set(id, [...(newSections.get(id) ?? []), name]);
   return { id: sectionId(id, name), name };
 }
 
 export async function createPage(account: string, section: string, title: string): Promise<OnePageInfo> {
+  if (isPersonal(section)) return createNote(account, section, title, "");
   const { notebook, name } = splitSection(section);
   const r = await onduraApi<{ page: Page }>(account, "POST", "/notebook/page", {}, { notebook, title, section: name, body: "" });
   return { id: pageKey(r.page), title, created: iso(r.page.created), modified: iso(r.page.updated), level: 0, order: 0 };
 }
 
+async function createNote(account: string, section: string, title: string, body: string): Promise<OnePageInfo> {
+  const { notebook, name } = splitNoteSection(section);
+  const id = await saveNote(account, undefined, { subject: title, body, notebook, section: name, categories: [] });
+  const n = notesOf.get(account)?.find((x) => x.id === id);
+  return n ? noteInfo(n) : { id: `${NOTES}:${id}`, title, created: new Date().toISOString(), modified: new Date().toISOString(), level: 0, order: 0 };
+}
+
 export async function deletePage(account: string, id: string): Promise<void> {
+  if (isPersonal(id)) {
+    await onduraApi(account, "POST", "/note/delete", {}, { id: noteId(id) });
+    return;
+  }
   await onduraApi(account, "POST", "/notebook/page/delete", {}, { id: splitPage(id).page });
 }
 
 export async function movePage(account: string, id: string, section: string): Promise<void> {
+  if (isPersonal(id)) {
+    const n = noteOf(account, id);
+    if (!n) throw new Error(tl("Die Notiz gibt es nicht mehr."));
+    if (isPersonal(section)) {
+      const to = splitNoteSection(section);
+      await saveNote(account, n.id, { ...n.note, notebook: to.notebook, section: to.name });
+    } else {
+      // Into a shared notebook: the note becomes a page there.
+      const to = splitSection(section);
+      await onduraApi(account, "POST", "/note/to-notebook", {}, { id: n.id, notebook: to.notebook, section: to.name });
+      await loadNotebook(account, to.notebook);
+    }
+    return;
+  }
+  if (isPersonal(section)) throw new Error(tl("Seiten eines geteilten Notizbuchs bleiben in geteilten Notizbüchern."));
   const p = splitPage(id);
   const to = splitSection(section);
   await onduraApi(account, "POST", "/notebook/page", {}, { notebook: p.notebook, id: p.page, section: to.name, moveTo: to.notebook !== p.notebook ? to.notebook : undefined });
 }
 
 export async function pageContent(account: string, id: string): Promise<PageContent> {
+  if (isPersonal(id)) {
+    const n = noteOf(account, id) ?? (await loadNotes(account), noteOf(account, id));
+    if (!n) throw new Error(tl("Die Notiz gibt es nicht mehr."));
+    return { title: n.subject, created: iso(n.date), blocks: [{ id: "", html: markdownToHtml(n.body) }] };
+  }
   const p = splitPage(id);
   const doc = await invoke<{ name: string; content: string; canWrite: boolean }>("ondura_doc_get", { key: account, id: p.doc });
   const page = pagesOf.get(p.notebook)?.find((x) => x.id === p.page);
@@ -263,6 +379,13 @@ async function uploadPictures(account: string, html: string): Promise<string> {
 
 /** Writes the page: its title and its text as Markdown. */
 export async function savePage(account: string, id: string, title: string, titleBefore: string, html: string): Promise<void> {
+  if (isPersonal(id)) {
+    const n = noteOf(account, id);
+    if (!n) throw new Error(tl("Die Notiz gibt es nicht mehr."));
+    const body = htmlToMarkdown(await uploadPictures(account, html));
+    await saveNote(account, n.id, { ...n.note, subject: title, body });
+    return;
+  }
   const p = splitPage(id);
   if (title !== titleBefore) await onduraApi(account, "POST", "/notebook/page", {}, { notebook: p.notebook, id: p.page, title });
   const md = htmlToMarkdown(await uploadPictures(account, html));
@@ -318,12 +441,14 @@ export async function deletePageTemplate(account: string, id: number): Promise<v
 
 /** The stored text (Markdown) of a page. */
 export async function pageMarkdown(account: string, id: string): Promise<string> {
+  if (isPersonal(id)) return noteOf(account, id)?.body ?? "";
   const doc = await invoke<{ content: string }>("ondura_doc_get", { key: account, id: splitPage(id).doc });
   return doc.content;
 }
 
 /** A new page that starts with the text of a template. */
 export async function createPageFrom(account: string, section: string, title: string, body: string): Promise<OnePageInfo> {
+  if (isPersonal(section)) return createNote(account, section, title, body);
   const { notebook, name } = splitSection(section);
   const r = await onduraApi<{ page: Page }>(account, "POST", "/notebook/page", {}, { notebook, title, section: name, body });
   pagesOf.get(notebook)?.push(r.page);
