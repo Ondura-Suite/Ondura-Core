@@ -87,6 +87,8 @@ export interface DriveConfig {
   excluded: string[];
   /** Pause on a metered connection (Windows). */
   pauseMetered: boolean;
+  /** The account's notices as system notifications. */
+  notices?: boolean;
   /** Site libraries synced too ("Sync" in Ondura Sites). */
   libraries: { drive: number; name: string }[];
   /** Shared folders added to the Ondura folder. */
@@ -682,6 +684,7 @@ function SettingsView({ info, onSave }: { info: DriveInfo; onSave: (c: DriveConf
           </>
         )}
         {info.meteredSupported && <Switch checked={config.pauseMetered ?? true} label={tl("Bei getakteter Verbindung anhalten (z. B. Hotspot am Handy)")} onChange={(_, d) => void onSave({ ...config, pauseMetered: d.checked })} />}
+        <Switch checked={config.notices ?? true} label={tl("Benachrichtigen, wenn etwas mit mir geteilt wird, ich erwähnt werde oder eine Aufgabe bekomme")} onChange={(_, d) => void onSave({ ...config, notices: d.checked })} />
         {info.autostartSupported && <Switch checked={config.autostart} label={tl("Ondura Drive bei der Anmeldung am Computer starten")} onChange={(_, d) => void onSave({ ...config, autostart: d.checked })} />}
         <div className={s.actions}>
           <Button

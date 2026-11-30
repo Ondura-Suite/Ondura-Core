@@ -80,6 +80,9 @@ pub struct Config {
     pub shortcuts: Vec<Shortcut>,
     /// Pause on a metered connection (Windows), like OneDrive.
     pub pause_metered: bool,
+    /// Show the account's notices (shares, mentions, assigned tasks …) as
+    /// system notifications, like OneDrive's "when people share with me".
+    pub notices: bool,
 }
 
 #[derive(Debug, Clone, Serialize, Deserialize, PartialEq)]
@@ -101,7 +104,7 @@ pub struct SyncedLibrary {
 
 impl Default for Config {
     fn default() -> Self {
-        Config { account: None, root: None, desktop: false, documents: false, pictures: false, paused: false, autostart: true, names: BTreeMap::new(), on_demand: true, excluded: Vec::new(), libraries: Vec::new(), shortcuts: Vec::new(), pause_metered: true, paused_until: None }
+        Config { account: None, root: None, desktop: false, documents: false, pictures: false, paused: false, autostart: true, names: BTreeMap::new(), on_demand: true, excluded: Vec::new(), libraries: Vec::new(), shortcuts: Vec::new(), pause_metered: true, paused_until: None, notices: true }
     }
 }
 
@@ -1135,6 +1138,89 @@ fn warn_quota(used: u64, quota: u64) {
     }
 }
 
+/// The account's notices as system notifications, from the tray process
+/// only (the app windows show them in their bell).
+fn watch_notices() {
+    tauri::async_runtime::spawn(async {
+        loop {
+            if let Err(e) = check_notices().await {
+                tracing::debug!(error = %e, "could not check the notices");
+            }
+            tokio::time::sleep(Duration::from_secs(120)).await;
+        }
+    });
+}
+
+async fn check_notices() -> CmdResult<()> {
+    const KEY: &str = "drive.notice_seen";
+    let c = config();
+    let (Some(key), true) = (c.account.clone(), c.notices) else { return Ok(()) };
+    let Some(h) = HUB.get() else { return Ok(()) };
+    let (account, password) = request(&key)?;
+    let req = Request { account: &account, password };
+    let v = req.json("GET", "/activity", "", None).await?;
+    let items = v["items"].as_array().cloned().unwrap_or_default();
+    let top = items.iter().filter_map(|i| i["id"].as_i64()).max().unwrap_or(0);
+    let seen: Option<i64> = h.store.setting(KEY).ok().flatten().and_then(|v| v.parse().ok());
+    if seen.is_none_or(|s| top > s) {
+        let _ = h.store.set_setting(KEY, &top.to_string());
+    }
+    // The first look only remembers where the list stands.
+    let Some(seen) = seen else { return Ok(()) };
+    let new: Vec<&Value> = items.iter().filter(|i| i["id"].as_i64().is_some_and(|id| id > seen) && !i["read"].as_bool().unwrap_or(false) && i["kind"].as_str() != Some("chat_mention")).collect();
+    let Some(app) = h.app.lock().unwrap().clone() else { return Ok(()) };
+    if new.len() > 3 {
+        use ondura_i18n::tr;
+        crate::notify::show(&app, "Ondura", &tr!("{0} neue Benachrichtigungen", new.len()), crate::notify::Target::App("mail"));
+        return Ok(());
+    }
+    for n in new.into_iter().rev() {
+        let s = |k: &str| n[k].as_str().unwrap_or_default().to_string();
+        crate::notify::show(&app, &notice_text(&s("kind"), &s("actor"), &s("subject")), &s("detail"), crate::notify::Target::App(notice_app(&s("link"))));
+    }
+    Ok(())
+}
+
+/// One line for a notice, by kind (as the bell in the apps writes it).
+fn notice_text(kind: &str, actor: &str, subject: &str) -> String {
+    use ondura_i18n::tr;
+    match kind {
+        "mention" | "chat_mention" => tr!("{0} hat Sie in „{1}“ erwähnt", actor, subject),
+        "doc_shared" => tr!("{0} hat „{1}“ mit Ihnen geteilt", actor, subject),
+        "notebook_shared" => tr!("{0} hat das Notizbuch „{1}“ mit Ihnen geteilt", actor, subject),
+        "folder_access" => tr!("{0} hat Ihnen Zugriff auf „{1}“ gegeben", actor, subject),
+        "library_member" => tr!("{0} hat Sie zur Bibliothek „{1}“ hinzugefügt", actor, subject),
+        "site_member" => tr!("{0} hat Sie zur Website „{1}“ hinzugefügt", actor, subject),
+        "calendar_shared" => tr!("{0} hat den Kalender „{1}“ mit Ihnen geteilt", actor, subject),
+        "approval_requested" => tr!("{0} bittet um Freigabe von „{1}“", actor, subject),
+        "approved" => tr!("{0} hat „{1}“ freigegeben", actor, subject),
+        "rejected" => tr!("{0} hat „{1}“ abgelehnt", actor, subject),
+        "task_assigned" | "plan_assigned" => tr!("{0} hat Ihnen „{1}“ zugewiesen", actor, subject),
+        "task_completed" => tr!("{0} hat „{1}“ erledigt", actor, subject),
+        "plan_comment" | "list_comment" => tr!("{0} hat „{1}“ kommentiert", actor, subject),
+        "room_request" => tr!("{0} möchte den Raum „{1}“ buchen", actor, subject),
+        "call_missed" => tr!("Verpasster Anruf von {0}", actor),
+        "send_failed" => tr!("„{0}“ konnte nicht gesendet werden", subject),
+        _ if actor.is_empty() => subject.to_string(),
+        _ => format!("{actor}: {subject}"),
+    }
+}
+
+/// The app of the suite that shows a notice's link.
+fn notice_app(link: &str) -> &'static str {
+    let first = link.trim_start_matches('/').split(['/', '#', '?']).next().unwrap_or_default();
+    match first {
+        "meet" | "chat" => "meet",
+        "sharepoint" | "files" => "sites",
+        "notes" => "notes",
+        "tasks" if link.contains("#plan=") => "planner",
+        "calendar" => "calendar",
+        "contacts" => "contacts",
+        "tasks" => "tasks",
+        _ => "mail",
+    }
+}
+
 /// Folders at the top of the drive (for "Choose folders").
 #[tauri::command]
 pub async fn drive_folders() -> CmdResult<Vec<String>> {
@@ -1361,6 +1447,7 @@ pub fn start(app: AppHandle, store: Arc<Store>, data_dir: PathBuf) {
     watch_pins();
     watch_local(Arc::clone(&hub));
     watch_remote(Arc::clone(&hub));
+    watch_notices();
     tauri::async_runtime::spawn(async move {
         loop {
             let c = config();
@@ -2138,6 +2225,20 @@ mod live {
         let (base, _) = tree(&remote, &name).await;
         remote.delete(base.unwrap()).await.unwrap();
         let _ = std::fs::remove_dir_all(&tmp);
+    }
+
+    #[test]
+    fn notices_open_their_app() {
+        assert_eq!(notice_app("/meet#c=4"), "meet");
+        assert_eq!(notice_app("/sharepoint/3/Docs"), "sites");
+        assert_eq!(notice_app("/tasks#plan=7"), "planner");
+        assert_eq!(notice_app("/tasks"), "tasks");
+        assert_eq!(notice_app("/calendar?ev=1"), "calendar");
+        assert_eq!(notice_app("/files#doc=2"), "sites");
+        assert_eq!(notice_app("/mail#m=9"), "mail");
+        assert!(notice_text("doc_shared", "Anna", "Bericht").contains("Bericht"));
+        assert_eq!(notice_text("something_new", "Anna", "X"), "Anna: X");
+        assert_eq!(notice_text("something_new", "", "X"), "X");
     }
 
     #[test]
