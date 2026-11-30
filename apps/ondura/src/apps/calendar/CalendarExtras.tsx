@@ -38,6 +38,7 @@ import {
 import { invoke } from "@tauri-apps/api/core";
 import { api, errorMessage, isTauri } from "../../lib/api";
 import { pim, type CalEvent, type CalendarPermission, type Collection, type Forecast } from "../../lib/pim";
+import { onduraApi } from "../../lib/ondura";
 import type { Account, Address } from "../../lib/types";
 import { LANG, LOCALE, tl } from "../../lib/i18n";
 import { DE_STATES, HOLIDAY_COUNTRIES, holidaysBetween } from "./holidays";
@@ -318,7 +319,37 @@ const ROLES: [string, string][] = [
   ["delegateWithoutPrivateEventAccess", tl("Stellvertretung")],
 ];
 
-export function ShareCalendarDialog({ calendar, onClose }: { calendar: Collection | null; onClose: () => void }) {
+/** Who may see the calendar, and how: Microsoft 365 by default, or another place (the Ondura Server). */
+export interface CalendarSharing {
+  roles: [string, string][];
+  list: () => Promise<CalendarPermission[]>;
+  share: (email: string, role: string) => Promise<void>;
+  unshare: (p: CalendarPermission) => Promise<void>;
+  note: string;
+}
+
+const ONDURA_ROLES = (): [string, string][] => [
+  ["freebusy", tl("Kann sehen, wann ich beschäftigt bin")],
+  ["read", tl("Kann alle Details sehen")],
+  ["write", tl("Kann bearbeiten")],
+];
+
+/** Sharing the calendar of an Ondura account with people on its server. */
+export function onduraSharing(key: string): CalendarSharing {
+  return {
+    roles: ONDURA_ROLES(),
+    list: async () => {
+      const r = await onduraApi<{ given: { id: number; email: string; name: string; level: string }[] }>(key, "GET", "/calendar/shares");
+      return r.given.map((g) => ({ id: String(g.id), email: g.email, name: g.name, role: g.level }));
+    },
+    share: async (email, level) => void (await onduraApi(key, "POST", "/calendar/share", {}, { email, level })),
+    unshare: async (p) => void (await onduraApi(key, "POST", "/calendar/share", {}, { email: p.email, level: "none" })),
+    note: tl("Die Person sieht Ihren Kalender in Ondura, in der Web-App des Servers und in Outlook."),
+  };
+}
+
+export function ShareCalendarDialog({ calendar, sharing, onClose }: { calendar: Collection | null; sharing?: CalendarSharing | null; onClose: () => void }) {
+  const roles = sharing?.roles ?? ROLES;
   const [list, setList] = useState<CalendarPermission[] | null>(null);
   const [error, setError] = useState<string | null>(null);
   const [email, setEmail] = useState("");
@@ -327,7 +358,7 @@ export function ShareCalendarDialog({ calendar, onClose }: { calendar: Collectio
   const load = () => {
     if (!calendar) return;
     setList(null);
-    pim.calendarPermissions(calendar.id).then(setList, (e) => (setList([]), setError(errorMessage(e))));
+    (sharing ? sharing.list() : pim.calendarPermissions(calendar.id)).then(setList, (e) => (setList([]), setError(errorMessage(e))));
   };
   useEffect(() => {
     setError(null);
@@ -347,7 +378,8 @@ export function ShareCalendarDialog({ calendar, onClose }: { calendar: Collectio
       setBusy(false);
     }
   };
-  const roleLabel = (r: string) => ROLES.find(([k]) => k === r)?.[1] ?? r;
+  const roleLabel = (r: string) => roles.find(([k]) => k === r)?.[1] ?? r;
+  const share = (email: string, r: string) => (sharing ? sharing.share(email, r) : pim.shareCalendar(calendar!.id, email, r));
   return (
     <Dialog open={!!calendar} onOpenChange={(_, d) => !d.open && onClose()}>
       <DialogSurface style={{ maxWidth: 560 }}>
@@ -359,7 +391,7 @@ export function ShareCalendarDialog({ calendar, onClose }: { calendar: Collectio
                 <RecipientInput appearance="outline" value={email} onChange={setEmail} />
               </Field>
               <Dropdown value={roleLabel(role)} selectedOptions={[role]} onOptionSelect={(_, d) => d.optionValue && setRole(d.optionValue)} style={{ minWidth: 200 }}>
-                {ROLES.map(([k, l]) => (
+                {roles.map(([k, l]) => (
                   <Option key={k} value={k}>{l}</Option>
                 ))}
               </Dropdown>
@@ -367,7 +399,7 @@ export function ShareCalendarDialog({ calendar, onClose }: { calendar: Collectio
                 appearance="primary"
                 icon={<Add20Regular />}
                 disabled={busy || !parseAddresses(email).length}
-                onClick={() => run(async () => (await pim.shareCalendar(calendar!.id, parseAddresses(email)[0].email, role), setEmail("")))}
+                onClick={() => run(async () => (await share(parseAddresses(email)[0].email, role), setEmail("")))}
               >
                 {tl("Freigeben")}
               </Button>
@@ -384,12 +416,12 @@ export function ShareCalendarDialog({ calendar, onClose }: { calendar: Collectio
                     <br />
                     <Text size={200}>{p.email}</Text>
                   </span>
-                  <Dropdown value={roleLabel(p.role)} selectedOptions={[p.role]} onOptionSelect={(_, d) => d.optionValue && run(() => pim.shareCalendar(calendar!.id, p.email, d.optionValue!))} style={{ minWidth: 200 }}>
-                    {ROLES.map(([k, l]) => (
+                  <Dropdown value={roleLabel(p.role)} selectedOptions={[p.role]} onOptionSelect={(_, d) => d.optionValue && run(() => share(p.email, d.optionValue!))} style={{ minWidth: 200 }}>
+                    {roles.map(([k, l]) => (
                       <Option key={k} value={k}>{l}</Option>
                     ))}
                   </Dropdown>
-                  <Button appearance="subtle" icon={<Delete20Regular />} aria-label={tl("Freigabe entfernen")} disabled={busy} onClick={() => run(() => pim.unshareCalendar(calendar!.id, p.id))} />
+                  <Button appearance="subtle" icon={<Delete20Regular />} aria-label={tl("Freigabe entfernen")} disabled={busy} onClick={() => run(() => (sharing ? sharing.unshare(p) : pim.unshareCalendar(calendar!.id, p.id)))} />
                 </div>
               ))
             )}
@@ -399,7 +431,7 @@ export function ShareCalendarDialog({ calendar, onClose }: { calendar: Collectio
               </MessageBar>
             )}
             <Text size={200} style={{ color: tokens.colorNeutralForeground3 }}>
-              {tl("Die Person erhält von Microsoft 365 eine Einladung und sieht den Kalender danach in Outlook oder Ondura.")}
+              {sharing?.note ?? tl("Die Person erhält von Microsoft 365 eine Einladung und sieht den Kalender danach in Outlook oder Ondura.")}
             </Text>
           </DialogContent>
           <DialogActions>

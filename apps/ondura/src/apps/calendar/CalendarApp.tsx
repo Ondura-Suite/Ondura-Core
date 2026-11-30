@@ -22,6 +22,7 @@ import {
   OpenSharedCalendarDialog,
   ProposeTimeDialog,
   ShareCalendarDialog,
+  onduraSharing,
   WeatherBadge,
   exportCalendar,
   holidayCollection,
@@ -47,6 +48,7 @@ import { EventEditor, type EditorTarget } from "./EventEditor";
 import { addDays, addMonths, fmtEventTime, fmtMonth, fromYmd, localRange, startOfDay, startOfWeek, ymd } from "./dates";
 import { tl, LOCALE } from "../../lib/i18n";
 import { openContextMenu } from "../../shell/contextMenu";
+import { onduraFor } from "../../lib/ondura";
 
 const useStyles = makeStyles({
   root: { height: "100vh", display: "flex", flexDirection: "column", backgroundColor: tokens.colorNeutralBackground3 },
@@ -109,6 +111,17 @@ export function CalendarApp() {
   const [openShared, setOpenShared] = useState(false);
   const [proposeFor, setProposeFor] = useState<CalEvent | null>(null);
   const [mailAccounts, setMailAccounts] = useState<Account[]>([]);
+  // Mail accounts of the suite's Ondura accounts: their calendar is shared on the server.
+  const [onduraKeys, setOnduraKeys] = useState<Record<string, string>>({});
+  useEffect(() => {
+    let live = true;
+    void Promise.all(mailAccounts.map(async (a) => [a.id, (await onduraFor(a.email).catch(() => null))?.key] as const)).then(
+      (l) => live && setOnduraKeys(Object.fromEntries(l.filter((x): x is readonly [string, string] => !!x[1]))),
+    );
+    return () => {
+      live = false;
+    };
+  }, [mailAccounts]);
   const [sharedIds, setSharedIds] = useState<Set<string>>(new Set());
   const forecast = useForecast(options.weather);
 
@@ -357,7 +370,7 @@ export function CalendarApp() {
             onAddAccount={() => setAccountDialog(true)}
             extraItems={(c) => (
               <>
-                {mailAccounts.find((a) => a.id === c.accountId)?.kind.type === "graph" && !sharedIds.has(c.id) && (
+                {((mailAccounts.find((a) => a.id === c.accountId)?.kind.type === "graph" && !sharedIds.has(c.id)) || (onduraKeys[c.accountId] && c.isDefault)) && (
                   <MenuItem onClick={() => setShareFor(c)}>{tl("Freigeben…")}</MenuItem>
                 )}
                 <MenuItem
@@ -482,7 +495,7 @@ export function CalendarApp() {
         onPropose={(e) => (setDetails(null), setProposeFor(e))}
       />
       <CalendarOptionsDialog open={optionsOpen} value={options} onClose={(o) => (o && setOptions(o), setOptionsOpen(false))} />
-      <ShareCalendarDialog calendar={shareFor} onClose={() => setShareFor(null)} />
+      <ShareCalendarDialog calendar={shareFor} sharing={shareFor && onduraKeys[shareFor.accountId] ? onduraSharing(onduraKeys[shareFor.accountId]) : null} onClose={() => setShareFor(null)} />
       <OpenSharedCalendarDialog
         open={openShared}
         accounts={mailAccounts}
