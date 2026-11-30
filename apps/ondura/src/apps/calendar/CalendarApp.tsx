@@ -49,6 +49,7 @@ import { addDays, addMonths, fmtEventTime, fmtMonth, fromYmd, localRange, startO
 import { tl, LOCALE } from "../../lib/i18n";
 import { openContextMenu } from "../../shell/contextMenu";
 import { onduraFor } from "../../lib/ondura";
+import { SubscribeDialog, isSubscription, useSubscriptions } from "./subscriptions";
 
 const useStyles = makeStyles({
   root: { height: "100vh", display: "flex", flexDirection: "column", backgroundColor: tokens.colorNeutralBackground3 },
@@ -145,9 +146,12 @@ export function CalendarApp() {
     return { from: start, to: addDays(start, n), days: list };
   }, [view, anchor]);
 
-  const colors = useMemo(() => new Map([...collections.map((c) => [c.id, c.color ?? COLLECTION_COLORS[0]] as const), [HOLIDAYS_ID, HOLIDAY_COLOR] as const]), [collections]);
-  const shownEvents = useMemo(() => [...events, ...holidayEvents(options, from, to)], [events, options, from, to]);
-  const allCollections = useMemo(() => (options.holidays ? [...collections, holidayCollection(options)] : collections), [collections, options]);
+  const subs = useSubscriptions(onduraKeys, from, to, revision);
+  const [subscribeFor, setSubscribeFor] = useState<string | null>(null);
+  const paneCollections = useMemo(() => [...collections, ...subs.collections], [collections, subs.collections]);
+  const colors = useMemo(() => new Map([...paneCollections.map((c) => [c.id, c.color ?? COLLECTION_COLORS[0]] as const), [HOLIDAYS_ID, HOLIDAY_COLOR] as const]), [paneCollections]);
+  const shownEvents = useMemo(() => [...events, ...subs.events, ...holidayEvents(options, from, to)], [events, subs.events, options, from, to]);
+  const allCollections = useMemo(() => (options.holidays ? [...paneCollections, holidayCollection(options)] : paneCollections), [paneCollections, options]);
   const colorOf = useCallback((e: CalEvent) => colors.get(e.collectionId) ?? COLLECTION_COLORS[0], [colors]);
 
   const load = useCallback(async () => {
@@ -232,7 +236,7 @@ export function CalendarApp() {
     setEventRequest(null);
   }, [eventRequest, calendars.length]);
 
-  const canEdit = (e: CalEvent) => e.collectionId !== HOLIDAYS_ID && !collections.find((c) => c.id === e.collectionId)?.readOnly;
+  const canEdit = (e: CalEvent) => e.collectionId !== HOLIDAYS_ID && !isSubscription(e.collectionId) && !collections.find((c) => c.id === e.collectionId)?.readOnly;
 
   /** Drag & drop: new times for an event (recurring: only this occurrence). */
   const reschedule = async (e: CalEvent, start: string, end: string) => {
@@ -337,16 +341,18 @@ export function CalendarApp() {
                 />
               </>
             }
-            collections={collections}
+            collections={paneCollections}
             accountName={accountName}
             mode="visibility"
             newLabel={tl("Neuer Kalender")}
             onToggle={async (c, visible) => {
+              if (isSubscription(c.id)) return subs.toggle(c.id, visible);
               setCollections((cs) => cs.map((x) => (x.id === c.id ? { ...x, visible } : x)));
               await pim.setVisible(c.id, visible).catch((e) => notify(tl("Fehler"), errorMessage(e), "error"));
               bump();
             }}
             onColor={async (c, color) => {
+              if (isSubscription(c.id)) return subs.setColor(c.id, color);
               setCollections((cs) => cs.map((x) => (x.id === c.id ? { ...x, color } : x)));
               await pim.setColor(c.id, color).catch((e) => notify(tl("Fehler"), errorMessage(e), "error"));
             }}
@@ -373,7 +379,20 @@ export function CalendarApp() {
                 {((mailAccounts.find((a) => a.id === c.accountId)?.kind.type === "graph" && !sharedIds.has(c.id)) || (onduraKeys[c.accountId] && c.isDefault)) && (
                   <MenuItem onClick={() => setShareFor(c)}>{tl("Freigeben…")}</MenuItem>
                 )}
+                {onduraKeys[c.accountId] && c.isDefault && <MenuItem onClick={() => setSubscribeFor(onduraKeys[c.accountId])}>{tl("Kalender abonnieren…")}</MenuItem>}
+                {isSubscription(c.id) && subs.errors[c.id] && <MenuItem disabled>{tl("Nicht abrufbar: {0}", subs.errors[c.id])}</MenuItem>}
+                {isSubscription(c.id) && (
+                  <MenuItem
+                    onClick={async () => {
+                      if (!(await api.confirm(tl("Das Abonnement „{0}“ beenden?", c.name), tl("Abonnement beenden")))) return;
+                      await subs.unsubscribe(c.id).catch((e) => notify(tl("Fehler"), errorMessage(e), "error"));
+                    }}
+                  >
+                    {tl("Abonnement beenden")}
+                  </MenuItem>
+                )}
                 <MenuItem
+                  disabled={isSubscription(c.id)}
                   onClick={() =>
                     exportCalendar(c).then(
                       (p) => p && notify(tl("Kalender exportiert"), p, "success"),
@@ -495,6 +514,7 @@ export function CalendarApp() {
         onPropose={(e) => (setDetails(null), setProposeFor(e))}
       />
       <CalendarOptionsDialog open={optionsOpen} value={options} onClose={(o) => (o && setOptions(o), setOptionsOpen(false))} />
+      <SubscribeDialog open={!!subscribeFor} onSubscribe={(url, name) => subs.subscribe(subscribeFor!, url, name)} onClose={() => setSubscribeFor(null)} />
       <ShareCalendarDialog calendar={shareFor} sharing={shareFor && onduraKeys[shareFor.accountId] ? onduraSharing(onduraKeys[shareFor.accountId]) : null} onClose={() => setShareFor(null)} />
       <OpenSharedCalendarDialog
         open={openShared}
