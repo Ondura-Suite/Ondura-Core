@@ -46,6 +46,7 @@ import {
   TextT24Regular,
   DocumentCopy24Regular,
   Comment24Regular,
+  History24Regular,
   Share20Regular,
 } from "@fluentui/react-icons";
 import { api, errorMessage, isTauri } from "../../lib/api";
@@ -63,7 +64,8 @@ import { TAGS, editorBlocks, htmlText, noteExtensions, setTag, toggleDone } from
 import * as one from "./onenote";
 import * as ond from "./ondnotes";
 import { PageTemplatesDialog, SavePageTemplateDialog, ShareNotebookDialog } from "./OnduraNotebookDialogs";
-import { CommentsPane } from "../sites/DocPanels";
+import { CommentsPane, HistoryPane } from "../sites/DocPanels";
+import { markdownToHtml } from "./markdown";
 import { sitesApi } from "../sites/api";
 import { onduraAccounts } from "../../lib/ondura";
 
@@ -247,6 +249,8 @@ export function NotesApp() {
   const [pageId, setPageId] = useState<string | null>(null);
   // Comments of an Ondura page (its text as stored, for their anchors).
   const [commentsOpen, setCommentsOpen] = useState(false);
+  const [historyOpen, setHistoryOpen] = useState(false);
+  const [servers, setServers] = useState<Record<string, string>>({});
   const [commentsTick, setCommentsTick] = useState(0);
   const pageText = useRef("");
   useEffect(() => {
@@ -387,7 +391,9 @@ export function NotesApp() {
       setTimeout(splashDone, 50);
       const list = await refreshLocal();
       // Notebooks of the Ondura Server first, then OneNote.
-      const ondura = (await onduraAccounts()).filter((a) => a.cloud).map((a) => ({ key: a.key, email: a.email, name: a.name, personal: false, fromMail: false, ondura: true }));
+      const onduraList = (await onduraAccounts()).filter((a) => a.cloud);
+      setServers(Object.fromEntries(onduraList.map((a) => [a.key, a.server])));
+      const ondura = onduraList.map((a) => ({ key: a.key, email: a.email, name: a.name, personal: false, fromMail: false, ondura: true }));
       const accs = [...ondura, ...(await microsoftAccounts())];
       setAccounts(accs);
       let last: (NbRef & { section?: string; page?: string }) | null = null;
@@ -1143,7 +1149,8 @@ export function NotesApp() {
       content: (
         <RibbonGroup label={tl("Bereiche")}>
           <BigButton icon={<PanelLeft24Regular />} label={tl("Navigation")} pressed={navOpen} onClick={() => setNavOpen((v) => !v)} />
-          {nb && isOndura(nb.source) && <BigButton icon={<Comment24Regular />} label={tl("Kommentare")} pressed={commentsOpen} onClick={() => setCommentsOpen((v) => !v)} disabled={!pageId} />}
+          {nb && isOndura(nb.source) && <BigButton icon={<Comment24Regular />} label={tl("Kommentare")} pressed={commentsOpen} onClick={() => (setCommentsOpen((v) => !v), setHistoryOpen(false))} disabled={!pageId} />}
+          {nb && isOndura(nb.source) && <BigButton icon={<History24Regular />} label={tl("Versionsverlauf")} pressed={historyOpen} onClick={() => (setHistoryOpen((v) => !v), setCommentsOpen(false))} disabled={!pageId} />}
         </RibbonGroup>
       ),
     },
@@ -1419,6 +1426,23 @@ export function NotesApp() {
             </div>
           )}
         </div>
+        {historyOpen && nb && isOndura(nb.source) && pageId && (
+          <div style={{ width: 340, flexShrink: 0, overflowY: "auto", padding: "0 8px 8px" }}>
+            <HistoryPane
+              key={pageId}
+              api={sitesApi(nb.source)}
+              docId={Number(pageId.split(":")[2])}
+              canEdit
+              revision={commentsTick}
+              account={nb.source}
+              server={servers[nb.source] ?? ""}
+              onRestore={(content) => {
+                const key = nb.source;
+                void ond.inlineImages(key, markdownToHtml(content)).then((html) => editor?.commands.setContent(html || "<p></p>", { emitUpdate: true }));
+              }}
+            />
+          </div>
+        )}
         {commentsOpen && nb && isOndura(nb.source) && pageId && (
           <div style={{ width: 340, flexShrink: 0, overflowY: "auto", padding: "0 8px 8px" }}>
             <CommentsPane
