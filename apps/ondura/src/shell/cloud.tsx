@@ -2,9 +2,9 @@
 // from and save to, the Office account page, sharing, and AutoSave for
 // cloud documents.
 
-import { useCallback, useEffect, useMemo, useRef, useState } from "react";
+import { useCallback, useEffect, useMemo, useRef, useState, type ReactNode } from "react";
 import { onduraSignIn, onduraSignInBrowser } from "../lib/ondura";
-import { isOnduraPath } from "../lib/cloud";
+import { CLOUD_SCHEME, isOnduraPath } from "../lib/cloud";
 import {
   Button,
   Dialog,
@@ -716,6 +716,41 @@ export function SharePage({ path, onSaveToCloud }: { path: string | null; onSave
         </MessageBar>
       )}
       {!onServer && !synced && <Text className={s.muted}>{tl("„Personen in meiner Organisation“ gibt es nur bei Geschäfts- und Schulkonten; bei privaten Konten wird ein Link für jeden erstellt.")}</Text>}
+      {(onServer || synced) && path && <ManageLinks path={path} synced={synced} onError={setError} />}
+    </div>
+  );
+}
+
+/**
+ * Links of a document on the Ondura Server with expiry and password, and
+ * revoking them: the sharing dialog of the libraries.
+ */
+function ManageLinks({ path, synced, onError }: { path: string; synced: boolean; onError: (e: string) => void }) {
+  const [dialog, setDialog] = useState<ReactNode>(null);
+  const open = async () => {
+    try {
+      let found: { key: string; item: number; name: string };
+      if (synced) found = await invoke<{ key: string; item: number; name: string }>("drive_item_of", { path });
+      else {
+        const [key, , item, name] = path.slice(CLOUD_SCHEME.length).split("/").map(decodeURIComponent);
+        found = { key, item: Number(item), name };
+      }
+      const [{ ShareDialog }, { sitesApi }, { onduraAccounts }] = await Promise.all([import("../apps/sites/LibraryDialogs"), import("../apps/sites/api"), import("../lib/ondura")]);
+      const account = (await onduraAccounts()).find((a) => a.key === found.key);
+      if (!account || !Number.isFinite(found.item)) throw new Error(tl("Das Ondura-Konto des Dokuments wurde nicht gefunden."));
+      const close = () => setDialog(null);
+      setDialog(<ShareDialog api={sitesApi(found.key)} account={account} entry={{ id: found.item, drive: 0, parent: null, kind: "file", name: found.name, size: 0, updated: 0 }} onClose={close} />);
+    } catch (e) {
+      onError(errorMessage(e));
+    }
+  };
+  return (
+    <div>
+      <Button onClick={() => void open()}>{tl("Links verwalten …")}</Button>
+      <Text size={200} style={{ display: "block", marginTop: 4, color: tokens.colorNeutralForeground3 }}>
+        {tl("Ablaufdatum, Kennwort und Widerrufen von Links.")}
+      </Text>
+      {dialog}
     </div>
   );
 }
