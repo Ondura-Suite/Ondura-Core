@@ -1239,7 +1239,12 @@ async fn check_notices() -> CmdResult<()> {
     }
     for n in new.into_iter().rev() {
         let s = |k: &str| n[k].as_str().unwrap_or_default().to_string();
-        crate::notify::show(&app, &notice_text(&s("kind"), &s("actor"), &s("subject")), &s("detail"), crate::notify::Target::App(notice_app(&s("link"))));
+        let link = s("link");
+        let target = match notice_file(&link) {
+            Some(item) => notice_document(&req, &key, item).await.unwrap_or(crate::notify::Target::App(notice_app(&link))),
+            None => crate::notify::Target::App(notice_app(&link)),
+        };
+        crate::notify::show(&app, &notice_text(&s("kind"), &s("actor"), &s("subject")), &s("detail"), target);
     }
     Ok(())
 }
@@ -1267,6 +1272,28 @@ fn notice_text(kind: &str, actor: &str, subject: &str) -> String {
         _ if actor.is_empty() => subject.to_string(),
         _ => format!("{actor}: {subject}"),
     }
+}
+
+/// The file of a notice's link `/files#open=<item>` (mentions in Office comments).
+fn notice_file(link: &str) -> Option<i64> {
+    link.strip_prefix("/files#open=")?.split(['&', '#']).next()?.parse().ok()
+}
+
+/// A file of the server opened in its office app.
+async fn notice_document(req: &Request<'_>, key: &str, item: i64) -> Option<crate::notify::Target> {
+    let v = req.json("GET", "/cloud/office/item", &query(&[("item", item.to_string())]), None).await.ok()?;
+    let name = v["name"].as_str()?.to_string();
+    let ext = name.rsplit_once('.').map(|(_, e)| e.to_ascii_lowercase()).unwrap_or_default();
+    let app = match ext.as_str() {
+        "docx" | "odt" => "text",
+        "xlsx" | "xlsm" | "ods" => "sheets",
+        "pptx" | "odp" => "slides",
+        "pdf" => "pdf",
+        _ => return None,
+    };
+    let parent = v["parent"].as_i64().map(|p| p.to_string()).unwrap_or_default();
+    let it = ondura_mail_graph::drive::DriveItem { id: format!("{item}@{parent}"), drive_id: v["drive"].as_i64()?.to_string(), name, folder: false, size: 0, modified: None, modified_by: None, web_url: None, child_count: None };
+    Some(crate::notify::Target::Document { app, path: crate::cloud::path_of(key, &it) })
 }
 
 /// The app of the suite that shows a notice's link.
@@ -2306,6 +2333,8 @@ mod live {
         assert_eq!(notice_app("/calendar?ev=1"), "calendar");
         assert_eq!(notice_app("/files#doc=2"), "sites");
         assert_eq!(notice_app("/mail#m=9"), "mail");
+        assert_eq!(notice_file("/files#open=42"), Some(42));
+        assert_eq!(notice_file("/files#doc=2"), None);
         assert!(notice_text("doc_shared", "Anna", "Bericht").contains("Bericht"));
         assert_eq!(notice_text("something_new", "Anna", "X"), "Anna: X");
         assert_eq!(notice_text("something_new", "", "X"), "X");

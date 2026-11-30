@@ -67,6 +67,20 @@ function appFor(link: string): string | null {
   return null;
 }
 
+/** Opens a file of the server in its office app; `false` if there is none. */
+async function openServerFile(account: OnduraAccount, item: number): Promise<boolean> {
+  try {
+    const [{ cloudPath, officeAppFor }, { openDocumentWindow }] = await Promise.all([import("../apps/sites/api"), import("../lib/office")]);
+    const it = await onduraApi<{ id: number; drive: number; parent: number | null; kind: "file"; name: string; size: number; updated: number }>(account.key, "GET", "/cloud/office/item", { item });
+    const app = officeAppFor(it.name);
+    if (!app) return false;
+    await openDocumentWindow(app, cloudPath(account.key, it));
+    return true;
+  } catch {
+    return false;
+  }
+}
+
 const ago = (t: number) => new Date(t * 1000).toLocaleString(LOCALE, { dateStyle: "short", timeStyle: "short" });
 
 export function OnduraBell() {
@@ -114,6 +128,9 @@ export function OnduraBell() {
         () => load(account),
         () => {},
       );
+    // A file (mentions in Office comments): opened in its Ondura app.
+    const file = /^\/files#open=(\d+)/.exec(n.link)?.[1];
+    if (file && (await openServerFile(account, Number(file)))) return;
     const app = appFor(n.link);
     if (app) await api.openApp(app);
     else await api.openExternal(`${account.server}${n.link || "/"}`);

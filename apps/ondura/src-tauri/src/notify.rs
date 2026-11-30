@@ -14,6 +14,8 @@ use tauri::AppHandle;
 pub enum Target {
     Message { id: String, title: String },
     App(&'static str),
+    /// A document in its office app (`path`: a file or a cloud path).
+    Document { app: &'static str, path: String },
 }
 
 #[cfg_attr(not(windows), allow(dead_code))]
@@ -21,6 +23,7 @@ fn open(app: &AppHandle, target: &Target) {
     let r = match target {
         Target::Message { id, title } => crate::windows::open_message_window(app, id, title),
         Target::App(id) => crate::windows::open_app_window(app, id),
+        Target::Document { app: id, path } => crate::windows::open_document_window(app, id, Some(path)),
     };
     if let Err(e) = r {
         tracing::warn!(error = %e, "could not open the target of a notification");
