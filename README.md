@@ -229,7 +229,7 @@ The user interface is available in German, English and French.
 - Deleting many files at once on the computer (a folder moved away by mistake) asks before they are deleted in the drive too; a nearly full drive is reported.
 - In the office apps, documents in the Ondura folder get **AutoSave**, *Share* (a link to the drive's copy) and their **version history** (*File › Info*); the Explorer's context menu has *Version history* as well.
 - Renaming or moving a file or folder is done the same way on the other side, so its versions and sharing links stay. The panel lists **sync problems** (which file, and why), pauses for 2, 8 or 24 hours and – on Windows – on metered connections, like OneDrive.
-- Starts when you sign in to the computer (can be turned off). On Linux the Ondura folder is in the sidebar of the file manager.
+- Starts when you sign in to the computer (can be turned off). On Linux the Ondura folder is in the sidebar of the file manager, and *Share*, *Copy Ondura link*, *View online* and *Version history* are in the menus of GNOME Files (Scripts) and Dolphin.
 
 <br clear="right">
 
