@@ -1,5 +1,5 @@
 // Mail features of an Ondura Server for its accounts: sensitivity labels
-// and templates when writing, recalling a sent message, and the spam quarantine (mail the
+// and templates when writing, quick steps made in the web app, recalling a sent message, and the spam quarantine (mail the
 // server held back). They use the server's API (`/api/v1`, see Ondura-Server
 // `docs/client-api.md`) with the Ondura account of the mail account.
 
@@ -34,7 +34,8 @@ import { Delete20Regular, DocumentText20Regular, Save20Regular, Tag20Regular } f
 import { errorMessage } from "../../lib/api";
 import { LOCALE, tl } from "../../lib/i18n";
 import { onduraApi, onduraFor, type OnduraAccount } from "../../lib/ondura";
-import type { Account, MessageSummary } from "../../lib/types";
+import type { Account, Folder, MessageSummary } from "../../lib/types";
+import type { QuickAction, QuickStep } from "./MailExtras";
 
 // ------------------------------------------------------------- labels --
 
@@ -210,6 +211,72 @@ export function TemplatesButton({ email, subject, html, onInsert }: { email: str
         </DialogSurface>
       </Dialog>
     </>
+  );
+}
+
+// -------------------------------------------------------- quick steps --
+
+interface ServerAction {
+  type: string;
+  folder?: number;
+  category?: string;
+  to?: string;
+}
+
+/** A quick step of the server as one of this app's (`null` when an action has no counterpart here). */
+export function quickStepOfServer(step: { id: number; name: string; actions: ServerAction[] }, folders: Folder[]): QuickStep | null {
+  const actions: QuickAction[] = [];
+  for (const a of step.actions) {
+    switch (a.type) {
+      case "move": {
+        const f = folders.find((x) => x.remoteId === String(a.folder));
+        if (!f) return null;
+        actions.push({ type: "move", folderId: f.id });
+        break;
+      }
+      case "categorize":
+        actions.push({ type: "category", name: a.category ?? "" });
+        break;
+      case "forward":
+        actions.push({ type: "forward", to: a.to ?? "" });
+        break;
+      case "archive":
+      case "delete":
+      case "markRead":
+      case "markUnread":
+      case "flag":
+      case "unflag":
+      case "reply":
+      case "replyAll":
+        actions.push({ type: a.type });
+        break;
+      default:
+        return null;
+    }
+  }
+  return { id: `server:${step.id}`, name: step.name, actions };
+}
+
+/** The quick steps that Ondura Server accounts keep on the server (made in its web app), per mail account. */
+export function useServerQuickSteps(accounts: Account[] | null, onduraIds: Set<string>, folders: Record<string, Folder[]>): Record<string, QuickStep[]> {
+  const [raw, setRaw] = useState<Record<string, { id: number; name: string; actions: ServerAction[] }[]>>({});
+  useEffect(() => {
+    let live = true;
+    for (const a of accounts ?? []) {
+      if (!onduraIds.has(a.id)) continue;
+      void onduraFor(a.email).then(async (o) => {
+        if (!o?.mail) return;
+        const r = await onduraApi<{ steps: { id: number; name: string; actions: ServerAction[] }[] }>(o.key, "GET", "/quick-steps").catch(() => null);
+        if (live && r) setRaw((m) => ({ ...m, [a.id]: r.steps }));
+      });
+    }
+    return () => {
+      live = false;
+    };
+  }, [accounts, onduraIds]);
+  return useMemo(
+    () => Object.fromEntries(Object.entries(raw).map(([id, steps]) => [id, steps.map((s) => quickStepOfServer(s, folders[id] ?? [])).filter((s): s is QuickStep => !!s)])),
+    [raw, folders],
   );
 }
 

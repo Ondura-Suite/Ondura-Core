@@ -313,7 +313,7 @@ const useQsStyles = makeStyles({
   list: { display: "flex", flexDirection: "column", gap: "10px", maxHeight: "60vh", overflowY: "auto" },
 });
 
-export function QuickStepsDialog({ open, folders, onClose }: { open: boolean; folders: Folder[]; onClose: (steps: QuickStep[]) => void }) {
+export function QuickStepsDialog({ open, folders, serverSteps = [], onClose }: { open: boolean; folders: Folder[]; serverSteps?: string[]; onClose: (steps: QuickStep[]) => void }) {
   const s = useQsStyles();
   const [steps, setSteps] = useState<QuickStep[]>([]);
   useEffect(() => {
@@ -330,6 +330,11 @@ export function QuickStepsDialog({ open, folders, onClose }: { open: boolean; fo
         <DialogBody>
           <DialogTitle>{tl("QuickSteps verwalten")}</DialogTitle>
           <DialogContent>
+            {serverSteps.length > 0 && (
+              <Text size={200} block style={{ marginBottom: 10 }}>
+                {tl("Dazu kommen bei Nachrichten Ihres Ondura Servers dessen QuickSteps ({0}); bearbeitet werden sie in seiner Web-App.", serverSteps.join(", "))}
+              </Text>
+            )}
             <div className={s.list}>
               {steps.map((st, i) => (
                 <div key={st.id} className={s.step}>

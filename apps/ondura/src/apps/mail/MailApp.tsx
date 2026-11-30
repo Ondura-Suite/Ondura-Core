@@ -34,7 +34,7 @@ import { writable } from "../pim/usePim";
 import { FollowUpDialog, followUpMenu } from "./followUp";
 import { QuickStepsDialog, SnoozeDialog, SweepDialog, actionLabel, loadQuickSteps, printMessage, snoozeMenu, taskFromMessage, type QuickStep } from "./MailExtras";
 import { setCategoryColors } from "../../lib/categories";
-import { QuarantineDialog, RecallDialog, useQuarantine } from "./onduraMail";
+import { QuarantineDialog, RecallDialog, useQuarantine, useServerQuickSteps } from "./onduraMail";
 import { onduraApi, onduraFor, type OnduraAccount } from "../../lib/ondura";
 
 const useStyles = makeStyles({
@@ -161,6 +161,7 @@ export function MailApp() {
   const [folderPrompt, setFolderPrompt] = useState<null | { mode: "new" | "newSub" | "rename"; folder: Folder }>(null);
 
   const allFolders = useMemo(() => Object.values(folders).flat(), [folders]);
+  const serverSteps = useServerQuickSteps(accounts, onduraIds, folders);
   const currentFolder = allFolders.find((f) => f.id === folderId) ?? null;
   const focusActive = focusedInbox && currentFolder?.role === "inbox";
   const focusRef = useRef<boolean | null>(null);
@@ -731,8 +732,14 @@ export function MailApp() {
       refreshCounts(m.accountId);
     });
 
+  /** The quick steps for a message: this app's, then those of its Ondura Server (unless one here has the name). */
+  const stepsFor = (m: MessageSummary | null | undefined): QuickStep[] => [
+    ...quickSteps,
+    ...((m && serverSteps[m.accountId]) || []).filter((q) => !quickSteps.some((x) => x.name.toLowerCase() === q.name.toLowerCase())),
+  ];
+
   const quickStepMenu = (m: MessageSummary): MenuEntry[] => [
-    ...quickSteps.map((q): MenuEntry => ({ label: q.name, onClick: () => runQuickStep(q, m) })),
+    ...stepsFor(m).map((q): MenuEntry => ({ label: q.name, onClick: () => runQuickStep(q, m) })),
     "divider",
     { label: tl("QuickSteps verwalten…"), onClick: () => setQuickStepsOpen(true) },
   ];
@@ -1193,9 +1200,9 @@ export function MailApp() {
                 onSweep={() => selected && setSweepFor(selected)}
                 onBlock={() => selected && blockSender(selected)}
                 onPrint={() => detail && printMessage(detail)}
-                quickSteps={quickSteps.map((q) => ({ id: q.id, name: q.name, title: q.actions.map((a) => actionLabel(a, allFolders)).join(" › ") }))}
+                quickSteps={stepsFor(selected).map((q) => ({ id: q.id, name: q.name, title: q.actions.map((a) => actionLabel(a, allFolders)).join(" › ") }))}
                 onQuickStep={(id) => {
-                  const q = quickSteps.find((x) => x.id === id);
+                  const q = stepsFor(selected).find((x) => x.id === id);
                   if (q && selected) runQuickStep(q, selected);
                 }}
                 onManageQuickSteps={() => setQuickStepsOpen(true)}
@@ -1437,7 +1444,7 @@ export function MailApp() {
           if (sweepFor) refreshCounts(sweepFor.accountId);
         }}
       />
-      <QuickStepsDialog open={quickStepsOpen} folders={allFolders} onClose={(list) => (setQuickSteps(list), setQuickStepsOpen(false))} />
+      <QuickStepsDialog open={quickStepsOpen} folders={allFolders} serverSteps={[...new Set(Object.values(serverSteps).flat().map((q) => q.name))]} onClose={(list) => (setQuickSteps(list), setQuickStepsOpen(false))} />
       <ReauthDialog account={reauth} onClose={() => setReauth(null)} onDone={() => (notify(tl("Konto verbunden"), reauth?.email, "success"), loadStatuses())} />
       <OutboxDialog
         account={outboxFor}
