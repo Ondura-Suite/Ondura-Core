@@ -102,6 +102,7 @@ The user interface is available in German, English and French.
 - New mail arrives within seconds and shows a desktop notification; Ondura Mail can keep running in the tray.
 - Rules, categories, flags, signatures, delayed sending, **undo send**, drafts and attachments (very large files on Microsoft 365 are shared via OneDrive).
 - **Focused inbox**, pinned messages, **snooze**, ignore conversation, **sweep**, block sender and **quick steps**.
+- With an **Ondura Server** account: **recall** a sent message from colleagues who haven't read it yet, **sensitivity labels** when writing (internal only, encrypted) and the server's **quarantine** of held-back spam to look at, release or delete.
 - Importance, read and delivery receipts, **@mentions**, voting buttons and sending as a shared mailbox; the **global address list** suggests colleagues while you type. Mailbox quota and the online archive (Exchange) are shown in the folder pane; *Print* prints a message.
 - **Automatic replies** (out of office) for Microsoft 365, Exchange and IMAP servers with Sieve – they are stored on the server and work while your PC is off.
 - **Shared mailboxes** of Microsoft 365 and Exchange, shown as their own account.

@@ -57,6 +57,7 @@ import { DropOverlay, fileBase64, useFileDrop } from "../../shell/fileDrop";
 import { RecipientInput } from "./RecipientInput";
 import { SendLaterButton } from "./SendLater";
 import { CloudAttachDialog } from "./CloudAttach";
+import { LabelPicker, useLabels } from "./onduraMail";
 import { escapeHtml, formatAddress, longDate, parseAddresses } from "../../lib/format";
 import { sanitizeHtml } from "../../lib/html";
 import { api } from "../../lib/api";
@@ -261,6 +262,9 @@ export function Compose({ state, accounts, onSend, onSaveDraft, onClose }: Compo
   const [deliveryReceipt, setDeliveryReceipt] = useState(!!state.preset?.deliveryReceipt);
   const [sendAs, setSendAs] = useState(state.preset?.from ? formatAddress(state.preset.from) : "");
   const [showSendAs, setShowSendAs] = useState(!!state.preset?.from);
+  const [label, setLabel] = useState<string | null>(state.preset?.label ?? null);
+  // Sensitivity labels of the sending account's Ondura Server.
+  const labels = useLabels(accounts.find((a) => a.id === accountId)?.email);
   const [voteOpen, setVoteOpen] = useState(false);
   const [voteText, setVoteText] = useState("");
   // @mentions in the body
@@ -358,6 +362,7 @@ export function Compose({ state, accounts, onSend, onSaveDraft, onClose }: Compo
     readReceipt,
     deliveryReceipt,
     from: showSendAs ? parseAddresses(sendAs)[0] ?? null : null,
+    label: labels.some((l) => l.name === label) ? label : null,
   });
 
   /** Look for "@name" right before the caret and offer people for it. */
@@ -423,7 +428,7 @@ export function Compose({ state, accounts, onSend, onSaveDraft, onClose }: Compo
 
   /** What the draft consists of (attachments by name, not content). */
   const snapshot = () =>
-    JSON.stringify([accountId, to, cc, bcc, subject, editor.current?.innerHTML ?? "", attachments.map((a) => a.key), importance, readReceipt, deliveryReceipt, showSendAs ? sendAs : "", sign, encrypt]);
+    JSON.stringify([accountId, to, cc, bcc, subject, editor.current?.innerHTML ?? "", attachments.map((a) => a.key), importance, readReceipt, deliveryReceipt, showSendAs ? sendAs : "", sign, encrypt, label]);
 
   // Saves a changed draft after 3 s without typing, at the latest every 30 s.
   useEffect(() => {
@@ -573,6 +578,16 @@ export function Compose({ state, accounts, onSend, onSaveDraft, onClose }: Compo
             {tl("Entwurf gespeichert {0}", savedAt.toLocaleTimeString(LOCALE, { hour: "2-digit", minute: "2-digit" }))}
           </span>
         )}
+        <LabelPicker
+          labels={labels}
+          value={label}
+          onChange={(l) => {
+            setLabel(l?.name ?? null);
+            // A label that requires encryption turns it on.
+            if (l?.encrypt) setEncrypt(true);
+            setDirty(true);
+          }}
+        />
         <Tooltip content={canSign ? tl("Mit Ihrem S/MIME-Zertifikat digital signieren") : tl("Kein S/MIME-Zertifikat für dieses Konto (Einstellungen › S/MIME)")} relationship="description">
           <ToggleButton
             appearance="subtle"
