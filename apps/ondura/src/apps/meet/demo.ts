@@ -128,6 +128,8 @@ export function installDemo() {
         return { events: [{ subject: "Projekt-Jour-fixe", start: now + 1800, end: now + 5400, meetUrl: "https://mail.mirranet.de/meet/join/demo-room-token" }] };
       case "GET /call":
         return { call: null };
+      case "GET /meet/webinars":
+        return { webinars: [{ id: 1, token: "demo-webinar", title: "Produktvorstellung Ondura 1.0", url: "https://mail.mirranet.de/meet/join/demo-webinar", spec: { start: now + 86_400 * 3, end: now + 86_400 * 3 + 3600, description: "", presenters: [], registration: true, qa: true }, registrations: 42 }] };
       case "GET /call/ice":
         return { iceServers: [] };
       case "POST /call/start":
