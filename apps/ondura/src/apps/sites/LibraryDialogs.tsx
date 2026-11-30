@@ -2,13 +2,13 @@
 // and its sharing links (like OneDrive/SharePoint).
 
 import { useCallback, useEffect, useState } from "react";
-import { Button, Checkbox, Dialog, DialogActions, DialogBody, DialogContent, DialogSurface, DialogTitle, Dropdown, Field, Input, MessageBar, MessageBarBody, Option, Spinner, Text } from "@fluentui/react-components";
+import { Button, Checkbox, Dialog, DialogActions, DialogBody, DialogContent, DialogSurface, DialogTitle, Dropdown, Field, Input, MessageBar, MessageBarBody, Option, Spinner, Text, Textarea } from "@fluentui/react-components";
 import { ArrowDownload16Regular, ArrowUndo16Regular, Copy16Regular, Delete16Regular, DocumentText20Regular, Document20Regular, Folder20Filled } from "@fluentui/react-icons";
 import { errorMessage, isTauri } from "../../lib/api";
-import { tl } from "../../lib/i18n";
+import { LOCALE, tl } from "../../lib/i18n";
 import { formatSize } from "../../lib/cloud";
 import { onduraBlob, type OnduraAccount } from "../../lib/ondura";
-import type { DriveEntry, FolderPermissions, Role, SitesApi } from "./api";
+import type { DriveEntry, FileLabel, FolderPermissions, LibraryColumn, Role, SitesApi } from "./api";
 import { Confirm, fmtDateTime, useSiteStyles } from "./ui";
 
 function Shell({ title, onClose, children, actions, wide }: { title: string; onClose: () => void; children: React.ReactNode; actions?: React.ReactNode; wide?: boolean }) {
@@ -398,5 +398,215 @@ export function ReviewDialog({ api, entry, onClose, onChanged }: { api: SitesApi
         <Input value={note} onChange={(_, d) => setNote(d.value)} />
       </Field>
     </Shell>
+  );
+}
+
+const KIND_NAMES: Record<LibraryColumn["kind"], () => string> = {
+  text: () => tl("Text"),
+  number: () => tl("Zahl"),
+  date: () => tl("Datum"),
+  choice: () => tl("Auswahl"),
+  yesno: () => tl("Ja/Nein"),
+};
+
+/** A metadata value as shown in the file list. */
+export function fieldText(c: LibraryColumn, v: string | undefined): string {
+  if (!v) return "";
+  if (c.kind === "yesno") return v === "1" ? tl("Ja") : tl("Nein");
+  if (c.kind === "date" && /^\d{4}-\d{2}-\d{2}$/.test(v)) return new Date(`${v}T12:00:00`).toLocaleDateString(LOCALE, { dateStyle: "medium" });
+  if (c.kind === "number" && !isNaN(Number(v))) return Number(v).toLocaleString(LOCALE);
+  return v;
+}
+
+/** Library settings for its owners: changes need approval, and the metadata columns. */
+export function LibrarySettingsDialog({ api, drive, columns, requireApproval, onClose, onChanged }: { api: SitesApi; drive: number; columns: LibraryColumn[]; requireApproval: boolean; onClose: () => void; onChanged: () => void }) {
+  const s = useSiteStyles();
+  const [error, setError] = useState<string | null>(null);
+  const [approval, setApproval] = useState(requireApproval);
+  const [name, setName] = useState("");
+  const [kind, setKind] = useState<LibraryColumn["kind"]>("text");
+  const [choices, setChoices] = useState("");
+  const [busy, setBusy] = useState(false);
+  const run = async (f: () => Promise<unknown>) => {
+    setBusy(true);
+    try {
+      await f();
+      setError(null);
+      onChanged();
+    } catch (e) {
+      setError(errorMessage(e));
+    } finally {
+      setBusy(false);
+    }
+  };
+  const list = choices
+    .split("\n")
+    .map((x) => x.trim())
+    .filter(Boolean);
+  return (
+    <Dialog open onOpenChange={(_, d) => !d.open && onClose()}>
+      <DialogSurface style={{ maxWidth: 560 }}>
+        <DialogBody>
+          <DialogTitle>{tl("Bibliothekseinstellungen")}</DialogTitle>
+          <DialogContent style={{ display: "flex", flexDirection: "column", gap: 12 }}>
+            {error && (
+              <MessageBar intent="error">
+                <MessageBarBody>{error}</MessageBarBody>
+              </MessageBar>
+            )}
+            <Checkbox
+              checked={approval}
+              disabled={busy}
+              label={tl("Neue und geänderte Dateien brauchen die Genehmigung eines Besitzers")}
+              onChange={(_, d) => {
+                setApproval(!!d.checked);
+                void run(() => api.librarySettings(drive, !!d.checked));
+              }}
+            />
+            <Text weight="semibold">{tl("Spalten")}</Text>
+            <Text size={200} className={s.muted}>
+              {tl("Eigene Spalten für alle Dateien der Bibliothek, z. B. Kunde, Status oder Ablaufdatum.")}
+            </Text>
+            {columns.map((c) => (
+              <div key={c.id} className={s.row}>
+                <Text style={{ flex: 1 }}>
+                  {c.name} <span className={s.muted}>· {KIND_NAMES[c.kind]?.() ?? c.kind}</span>
+                </Text>
+                <Button size="small" appearance="subtle" icon={<Delete16Regular />} aria-label={tl("Spalte löschen")} disabled={busy} onClick={() => window.confirm(tl("Die Spalte „{0}“ mit allen ihren Werten löschen?", c.name)) && void run(() => api.deleteColumn(drive, c.id))} />
+              </div>
+            ))}
+            <div className={s.row} style={{ alignItems: "flex-end" }}>
+              <Field label={tl("Neue Spalte")} style={{ flex: 1 }}>
+                <Input value={name} maxLength={64} onChange={(_, d) => setName(d.value)} />
+              </Field>
+              <Field label={tl("Typ")}>
+                <Dropdown value={KIND_NAMES[kind]()} selectedOptions={[kind]} onOptionSelect={(_, d) => setKind(d.optionValue as LibraryColumn["kind"])} style={{ minWidth: 130 }}>
+                  {(Object.keys(KIND_NAMES) as LibraryColumn["kind"][]).map((k) => (
+                    <Option key={k} value={k}>
+                      {KIND_NAMES[k]()}
+                    </Option>
+                  ))}
+                </Dropdown>
+              </Field>
+            </div>
+            {kind === "choice" && (
+              <Field label={tl("Auswahlwerte, einer pro Zeile")}>
+                <Textarea rows={3} value={choices} onChange={(_, d) => setChoices(d.value)} />
+              </Field>
+            )}
+            <Button
+              style={{ alignSelf: "flex-start" }}
+              disabled={busy || !name.trim() || (kind === "choice" && !list.length)}
+              onClick={() =>
+                void run(async () => {
+                  await api.addColumn(drive, name.trim(), kind, kind === "choice" ? list : []);
+                  setName("");
+                  setChoices("");
+                })
+              }
+            >
+              {tl("Spalte hinzufügen")}
+            </Button>
+          </DialogContent>
+          <DialogActions>
+            <Button appearance="primary" onClick={onClose}>
+              {tl("Schließen")}
+            </Button>
+          </DialogActions>
+        </DialogBody>
+      </DialogSurface>
+    </Dialog>
+  );
+}
+
+/** Properties of a file or folder: the library's metadata and the sensitivity label. */
+export function PropertiesDialog({ api, entry, columns, onClose, onChanged }: { api: SitesApi; entry: DriveEntry; columns: LibraryColumn[]; onClose: () => void; onChanged: () => void }) {
+  const s = useSiteStyles();
+  const [values, setValues] = useState<Record<string, string>>({ ...(entry.fields ?? {}) });
+  const [labels, setLabels] = useState<FileLabel[]>([]);
+  const [label, setLabel] = useState<number | null>(entry.label?.id ?? null);
+  const [error, setError] = useState<string | null>(null);
+  const [busy, setBusy] = useState(false);
+  useEffect(() => void api.labels().then(setLabels, () => setLabels([])), [api]);
+  const save = async () => {
+    setBusy(true);
+    try {
+      for (const c of columns) {
+        const before = entry.fields?.[String(c.id)] ?? "";
+        const after = (values[String(c.id)] ?? "").trim();
+        if (before !== after) await api.setField(entry.id, c.id, after);
+      }
+      if ((entry.label?.id ?? null) !== label) await api.setLabel(entry.id, label);
+      onChanged();
+      onClose();
+    } catch (e) {
+      setError(errorMessage(e));
+    } finally {
+      setBusy(false);
+    }
+  };
+  const set = (c: LibraryColumn, v: string) => setValues((x) => ({ ...x, [String(c.id)]: v }));
+  return (
+    <Dialog open onOpenChange={(_, d) => !d.open && onClose()}>
+      <DialogSurface style={{ maxWidth: 480 }}>
+        <DialogBody>
+          <DialogTitle>{tl("Eigenschaften – {0}", entry.name)}</DialogTitle>
+          <DialogContent style={{ display: "flex", flexDirection: "column", gap: 10 }}>
+            {error && (
+              <MessageBar intent="error">
+                <MessageBarBody>{error}</MessageBarBody>
+              </MessageBar>
+            )}
+            {columns.map((c) => {
+              const v = values[String(c.id)] ?? "";
+              return (
+                <Field key={c.id} label={c.name}>
+                  {c.kind === "choice" ? (
+                    <Dropdown value={v} selectedOptions={v ? [v] : []} placeholder={tl("Keine Angabe")} onOptionSelect={(_, d) => set(c, d.optionValue ?? "")}>
+                      <Option value="">{tl("Keine Angabe")}</Option>
+                      {c.choices.map((o) => (
+                        <Option key={o} value={o}>
+                          {o}
+                        </Option>
+                      ))}
+                    </Dropdown>
+                  ) : c.kind === "yesno" ? (
+                    <Checkbox checked={v === "1"} label={c.name} onChange={(_, d) => set(c, d.checked ? "1" : "0")} />
+                  ) : (
+                    <Input type={c.kind === "date" ? "date" : "text"} inputMode={c.kind === "number" ? "decimal" : undefined} value={v} onChange={(_, d) => set(c, d.value)} />
+                  )}
+                </Field>
+              );
+            })}
+            {!columns.length && (
+              <Text size={200} className={s.muted}>
+                {tl("Diese Bibliothek hat keine eigenen Spalten.")}
+              </Text>
+            )}
+            {labels.length > 0 && (
+              <Field label={tl("Vertraulichkeit")} hint={labels.find((l) => l.id === label)?.description}>
+                <Dropdown value={labels.find((l) => l.id === label)?.name ?? tl("Keine Bezeichnung")} selectedOptions={[String(label ?? "")]} onOptionSelect={(_, d) => setLabel(d.optionValue ? Number(d.optionValue) : null)}>
+                  <Option value="">{tl("Keine Bezeichnung")}</Option>
+                  {labels.map((l) => (
+                    <Option key={l.id} value={String(l.id)} text={l.name}>
+                      <span style={{ display: "inline-flex", alignItems: "center", gap: 6 }}>
+                        <span style={{ width: 10, height: 10, borderRadius: 5, background: l.color || "#888" }} />
+                        {l.name}
+                      </span>
+                    </Option>
+                  ))}
+                </Dropdown>
+              </Field>
+            )}
+          </DialogContent>
+          <DialogActions>
+            <Button onClick={onClose}>{tl("Abbrechen")}</Button>
+            <Button appearance="primary" disabled={busy} onClick={() => void save()}>
+              {tl("Speichern")}
+            </Button>
+          </DialogActions>
+        </DialogBody>
+      </DialogSurface>
+    </Dialog>
   );
 }

@@ -225,6 +225,28 @@ export interface DriveEntry {
   approval?: { status: "pending" | "approved" | "rejected" | string; note: string; by: number; at: number; mine: boolean };
   /** A folder with its own permissions. */
   restricted?: boolean;
+  /** Values of the library's metadata columns, by column id. */
+  fields?: Record<string, string>;
+  /** Sensitivity label of the file or folder. */
+  label?: FileLabel;
+}
+
+/** A metadata column of a document library. */
+export interface LibraryColumn {
+  id: number;
+  name: string;
+  kind: "text" | "number" | "date" | "choice" | "yesno";
+  choices: string[];
+}
+
+/** A sensitivity label of the Ondura Server (set up in the Admin Center). */
+export interface FileLabel {
+  id: number;
+  name: string;
+  color: string;
+  description: string;
+  internalOnly: boolean;
+  encrypt: boolean;
 }
 
 /** Who may open a folder with its own permissions. */
@@ -318,7 +340,15 @@ export function sitesApi(key: string) {
 
     items: (drive: number, parent: number | null) => get<{ items: DriveEntry[] }>("/cloud/items", { drive, parent: parent ?? undefined }).then((r) => r.items),
     /** A folder of a library with what the caller may do there. */
-    listing: (drive: number, parent: number | null) => get<{ items: DriveEntry[]; canManage: boolean; libraryOwner: boolean; requireApproval: boolean }>("/cloud/items", { drive, parent: parent ?? undefined }),
+    listing: (drive: number, parent: number | null) => get<{ items: DriveEntry[]; canManage: boolean; libraryOwner: boolean; requireApproval: boolean; columns?: LibraryColumn[] }>("/cloud/items", { drive, parent: parent ?? undefined }),
+    addColumn: (drive: number, name: string, kind: LibraryColumn["kind"], choices: string[]) => post<{ id: number }>("/cloud/column", { drive, name, kind, choices }),
+    deleteColumn: (drive: number, id: number) => post("/cloud/column/delete", { drive, id }),
+    /** An empty value clears the field. */
+    setField: (item: number, column: number, value: string) => post("/cloud/field", { item, column, value }),
+    librarySettings: (drive: number, requireApproval: boolean) => post("/cloud/library/settings", { drive, require_approval: requireApproval }),
+    labels: () => get<{ labels: FileLabel[] }>("/labels").then((r) => r.labels),
+    /** `null` takes the label off. */
+    setLabel: (item: number, label: number | null) => post("/cloud/label", { item, label }),
     checkOut: (item: number) => post("/cloud/checkout", { item }),
     checkIn: (item: number) => post("/cloud/checkin", { item }),
     setFavorite: (item: number, on: boolean) => post("/cloud/favorite", { item, on }),

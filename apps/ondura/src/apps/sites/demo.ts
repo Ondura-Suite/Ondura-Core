@@ -169,7 +169,18 @@ export function installDemo() {
           { id: 31, kind: "library", name: "Dokumente", role: "owner" },
         ],
       };
-    if (path === "/cloud/items") return { items: files.filter((f) => f.drive === +q.get("drive")! && (f.parent ?? 0) === +(q.get("parent") ?? 0)) };
+    if (path === "/cloud/items")
+      return {
+        items: files.filter((f) => f.drive === +q.get("drive")! && (f.parent ?? 0) === +(q.get("parent") ?? 0)).map((f, i) => (i === 0 ? { ...f, fields: { "1": "Contoso", "2": "Freigegeben" }, label: { id: 1, name: "Vertraulich", color: "#c43e1c", description: "Nur intern", internalOnly: true, encrypt: false } } : f)),
+        canManage: true,
+        libraryOwner: true,
+        requireApproval: false,
+        columns: [
+          { id: 1, name: "Kunde", kind: "text", choices: [] },
+          { id: 2, name: "Status", kind: "choice", choices: ["Entwurf", "Freigegeben"] },
+        ],
+      };
+    if (path === "/labels") return { labels: [{ id: 1, name: "Vertraulich", color: "#c43e1c", description: "Nur intern", internalOnly: true, encrypt: false }] };
     if (path === "/collab/doc/61") {
       if (method === "POST") doc = String(body);
       return method === "POST" ? 2 : { name: "Teamnotizen", revision: 1, content: doc, canWrite: true };
