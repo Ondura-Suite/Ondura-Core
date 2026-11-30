@@ -1361,17 +1361,30 @@ impl SyncEngine {
 
     /// Queue a message for sending. Returns immediately; the result arrives
     /// as [`SyncEvent::MessageSent`] or [`SyncEvent::SendFailed`].
-    pub async fn send(&self, account_id: &str, message: &OutgoingMessage) -> Result<()> {
+    /// Queues a message for sending; the id of the queued action.
+    pub async fn send(&self, account_id: &str, message: &OutgoingMessage) -> Result<i64> {
         self.provider(account_id)?; // fail fast for unknown accounts
         self.drop_draft(message.draft_id.as_deref())?;
         if let Some(key) = &message.draft_key {
             self.finish_draft(account_id, key)?;
         }
         let send_at = message.send_at.map(|t| t.timestamp()).filter(|t| *t > now());
-        self.store.enqueue_op_at(account_id, None, None, &PendingOp::Send { message: message.clone() }, send_at)?;
+        let id = self.store.enqueue_op_at(account_id, None, None, &PendingOp::Send { message: message.clone() }, send_at)?;
         self.update_status(account_id, |_| {});
         self.flush.notify_one();
-        Ok(())
+        Ok(id)
+    }
+
+    /// "Undo send": takes a message back that waits for its time to be sent
+    /// (at least a second ahead, so it can't be on its way). The message,
+    /// `None` when it is already being sent.
+    pub fn unsend(&self, account_id: &str, op_id: i64) -> Result<Option<OutgoingMessage>> {
+        let taken = self.store.take_scheduled_op(op_id, now() + 1)?;
+        self.update_status(account_id, |_| {});
+        Ok(match taken {
+            Some(PendingOp::Send { message }) => Some(message),
+            _ => None,
+        })
     }
 
     /// Saves a draft. With a `draft_key` (a compose window) it replaces the
@@ -1727,6 +1740,25 @@ mod tests {
         engine.flush_account("a").await.unwrap();
         assert_eq!(store.op_counts("a").unwrap().pending, 0);
         assert_eq!(provider.calls.load(Ordering::SeqCst), 2);
+    }
+
+    #[tokio::test]
+    async fn undo_send_takes_a_waiting_message_back() {
+        let provider = Arc::new(Flaky { failures: AtomicU32::new(0), calls: AtomicU32::new(0), reject_send: false });
+        let (engine, _, _) = setup(provider.clone()).await;
+        let later = chrono::Utc::now() + chrono::Duration::seconds(10);
+        let msg = OutgoingMessage { subject: "Doch nicht".into(), to: vec![Address::new(None, "x@y.z")], send_at: Some(later), ..Default::default() };
+        let op = engine.send("a", &msg).await.unwrap();
+        engine.flush_account("a").await.unwrap();
+        assert_eq!(provider.calls.load(Ordering::SeqCst), 0, "waits for its time");
+        let back = engine.unsend("a", op).unwrap().expect("taken back");
+        assert_eq!(back.subject, "Doch nicht");
+        assert!(engine.outbox("a").unwrap().is_empty());
+        assert!(engine.unsend("a", op).unwrap().is_none(), "only once");
+
+        // A message without a time is on its way and stays.
+        let now = engine.send("a", &OutgoingMessage { send_at: None, ..msg }).await.unwrap();
+        assert!(engine.unsend("a", now).unwrap().is_none());
     }
 
     #[tokio::test]

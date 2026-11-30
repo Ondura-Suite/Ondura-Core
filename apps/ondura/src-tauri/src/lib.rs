@@ -340,6 +340,7 @@ pub fn run() -> i32 {
             commands::send_message,
             commands::save_draft,
             commands::outbox,
+            commands::unsend_message,
             commands::retry_pending,
             commands::discard_pending,
             commands::sync_account,

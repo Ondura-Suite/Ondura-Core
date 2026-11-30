@@ -782,9 +782,16 @@ pub async fn archive_message(state: State<'_, AppState>, message_id: String) -> 
 }
 
 /// Queues the message; the result arrives as `messageSent` / `sendFailed`.
+/// The id of the queued action (for "Undo send").
 #[tauri::command]
-pub async fn send_message(state: State<'_, AppState>, account_id: String, message: OutgoingMessage) -> CmdResult<()> {
+pub async fn send_message(state: State<'_, AppState>, account_id: String, message: OutgoingMessage) -> CmdResult<i64> {
     state.engine.send(&account_id, &message).await.map_err(err)
+}
+
+/// "Undo send": the message back, unless it is already on its way.
+#[tauri::command]
+pub fn unsend_message(state: State<'_, AppState>, account_id: String, op_id: i64) -> CmdResult<Option<OutgoingMessage>> {
+    state.engine.unsend(&account_id, op_id).map_err(err)
 }
 
 /// Ends a compose session without sending: its automatically saved draft goes.
