@@ -72,7 +72,7 @@ windows-sys = { version = "0.61", features = ["Win32_Foundation", "Win32_Graphic
 ondura-launcher = { path = "../launcher" }
 # PDF export and the per-app taskbar identity (AppUserModelID).
 # Ondura Drive: Cloud Files API, sync root registration, known folders (src/drive_cloud.rs).
-windows = { version = "0.62", features = ["Foundation", "Storage", "Storage_Provider", "Storage_Search", "Storage_Streams", "Win32_Foundation", "Win32_Storage_CloudFilters", "Win32_Storage_EnhancedStorage", "Win32_Storage_FileSystem", "Win32_System_Com", "Win32_System_Com_StructuredStorage", "Win32_System_CorrelationVector", "Win32_System_IO", "Win32_System_Variant", "Win32_UI_Shell", "Win32_UI_Shell_PropertiesSystem"] }
+windows = { version = "0.62", features = ["Foundation", "Networking_Connectivity", "Storage", "Storage_Provider", "Storage_Search", "Storage_Streams", "Win32_Foundation", "Win32_Storage_CloudFilters", "Win32_Storage_EnhancedStorage", "Win32_Storage_FileSystem", "Win32_System_Com", "Win32_System_Com_StructuredStorage", "Win32_System_CorrelationVector", "Win32_System_IO", "Win32_System_Variant", "Win32_UI_Shell", "Win32_UI_Shell_PropertiesSystem"] }
 
 [target.'cfg(target_os = "linux")'.dependencies]
 libc = "0.2"

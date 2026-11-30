@@ -47,6 +47,9 @@ mod other {
     pub fn supported() -> bool {
         false
     }
+    pub fn metered() -> bool {
+        false
+    }
     pub fn state(_meta: &std::fs::Metadata) -> LocalState {
         LocalState::default()
     }
@@ -152,6 +155,16 @@ mod imp {
 
     pub fn supported() -> bool {
         windows::Storage::Provider::StorageProviderSyncRootManager::IsSupported().unwrap_or(false)
+    }
+
+    /// The internet connection costs per use (a phone hotspot, a mobile
+    /// plan): OneDrive pauses there.
+    pub fn metered() -> bool {
+        use windows::Networking::Connectivity::{NetworkCostType, NetworkInformation};
+        let Ok(profile) = NetworkInformation::GetInternetConnectionProfile() else { return false };
+        let Ok(cost) = profile.GetConnectionCost() else { return false };
+        let kind = cost.NetworkCostType().unwrap_or(NetworkCostType::Unknown);
+        kind == NetworkCostType::Fixed || kind == NetworkCostType::Variable || cost.Roaming().unwrap_or(false) || cost.OverDataLimit().unwrap_or(false)
     }
 
     pub fn state(meta: &std::fs::Metadata) -> LocalState {
