@@ -23,6 +23,7 @@ import {
   MenuPopover,
   MenuTrigger,
   MessageBar,
+  MessageBarActions,
   MessageBarBody,
   Spinner,
   Text,
@@ -34,7 +35,7 @@ import { Delete20Regular, DocumentText20Regular, Save20Regular, Tag20Regular } f
 import { errorMessage } from "../../lib/api";
 import { LOCALE, tl } from "../../lib/i18n";
 import { onduraApi, onduraFor, type OnduraAccount } from "../../lib/ondura";
-import type { Account, Folder, MessageSummary } from "../../lib/types";
+import type { Account, Folder, MessageDetail, MessageSummary } from "../../lib/types";
 import type { QuickAction, QuickStep } from "./MailExtras";
 
 // ------------------------------------------------------------- labels --
@@ -211,6 +212,78 @@ export function TemplatesButton({ email, subject, html, onInsert }: { email: str
         </DialogSurface>
       </Dialog>
     </>
+  );
+}
+
+// ------------------------------------------------------ read receipts --
+
+interface ReceiptInfo {
+  /** Asked for: where the receipt goes, and the account's setting (`ask`, `always`, `never`). */
+  asked?: string;
+  toSender?: boolean;
+  mode?: string;
+  /** Own sent message: the receipts that came back. */
+  receipts?: { recipient: string; disposition: string; at: number }[];
+}
+
+/** Read receipts of a message of an Ondura Server account: the request to answer (as the account's
+ *  setting says, or asking), or for one's own message who read it. The server answers each request once. */
+export function ReceiptBar({ detail, accounts }: { detail: MessageDetail; accounts: Account[] }) {
+  const [info, setInfo] = useState<{ ondura: OnduraAccount; r: ReceiptInfo } | null>(null);
+  const [done, setDone] = useState<string | null>(null);
+  const m = detail.summary;
+  useEffect(() => {
+    let live = true;
+    setInfo(null);
+    setDone(null);
+    // Ondura Server accounts (added as Exchange-type accounts) use the server's ids.
+    const account = accounts.find((a) => a.id === m.accountId);
+    if (!/^\d+$/.test(m.remoteId) || account?.kind.type !== "ews") return;
+    void onduraFor(account.email).then(async (o) => {
+      if (!o?.mail) return;
+      const r = await onduraApi<{ receipt: ReceiptInfo | null }>(o.key, "GET", `/message/${m.remoteId}`).catch(() => null);
+      if (!live || !r?.receipt) return;
+      const receipt = r.receipt;
+      // Answered without asking, as the account is set up (always only back to the sender).
+      if (receipt.asked && (receipt.mode === "never" || (receipt.mode === "always" && receipt.toSender))) {
+        await onduraApi(o.key, "POST", "/message/receipt", {}, { id: Number(m.remoteId), send: receipt.mode === "always" }).catch(() => {});
+        return;
+      }
+      setInfo({ ondura: o, r: receipt });
+    });
+    return () => {
+      live = false;
+    };
+  }, [m.accountId, m.remoteId, accounts]);
+  if (!info) return null;
+  const answer = async (send: boolean) => {
+    try {
+      await onduraApi(info.ondura.key, "POST", "/message/receipt", {}, { id: Number(m.remoteId), send });
+      setDone(send ? tl("Lesebestätigung gesendet.") : "");
+    } catch (e) {
+      setDone(errorMessage(e));
+    }
+  };
+  if (info.r.receipts?.length)
+    return (
+      <MessageBar intent="success" style={{ marginBottom: 12 }}>
+        <MessageBarBody>
+          <b>{tl("Gelesen:")}</b>{" "}
+          {info.r.receipts.map((x) => `${x.recipient} (${new Date(x.at * 1000).toLocaleString(LOCALE, { day: "2-digit", month: "2-digit", hour: "2-digit", minute: "2-digit" })})`).join(" · ")}
+        </MessageBarBody>
+      </MessageBar>
+    );
+  if (!info.r.asked || done === "") return null;
+  return (
+    <MessageBar intent="info" style={{ marginBottom: 12 }}>
+      <MessageBarBody>{done ?? (info.r.toSender ? tl("Der Absender bittet um eine Lesebestätigung.") : tl("Der Absender bittet um eine Lesebestätigung an {0}.", info.r.asked))}</MessageBarBody>
+      {done === null && (
+        <MessageBarActions>
+          <Button size="small" onClick={() => void answer(true)}>{tl("Senden")}</Button>
+          <Button size="small" appearance="subtle" onClick={() => void answer(false)}>{tl("Nicht senden")}</Button>
+        </MessageBarActions>
+      )}
+    </MessageBar>
   );
 }
 
