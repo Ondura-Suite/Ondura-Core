@@ -138,9 +138,13 @@ impl Request<'_> {
             return Ok(resp);
         }
         let body = resp.text().await.unwrap_or_default();
-        let msg = serde_json::from_str::<Value>(&body).ok().and_then(|v| v["error"].as_str().map(str::to_string)).filter(|m| !m.is_empty());
+        let v = serde_json::from_str::<Value>(&body).unwrap_or(Value::Null);
+        let msg = v["error"].as_str().map(str::to_string).filter(|m| !m.is_empty());
         Err(match status.as_u16() {
             401 => ondura_i18n::tr!("Die Anmeldung beim Ondura Server ist fehlgeschlagen. Bitte das Passwort prüfen."),
+            // The password is right, but the account signs in to apps with app passwords only.
+            403 if v["appPassword"] == true => ondura_i18n::tr!("Ihr Konto meldet sich in Programmen nur mit App-Passwörtern an (zum Beispiel, weil Zwei-Schritt-Anmeldung verlangt ist). Bitte „Im Browser anmelden“ wählen."),
+            403 if v["network"] == true => ondura_i18n::tr!("Von diesem Netzwerk aus ist die Anmeldung für Ihr Konto nicht erlaubt."),
             404 if msg.is_none() => ondura_i18n::tr!("Diese Funktion bietet der Ondura Server nicht an."),
             _ => msg.unwrap_or_else(|| format!("HTTP {status}")),
         })

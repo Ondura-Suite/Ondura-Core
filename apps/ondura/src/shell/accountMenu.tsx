@@ -5,11 +5,12 @@
 
 import { useCallback, useEffect, useState } from "react";
 import { Avatar, Button, Divider, Popover, PopoverSurface, PopoverTrigger, Text, Tooltip, makeStyles, tokens } from "@fluentui/react-components";
-import { Add20Regular, Cloud20Regular, Open16Regular, PersonCircle20Regular } from "@fluentui/react-icons";
+import { Add20Regular, Cloud20Regular, Open16Regular, PersonCircle20Regular, ShieldLock16Regular } from "@fluentui/react-icons";
 import { accountsChanged, cloud, type CloudAccount } from "../lib/cloud";
 import { api, errorMessage, isTauri } from "../lib/api";
 import { CloudSignInDialog } from "./cloud";
-import { onduraAccounts } from "../lib/ondura";
+import { onduraAccounts, type OnduraAccount } from "../lib/ondura";
+import { SecurityDialog } from "./onduraSecurity";
 import { useNotify } from "./notify";
 import { tl } from "../lib/i18n";
 
@@ -89,6 +90,7 @@ export function AccountButton({ fallbackName }: { fallbackName?: string }) {
   const { accounts, current, setActive, reload } = useAccounts();
   const [open, setOpen] = useState(false);
   const [signIn, setSignIn] = useState(false);
+  const [security, setSecurity] = useState<OnduraAccount | null>(null);
   useEffect(() => {
     void onduraAccounts().then((l) => setOnduraServers(Object.fromEntries(l.map((a) => [a.key, a.server]))));
   }, [accounts]);
@@ -110,6 +112,11 @@ export function AccountButton({ fallbackName }: { fallbackName?: string }) {
     } catch (e) {
       notify(tl("OneDrive"), errorMessage(e), "error");
     }
+  };
+  const openSecurity = async (a: CloudAccount) => {
+    const o = (await onduraAccounts()).find((x) => x.key === a.key);
+    setOpen(false);
+    if (o) setSecurity(o);
   };
   const signOut = async (a: CloudAccount) => {
     try {
@@ -156,6 +163,11 @@ export function AccountButton({ fallbackName }: { fallbackName?: string }) {
                   <Button appearance="transparent" size="small" className={s.link} icon={<Cloud20Regular style={{ fontSize: 16 }} />} onClick={() => void openDrive(current)}>
                     {current.ondura ? tl("Dateien öffnen") : tl("OneDrive öffnen")}
                   </Button>
+                  {current.ondura && (
+                    <Button appearance="transparent" size="small" className={s.link} icon={<ShieldLock16Regular />} onClick={() => void openSecurity(current)}>
+                      {tl("Sicherheit und Anmeldung")}
+                    </Button>
+                  )}
                 </div>
               </div>
             </>
@@ -190,6 +202,7 @@ export function AccountButton({ fallbackName }: { fallbackName?: string }) {
           </button>
         </PopoverSurface>
       </Popover>
+      {security && <SecurityDialog account={security} onClose={() => setSecurity(null)} />}
       <CloudSignInDialog
         open={signIn}
         onClose={() => setSignIn(false)}
