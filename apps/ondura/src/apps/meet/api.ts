@@ -3,6 +3,7 @@
 // see the server's docs/webmail.md, "Ondura Meet").
 
 import { onduraApi, onduraBlob, onduraUpload } from "../../lib/ondura";
+import type { NewPoll, PollView } from "./polls";
 
 export interface Member {
   userId: number;
@@ -45,6 +46,8 @@ export interface Message {
   file?: ChatFile;
   reply?: Quote;
   reactions?: Reaction[];
+  /** A poll asked in the conversation. */
+  poll?: PollView;
 }
 
 export interface Chat {
@@ -84,7 +87,7 @@ export interface Signal {
   call: number;
   chat: number;
   from: number;
-  kind: "ring" | "ring-end" | "joined" | "left" | "declined" | "ended" | "signal" | "typing" | "read" | "lobby" | "lobby-done" | "admitted" | "denied";
+  kind: "ring" | "ring-end" | "joined" | "left" | "declined" | "ended" | "signal" | "typing" | "read" | "lobby" | "lobby-done" | "admitted" | "denied" | "moved" | "announce" | "rooms-open" | "rooms-closed";
   data: Record<string, unknown> & { video?: boolean; name?: string };
   name?: string;
 }
@@ -94,6 +97,16 @@ export interface Meeting {
   start: number;
   end: number;
   meetUrl: string;
+}
+
+export interface Rooms {
+  main: number;
+  mainMembers: CallPerson[];
+  rooms: { id: number; name: string; members: CallPerson[] }[];
+  /** When the rooms close by themselves (unix seconds, 0 = by hand). */
+  until: number;
+  /** Only in answers to GET: whether I may open and close rooms. */
+  host?: boolean;
 }
 
 export const REACTIONS = ["👍", "❤️", "😂", "😮", "😢", "🙏"];
@@ -114,6 +127,10 @@ export function meetApi(key: string) {
     edit: (id: number, body: string) => call("POST", "/chat/message/edit", {}, { id, body }),
     remove: (id: number) => call("POST", "/chat/message/delete", {}, { id }),
     react: (id: number, emoji: string) => call("POST", "/chat/react", {}, { id, emoji }),
+    poll: (chat: number, p: NewPoll) => call<{ message: Message }>("POST", "/chat/poll", {}, { chat, ...p }),
+    /** An empty list takes the vote back. */
+    vote: (id: number, choices: number[]) => call("POST", "/chat/vote", {}, { id, choices }),
+    endPoll: (id: number) => call("POST", "/chat/poll/close", {}, { id }),
     read: (chat: number) => call("POST", "/chat/read", {}, { chat }),
     typing: (chat: number) => call("POST", "/chat/typing", {}, { chat }),
     addMember: (chat: number, email: string) => call("POST", "/chat/member", {}, { chat, email }),
@@ -132,6 +149,12 @@ export function meetApi(key: string) {
     signal: (id: number, to: number, data: unknown) => call("POST", "/call/signal", {}, { call: id, to, data }),
     /** `after = -1`: the counter and the calls ringing now. */
     waitCalls: (after: number) => call<{ signals: Signal[]; seq: number; ringing: Call[] }>("GET", "/call/wait", { after }),
+    // Breakout rooms of a call (the host opens and closes them; anyone moves).
+    rooms: (callId: number) => call<Rooms>("GET", "/call/rooms", { call: callId }),
+    openRooms: (callId: number, rooms: { name: string; members: number[] }[], minutes: number) => call<Rooms>("POST", "/call/rooms", {}, { call: callId, rooms, minutes }),
+    closeRooms: (callId: number) => call<Rooms>("POST", "/call/rooms/close", {}, { call: callId }),
+    announce: (callId: number, text: string) => call<Rooms>("POST", "/call/rooms/announce", {}, { call: callId, text }),
+    moveTo: (callId: number, to: number) => call<Rooms>("POST", "/call/move", {}, { call: callId, to }),
     // Meetings.
     newMeeting: (title: string) => call<{ token: string; url: string }>("POST", "/meet", {}, { title }),
     meeting: (token: string) => call<{ title: string; owner: string; running: boolean; people: number }>("GET", `/meet/${token}`),

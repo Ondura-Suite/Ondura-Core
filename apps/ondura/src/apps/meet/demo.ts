@@ -23,6 +23,7 @@ const messages: Record<number, Message[]> = {
     msg(2, people.max, 900, "Hier ist das Protokoll vom Umzug.", { file: { id: 9, name: "Umzug-Protokoll.pdf", contentType: "application/pdf", size: 184_320 } }),
   ],
 };
+messages[2].push(msg(2, people.sophie, 600, "📊 Wann machen wir die Wartung?", { poll: { question: "Wann machen wir die Wartung?", opts: ["Samstag früh", "Sonntag", "Montagabend"], multi: false, anon: false, closed: false, counts: [2, 0, 1], voters: 3, mine: [], who: [[3, 4], [], [2]] } }));
 people.anna.lastRead = messages[1][1].id;
 const chats: Chat[] = [
   { id: 1, kind: "direct", name: "", createdBy: ME, created: now - 90_000, members: [people.me, people.anna], last: null, unread: 1 },
@@ -84,6 +85,29 @@ export function installDemo() {
             }
         return { ok: true };
       }
+      case "POST /chat/poll": {
+        const opts = b.options as string[];
+        const m = msg(Number(b.chat), people.me, 0, `📊 ${b.question}`, { poll: { question: String(b.question), opts, multi: !!b.multi, anon: !!b.anon, closed: false, counts: opts.map(() => 0), voters: 0, mine: [], who: b.anon ? undefined : opts.map(() => []) } });
+        (messages[Number(b.chat)] ??= []).push(m);
+        seq++;
+        return { message: m };
+      }
+      case "POST /chat/vote":
+      case "POST /chat/poll/close":
+        for (const list of Object.values(messages))
+          for (const m of list)
+            if (m.id === b.id && m.poll) {
+              const p = m.poll;
+              if (path.endsWith("close")) p.closed = true;
+              else {
+                const had = p.mine.length > 0;
+                for (const i of p.mine) ((p.counts[i] -= 1), p.who && (p.who[i] = p.who[i].filter((u) => u !== ME)));
+                p.mine = b.choices as number[];
+                for (const i of p.mine) ((p.counts[i] += 1), p.who?.[i].push(ME));
+                p.voters += (p.mine.length > 0 ? 1 : 0) - (had ? 1 : 0);
+              }
+            }
+        return { ok: true };
       case "POST /chat/message/edit":
       case "POST /chat/message/delete":
         for (const list of Object.values(messages))
@@ -104,6 +128,12 @@ export function installDemo() {
         return { events: [{ subject: "Projekt-Jour-fixe", start: now + 1800, end: now + 5400, meetUrl: "https://mail.mirranet.de/meet/join/demo-room-token" }] };
       case "GET /call":
         return { call: null };
+      case "GET /call/ice":
+        return { iceServers: [] };
+      case "POST /call/start":
+        return { call: { id: 77, chat: Number(b.chat), video: !!b.video, started: now, startedBy: ME, members: [{ id: ME, name: people.me.name, email: people.me.email }], ringing: [], lobby: [] } };
+      case "GET /call/rooms":
+        return { main: 77, mainMembers: [{ id: ME, name: people.me.name, email: people.me.email }, { id: 3, name: people.max.name, email: people.max.email }, { id: 4, name: people.sophie.name, email: people.sophie.email }], rooms: [], until: 0, host: true };
       default:
         if (method === "POST") return { ok: true };
         throw new Error("Im Browser-Vorschaumodus nicht verfügbar.");

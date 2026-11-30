@@ -8,7 +8,11 @@
 //   { ice }                a network candidate
 //   { state }              mic, camera, screen, raised hand
 //   { say, sid }           a line in the chat beside the call
-//   { history }            the call's chat so far, for someone who joins
+//   { history, polls }     the call's chat and polls so far, for someone who joins
+//   { poll } { vote } { pollEnd }   a poll asked, a vote, the asker ending it
+//   { cap, cf?, cid? }     a live caption (`cf`: a finished sentence)
+//   { lines }              the transcript so far, for someone who joins
+//   { board }              the whiteboard of the call (a share link)
 //
 // The side that called first offers; a dropped connection (new network,
 // sleep) is reconnected by it with fresh candidates.
@@ -25,7 +29,52 @@ export interface PeerState {
   hand: boolean;
   /** Recording the call. */
   rec?: boolean;
+  /** Live captions of their speech are on. */
+  cc?: boolean;
 }
+
+/** A poll asked during the call; nothing of it is kept after the call. */
+export interface CallPoll {
+  id: string;
+  from: number;
+  q: string;
+  opts: string[];
+  multi: boolean;
+  anon: boolean;
+  closed: boolean;
+  /** Choices by person. */
+  votes: Record<string, number[]>;
+}
+
+/** A line of the call's transcript (live captions). */
+export interface CaptionLine {
+  from: number;
+  name: string;
+  text: string;
+  at: number;
+  id?: string;
+}
+
+/** The whiteboard shared in the call: an edit link to a board in someone's files. */
+export interface CallBoard {
+  token: string;
+  item: number;
+}
+
+interface Recognition {
+  lang: string;
+  continuous: boolean;
+  interimResults: boolean;
+  onresult: ((e: { resultIndex: number; results: ArrayLike<ArrayLike<{ transcript: string }> & { isFinal: boolean }> }) => void) | null;
+  onerror: ((e: { error: string }) => void) | null;
+  onend: (() => void) | null;
+  start(): void;
+  stop(): void;
+}
+type RecognitionClass = new () => Recognition;
+const SpeechRec = (globalThis as { SpeechRecognition?: RecognitionClass; webkitSpeechRecognition?: RecognitionClass }).SpeechRecognition ?? (globalThis as { webkitSpeechRecognition?: RecognitionClass }).webkitSpeechRecognition;
+
+const newId = (n = 6) => Date.now().toString(36) + Math.random().toString(36).slice(2, 2 + n);
 
 export interface Peer {
   id: number;
@@ -43,6 +92,8 @@ export interface TalkLine {
   at: number;
   /** Set by the sender, so a line handed on twice shows once. */
   id?: string;
+  /** The line is a poll (its id). */
+  poll?: string;
 }
 
 interface PeerConn {
@@ -55,7 +106,12 @@ interface PeerConn {
 }
 
 export class CallSession {
-  readonly id: number;
+  /** The call one is in: the main call, or a breakout room of it. */
+  id: number;
+  /** In a breakout room: its name, the main call and when the rooms close (unix seconds, 0 = by hand). */
+  breakout: { name: string; main: number; until: number } | null = null;
+  /** The host opened breakout rooms. */
+  roomsLive = false;
   readonly chat: number;
   readonly me: number;
   /** A meeting room: its token (guests can be let in). */
@@ -71,6 +127,14 @@ export class CallSession {
   states: Record<number, PeerState> = {};
   lobby: Record<number, string> = {};
   talk: TalkLine[] = [];
+  polls: CallPoll[] = [];
+  transcript: CaptionLine[] = [];
+  /** What each person is saying now (the newest caption). */
+  caps: Record<number, { name: string; text: string; at: number }> = {};
+  /** Captions are shown (without recognition of one's own speech, where the system has none). */
+  ccView = false;
+  board: CallBoard | null = null;
+  private recognition: Recognition | null = null;
   private peers: Record<number, PeerConn> = {};
   private early: Record<number, RTCIceCandidateInit[]> = {};
   private sendQueue: Promise<unknown> = Promise.resolve();
@@ -140,7 +204,7 @@ export class CallSession {
 
   get myState(): PeerState {
     const a = this.local.getAudioTracks()[0];
-    return { mic: !!a && a.enabled, cam: !!this.cam, screen: !!this.screen, hand: this.hand, rec: this.recording };
+    return { mic: !!a && a.enabled, cam: !!this.cam, screen: !!this.screen, hand: this.hand, rec: this.recording, cc: !!this.recognition };
   }
 
   /** This window records the call. */
@@ -277,16 +341,20 @@ export class CallSession {
 
   /** Someone (re)joining gets the call's chat so far, as much of the newest as fits a message. */
   private sendHistory(uid: number) {
+    if (this.board) this.send(uid, { board: this.board });
+    if (this.transcript.length) this.send(uid, { lines: this.transcript.slice(-500) });
     if (!this.talk.length) return;
     const items: TalkLine[] = [];
     let size = 0;
     for (const m of [...this.talk].reverse()) {
+      if (m.poll) continue;
       const x = { from: m.from, name: m.name, text: m.text, at: m.at, id: m.id };
       size += JSON.stringify(x).length;
       if (size > 40000) break;
       items.unshift(x);
     }
-    this.send(uid, { history: items });
+    const polls = this.polls.map((p) => ({ ...p, at: this.talk.find((m) => m.poll === p.id)?.at }));
+    this.send(uid, { history: items, polls });
   }
 
   private async flush(uid: number) {
@@ -298,7 +366,8 @@ export class CallSession {
   }
 
   /** A message of another person in the call. */
-  async onMessage(uid: number, d: { sdp?: RTCSessionDescriptionInit; restart?: boolean; ice?: RTCIceCandidateInit; state?: PeerState; say?: string; sid?: string; history?: Partial<TalkLine>[] }, onHand: (name: string) => void) {
+  async onMessage(uid: number, d: CallMessage, onHand: (name: string) => void) {
+    this.onExtras(uid, d);
     if (d.state) {
       if (d.state.hand && !this.states[uid]?.hand) onHand(this.names[uid] ?? "");
       this.states[uid] = d.state;
@@ -363,6 +432,39 @@ export class CallSession {
     p.pc.close();
     delete this.peers[uid];
     delete this.states[uid];
+    this.changed();
+  }
+
+  /** Moved by the server into another call of the family (a breakout room, or back): the people there connect anew. */
+  async moved(call: number, members: { id: number; name: string }[], name: string, main: number, until: number) {
+    for (const [uid, p] of Object.entries(this.peers)) {
+      if (p.retry) clearTimeout(p.retry);
+      p.pc.close();
+      delete this.peers[+uid];
+      delete this.states[+uid];
+    }
+    this.id = call;
+    this.early = {};
+    this.talk = [];
+    this.polls = [];
+    this.caps = {};
+    this.answered = true;
+    for (const m of members) this.names[m.id] = m.name;
+    this.breakout = name ? { name, main, until } : null;
+    this.roomsLive = !!name || this.roomsLive;
+    this.changed();
+    for (const m of members) if (m.id !== this.me) await this.connect(m.id);
+  }
+
+  /** A message of the host to every room. */
+  announce(from: number, text: string, host: string) {
+    this.talk.push({ from, name: host, text: `📢 ${text}`, at: Date.now(), id: `a${Date.now()}` });
+    this.changed();
+  }
+
+  setRoomsLive(on: boolean) {
+    this.roomsLive = on;
+    if (!on) this.breakout = null;
     this.changed();
   }
 
@@ -471,6 +573,191 @@ export class CallSession {
     this.changed();
   }
 
+  // ----------------------------------------------- polls, captions, board
+
+  /** Polls, votes, captions and the board of a message from `uid`. */
+  private onExtras(uid: number, d: CallMessage) {
+    let changed = false;
+    const addPoll = (x: Partial<CallPoll> & { at?: number }, from: number) => {
+      if (!x || typeof x.id !== "string" || typeof x.q !== "string" || !Array.isArray(x.opts) || this.polls.some((p) => p.id === x.id)) return false;
+      const opts = x.opts.filter((o) => typeof o === "string").slice(0, 12).map((o) => o.slice(0, 200));
+      if (opts.length < 2) return false;
+      const id = x.id.slice(0, 40);
+      const who = Number(x.from) || from;
+      this.polls.push({ id, from: who, q: x.q.slice(0, 500), opts, multi: !!x.multi, anon: !!x.anon, closed: !!x.closed, votes: x.votes && typeof x.votes === "object" ? x.votes : {} });
+      this.talk.push({ poll: id, from: who, name: this.names[who] ?? "", text: "", at: Number(x.at) || Date.now(), id: `p${id.slice(0, 39)}` });
+      return true;
+    };
+    if (d.poll && addPoll({ ...d.poll, from: uid }, uid)) changed = true;
+    if (Array.isArray(d.polls)) {
+      let n = 0;
+      for (const x of d.polls.slice(-50)) if (addPoll(x, uid)) n++;
+      if (n) {
+        this.talk.sort((a, b) => a.at - b.at);
+        changed = true;
+      }
+    }
+    if (d.vote && typeof d.vote.id === "string") {
+      const p = this.polls.find((x) => x.id === d.vote!.id);
+      if (p && !p.closed) {
+        p.votes[uid] = (Array.isArray(d.vote.choices) ? d.vote.choices : []).filter((c) => Number.isInteger(c) && c >= 0 && c < p.opts.length).slice(0, p.multi ? 12 : 1);
+        changed = true;
+      }
+    }
+    if (typeof d.pollEnd === "string") {
+      const p = this.polls.find((x) => x.id === d.pollEnd);
+      if (p && p.from === uid) ((p.closed = true), (changed = true));
+    }
+    if (typeof d.cap === "string") (this.gotCaption(uid, this.names[uid] ?? "", d.cap, !!d.cf, d.cid), (changed = true));
+    if (Array.isArray(d.lines)) {
+      for (const l of d.lines.slice(-500)) if (l && typeof l.text === "string") this.gotCaption(Number(l.from) || 0, String(l.name ?? "").slice(0, 80), l.text, true, l.id, Number(l.at));
+      changed = true;
+    }
+    if (d.board && !this.board && typeof d.board.token === "string" && /^[A-Za-z0-9_-]{8,128}$/.test(d.board.token) && Number.isInteger(d.board.item)) {
+      this.board = { token: d.board.token, item: d.board.item };
+      changed = true;
+    }
+    if (changed) this.changed();
+  }
+
+  /** Asks everyone in the call. */
+  askPoll(q: string, opts: string[], multi: boolean, anon: boolean, myName: string) {
+    const p: CallPoll = { id: newId(8), from: this.me, q: q.slice(0, 500), opts: opts.slice(0, 12), multi, anon, closed: false, votes: {} };
+    this.polls.push(p);
+    this.talk.push({ poll: p.id, from: this.me, name: myName, text: "", at: Date.now(), id: `p${p.id}` });
+    for (const uid of Object.keys(this.peers)) this.send(+uid, { poll: { id: p.id, q: p.q, opts: p.opts, multi: p.multi, anon: p.anon } });
+    this.changed();
+  }
+
+  vote(id: string, choices: number[]) {
+    const p = this.polls.find((x) => x.id === id);
+    if (!p || p.closed) return;
+    p.votes[this.me] = choices;
+    for (const uid of Object.keys(this.peers)) this.send(+uid, { vote: { id, choices } });
+    this.changed();
+  }
+
+  endPoll(id: string) {
+    const p = this.polls.find((x) => x.id === id);
+    if (!p || p.from !== this.me) return;
+    p.closed = true;
+    for (const uid of Object.keys(this.peers)) this.send(+uid, { pollEnd: id });
+    this.changed();
+  }
+
+  private gotCaption(uid: number, name: string, text: string, final: boolean, id?: string, at?: number) {
+    text = String(text).slice(0, 1000).trim();
+    if (final) {
+      const cid = typeof id === "string" ? id.slice(0, 40) : "";
+      if (text && !(cid && this.transcript.some((l) => l.id === cid))) {
+        this.transcript.push({ from: uid, name, text, at: at || Date.now(), id: cid || undefined });
+        this.transcript.sort((a, b) => a.at - b.at);
+      }
+      if (!at) this.caps[uid] = { name, text, at: Date.now() };
+    } else this.caps[uid] = { name, text, at: Date.now() };
+  }
+
+  /** Whether this system can turn speech into captions. */
+  static get canCaption(): boolean {
+    return !!SpeechRec;
+  }
+
+  get captioning(): boolean {
+    return !!this.recognition;
+  }
+
+  /** Captions on or off: one's own speech is recognized where the system can, and everyone's captions show. */
+  toggleCaptions(lang: string, myName: string, onError: (e: unknown) => void) {
+    if (this.recognition) {
+      const r = this.recognition;
+      this.recognition = null;
+      try {
+        r.stop();
+      } catch {
+        /* already stopped */
+      }
+      this.ccView = false;
+      this.shareState();
+      this.changed();
+      return;
+    }
+    if (!SpeechRec) {
+      this.ccView = !this.ccView;
+      this.changed();
+      return;
+    }
+    const rec = new SpeechRec();
+    rec.lang = lang === "de" ? "de-DE" : lang === "fr" ? "fr-FR" : "en-US";
+    rec.continuous = true;
+    rec.interimResults = true;
+    let last = 0;
+    rec.onresult = (e) => {
+      if (!this.myState.mic) return;
+      let interim = "";
+      for (let i = e.resultIndex; i < e.results.length; i++) {
+        const r = e.results[i];
+        const text = r[0].transcript.trim();
+        if (!text) continue;
+        if (r.isFinal) {
+          const cid = newId(5);
+          this.gotCaption(this.me, myName, text, true, cid);
+          for (const uid of Object.keys(this.peers)) this.send(+uid, { cap: text, cf: 1, cid });
+        } else interim += (interim ? " " : "") + text;
+      }
+      if (interim && Date.now() - last > 350) {
+        last = Date.now();
+        this.gotCaption(this.me, myName, interim, false);
+        for (const uid of Object.keys(this.peers)) this.send(+uid, { cap: interim });
+      }
+      this.changed();
+    };
+    rec.onerror = (e) => {
+      if (e.error === "not-allowed" || e.error === "service-not-allowed" || e.error === "language-not-supported") {
+        onError(tl("Untertitel sind hier nicht möglich ({0}).", e.error));
+        this.recognition = null;
+        this.shareState();
+        this.changed();
+      }
+    };
+    // Recognition stops by itself after pauses; it goes on while captions are on.
+    rec.onend = () => {
+      if (this.recognition === rec && !this.ended)
+        try {
+          rec.start();
+        } catch {
+          /* started again elsewhere */
+        }
+    };
+    try {
+      rec.start();
+    } catch (e) {
+      onError(e);
+      return;
+    }
+    this.recognition = rec;
+    this.ccView = true;
+    this.shareState();
+    this.changed();
+  }
+
+  /** The transcript as text, `[hh:mm:ss] Name: text` per line. */
+  transcriptText(): string {
+    const pad = (x: number) => String(x).padStart(2, "0");
+    const hm = (ms: number) => {
+      const d = new Date(ms);
+      return `${pad(d.getHours())}:${pad(d.getMinutes())}:${pad(d.getSeconds())}`;
+    };
+    return this.transcript.map((l) => `[${hm(l.at)}] ${l.name}: ${l.text}`).join("\n") + "\n";
+  }
+
+  /** Shares a board with the call (made by whoever opens it first). */
+  shareBoard(board: CallBoard) {
+    if (this.board) return;
+    this.board = board;
+    for (const uid of Object.keys(this.peers)) this.send(+uid, { board });
+    this.changed();
+  }
+
   say(text: string, myName: string) {
     const t = text.trim().slice(0, 2000);
     if (!t) return;
@@ -517,6 +804,15 @@ export class CallSession {
     if (this.ended) return;
     this.ended = true;
     if (this.levelTimer) clearInterval(this.levelTimer);
+    if (this.recognition) {
+      const r = this.recognition;
+      this.recognition = null;
+      try {
+        r.stop();
+      } catch {
+        /* already stopped */
+      }
+    }
     for (const p of Object.values(this.peers)) p.pc.close();
     this.peers = {};
     this.stopBlur();
@@ -543,4 +839,24 @@ function rememberBlur(on: boolean) {
   } catch {
     /* not remembered */
   }
+}
+
+/** A message of another person in the call (see the top of this file). */
+export interface CallMessage {
+  sdp?: RTCSessionDescriptionInit;
+  restart?: boolean;
+  ice?: RTCIceCandidateInit;
+  state?: PeerState;
+  say?: string;
+  sid?: string;
+  history?: Partial<TalkLine>[];
+  poll?: Partial<CallPoll>;
+  polls?: (Partial<CallPoll> & { at?: number })[];
+  vote?: { id: string; choices: number[] };
+  pollEnd?: string;
+  cap?: string;
+  cf?: number;
+  cid?: string;
+  lines?: Partial<CaptionLine>[];
+  board?: CallBoard;
 }
