@@ -3,6 +3,7 @@
 // server's API (`/sites`, `/site/…`, `/cloud/…`), see `docs/sites.md` of the
 // server.
 
+import type { LibraryView, ViewSpec as LibraryViewSpec } from "./libraryView";
 import { invoke } from "@tauri-apps/api/core";
 import { isTauri } from "../../lib/api";
 import { onduraApi, onduraBlob, onduraUpload } from "../../lib/ondura";
@@ -345,6 +346,9 @@ export function sitesApi(key: string) {
     deleteColumn: (drive: number, id: number) => post("/cloud/column/delete", { drive, id }),
     /** An empty value clears the field. */
     setField: (item: number, column: number, value: string) => post("/cloud/field", { item, column, value }),
+    libraryViews: (drive: number) => get<{ views: LibraryView[]; canShare: boolean }>("/cloud/views", { drive }),
+    saveLibraryView: (v: { id?: number; drive: number; name: string; shared: boolean; isDefault: boolean; spec: LibraryViewSpec }) => post<{ id: number; views: LibraryView[] }>("/cloud/view", v),
+    deleteLibraryView: (id: number) => post("/cloud/view/delete", { id }),
     librarySettings: (drive: number, requireApproval: boolean) => post("/cloud/library/settings", { drive, require_approval: requireApproval }),
     labels: () => get<{ labels: FileLabel[] }>("/labels").then((r) => r.labels),
     /** `null` takes the label off. */

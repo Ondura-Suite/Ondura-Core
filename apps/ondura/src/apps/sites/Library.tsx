@@ -19,7 +19,12 @@ import {
   Field,
   Input,
   Menu,
+  MenuDivider,
+  MenuGroup,
+  MenuGroupHeader,
   MenuItem,
+  MenuItemCheckbox,
+  MenuItemRadio,
   MenuList,
   MenuPopover,
   MenuTrigger,
@@ -69,10 +74,14 @@ import {
   ArrowSync20Regular,
   Settings20Regular,
   TextBulletListSquareEdit20Regular,
+  ColumnTriple20Regular,
+  Filter20Regular,
+  Save20Regular,
 } from "@fluentui/react-icons";
 import { invoke } from "@tauri-apps/api/core";
 import { CommentsPane, HistoryPane } from "./DocPanels";
-import { LibrarySettingsDialog, PermissionsDialog, PropertiesDialog, ReviewDialog, ShareDialog, TrashDialog, VersionsDialog, fieldText } from "./LibraryDialogs";
+import { LibrarySettingsDialog, PermissionsDialog, PropertiesDialog, ReviewDialog, SaveViewDialog, ShareDialog, TrashDialog, VersionsDialog, fieldText } from "./LibraryDialogs";
+import { BLANK_VIEW, applyView, filterOf, filterValues, sameSpec, shownColumns, sortBy, type LibraryView, type ViewSpec } from "./libraryView";
 import { errorMessage, isTauri } from "../../lib/api";
 import { tl } from "../../lib/i18n";
 import { formatSize } from "../../lib/cloud";
@@ -115,6 +124,11 @@ export function LibraryPage({ api, account, drive, name, role, onOpenDoc, syncNa
   const [props, setProps] = useState<DriveEntry | null>(null);
   const [confirm, setConfirm] = useState<{ text: string; then: () => void } | null>(null);
   const [busy, setBusy] = useState(false);
+  // Saved views: the one open (null: none) and what is shown now.
+  const [views, setViews] = useState<{ list: LibraryView[]; canShare: boolean }>({ list: [], canShare: false });
+  const [viewId, setViewId] = useState<number | null>(null);
+  const [spec, setSpec] = useState<ViewSpec>(BLANK_VIEW);
+  const [savingView, setSavingView] = useState(false);
   const folder = path[path.length - 1].id;
   const writable = canWrite(role);
 
@@ -136,6 +150,41 @@ export function LibraryPage({ api, account, drive, name, role, onOpenDoc, syncNa
     void load();
   }, [load]);
   useEffect(() => setPath([{ id: startFolder ?? null, name }]), [drive, name, startFolder]);
+  useEffect(() => {
+    let live = true;
+    setViews({ list: [], canShare: false });
+    setViewId(null);
+    setSpec(BLANK_VIEW);
+    void api.libraryViews(drive).then(
+      (r) => {
+        if (!live) return;
+        setViews({ list: r.views, canShare: r.canShare });
+        const start = r.views.find((v) => v.isDefault);
+        if (start) (setViewId(start.id), setSpec(start.spec));
+      },
+      () => {},
+    );
+    return () => {
+      live = false;
+    };
+  }, [api, drive]);
+  const view = views.list.find((v) => v.id === viewId) ?? null;
+  const viewChanged = view ? !sameSpec(view.spec, spec) : !sameSpec(BLANK_VIEW, spec);
+  /** Own views, and shared ones for the library's owners. */
+  const canChange = (v: LibraryView) => (v.shared ? views.canShare : v.ownerId === account.userId);
+  const shown = items ? applyView(items, columns, spec) : null;
+  const listColumns = shownColumns(columns, spec);
+  const filter = filterOf(spec);
+  const sortMark = (key: string) => ((spec.sort || "name") === key ? (spec.descending ? " ↓" : " ↑") : "");
+  const deleteView = (v: LibraryView) =>
+    setConfirm({
+      text: tl("Die Ansicht „{0}“ löschen?", v.name),
+      then: () =>
+        void api.deleteLibraryView(v.id).then(
+          () => (setViews((x) => ({ ...x, list: x.list.filter((y) => y.id !== v.id) })), setViewId(null)),
+          (e) => setError(errorMessage(e)),
+        ),
+    });
 
   const run = async (f: () => Promise<unknown>) => {
     try {
@@ -219,6 +268,84 @@ export function LibraryPage({ api, account, drive, name, role, onOpenDoc, syncNa
         )}
         <Button icon={<ArrowClockwise20Regular />} aria-label={tl("Aktualisieren")} onClick={() => void load()} />
         <span className={s.grow} />
+        <Menu>
+          <MenuTrigger>
+            <Button appearance="subtle" icon={<Eye20Regular />}>
+              {(view?.name ?? tl("Alle Dokumente")) + (viewChanged ? " *" : "")}
+            </Button>
+          </MenuTrigger>
+          <MenuPopover>
+            <MenuList>
+              <MenuItem onClick={() => (setViewId(null), setSpec(BLANK_VIEW))}>{tl("Alle Dokumente")}</MenuItem>
+              {views.list.map((v) => (
+                <MenuItem key={v.id} secondaryContent={[v.shared && "👥", v.isDefault && "★"].filter(Boolean).join(" ")} onClick={() => (setViewId(v.id), setSpec(v.spec))}>
+                  {v.name}
+                </MenuItem>
+              ))}
+              <MenuDivider />
+              <MenuItem icon={<Save20Regular />} onClick={() => setSavingView(true)}>
+                {tl("Ansicht speichern …")}
+              </MenuItem>
+              {view && canChange(view) && (
+                <MenuItem icon={<Delete20Regular />} onClick={() => deleteView(view)}>
+                  {tl("Diese Ansicht löschen")}
+                </MenuItem>
+              )}
+            </MenuList>
+          </MenuPopover>
+        </Menu>
+        {columns.length > 0 && (
+          <Menu checkedValues={{ filter: [spec.filter] }} onCheckedValueChange={(_, d) => setSpec((x) => ({ ...x, filter: d.checkedItems[0] ?? "" }))}>
+            <MenuTrigger>
+              <Button appearance={filter ? "primary" : "subtle"} icon={<Filter20Regular />}>
+                {filter ? `${columns.find((c) => c.id === filter.column)?.name ?? "?"}: ${fieldText(columns.find((c) => c.id === filter.column) ?? columns[0], filter.value)}` : tl("Filter")}
+              </Button>
+            </MenuTrigger>
+            <MenuPopover>
+              <MenuList>
+                <MenuItemRadio name="filter" value="">
+                  {tl("Alle anzeigen")}
+                </MenuItemRadio>
+                {columns.map((c) => {
+                  const values = filterValues(c, items ?? []);
+                  return values.length ? (
+                    <MenuGroup key={c.id}>
+                      <MenuGroupHeader>{c.name}</MenuGroupHeader>
+                      {values.map((v) => (
+                        <MenuItemRadio key={v} name="filter" value={`${c.id}:${v}`}>
+                          {fieldText(c, v)}
+                        </MenuItemRadio>
+                      ))}
+                    </MenuGroup>
+                  ) : null;
+                })}
+              </MenuList>
+            </MenuPopover>
+          </Menu>
+        )}
+        {columns.length > 0 && (
+          <Menu
+            checkedValues={{ cols: listColumns.map((c) => String(c.id)) }}
+            onCheckedValueChange={(_, d) => {
+              const on = columns.filter((c) => d.checkedItems.includes(String(c.id))).map((c) => c.id);
+              setSpec((x) => ({ ...x, columns: on.length === columns.length ? [] : on }));
+            }}
+          >
+            <MenuTrigger>
+              <Button appearance="subtle" icon={<ColumnTriple20Regular />} aria-label={tl("Spalten")} />
+            </MenuTrigger>
+            <MenuPopover>
+              <MenuList>
+                <MenuGroupHeader>{tl("Spalten")}</MenuGroupHeader>
+                {columns.map((c) => (
+                  <MenuItemCheckbox key={c.id} name="cols" value={String(c.id)}>
+                    {c.name}
+                  </MenuItemCheckbox>
+                ))}
+              </MenuList>
+            </MenuPopover>
+          </Menu>
+        )}
         {isTauri && writable && syncName && (
           <Tooltip content={tl("Diese Bibliothek mit Ondura Drive auf diesem Computer synchronisieren")} relationship="description">
             <Button appearance="subtle" icon={<ArrowSync20Regular />} onClick={() => void invoke("drive_sync_library", { key: account.key, drive, name: syncName }).catch((e) => setError(errorMessage(e)))}>
@@ -249,19 +376,19 @@ export function LibraryPage({ api, account, drive, name, role, onOpenDoc, syncNa
           <table className={s.table}>
             <thead>
               <tr>
-                <th style={{ cursor: "default" }}>{tl("Name")}</th>
-                <th style={{ cursor: "default" }}>{tl("Geändert")}</th>
-                <th style={{ cursor: "default" }}>{tl("Größe")}</th>
-                {columns.map((c) => (
-                  <th key={c.id} style={{ cursor: "default" }}>
-                    {c.name}
+                <th onClick={() => setSpec((x) => sortBy(x, "name"))}>{tl("Name") + sortMark("name")}</th>
+                <th onClick={() => setSpec((x) => sortBy(x, "modified"))}>{tl("Geändert") + sortMark("modified")}</th>
+                <th onClick={() => setSpec((x) => sortBy(x, "size"))}>{tl("Größe") + sortMark("size")}</th>
+                {listColumns.map((c) => (
+                  <th key={c.id} onClick={() => setSpec((x) => sortBy(x, `c${c.id}`))}>
+                    {c.name + sortMark(`c${c.id}`)}
                   </th>
                 ))}
                 <th style={{ cursor: "default", width: 40 }} />
               </tr>
             </thead>
             <tbody>
-              {items.map((e) => (
+              {(shown ?? []).map((e) => (
                 <tr key={e.id} className={s.rowLink} onDoubleClick={() => open(e)}>
                   <td onClick={() => open(e)}>
                     <span className={s.row} style={{ flexWrap: "nowrap" }}>
@@ -300,7 +427,7 @@ export function LibraryPage({ api, account, drive, name, role, onOpenDoc, syncNa
                   <td className={s.muted} style={{ whiteSpace: "nowrap" }}>
                     {e.kind === "file" ? formatSize(e.size) : ""}
                   </td>
-                  {columns.map((c) => (
+                  {listColumns.map((c) => (
                     <td key={c.id} style={{ whiteSpace: "nowrap" }}>
                       {fieldText(c, e.fields?.[String(c.id)])}
                     </td>
@@ -378,10 +505,10 @@ export function LibraryPage({ api, account, drive, name, role, onOpenDoc, syncNa
                   </td>
                 </tr>
               ))}
-              {items.length === 0 && (
+              {shown?.length === 0 && (
                 <tr>
-                  <td colSpan={4 + columns.length} className={s.muted}>
-                    {tl("Dieser Ordner ist leer.")}
+                  <td colSpan={4 + listColumns.length} className={s.muted}>
+                    {items.length ? tl("Nichts passt zum Filter.") : tl("Dieser Ordner ist leer.")}
                   </td>
                 </tr>
               )}
@@ -396,6 +523,19 @@ export function LibraryPage({ api, account, drive, name, role, onOpenDoc, syncNa
       {dialog?.kind === "review" && <ReviewDialog api={api} entry={dialog.entry} onClose={() => setDialog(null)} onChanged={() => void load()} />}
       {dialog?.kind === "share" && <ShareDialog api={api} account={account} entry={dialog.entry} onClose={() => setDialog(null)} />}
       {settingsOpen && <LibrarySettingsDialog api={api} drive={drive} columns={columns} requireApproval={rights.requireApproval} onClose={() => setSettingsOpen(false)} onChanged={() => void load()} />}
+      {savingView && (
+        <SaveViewDialog
+          current={view && canChange(view) ? view : null}
+          canShare={views.canShare}
+          onClose={() => setSavingView(false)}
+          onSave={async (o) => {
+            const r = await api.saveLibraryView({ ...o, drive, spec });
+            setViews((x) => ({ ...x, list: r.views }));
+            setViewId(r.id);
+            setSavingView(false);
+          }}
+        />
+      )}
       {props && <PropertiesDialog api={api} entry={props} columns={columns} onClose={() => setProps(null)} onChanged={() => void load()} />}
       <Confirm text={confirm?.text ?? null} onAnswer={(yes) => (yes && confirm?.then(), setConfirm(null))} />
     </div>
