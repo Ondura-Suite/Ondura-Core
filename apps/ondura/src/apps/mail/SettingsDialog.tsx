@@ -14,6 +14,7 @@ import { tl } from "../../lib/i18n";
 import { LanguagePicker } from "../../shell/language";
 import { ProfilePhoto, hasProfilePhoto } from "./ProfilePhoto";
 import { CategoriesDialog } from "./Categories";
+import { onduraApi, onduraFor, type OnduraAccount } from "../../lib/ondura";
 
 const useStyles = makeStyles({
   surface: { maxWidth: "760px", width: "90vw" },
@@ -78,6 +79,8 @@ export function SettingsDialog(p: SettingsDialogProps) {
   const [saving, setSaving] = useState(false);
   const [showCerts, setShowCerts] = useState(false);
   const signature = useRef<HTMLDivElement>(null);
+  // An account on an Ondura Server keeps its signature there too (the web app shows the same one).
+  const [ondura, setOndura] = useState<OnduraAccount | null>(null);
 
   useEffect(() => {
     if (!p.open) return;
@@ -98,6 +101,18 @@ export function SettingsDialog(p: SettingsDialogProps) {
   useEffect(() => {
     setDisplayName(account?.displayName ?? "");
     if (signature.current) signature.current.innerHTML = account?.signature ? sanitizeHtml(account.signature) : "";
+    let live = true;
+    setOndura(null);
+    void onduraFor(account?.email).then(async (o) => {
+      if (!live || !o?.mail) return;
+      setOndura(o);
+      const r = await onduraApi<{ signatures?: Record<string, string> }>(o.key, "GET", "/settings").catch(() => null);
+      const server = r?.signatures?.[""];
+      if (live && server && signature.current) signature.current.innerHTML = sanitizeHtml(server);
+    });
+    return () => {
+      live = false;
+    };
   }, [account, tab]);
 
   const save = async () => {
@@ -113,6 +128,7 @@ export function SettingsDialog(p: SettingsDialogProps) {
         const sig = signature.current?.innerHTML.trim() ?? "";
         const empty = !signature.current?.textContent?.trim() && !sig.includes("<img");
         await api.updateAccount(account.id, { displayName: displayName.trim() || account.email, signature: empty ? null : sig });
+        if (ondura) await onduraApi(ondura.key, "POST", "/signature", {}, { address: "", html: empty ? "" : sig });
         p.onAccountsChanged();
       }
       p.onClose();
@@ -202,7 +218,7 @@ export function SettingsDialog(p: SettingsDialogProps) {
                       <Field label={tl("Anzeigename")} hint={tl("Wird Empfängern als Absender angezeigt")}>
                         <Input value={displayName} onChange={(_, d) => setDisplayName(d.value)} />
                       </Field>
-                      <Field label={tl("Signatur")} hint={tl("Wird an neue Nachrichten und Antworten angehängt")}>
+                      <Field label={tl("Signatur")} hint={ondura ? tl("Wird an neue Nachrichten und Antworten angehängt und auf dem Ondura Server gespeichert, auch für die Web-App") : tl("Wird an neue Nachrichten und Antworten angehängt")}>
                         <div ref={signature} className={s.signature} contentEditable suppressContentEditableWarning role="textbox" aria-multiline />
                       </Field>
                       <div className={s.row}>
