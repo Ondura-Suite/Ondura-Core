@@ -20,6 +20,8 @@ export interface PeerState {
   cam: boolean;
   screen: boolean;
   hand: boolean;
+  /** Recording the call. */
+  rec?: boolean;
 }
 
 export interface Peer {
@@ -134,7 +136,26 @@ export class CallSession {
 
   get myState(): PeerState {
     const a = this.local.getAudioTracks()[0];
-    return { mic: !!a && a.enabled, cam: !!this.cam, screen: !!this.screen, hand: this.hand };
+    return { mic: !!a && a.enabled, cam: !!this.cam, screen: !!this.screen, hand: this.hand, rec: this.recording };
+  }
+
+  /** This window records the call. */
+  recording = false;
+
+  setRecording(on: boolean) {
+    this.recording = on;
+    this.shareState();
+    this.changed();
+  }
+
+  /** Someone in the call (or this window) records it. */
+  get anyoneRecording(): boolean {
+    return this.recording || Object.values(this.states).some((st) => !!st?.rec);
+  }
+
+  /** The video this window sends (screen or camera). */
+  get ownVideo(): MediaStreamTrack | null {
+    return this.video;
   }
 
   get meSpeaking(): boolean {

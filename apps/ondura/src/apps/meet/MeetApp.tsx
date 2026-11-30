@@ -811,6 +811,8 @@ function Meet({ account, notify }: { account: OnduraAccount; notify: ReturnType<
             redraw((n) => n + 1);
           }}
           onError={report}
+          recordKey={account.key}
+          onNotice={(t) => notify(t)}
         />
       )}
       <NewChatDialog

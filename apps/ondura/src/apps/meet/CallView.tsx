@@ -19,8 +19,10 @@ import {
   ShareScreenStop20Regular,
   Video20Regular,
   VideoOff20Regular,
+  Record20Regular,
 } from "@fluentui/react-icons";
 import type { CallSession } from "./call";
+import { CallRecorder } from "./record";
 import { tl } from "../../lib/i18n";
 
 const useStyles = makeStyles({
@@ -78,8 +80,28 @@ function duration(ms: number) {
   return h ? `${h}:${two(m % 60)}:${two(s % 60)}` : `${m}:${two(s % 60)}`;
 }
 
-export function CallView({ call, myName, meetingUrl, onLeave, onAdmit, onError }: { call: CallSession; myName: string; meetingUrl: string | null; onLeave: () => void; onAdmit: (guest: number, admit: boolean) => void; onError: (e: unknown) => void }) {
+export function CallView({ call, myName, meetingUrl, onLeave, onAdmit, onError, recordKey, onNotice }: { call: CallSession; myName: string; meetingUrl: string | null; onLeave: () => void; onAdmit: (guest: number, admit: boolean) => void; onError: (e: unknown) => void; /** The Ondura account the recording is saved with. */ recordKey?: string; onNotice?: (text: string) => void }) {
   const s = useStyles();
+  const recorder = useRef<CallRecorder | null>(null);
+  useEffect(() => () => recorder.current?.stop(), []);
+  const toggleRecording = async () => {
+    if (recorder.current) {
+      recorder.current.stop();
+      recorder.current = null;
+      return;
+    }
+    if (!recordKey) return;
+    if (!CallRecorder.supported()) return onError(tl("Dieses Programm kann Anrufe hier nicht aufzeichnen."));
+    const r = new CallRecorder(recordKey, call, myName, onError, (folder) => onNotice?.(tl("Die Aufzeichnung liegt in Ihren Dateien unter „{0}“.", folder)));
+    recorder.current = r;
+    try {
+      await r.start();
+      onNotice?.(tl("Aufzeichnung läuft. Alle im Anruf sehen, dass aufgezeichnet wird."));
+    } catch (e) {
+      recorder.current = null;
+      onError(e);
+    }
+  };
   const [mini, setMini] = useState(false);
   const [talkOpen, setTalkOpen] = useState(false);
   const [text, setText] = useState("");
@@ -142,6 +164,7 @@ export function CallView({ call, myName, meetingUrl, onLeave, onAdmit, onError }
       <div className={s.top}>
         <span className={s.title}>{call.title}</span>
         <Text style={{ color: "#bbb" }}>{status}</Text>
+        {call.anyoneRecording && <Text style={{ color: "#ff6b6b", fontWeight: 600 }}>● {tl("Aufzeichnung")}</Text>}
         {meetingUrl && (
           <Tooltip content={tl("Besprechungslink kopieren")} relationship="label">
             <Button className={s.btn} icon={<Link20Regular />} onClick={run(() => navigator.clipboard.writeText(meetingUrl))} />
@@ -235,6 +258,11 @@ export function CallView({ call, myName, meetingUrl, onLeave, onAdmit, onError }
         {"getDisplayMedia" in (navigator.mediaDevices ?? {}) && (
           <Tooltip content={me.screen ? tl("Freigabe beenden") : tl("Bildschirm freigeben")} relationship="label">
             <Button className={mergeClasses(s.btn, me.screen && s.on)} icon={me.screen ? <ShareScreenStop20Regular /> : <ShareScreenStart20Regular />} onClick={run(() => call.toggleScreen())} />
+          </Tooltip>
+        )}
+        {recordKey && (
+          <Tooltip content={call.recording ? tl("Aufzeichnung beenden") : tl("Anruf aufzeichnen")} relationship="label">
+            <Button className={mergeClasses(s.btn, call.recording && s.on)} icon={<Record20Regular />} onClick={() => void toggleRecording()} />
           </Tooltip>
         )}
         <Tooltip content={me.hand ? tl("Hand senken") : tl("Hand heben")} relationship="label">
