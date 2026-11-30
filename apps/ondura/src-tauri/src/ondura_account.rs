@@ -168,9 +168,24 @@ impl Request<'_> {
         Ok((ct, resp.bytes().await.map_err(|e| e.to_string())?.to_vec()))
     }
 
+    /// Binary download written piece by piece to `sink` as it arrives (big
+    /// files never sit in memory as a whole); the number of bytes.
+    pub async fn download_to(&self, path: &str, query: &str, mut sink: impl FnMut(&[u8]) -> CmdResult<()>) -> CmdResult<u64> {
+        // A big file takes longer than the usual request timeout.
+        let mut resp = Self::send(self.builder(reqwest::Method::GET, path, query)?.timeout(Duration::from_secs(6 * 3600))).await?;
+        let mut total = 0u64;
+        while let Some(chunk) = resp.chunk().await.map_err(|e| ondura_i18n::tr!("Der Download wurde unterbrochen: {0}", e))? {
+            sink(&chunk)?;
+            total += chunk.len() as u64;
+        }
+        Ok(total)
+    }
+
     /// Binary upload (the body is the file); the answer is JSON.
     pub async fn upload(&self, path: &str, query: &str, content_type: &str, data: Vec<u8>) -> CmdResult<Value> {
-        let rb = self.builder(reqwest::Method::POST, path, query)?.header(reqwest::header::CONTENT_TYPE, content_type).body(data);
+        // Large bodies (pieces of big files) get time for slow connections.
+        let slow = Duration::from_secs(120 + (data.len() as u64 / (64 * 1024)));
+        let rb = self.builder(reqwest::Method::POST, path, query)?.timeout(slow).header(reqwest::header::CONTENT_TYPE, content_type).body(data);
         let resp = Self::send(rb).await?;
         let text = resp.text().await.map_err(|e| e.to_string())?;
         Ok(serde_json::from_str(&text).unwrap_or(Value::Null))
