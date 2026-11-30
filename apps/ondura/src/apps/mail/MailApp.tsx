@@ -651,6 +651,11 @@ export function MailApp() {
     run(tl("Verschieben fehlgeschlagen"), async () => {
       removeFromList(m);
       await api.setFocused(m.id, focused, always);
+      // An Ondura Server keeps the choice too (the web app and other devices follow it; "always" makes a sender rule).
+      if (onduraIds.has(m.accountId) && /^\d+$/.test(m.remoteId)) {
+        const o = await onduraFor(accounts?.find((a) => a.id === m.accountId)?.email).catch(() => null);
+        if (o) await onduraApi(o.key, "POST", "/focused/move", {}, { ids: [Number(m.remoteId)], other: !focused, always }).catch(() => {});
+      }
       if (folderId) api.focusUnread(folderId).then(setFocusUnread, () => {});
     });
 
