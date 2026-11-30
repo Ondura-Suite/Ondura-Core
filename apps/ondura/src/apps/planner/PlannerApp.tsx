@@ -443,6 +443,33 @@ export function PlannerApp() {
     await openPlan({ source: "local", id: list[0].id, name: list[0].name });
   };
 
+  /** A plan on the Ondura Server: renamed for everyone in its library. */
+  const renameOndPlan = async (source: string, p: { id: string; name: string }) => {
+    const name = prompt(tl("Plan umbenennen"), p.name)?.trim();
+    if (!name || name === p.name) return;
+    try {
+      await ond.renamePlan(source, p.id, name);
+      await loadMsPlans(source);
+      if (ref?.source === source && ref.id === p.id) setPlan((x) => (x ? { ...x, name } : x));
+    } catch (e) {
+      notify(tl("Plan nicht umbenannt"), errorMessage(e), "error");
+    }
+  };
+
+  const deleteOndPlan = async (source: string, p: { id: string; name: string }) => {
+    if (!confirm(tl("Plan „{0}“ mit allen Aufgaben auf dem Ondura Server löschen? Das kann nicht rückgängig gemacht werden.", p.name))) return;
+    try {
+      await ond.deletePlan(source, p.id);
+      await loadMsPlans(source);
+      if (ref?.source === source && ref.id === p.id) {
+        const list = await refreshLocal();
+        await openPlan({ source: "local", id: list[0].id, name: list[0].name });
+      }
+    } catch (e) {
+      notify(tl("Plan nicht gelöscht"), errorMessage(e), "error");
+    }
+  };
+
   const grant = async (account: string) => {
     try {
       await grantAccess(account, "planner");
@@ -921,7 +948,18 @@ export function PlannerApp() {
               ) : (
                 <>
                   {list.map((p) => (
-                    <button key={p.id} className={mergeClasses(s.planItem, !mine && ref?.source === a.key && ref.id === p.id && s.planOn)} onClick={() => void openPlan({ source: a.key, id: p.id, name: p.name, groupId: p.groupId })}>
+                    <button
+                      key={p.id}
+                      className={mergeClasses(s.planItem, !mine && ref?.source === a.key && ref.id === p.id && s.planOn)}
+                      onClick={() => void openPlan({ source: a.key, id: p.id, name: p.name, groupId: p.groupId })}
+                      onContextMenu={(e) =>
+                        (a as { ondura?: boolean }).ondura &&
+                        openContextMenu(e, [
+                          { label: tl("Umbenennen"), onClick: () => void renameOndPlan(a.key, p) },
+                          { label: tl("Plan löschen"), icon: <Delete20Regular />, onClick: () => void deleteOndPlan(a.key, p) },
+                        ])
+                      }
+                    >
                       {planIcon(p.name, "#4f52b2")}
                       <span className={s.ellipsis}>{p.name}</span>
                     </button>
