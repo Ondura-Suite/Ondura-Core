@@ -60,6 +60,8 @@ pub struct Config {
     pub documents: bool,
     pub pictures: bool,
     pub paused: bool,
+    /// Paused for a while: resumes by itself then (Unix time).
+    pub paused_until: Option<i64>,
     /// Start Ondura Drive when the user signs in to the computer.
     pub autostart: bool,
     /// Names of the profile folders in the drive, fixed when their backup
@@ -99,7 +101,7 @@ pub struct SyncedLibrary {
 
 impl Default for Config {
     fn default() -> Self {
-        Config { account: None, root: None, desktop: false, documents: false, pictures: false, paused: false, autostart: true, names: BTreeMap::new(), on_demand: true, excluded: Vec::new(), libraries: Vec::new(), shortcuts: Vec::new(), pause_metered: true }
+        Config { account: None, root: None, desktop: false, documents: false, pictures: false, paused: false, autostart: true, names: BTreeMap::new(), on_demand: true, excluded: Vec::new(), libraries: Vec::new(), shortcuts: Vec::new(), pause_metered: true, paused_until: None }
     }
 }
 
@@ -1365,6 +1367,10 @@ pub fn start(app: AppHandle, store: Arc<Store>, data_dir: PathBuf) {
                     s.state = "off";
                     s.folders = folders.clone();
                 });
+            } else if c.paused && c.paused_until.is_some_and(|t| now() >= t) {
+                // The pause is over.
+                let _ = save_config(&Config { paused: false, paused_until: None, ..c.clone() });
+                continue;
             } else if c.paused {
                 set_status(|s| {
                     s.state = "paused";

@@ -75,6 +75,8 @@ export interface DriveConfig {
   documents: boolean;
   pictures: boolean;
   paused: boolean;
+  /** Paused for a while: resumes then (Unix time). */
+  pausedUntil?: number | null;
   autostart: boolean;
   /** Names of the profile folders in the drive, by id. */
   names: Record<string, string>;
@@ -407,9 +409,17 @@ function DriveMain() {
             <MenuItem icon={<Settings20Regular />} onClick={() => setSettings(true)}>
               {tl("Einstellungen")}
             </MenuItem>
-            <MenuItem icon={config.paused ? <Play20Regular /> : <Pause20Regular />} onClick={() => void save({ ...config, paused: !config.paused })}>
-              {config.paused ? tl("Synchronisierung fortsetzen") : tl("Synchronisierung anhalten")}
-            </MenuItem>
+            {config.paused ? (
+              <MenuItem icon={<Play20Regular />} onClick={() => void save({ ...config, paused: false, pausedUntil: null })}>
+                {tl("Synchronisierung fortsetzen")}
+              </MenuItem>
+            ) : (
+              PAUSES.map(([hours, label]) => (
+                <MenuItem key={hours} icon={<Pause20Regular />} onClick={() => void save({ ...config, paused: true, pausedUntil: Math.floor(Date.now() / 1000) + hours * 3600 })}>
+                  {label()}
+                </MenuItem>
+              ))
+            )}
             <MenuDivider />
             <MenuItem icon={<Power20Regular />} onClick={() => void quit()}>
               {tl("Ondura Drive beenden")}
@@ -420,6 +430,13 @@ function DriveMain() {
     </div>,
   );
 }
+
+/** Pausing for a while, like OneDrive's 2, 8 or 24 hours. */
+const PAUSES: [number, () => string][] = [
+  [2, () => tl("Für 2 Stunden anhalten")],
+  [8, () => tl("Für 8 Stunden anhalten")],
+  [24, () => tl("Für 24 Stunden anhalten")],
+];
 
 function StatusCard({ info, account, onSave, onError }: { info: DriveInfo; account: OnduraAccount; onSave: (c: DriveConfig) => Promise<void>; onError: (e: string) => void }) {
   const s = useStyles();
@@ -434,7 +451,8 @@ function StatusCard({ info, account, onSave, onError }: { info: DriveInfo; accou
           : status.state === "off"
             ? [CloudOff48Regular, s.muted, tl("Synchronisierung startet …")]
             : [CloudCheckmark48Regular, s.ok, tl("Ihre Dateien sind synchronisiert")];
-  const subtitle = status.state === "error" && status.error ? status.error : [status.files ? tl("{0} Dateien", status.files) : "", status.lastSync ? tl("Zuletzt synchronisiert {0}", ago(status.lastSync)) : ""].filter(Boolean).join(" · ");
+  const until = config.paused && config.pausedUntil ? new Date(config.pausedUntil * 1000).toLocaleString(LOCALE, { weekday: "short", hour: "2-digit", minute: "2-digit" }) : null;
+  const subtitle = until ? tl("Geht weiter am {0}", until) : status.state === "error" && status.error ? status.error : [status.files ? tl("{0} Dateien", status.files) : "", status.lastSync ? tl("Zuletzt synchronisiert {0}", ago(status.lastSync)) : ""].filter(Boolean).join(" · ");
   return (
     <section className={mergeClasses(s.card, PANEL && s.flat)}>
       <div className={s.hero}>
@@ -459,7 +477,7 @@ function StatusCard({ info, account, onSave, onError }: { info: DriveInfo; accou
           <Button icon={<ArrowSync20Regular />} disabled={config.paused || status.state === "syncing"} onClick={() => void syncNow()}>
             {tl("Jetzt synchronisieren")}
           </Button>
-          <Button icon={config.paused ? <Play20Regular /> : <Pause20Regular />} onClick={() => void onSave({ ...config, paused: !config.paused })}>
+          <Button icon={config.paused ? <Play20Regular /> : <Pause20Regular />} onClick={() => void onSave({ ...config, paused: !config.paused, pausedUntil: null })}>
             {config.paused ? tl("Fortsetzen") : tl("Anhalten")}
           </Button>
         </div>
