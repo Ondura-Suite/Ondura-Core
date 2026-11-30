@@ -9,6 +9,18 @@ use chrono::{DateTime, Utc};
 use crate::error::{Error, Result};
 use crate::model::{Address, AutoReply, CategoryDef, DirectoryEntry, MailRule, OrgInfo, Photo, Quota, FolderRole, FollowUp, Importance, MessageBody, OutgoingMessage, ResolvedAttachment};
 
+/// A message the server keeps to send later.
+#[derive(Debug, Clone, serde::Serialize)]
+#[serde(rename_all = "camelCase")]
+pub struct ServerScheduled {
+    pub id: String,
+    /// Unix seconds.
+    pub send_at: i64,
+    pub subject: String,
+    /// The recipients as the server lists them.
+    pub to: String,
+}
+
 /// A folder as reported by the server.
 #[derive(Debug, Clone)]
 pub struct RemoteFolder {
@@ -155,6 +167,23 @@ pub trait MailProvider: Send + Sync {
     /// Send a message (and store it in "Sent" where the server does not do
     /// that automatically).
     async fn send(&self, message: &OutgoingMessage, attachments: &[ResolvedAttachment]) -> Result<()>;
+
+    /// Hands a message to the server to be sent at `at` (unix seconds), so it
+    /// goes out also while this app is closed. `false` where the server can't
+    /// do that; the message then waits in the local outbox.
+    async fn send_later(&self, _message: &OutgoingMessage, _attachments: &[ResolvedAttachment], _at: i64) -> Result<bool> {
+        Ok(false)
+    }
+
+    /// Messages the server keeps to send later (see [`Self::send_later`]).
+    async fn scheduled(&self) -> Result<Vec<ServerScheduled>> {
+        Ok(Vec::new())
+    }
+
+    /// Don't send a message kept by the server; it goes back to Drafts.
+    async fn cancel_scheduled(&self, _id: &str) -> Result<()> {
+        Err(Error::Unsupported(ondura_i18n::tr!("Der Server plant keine Nachrichten")))
+    }
 
     /// Store a message in the drafts folder.
     /// Stores a draft in the drafts folder; returns its remote id where the

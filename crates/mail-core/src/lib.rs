@@ -19,7 +19,7 @@ pub mod xml;
 
 pub use error::{Error, Result};
 pub use model::*;
-pub use provider::{FetchedBody, FolderChanges, MailProvider, Recipients, RemoteFolder, RemoteMessage};
+pub use provider::{FetchedBody, FolderChanges, MailProvider, Recipients, RemoteFolder, RemoteMessage, ServerScheduled};
 pub use secrets::{MemorySecretStore, SecretStore};
 pub use store::Store;
 pub use sync::{OutboxItem, SyncEngine, SyncEvent};

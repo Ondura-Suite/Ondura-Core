@@ -762,6 +762,12 @@ export const api = {
     return invoke("retry_pending", { accountId });
   },
 
+  /** Takes a message back that the server keeps to send later; it goes back to Drafts. */
+  async cancelScheduled(accountId: string, serverId: string): Promise<void> {
+    if (!isTauri) return;
+    return invoke("cancel_scheduled", { accountId, serverId });
+  },
+
   async discardPending(accountId: string, opId: number): Promise<void> {
     if (!isTauri) return;
     return invoke("discard_pending", { accountId, opId });

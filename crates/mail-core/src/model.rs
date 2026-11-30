@@ -495,6 +495,8 @@ pub struct AccountStatus {
     /// Actions waiting to be sent to the server (incl. outgoing mail).
     pub pending_ops: u32,
     pub outbox: u32,
+    /// Messages the server keeps to send later (also while the app is closed).
+    pub scheduled: u32,
 }
 
 /// A client-side rule for new mail in the inbox ("Regeln" in Outlook).
