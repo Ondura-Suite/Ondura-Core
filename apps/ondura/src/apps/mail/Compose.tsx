@@ -48,6 +48,7 @@ import {
   Important20Regular,
   ArrowDown20Regular,
   Settings20Regular,
+  Cloud20Regular,
 } from "@fluentui/react-icons";
 import { suggestPeople, type Suggestion } from "./RecipientInput";
 import { VOTE_PRESETS, voteBlock } from "./MailExtras";
@@ -55,6 +56,7 @@ import type { Account, Address, Importance, MessageDetail, OutgoingAttachment, O
 import { DropOverlay, fileBase64, useFileDrop } from "../../shell/fileDrop";
 import { RecipientInput } from "./RecipientInput";
 import { SendLaterButton } from "./SendLater";
+import { CloudAttachDialog } from "./CloudAttach";
 import { escapeHtml, formatAddress, longDate, parseAddresses } from "../../lib/format";
 import { sanitizeHtml } from "../../lib/html";
 import { api } from "../../lib/api";
@@ -241,6 +243,9 @@ export function Compose({ state, accounts, onSend, onSaveDraft, onClose }: Compo
   const [savedAt, setSavedAt] = useState<Date | null>(null);
   const autosave = useRef<{ saved: string | null; seen: string | null; changedAt: number; pendingSince: number; running: boolean }>({ saved: null, seen: null, changedAt: 0, pendingSince: 0, running: false });
   const [confirmClose, setConfirmClose] = useState(false);
+  const [cloudPick, setCloudPick] = useState(false);
+  // Where a shared link goes: the caret in the message when the picker opened.
+  const caret = useRef<Range | null>(null);
   // S/MIME: signing is on by default once a certificate exists; replies to
   // encrypted messages are encrypted again.
   const [canSign, setCanSign] = useState(false);
@@ -507,6 +512,25 @@ export function Compose({ state, accounts, onSend, onSaveDraft, onClose }: Compo
     setDirty(true);
   };
 
+  const openCloudPick = () => {
+    const sel = window.getSelection();
+    caret.current = sel?.rangeCount && editor.current?.contains(sel.anchorNode) ? sel.getRangeAt(0).cloneRange() : null;
+    setCloudPick(true);
+  };
+  const attachCopy = (name: string, path: string) => {
+    setAttachments((list) => [...list, { key: path, name, attachment: { source: "file", path } as const }]);
+    setDirty(true);
+  };
+  const insertLink = (name: string, url: string) => {
+    editor.current?.focus();
+    const sel = window.getSelection();
+    if (caret.current && sel) {
+      sel.removeAllRanges();
+      sel.addRange(caret.current);
+    }
+    exec("insertHTML", `<a href="${escapeHtml(url)}">${escapeHtml(name)}</a>&nbsp;`);
+  };
+
   const requestClose = () => (dirty ? setConfirmClose(true) : onClose());
   const account = accounts.find((x) => x.id === accountId);
 
@@ -527,7 +551,21 @@ export function Compose({ state, accounts, onSend, onSaveDraft, onClose }: Compo
       {drop.over && <DropOverlay label={tl("Dateien hier ablegen, um sie anzufügen")} />}
       <div className={s.top}>
         <SendLaterButton disabled={busy || !hasRecipients || (encrypt && missingCerts.length > 0)} icon={<Send20Filled />} onSend={() => send()} onSendAt={(d) => send(d)} />
-        <Button appearance="subtle" icon={<Attach20Regular />} onClick={attach}>{tl("Anfügen")}</Button>
+        <Menu>
+          <MenuTrigger disableButtonEnhancement>
+            <Button appearance="subtle" icon={<Attach20Regular />}>{tl("Anfügen")}</Button>
+          </MenuTrigger>
+          <MenuPopover>
+            <MenuList>
+              <MenuItem icon={<Document20Regular />} onClick={() => void attach()}>
+                {tl("Diesen Computer durchsuchen …")}
+              </MenuItem>
+              <MenuItem icon={<Cloud20Regular />} onClick={openCloudPick}>
+                {tl("Cloud-Dateien …")}
+              </MenuItem>
+            </MenuList>
+          </MenuPopover>
+        </Menu>
         <Button appearance="subtle" icon={<Save20Regular />} disabled={busy} onClick={saveDraft}>{tl("Entwurf speichern")}</Button>
         <Button appearance="subtle" icon={<Delete20Regular />} onClick={requestClose}>{tl("Verwerfen")}</Button>
         {savedAt && (
@@ -784,6 +822,7 @@ export function Compose({ state, accounts, onSend, onSaveDraft, onClose }: Compo
         </DialogSurface>
       </Dialog>
 
+      {cloudPick && <CloudAttachDialog onClose={() => setCloudPick(false)} onAttach={attachCopy} onLink={insertLink} />}
       <Dialog open={confirmClose} onOpenChange={(_, d) => setConfirmClose(d.open)}>
         <DialogSurface style={{ maxWidth: 440 }}>
           <DialogBody>

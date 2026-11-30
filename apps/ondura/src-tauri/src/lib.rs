@@ -269,6 +269,7 @@ pub fn run() -> i32 {
             cloud::cloud_reserve,
             cloud::cloud_info,
             cloud::cloud_share,
+            cloud::cloud_copy,
             cloud::cloud_photo,
             cloud::cloud_versions,
             cloud::cloud_restore_version,
