@@ -503,7 +503,7 @@ impl Remote<'_> {
             q.push(("parent", p.to_string()));
         }
         let v = self.req.upload("/cloud/upload", &query(&q), "application/octet-stream", data).await?;
-        v["id"].as_i64().ok_or_else(|| v["error"].as_str().unwrap_or("upload failed").to_string())
+        v["id"].as_i64().ok_or_else(|| server_error(v["error"].as_str().unwrap_or("upload failed")))
     }
 
     async fn download(&self, id: i64) -> CmdResult<Vec<u8>> {
@@ -528,6 +528,19 @@ async fn wait_drives(req: &Request<'_>, drives: &[i64], known: &BTreeMap<i64, u6
     let Some(seq) = v["seq"].as_object() else { return Ok(None) };
     let out: BTreeMap<i64, u64> = seq.iter().filter_map(|(k, v)| Some((k.parse().ok()?, v.as_u64()?))).collect();
     Ok(if out.is_empty() { None } else { Some(out) })
+}
+
+/// The server's (English) reasons for refusing an upload, in the user's language.
+fn server_error(e: &str) -> String {
+    use ondura_i18n::tr;
+    match e {
+        "checked out by someone else" => tr!("Jemand anderes hat die Datei ausgecheckt."),
+        "not enough storage" => tr!("Im Ondura Drive ist nicht genug Speicherplatz frei."),
+        "file too large" => tr!("Die Datei ist zu groß für den Ondura Server."),
+        "read-only" => tr!("Hier dürfen Sie nur lesen."),
+        "upload failed" => tr!("Das Hochladen ist fehlgeschlagen."),
+        other => other.to_string(),
+    }
 }
 
 /// Paths (below `base`) of the flat item list of `/cloud/tree`.
