@@ -113,6 +113,9 @@ describe.skipIf(!spec)("notebooks on an Ondura Server", () => {
     expect((await ond.pages("u-x", renamed)).map((p) => p.title)).toEqual(["Liste 2"]);
     const priv = await ond.renameSection("u-x", `nPrivat\u0001Ideen`, "Später");
     expect(priv).toBe(`nPrivat\u0001Später`);
+    const doc = await ond.createPage("u-x", mine.sections[0].id, "Teilen");
+    expect(await ond.noteToDocument("u-x", doc.id)).toBeGreaterThan(0);
+    expect((await ond.pages("u-x", mine.sections[0].id)).some((p) => p.id === doc.id)).toBe(false);
     await ond.deleteNotebook("u-x", book.id);
     expect((await ond.notebooks("u-x")).some((b) => b.id === book.id)).toBe(false);
   });
