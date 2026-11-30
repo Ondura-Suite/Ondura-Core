@@ -1711,6 +1711,12 @@ pub fn handle_args(app: &AppHandle, args: &[String]) -> bool {
         });
         return true;
     }
+    if let Some(p) = find("--share-dialog") {
+        if let Err(e) = crate::windows::open_drive_share(app, &p) {
+            tracing::warn!("share window: {e}");
+        }
+        return true;
+    }
     if let Some(p) = find("--versions") {
         if let Err(e) = crate::windows::open_drive_versions(app, &p) {
             tracing::warn!("versions window: {e}");
