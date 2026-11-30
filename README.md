@@ -208,6 +208,7 @@ The user interface is available in German, English and French.
 - **Chats** one to one, in groups and in the channels of your sites, with files and pictures, reactions, replies, editing, @mentions, **polls**, "is typing" and read receipts. New messages arrive right away and as system notifications.
 - **Audio and video calls** with the people of a conversation (up to 8): mute, camera with **background blur**, **screen sharing**, raise hand, a chat beside the call (kept with the conversation), **recording** (saved as a video file in your drive), **polls** in the call, **live captions** with a transcript to save, a shared **whiteboard**, **breakout rooms** (the host puts people into rooms, visits them and sends a message to all) and a small window while you keep working. Calls ring in Ondura and in the Ondura web app.
 - **Meetings**: start one with a link to share, join from a link, see today's meetings with *Join*; guests wait in the lobby until someone lets them in.
+- **Webinars**: plan one with a time, a description and presenters, let people outside register for a personal link, and take **questions** that everyone votes on; attendees watch and listen, presenters mark questions as answered or hide them.
 - Needs an Ondura account (an [Ondura Server](https://github.com/Ondura-Suite/Ondura-Server)); calls connect the computers directly.
 
 ### Ondura Sites
