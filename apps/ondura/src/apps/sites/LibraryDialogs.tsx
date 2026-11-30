@@ -9,6 +9,7 @@ import { LOCALE, tl } from "../../lib/i18n";
 import { formatSize } from "../../lib/cloud";
 import { onduraBlob, type OnduraAccount } from "../../lib/ondura";
 import type { DriveEntry, FileLabel, FolderPermissions, LibraryColumn, Role, SitesApi } from "./api";
+import type { LibraryView } from "./libraryView";
 import { Confirm, fmtDateTime, useSiteStyles } from "./ui";
 
 function Shell({ title, onClose, children, actions, wide }: { title: string; onClose: () => void; children: React.ReactNode; actions?: React.ReactNode; wide?: boolean }) {
@@ -604,6 +605,58 @@ export function PropertiesDialog({ api, entry, columns, onClose, onChanged }: { 
             <Button appearance="primary" disabled={busy} onClick={() => void save()}>
               {tl("Speichern")}
             </Button>
+          </DialogActions>
+        </DialogBody>
+      </DialogSurface>
+    </Dialog>
+  );
+}
+
+/** Saves what the library shows as a view: replaces `current` (a view the caller may change) or makes a new one. */
+export function SaveViewDialog({ current, canShare, onSave, onClose }: { current: LibraryView | null; canShare: boolean; onSave: (v: { id?: number; name: string; shared: boolean; isDefault: boolean }) => Promise<void>; onClose: () => void }) {
+  const [name, setName] = useState(current?.name ?? "");
+  const [shared, setShared] = useState(current?.shared ?? false);
+  const [isDefault, setIsDefault] = useState(current?.isDefault ?? false);
+  const [error, setError] = useState<string | null>(null);
+  const [busy, setBusy] = useState(false);
+  // The same name replaces the open view; another makes a new one.
+  const replaces = !!current && name.trim() === current.name;
+  const save = async () => {
+    setBusy(true);
+    try {
+      await onSave({ id: replaces ? current!.id : undefined, name: name.trim(), shared: shared || isDefault, isDefault });
+    } catch (e) {
+      setError(errorMessage(e));
+      setBusy(false);
+    }
+  };
+  return (
+    <Dialog open onOpenChange={(_, d) => !d.open && onClose()}>
+      <DialogSurface style={{ maxWidth: 420 }}>
+        <DialogBody>
+          <DialogTitle>{tl("Ansicht speichern")}</DialogTitle>
+          <DialogContent style={{ display: "flex", flexDirection: "column", gap: 10 }}>
+            <Text size={200}>{tl("Sortierung, Filter und Spalten werden unter diesem Namen gespeichert.")}</Text>
+            <Field label={tl("Name")} required hint={replaces ? tl("Ersetzt die geöffnete Ansicht.") : undefined}>
+              <Input value={name} autoFocus onChange={(_, d) => setName(d.value)} onKeyDown={(e) => e.key === "Enter" && name.trim() && void save()} />
+            </Field>
+            {canShare && (
+              <>
+                <Checkbox checked={shared || isDefault} disabled={isDefault} label={tl("Für alle in der Bibliothek anzeigen")} onChange={(_, d) => setShared(!!d.checked)} />
+                <Checkbox checked={isDefault} label={tl("Als Standardansicht der Bibliothek")} onChange={(_, d) => setIsDefault(!!d.checked)} />
+              </>
+            )}
+            {error && (
+              <MessageBar intent="error">
+                <MessageBarBody>{error}</MessageBarBody>
+              </MessageBar>
+            )}
+          </DialogContent>
+          <DialogActions>
+            <Button appearance="primary" disabled={busy || !name.trim()} onClick={() => void save()}>
+              {tl("Speichern")}
+            </Button>
+            <Button onClick={onClose}>{tl("Abbrechen")}</Button>
           </DialogActions>
         </DialogBody>
       </DialogSurface>

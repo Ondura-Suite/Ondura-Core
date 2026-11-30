@@ -1,5 +1,6 @@
 // Demo data of Ondura Sites for the browser preview (no Ondura Server).
 
+import type { LibraryView } from "./libraryView";
 import { setOnduraMock } from "../../lib/ondura";
 import type { DriveEntry, ListItem, Member, Page, SiteList, SiteEvent } from "./api";
 
@@ -107,6 +108,8 @@ const files: DriveEntry[] = [
 let doc = "# Teamnotizen\n\n- [ ] Termine für Januar abstimmen\n- [x] Neue Laptops bestellt\n\nNächstes Treffen: **Donnerstag**.";
 const json = (b: unknown) => (typeof b === "object" && b ? (b as Record<string, unknown>) : {});
 
+let libraryViews: LibraryView[] = [{ id: 1, driveId: 31, name: "Freigegeben", shared: true, isDefault: false, ownerId: 1, spec: { sort: "modified", descending: true, filter: "2:Freigegeben", grid: false, columns: [2] } }];
+
 export function installDemo() {
   setOnduraMock((method, path, query, body) => {
     const q = new URLSearchParams(query);
@@ -180,6 +183,18 @@ export function installDemo() {
           { id: 2, name: "Status", kind: "choice", choices: ["Entwurf", "Freigegeben"] },
         ],
       };
+    if (path === "/cloud/views") return { views: libraryViews, canShare: true };
+    if (path === "/cloud/view") {
+      const v = body as { id?: number; drive: number; name: string; shared: boolean; isDefault: boolean; spec: LibraryView["spec"] };
+      const id = v.id ?? Math.max(0, ...libraryViews.map((x) => x.id)) + 1;
+      if (v.isDefault) libraryViews.forEach((x) => (x.isDefault = false));
+      libraryViews = [...libraryViews.filter((x) => x.id !== id), { id, driveId: v.drive, name: v.name, shared: v.shared, isDefault: v.isDefault, ownerId: 1, spec: v.spec }];
+      return { id, views: libraryViews };
+    }
+    if (path === "/cloud/view/delete") {
+      libraryViews = libraryViews.filter((x) => x.id !== (body as { id: number }).id);
+      return { ok: true };
+    }
     if (path === "/labels") return { labels: [{ id: 1, name: "Vertraulich", color: "#c43e1c", description: "Nur intern", internalOnly: true, encrypt: false }] };
     if (path === "/collab/doc/61") {
       if (method === "POST") doc = String(body);
