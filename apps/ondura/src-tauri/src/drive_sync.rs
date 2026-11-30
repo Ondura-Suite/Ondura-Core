@@ -1888,6 +1888,16 @@ pub fn drive_open_activity(app: AppHandle, path: String, reveal: bool) -> CmdRes
     }
 }
 
+/// "Share" or "Version history" for a file of the recent activity.
+#[tauri::command]
+pub fn drive_activity_tool(app: AppHandle, path: String, kind: String) -> CmdResult<()> {
+    let c = config();
+    let full = pairs(&c).into_iter().map(|p| p.local.join(&path)).find(|p| p.exists()).ok_or_else(|| ondura_i18n::tr!("„{0}“ gibt es auf diesem Computer nicht mehr.", name_of(&path)))?;
+    let full = full.to_string_lossy().into_owned();
+    let r = if kind == "share" { crate::windows::open_drive_share(&app, &full) } else { crate::windows::open_drive_versions(&app, &full) };
+    r.map_err(|e| e.to_string())
+}
+
 /// "Quit Ondura Drive" of the panel.
 #[tauri::command]
 pub fn drive_quit(app: AppHandle) {
