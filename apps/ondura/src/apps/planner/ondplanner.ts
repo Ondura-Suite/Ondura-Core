@@ -174,6 +174,12 @@ export async function renameBucket(account: string, b: Bucket, name: string): Pr
   return { ...b, name };
 }
 
+/** Moves a bucket to `index` among the plan's buckets (between `prev` and `next`). */
+export async function moveBucket(account: string, b: Bucket, prev: Bucket | undefined, next: Bucket | undefined, index: number): Promise<Bucket> {
+  await onduraApi(account, "POST", "/plan/bucket/move", {}, { id: Number(b.id), index });
+  return { ...b, order: orderBetween(prev?.order, next?.order) };
+}
+
 export async function deleteBucket(account: string, b: Bucket): Promise<void> {
   await onduraApi(account, "POST", "/plan/bucket/delete", {}, { id: Number(b.id) });
 }

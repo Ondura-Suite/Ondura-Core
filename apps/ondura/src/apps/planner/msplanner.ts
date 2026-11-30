@@ -191,6 +191,13 @@ export async function renameBucket(account: string, b: Bucket, name: string): Pr
   return { ...b, name, etag: fresh["@odata.etag"] };
 }
 
+/** Moves a bucket between two others (their orders; `undefined` at either end). */
+export async function moveBucket(account: string, b: Bucket, prev: Bucket | undefined, next: Bucket | undefined, _index: number): Promise<Bucket> {
+  await graphRaw(account, A, "PATCH", `/planner/buckets/${encodeURIComponent(b.id)}`, { body: { orderHint: hintBetween(prev?.order, next?.order) }, ifMatch: b.etag });
+  const fresh = await graph<{ "@odata.etag": string; orderHint: string }>(account, A, "GET", `/planner/buckets/${encodeURIComponent(b.id)}`);
+  return { ...b, order: fresh.orderHint, etag: fresh["@odata.etag"] };
+}
+
 export async function deleteBucket(account: string, b: Bucket): Promise<void> {
   await graphRaw(account, A, "DELETE", `/planner/buckets/${encodeURIComponent(b.id)}`, { ifMatch: b.etag });
 }
