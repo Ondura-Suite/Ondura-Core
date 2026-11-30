@@ -35,7 +35,7 @@ import { FollowUpDialog, followUpMenu } from "./followUp";
 import { QuickStepsDialog, SnoozeDialog, SweepDialog, actionLabel, loadQuickSteps, printMessage, snoozeMenu, taskFromMessage, type QuickStep } from "./MailExtras";
 import { setCategoryColors } from "../../lib/categories";
 import { QuarantineDialog, RecallDialog, useQuarantine } from "./onduraMail";
-import { onduraFor, type OnduraAccount } from "../../lib/ondura";
+import { onduraApi, onduraFor, type OnduraAccount } from "../../lib/ondura";
 
 const useStyles = makeStyles({
   root: { height: "100vh", display: "flex", flexDirection: "column", backgroundColor: tokens.colorNeutralBackground3 },
@@ -234,6 +234,19 @@ export function MailApp() {
     }
     return list;
   }, [loadFolders, loadStatuses]);
+  // A signature kept on the Ondura Server (set in the web app) comes along when none is set here.
+  const pulledSignatures = useRef(new Set<string>());
+  useEffect(() => {
+    for (const a of accounts ?? []) {
+      if (!onduraIds.has(a.id) || a.signature || pulledSignatures.current.has(a.id)) continue;
+      pulledSignatures.current.add(a.id);
+      void onduraFor(a.email).then(async (o) => {
+        const r = o ? await onduraApi<{ signatures?: Record<string, string> }>(o.key, "GET", "/settings").catch(() => null) : null;
+        const sig = r?.signatures?.[""];
+        if (sig) await api.updateAccount(a.id, { displayName: a.displayName, signature: sig }).then(() => loadAccounts());
+      });
+    }
+  }, [accounts, onduraIds, loadAccounts]);
 
   const turnOffAutoReply = async (accountId: string) => {
     try {
