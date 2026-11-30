@@ -165,7 +165,7 @@ export function AccountButton({ fallbackName }: { fallbackName?: string }) {
                   </Button>
                   {current.ondura && (
                     <Button appearance="transparent" size="small" className={s.link} icon={<ShieldLock16Regular />} onClick={() => void openSecurity(current)}>
-                      {tl("Sicherheit und Anmeldung")}
+                      {tl("Profil und Sicherheit")}
                     </Button>
                   )}
                 </div>

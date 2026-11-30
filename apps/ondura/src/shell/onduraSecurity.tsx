@@ -40,13 +40,13 @@ const useStyles = makeStyles({
   codes: { display: "grid", gridTemplateColumns: "repeat(2, 1fr)", gap: "4px 16px", fontFamily: tokens.fontFamilyMonospace },
 });
 
-type Section = "password" | "twostep" | "apps" | "passkeys";
+type Section = "profile" | "password" | "twostep" | "apps" | "passkeys";
 
 const date = (unix: number) => (unix ? new Date(unix * 1000).toLocaleDateString(LOCALE, { dateStyle: "medium" }) : tl("nie"));
 
 export function SecurityDialog({ account, onClose }: { account: OnduraAccount; onClose: () => void }) {
   const s = useStyles();
-  const [section, setSection] = useState<Section>("twostep");
+  const [section, setSection] = useState<Section>("profile");
   const [error, setError] = useState<string | null>(null);
   const [info, setInfo] = useState<string | null>(null);
   const call = useCallback(<T,>(method: string, path: string, body?: unknown) => onduraApi<T>(account.key, method, path, "", body), [account.key]);
@@ -62,10 +62,11 @@ export function SecurityDialog({ account, onClose }: { account: OnduraAccount; o
     <Dialog open onOpenChange={(_, d) => !d.open && onClose()}>
       <DialogSurface style={{ maxWidth: 620, width: "95vw" }}>
         <DialogBody>
-          <DialogTitle>{tl("Sicherheit des Ondura-Kontos")}</DialogTitle>
+          <DialogTitle>{tl("Ondura-Konto")}</DialogTitle>
           <DialogContent className={s.content}>
             <Text className={s.muted}>{account.email}</Text>
             <TabList selectedValue={section} onTabSelect={(_, d) => (setSection(d.value as Section), setError(null), setInfo(null))}>
+              <Tab value="profile">{tl("Profil")}</Tab>
               <Tab value="twostep">{tl("Zwei-Schritt-Anmeldung")}</Tab>
               <Tab value="apps">{tl("App-Passwörter")}</Tab>
               <Tab value="passkeys">{tl("Passkeys")}</Tab>
@@ -81,6 +82,7 @@ export function SecurityDialog({ account, onClose }: { account: OnduraAccount; o
                 <MessageBarBody>{info}</MessageBarBody>
               </MessageBar>
             )}
+            {section === "profile" && <ProfileForm call={call} run={run} onInfo={setInfo} />}
             {section === "twostep" && <TwoStep call={call} run={run} onInfo={setInfo} />}
             {section === "apps" && <AppPasswords call={call} run={run} />}
             {section === "passkeys" && <Passkeys account={account} call={call} run={run} />}
@@ -336,6 +338,42 @@ function Password({ account, call, run, onInfo }: { account: OnduraAccount; call
         }
       >
         {tl("Passwort ändern")}
+      </Button>
+    </>
+  );
+}
+
+interface Profile {
+  title: string;
+  department: string;
+  office: string;
+  phone: string;
+  mobile: string;
+  manager: string;
+}
+
+/** What colleagues see in the address book and the organization chart. */
+function ProfileForm({ call, run, onInfo }: { call: Call; run: Run; onInfo: (t: string | null) => void }) {
+  const s = useStyles();
+  const [p, setP] = useState<Profile | null>(null);
+  useEffect(() => void run(async () => setP({ title: "", department: "", office: "", phone: "", mobile: "", manager: "", ...(await call<Partial<Profile>>("GET", "/profile")) })), [call, run]);
+  if (!p) return <Spinner />;
+  const field = (k: keyof Profile, label: string, type: "text" | "tel" | "email" = "text") => (
+    <Field label={label}>
+      <Input type={type} value={p[k]} maxLength={120} onChange={(_, d) => setP({ ...p, [k]: d.value })} />
+    </Field>
+  );
+  return (
+    <>
+      <Text className={s.muted}>{tl("Was Kolleginnen und Kollegen im Adressbuch und im Organigramm sehen.")}</Text>
+      {field("title", tl("Position"))}
+      {field("department", tl("Abteilung"))}
+      {field("office", tl("Büro"))}
+      {field("phone", tl("Telefon"), "tel")}
+      {field("mobile", tl("Mobiltelefon"), "tel")}
+      {field("manager", tl("Vorgesetzte Person (E-Mail-Adresse)"), "email")}
+      <Button appearance="primary" style={{ alignSelf: "flex-start" }} onClick={() => void run(async () => (await call("POST", "/profile", p), onInfo(tl("Profil gespeichert."))))}>
+        {tl("Speichern")}
       </Button>
     </>
   );
