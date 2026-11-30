@@ -447,6 +447,9 @@ fn build(from: &Address, m: &OutgoingMessage, attachments: &[ResolvedAttachment]
     if m.delivery_receipt {
         b = b.raw_header(header("Return-Receipt-To", receipt_to));
     }
+    if let Some(label) = m.label.as_deref().map(|l| l.chars().filter(|c| !c.is_control()).collect::<String>()).filter(|l| !l.trim().is_empty()) {
+        b = b.raw_header(header("X-Ondura-Label", label.trim().to_string()));
+    }
     for a in &m.to {
         b = b.to(mailbox(a)?);
     }
@@ -1052,5 +1055,12 @@ mod tests {
         let raw = String::from_utf8(build_message(&from, &msg, &[att]).unwrap().formatted()).unwrap();
         assert!(raw.contains("multipart/mixed"));
         assert!(raw.contains("filename=\"bericht.pdf\""));
+        assert!(!raw.contains("X-Ondura-Label"));
+
+        // A sensitivity label of an Ondura Server travels as a header.
+        let labelled = OutgoingMessage { label: Some("Vertraulich\r\nBcc: x@y.z".into()), ..msg };
+        let raw = String::from_utf8(build_message(&from, &labelled, &[]).unwrap().formatted()).unwrap();
+        assert!(raw.contains("X-Ondura-Label: VertraulichBcc: x@y.z\r\n"));
+        assert!(!raw.contains("\r\nBcc:"));
     }
 }

@@ -388,6 +388,10 @@ pub struct OutgoingMessage {
     /// Send as / on behalf of another mailbox (delegation, shared mailbox).
     #[serde(default)]
     pub from: Option<Address>,
+    /// Sensitivity label of an Ondura Server (its name, header `X-Ondura-Label`);
+    /// the server checks what the label allows when the message is sent.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub label: Option<String>,
 }
 
 /// A person or group found in the organisation's directory (global address

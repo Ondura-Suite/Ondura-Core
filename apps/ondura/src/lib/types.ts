@@ -204,6 +204,8 @@ export interface OutgoingMessage {
   deliveryReceipt?: boolean;
   /** Send as / on behalf of another mailbox. */
   from?: Address | null;
+  /** Sensitivity label of an Ondura Server (its name). */
+  label?: string | null;
 }
 
 export type OutgoingAttachment =

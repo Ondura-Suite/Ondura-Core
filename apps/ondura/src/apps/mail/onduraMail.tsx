@@ -1,0 +1,376 @@
+// Mail features of an Ondura Server for its accounts: sensitivity labels
+// when writing, recalling a sent message, and the spam quarantine (mail the
+// server held back). They use the server's API (`/api/v1`, see Ondura-Server
+// `docs/client-api.md`) with the Ondura account of the mail account.
+
+import { useCallback, useEffect, useMemo, useState } from "react";
+import {
+  Badge,
+  Button,
+  Dialog,
+  DialogActions,
+  DialogBody,
+  DialogContent,
+  DialogSurface,
+  DialogTitle,
+  Menu,
+  MenuItemRadio,
+  MenuList,
+  MenuPopover,
+  MenuTrigger,
+  MessageBar,
+  MessageBarBody,
+  Spinner,
+  Text,
+  Tooltip,
+  makeStyles,
+  tokens,
+} from "@fluentui/react-components";
+import { Tag20Regular } from "@fluentui/react-icons";
+import { errorMessage } from "../../lib/api";
+import { LOCALE, tl } from "../../lib/i18n";
+import { onduraApi, onduraFor, type OnduraAccount } from "../../lib/ondura";
+import type { Account, MessageSummary } from "../../lib/types";
+
+// ------------------------------------------------------------- labels --
+
+export interface SensitivityLabel {
+  id: number;
+  name: string;
+  color: string;
+  description: string;
+  internalOnly: boolean;
+  encrypt: boolean;
+}
+
+/** The labels of the Ondura Server of a mail account (none for other accounts). */
+export function useLabels(email: string | undefined): SensitivityLabel[] {
+  const [labels, setLabels] = useState<SensitivityLabel[]>([]);
+  useEffect(() => {
+    let live = true;
+    setLabels([]);
+    void onduraFor(email).then(async (o) => {
+      if (!o || !o.mail) return;
+      const r = await onduraApi<{ labels: SensitivityLabel[] }>(o.key, "GET", "/labels").catch(() => null);
+      if (live && r) setLabels(r.labels);
+    });
+    return () => {
+      live = false;
+    };
+  }, [email]);
+  return labels;
+}
+
+/** Toolbar button of the message editor: the message's sensitivity label. */
+export function LabelPicker({ labels, value, onChange }: { labels: SensitivityLabel[]; value: string | null; onChange: (label: SensitivityLabel | null) => void }) {
+  if (!labels.length) return null;
+  const current = labels.find((l) => l.name === value) ?? null;
+  return (
+    <Menu checkedValues={{ label: [current ? String(current.id) : ""] }} onCheckedValueChange={(_, d) => onChange(labels.find((l) => String(l.id) === d.checkedItems[0]) ?? null)}>
+      <MenuTrigger disableButtonEnhancement>
+        <Tooltip content={current?.description || tl("Vertraulichkeit der Nachricht")} relationship="description">
+          <Button appearance="subtle" icon={<Tag20Regular style={current?.color ? { color: current.color } : undefined} />}>
+            {current ? current.name : tl("Vertraulichkeit")}
+          </Button>
+        </Tooltip>
+      </MenuTrigger>
+      <MenuPopover>
+        <MenuList>
+          <MenuItemRadio name="label" value="">
+            {tl("Keine Bezeichnung")}
+          </MenuItemRadio>
+          {labels.map((l) => (
+            <MenuItemRadio key={l.id} name="label" value={String(l.id)} secondaryContent={[l.internalOnly && tl("nur intern"), l.encrypt && tl("verschlüsselt")].filter(Boolean).join(" · ")}>
+              <span style={{ display: "inline-flex", alignItems: "center", gap: 6 }}>
+                <span style={{ width: 10, height: 10, borderRadius: 5, background: l.color || tokens.colorNeutralForeground3 }} />
+                {l.name}
+              </span>
+            </MenuItemRadio>
+          ))}
+        </MenuList>
+      </MenuPopover>
+    </Menu>
+  );
+}
+
+// ------------------------------------------------------------- recall --
+
+/** The Ondura account through which a message of this mail account can be
+ *  recalled: sent from an Ondura Server account over its native API (the
+ *  message's remote id is the server's id). */
+export async function recallAccount(m: MessageSummary, account: Account | undefined): Promise<OnduraAccount | null> {
+  if (!account || !/^\d+$/.test(m.remoteId)) return null;
+  const o = await onduraFor(account.email);
+  return o?.mail ? o : null;
+}
+
+interface RecallOutcome {
+  email: string;
+  name: string;
+  status: "removed" | "read" | "outside";
+}
+
+const useStyles = makeStyles({
+  list: { display: "flex", flexDirection: "column", gap: "6px" },
+  row: { display: "flex", gap: "10px", alignItems: "center", padding: "6px 8px", borderRadius: tokens.borderRadiusMedium, border: `1px solid ${tokens.colorNeutralStroke2}` },
+  grow: { flex: 1, minWidth: 0, display: "flex", flexDirection: "column" },
+  muted: { color: tokens.colorNeutralForeground3 },
+  preview: { whiteSpace: "pre-wrap", maxHeight: "320px", overflowY: "auto", padding: "10px", borderRadius: tokens.borderRadiusMedium, backgroundColor: tokens.colorNeutralBackground2, fontSize: tokens.fontSizeBase200, fontFamily: tokens.fontFamilyMonospace },
+});
+
+/** Asks, recalls the message and shows what happened to each recipient. */
+export function RecallDialog({ message, ondura, onClose }: { message: MessageSummary; ondura: OnduraAccount; onClose: () => void }) {
+  const s = useStyles();
+  const [busy, setBusy] = useState(false);
+  const [error, setError] = useState<string | null>(null);
+  const [results, setResults] = useState<RecallOutcome[] | null>(null);
+  const recall = async () => {
+    setBusy(true);
+    try {
+      const r = await onduraApi<{ results: RecallOutcome[] }>(ondura.key, "POST", "/message/recall", {}, { id: Number(message.remoteId) });
+      setResults(r.results);
+      setError(null);
+    } catch (e) {
+      setError(errorMessage(e));
+    } finally {
+      setBusy(false);
+    }
+  };
+  const status = (o: RecallOutcome) => (o.status === "removed" ? tl("Zurückgerufen") : o.status === "read" ? tl("Schon gelesen – bleibt") : tl("Anderer Server – nicht erreichbar"));
+  return (
+    <Dialog open onOpenChange={(_, d) => !d.open && onClose()}>
+      <DialogSurface style={{ maxWidth: 560 }}>
+        <DialogBody>
+          <DialogTitle>{tl("Nachricht zurückrufen")}</DialogTitle>
+          <DialogContent style={{ display: "flex", flexDirection: "column", gap: 10 }}>
+            <Text weight="semibold">{message.subject || tl("(Kein Betreff)")}</Text>
+            {error && (
+              <MessageBar intent="error">
+                <MessageBarBody>{error}</MessageBarBody>
+              </MessageBar>
+            )}
+            {results ? (
+              <>
+                <Text>{tl("Ein Bericht liegt außerdem in Ihrem Posteingang.")}</Text>
+                <div className={s.list}>
+                  {results.map((o) => (
+                    <div key={o.email} className={s.row}>
+                      <div className={s.grow}>
+                        <Text>{o.name || o.email}</Text>
+                        {o.name && (
+                          <Text size={200} className={s.muted}>
+                            {o.email}
+                          </Text>
+                        )}
+                      </div>
+                      <Badge appearance="tint" color={o.status === "removed" ? "success" : o.status === "read" ? "warning" : "informative"}>
+                        {status(o)}
+                      </Badge>
+                    </div>
+                  ))}
+                  {!results.length && <Text className={s.muted}>{tl("Es gab keine Empfänger auf diesem Server.")}</Text>}
+                </div>
+              </>
+            ) : (
+              <Text>{tl("Ungelesene Kopien bei Empfängern Ihrer Organisation werden gelöscht. Wer die Nachricht schon gelesen hat, behält sie; an andere Server Gesendetes lässt sich nicht zurückholen.")}</Text>
+            )}
+          </DialogContent>
+          <DialogActions>
+            {results ? (
+              <Button appearance="primary" onClick={onClose}>
+                {tl("Schließen")}
+              </Button>
+            ) : (
+              <>
+                <Button onClick={onClose}>{tl("Abbrechen")}</Button>
+                <Button appearance="primary" disabled={busy} icon={busy ? <Spinner size="extra-tiny" /> : undefined} onClick={() => void recall()}>
+                  {tl("Zurückrufen")}
+                </Button>
+              </>
+            )}
+          </DialogActions>
+        </DialogBody>
+      </DialogSurface>
+    </Dialog>
+  );
+}
+
+// --------------------------------------------------------- quarantine --
+
+export interface QuarantineEntry {
+  id: number;
+  received: number;
+  sender: string;
+  subject: string;
+  /** `spam <score>` or `rule <name>`. */
+  reason: string;
+  size: number;
+}
+
+/** Why the server held a message, in words. */
+export function heldBecause(reason: string): string {
+  if (reason.startsWith("spam ")) return tl("Spam (Bewertung {0})", reason.slice(5));
+  if (reason.startsWith("rule ")) return tl("Regel „{0}“", reason.slice(5));
+  return reason;
+}
+
+interface Held {
+  entry: QuarantineEntry;
+  from?: { name: string; email: string } | null;
+  to: { name: string; email: string }[];
+  text: string;
+  attachments: { name: string; size: number }[];
+}
+
+/** Mail held in quarantine for each mail account on an Ondura Server (by account id). */
+export function useQuarantine(accounts: Account[]): { counts: Record<string, number>; reload: () => void } {
+  const [counts, setCounts] = useState<Record<string, number>>({});
+  const emails = useMemo(() => accounts.map((a) => `${a.id}|${a.email}`).join(","), [accounts]);
+  const reload = useCallback(() => {
+    void (async () => {
+      const out: Record<string, number> = {};
+      for (const pair of emails.split(",").filter(Boolean)) {
+        const [id, email] = pair.split("|");
+        const o = await onduraFor(email).catch(() => null);
+        if (!o?.mail) continue;
+        const r = await onduraApi<{ items: QuarantineEntry[] }>(o.key, "GET", "/quarantine").catch(() => null);
+        if (r?.items.length) out[id] = r.items.length;
+      }
+      setCounts(out);
+    })();
+  }, [emails]);
+  useEffect(() => {
+    reload();
+    const t = setInterval(reload, 5 * 60_000);
+    return () => clearInterval(t);
+  }, [reload]);
+  return { counts, reload };
+}
+
+/** The held mail of one account: read it as plain text, release or delete. */
+export function QuarantineDialog({ account, onClose, onChanged }: { account: Account; onClose: () => void; onChanged: () => void }) {
+  const s = useStyles();
+  const [ondura, setOndura] = useState<OnduraAccount | null>(null);
+  const [items, setItems] = useState<QuarantineEntry[] | null>(null);
+  const [days, setDays] = useState(30);
+  const [open, setOpen] = useState<Held | null>(null);
+  const [error, setError] = useState<string | null>(null);
+  const load = useCallback(async (o: OnduraAccount) => {
+    try {
+      const r = await onduraApi<{ items: QuarantineEntry[]; days: number }>(o.key, "GET", "/quarantine");
+      setItems(r.items);
+      setDays(r.days);
+    } catch (e) {
+      setError(errorMessage(e));
+      setItems([]);
+    }
+  }, []);
+  useEffect(() => {
+    void onduraFor(account.email).then((o) => {
+      setOndura(o);
+      if (o) void load(o);
+      else setItems([]);
+    });
+  }, [account.email, load]);
+  const act = async (e: QuarantineEntry, release: boolean) => {
+    if (!ondura) return;
+    if (!release && !confirm(tl("Die Nachricht „{0}“ endgültig löschen?", e.subject || tl("(Kein Betreff)")))) return;
+    try {
+      await onduraApi(ondura.key, "POST", release ? "/quarantine/release" : "/quarantine/delete", {}, { id: e.id });
+      setOpen(null);
+      onChanged();
+      await load(ondura);
+    } catch (err) {
+      setError(errorMessage(err));
+    }
+  };
+  const show = async (e: QuarantineEntry) => {
+    if (!ondura) return;
+    try {
+      setOpen(await onduraApi<Held>(ondura.key, "GET", `/quarantine/${e.id}`));
+    } catch (err) {
+      setError(errorMessage(err));
+    }
+  };
+  const when = (t: number) => new Date(t * 1000).toLocaleString(LOCALE, { dateStyle: "medium", timeStyle: "short" });
+  return (
+    <Dialog open onOpenChange={(_, d) => !d.open && onClose()}>
+      <DialogSurface style={{ maxWidth: 720, width: "95vw" }}>
+        <DialogBody>
+          <DialogTitle>{tl("Quarantäne – {0}", account.email)}</DialogTitle>
+          <DialogContent style={{ display: "flex", flexDirection: "column", gap: 10, maxHeight: "70vh", overflowY: "auto" }}>
+            {error && (
+              <MessageBar intent="error">
+                <MessageBarBody>{error}</MessageBarBody>
+              </MessageBar>
+            )}
+            {open ? (
+              <>
+                <Text weight="semibold" size={400}>
+                  {open.entry.subject || tl("(Kein Betreff)")}
+                </Text>
+                <Text size={200} className={s.muted}>
+                  {tl("Von {0}", open.from ? `${open.from.name} <${open.from.email}>` : open.entry.sender)} · {when(open.entry.received)} · {heldBecause(open.entry.reason)}
+                </Text>
+                {open.attachments.length > 0 && (
+                  <Text size={200}>
+                    {tl("Anlagen:")} {open.attachments.map((a) => a.name).join(", ")}
+                  </Text>
+                )}
+                <Text size={200} className={s.muted}>
+                  {tl("Nur als Text gezeigt – Bilder, Links und Anlagen bleiben zu, bis Sie die Nachricht freigeben.")}
+                </Text>
+                <div className={s.preview}>{open.text || tl("(Kein Text)")}</div>
+              </>
+            ) : !items ? (
+              <Spinner />
+            ) : (
+              <>
+                <Text className={s.muted}>{tl("Der Server hat diese Nachrichten als Spam oder nach einer Regel zurückgehalten. Freigegebene landen im Posteingang; nach {0} Tagen werden sie gelöscht.", days)}</Text>
+                {!items.length && <Text>{tl("Keine Nachrichten in Quarantäne.")}</Text>}
+                <div className={s.list}>
+                  {items.map((e) => (
+                    <div key={e.id} className={s.row}>
+                      <div className={s.grow} style={{ cursor: "pointer" }} onClick={() => void show(e)}>
+                        <Text weight="semibold" truncate wrap={false}>
+                          {e.subject || tl("(Kein Betreff)")}
+                        </Text>
+                        <Text size={200} className={s.muted} truncate wrap={false}>
+                          {e.sender} · {when(e.received)} · {heldBecause(e.reason)}
+                        </Text>
+                      </div>
+                      <Button size="small" onClick={() => void show(e)}>
+                        {tl("Ansehen")}
+                      </Button>
+                      <Button size="small" appearance="primary" onClick={() => void act(e, true)}>
+                        {tl("Zustellen")}
+                      </Button>
+                      <Button size="small" onClick={() => void act(e, false)}>
+                        {tl("Löschen")}
+                      </Button>
+                    </div>
+                  ))}
+                </div>
+              </>
+            )}
+          </DialogContent>
+          <DialogActions>
+            {open ? (
+              <>
+                <Button onClick={() => setOpen(null)}>{tl("Zurück")}</Button>
+                <Button onClick={() => void act(open.entry, false)}>{tl("Löschen")}</Button>
+                <Button appearance="primary" onClick={() => void act(open.entry, true)}>
+                  {tl("Zustellen")}
+                </Button>
+              </>
+            ) : (
+              <Button appearance="primary" onClick={onClose}>
+                {tl("Schließen")}
+              </Button>
+            )}
+          </DialogActions>
+        </DialogBody>
+      </DialogSurface>
+    </Dialog>
+  );
+}

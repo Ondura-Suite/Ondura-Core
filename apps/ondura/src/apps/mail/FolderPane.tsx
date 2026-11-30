@@ -176,6 +176,9 @@ export interface FolderPaneProps {
   snoozedCount?: number;
   snoozedSelected?: boolean;
   onOpenSnoozed?: () => void;
+  /** Mail held in the quarantine of an Ondura Server, by account id. */
+  quarantine?: Record<string, number>;
+  onOpenQuarantine?: (account: Account) => void;
 }
 
 export function FolderPane(p: FolderPaneProps) {
@@ -254,6 +257,13 @@ export function FolderPane(p: FolderPaneProps) {
                 <Mailbox20Regular />
                 <span className={mergeClasses(s.label, s.unreadLabel)}>{tl("Postausgang")}</span>
                 <span className={s.unread}>{st.outbox}</span>
+              </button>
+            )}
+            {open && !!p.quarantine?.[account.id] && (
+              <button className={s.folder} style={{ paddingLeft: 8 }} onClick={() => p.onOpenQuarantine?.(account)} title={tl("Vom Server zurückgehaltene Nachrichten")}>
+                <ShieldError20Regular />
+                <span className={s.label}>{tl("Quarantäne")}</span>
+                <span className={s.unread}>{p.quarantine[account.id]}</span>
               </button>
             )}
             {open &&

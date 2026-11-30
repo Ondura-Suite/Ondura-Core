@@ -34,6 +34,8 @@ import { writable } from "../pim/usePim";
 import { FollowUpDialog, followUpMenu } from "./followUp";
 import { QuickStepsDialog, SnoozeDialog, SweepDialog, actionLabel, loadQuickSteps, printMessage, snoozeMenu, taskFromMessage, type QuickStep } from "./MailExtras";
 import { setCategoryColors } from "../../lib/categories";
+import { QuarantineDialog, RecallDialog, useQuarantine } from "./onduraMail";
+import { onduraFor, type OnduraAccount } from "../../lib/ondura";
 
 const useStyles = makeStyles({
   root: { height: "100vh", display: "flex", flexDirection: "column", backgroundColor: tokens.colorNeutralBackground3 },
@@ -125,6 +127,18 @@ export function MailApp() {
   const [snoozedCount, setSnoozedCount] = useState(0);
   const [snoozeFor, setSnoozeFor] = useState<MessageSummary | null>(null);
   const [sweepFor, setSweepFor] = useState<MessageSummary | null>(null);
+  // Ondura Server accounts: recalling sent mail, the quarantine.
+  const [recall, setRecall] = useState<{ message: MessageSummary; ondura: OnduraAccount } | null>(null);
+  const [quarantineFor, setQuarantineFor] = useState<Account | null>(null);
+  const [onduraIds, setOnduraIds] = useState<Set<string>>(new Set());
+  const quarantine = useQuarantine(accounts ?? []);
+  useEffect(() => {
+    let live = true;
+    void Promise.all((accounts ?? []).map(async (a) => ((await onduraFor(a.email).catch(() => null))?.mail ? a.id : null))).then((ids) => live && setOnduraIds(new Set(ids.filter((x): x is string => !!x))));
+    return () => {
+      live = false;
+    };
+  }, [accounts]);
   const [quickSteps, setQuickSteps] = useState<QuickStep[]>(loadQuickSteps);
   const [quickStepsOpen, setQuickStepsOpen] = useState(false);
   // Outlook parity: arrangement, preview lines, density, reading zoom, folder dialogs.
@@ -824,6 +838,12 @@ export function MailApp() {
       { label: tl("Aufräumen…"), disabled: !m.from, onClick: () => setSweepFor(m) },
       { label: tl("Unterhaltung ignorieren"), onClick: () => ignoreConversation(m) },
       { label: tl("Absender blockieren"), disabled: !m.from, onClick: () => blockSender(m) },
+      onduraIds.has(m.accountId) &&
+        /^\d+$/.test(m.remoteId) &&
+        folders[m.accountId]?.find((f) => f.id === m.folderId)?.role === "sent" && {
+          label: tl("Nachricht zurückrufen…"),
+          onClick: () => void onduraFor(accounts?.find((a) => a.id === m.accountId)?.email).then((o) => o && setRecall({ message: m, ondura: o })),
+        },
       { label: tl("Löschen"), shortcut: tl("Entf"), onClick: () => del(m) },
       "divider",
       { label: tl("Drucken"), shortcut: tl("Strg+P"), onClick: () => void print(m) },
@@ -1246,6 +1266,8 @@ export function MailApp() {
                       setFocusTab("focused");
                       setFolderId(f.id);
                     }}
+                    quarantine={quarantine.counts}
+                    onOpenQuarantine={setQuarantineFor}
                     snoozedCount={snoozedCount}
                     snoozedSelected={!searching && folderId === SNOOZED}
                     onOpenSnoozed={() => (setQuery(""), setCompose(null), setFolderId(SNOOZED))}
@@ -1384,6 +1406,8 @@ export function MailApp() {
           setFollowUpCustom(null);
         }}
       />
+      {recall && <RecallDialog message={recall.message} ondura={recall.ondura} onClose={() => setRecall(null)} />}
+      {quarantineFor && <QuarantineDialog account={quarantineFor} onClose={() => setQuarantineFor(null)} onChanged={() => (quarantine.reload(), syncAccount(quarantineFor))} />}
       <SnoozeDialog open={!!snoozeFor} onClose={() => setSnoozeFor(null)} onSnooze={(at) => snoozeFor && snooze(snoozeFor, at)} />
       <SweepDialog
         message={sweepFor}
