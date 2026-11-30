@@ -15,7 +15,11 @@
 ;
 ; Desktop shortcuts are optional (checkbox on the same page, `/NODESKTOP` or
 ; `/DESKTOP` on the command line) and remembered in the registry as well, so
-; updates keep the choice.
+; updates keep the choice. A silent or passive run over an existing
+; installation (updates, Microsoft Store) creates desktop shortcuts only if
+; some were still there when it started (OnduraDesktopProbe, from .onInit,
+; before the old version is removed): once the user deleted them, they stay
+; deleted, and the choice is remembered.
 
 !include nsDialogs.nsh
 !include LogicLib.nsh
@@ -30,6 +34,25 @@ Var OnduraDefault
 Var OnduraDefaultBox
 Var OnduraDesktop
 Var OnduraDesktopBox
+; 1: an Ondura shortcut was on the desktop when the installer started.
+Var OnduraDesktopSeen
+
+; Called from .onInit, before an older version is removed.
+Function OnduraDesktopProbe
+  StrCpy $OnduraDesktopSeen 0
+  ; The update service runs as LocalSystem: its desktop is not the user's,
+  ; so nothing is decided from it.
+  ${StrLoc} $0 "$PROFILE" "systemprofile" ">"
+  ${If} $0 != ""
+    StrCpy $OnduraDesktopSeen 1
+    Return
+  ${EndIf}
+  FindFirst $0 $1 "$DESKTOP\Ondura*.lnk"
+  ${If} $1 != ""
+    StrCpy $OnduraDesktopSeen 1
+  ${EndIf}
+  FindClose $0
+FunctionEnd
 
 ; Previous selection (or everything), then command line overrides.
 Function OnduraDefaults
@@ -55,6 +78,22 @@ Function OnduraDefaults
   ${GetOptions} $CMDLINE "/NODESKTOP" $0
   ${IfNot} ${Errors}
     StrCpy $OnduraDesktop 0
+  ${EndIf}
+  ; Unattended over an existing installation without any Ondura shortcut on
+  ; the desktop: the user deleted them, so none are made.
+  ClearErrors
+  ReadRegStr $0 HKLM "${ONDURA_KEY}" "Mail"
+  ${IfNot} ${Errors}
+  ${AndIf} $OnduraDesktopSeen != 1
+    ${If} ${Silent}
+      StrCpy $OnduraDesktop 0
+    ${Else}
+      ClearErrors
+      ${GetOptions} $CMDLINE "/P" $0
+      ${IfNot} ${Errors}
+        StrCpy $OnduraDesktop 0
+      ${EndIf}
+    ${EndIf}
   ${EndIf}
   ClearErrors
   ${GetOptions} $CMDLINE "/DESKTOP" $0

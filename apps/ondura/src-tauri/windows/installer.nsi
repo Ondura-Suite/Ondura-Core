@@ -581,6 +581,8 @@ LangString OnduraNameForms ${LANG_ENGLISH} "Ondura Forms"
 LangString OnduraNameForms ${LANG_FRENCH} "Ondura Formulaires"
 
 Function .onInit
+  ; Ondura: whether desktop shortcuts are there before anything is removed.
+  Call OnduraDesktopProbe
   ${GetOptions} $CMDLINE "/P" $PassiveMode
   ${IfNot} ${Errors}
     StrCpy $PassiveMode 1
@@ -861,9 +863,13 @@ Section Install
 
   ; Create desktop shortcut for silent and passive installers
   ; because finish page will be skipped
+  ; Ondura: only while desktop shortcuts are wanted (OnduraDefaults: not
+  ; after the user deleted them, e.g. before a Store update).
   ${If} $PassiveMode = 1
   ${OrIf} ${Silent}
-    Call CreateOrUpdateDesktopShortcut
+    ${If} $OnduraDesktop == 1
+      Call CreateOrUpdateDesktopShortcut
+    ${EndIf}
   ${EndIf}
 
   !ifmacrodef NSIS_HOOK_POSTINSTALL
