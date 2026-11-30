@@ -246,6 +246,7 @@ pub fn run() -> i32 {
             drive_sync::drive_sync_now,
             drive_sync::drive_open,
             drive_sync::drive_open_online,
+            drive_sync::drive_open_trash,
             drive_sync::drive_item_of,
             drive_sync::drive_sync_library,
             drive_sync::drive_add_shortcut,
