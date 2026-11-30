@@ -108,9 +108,9 @@ The user interface is available in German, English and French.
 - **S/MIME**: sign and encrypt messages with your certificate, check signatures and read encrypted mail.
 - Privacy: HTML mail never runs scripts, and remote images (tracking pixels) are blocked until you allow them.
 
-**Calendar** – day, work week, week and month views; recurring events; reminders; meeting invitations (send, accept, decline, **propose a new time**); scheduling assistant with free/busy times; room finder; drag & drop; **Teams meetings**; **shared calendars** and permissions (Microsoft 365); a second time zone; categories; public holidays; the weather; scheduling polls; export as `.ics`.
+**Calendar** – day, work week, week and month views; recurring events; reminders; meeting invitations (send, accept, decline, **propose a new time**); scheduling assistant with free/busy times; room finder; drag & drop; **Teams meetings**; **shared calendars** and permissions (Microsoft 365); a second time zone; categories; public holidays; the weather; scheduling polls; **room booking requests** on an Ondura Server (rooms that need approval, with the requests to approve for their managers); export as `.ics`.
 
-**Contacts** – address books with groups and photos, vCard import and export, address completion while writing, **merge duplicates** and the **organization chart** (Microsoft 365).
+**Contacts** – address books with groups and photos, vCard import and export, address completion while writing, **merge duplicates**, the **organization chart** (Microsoft 365) and the **contact groups** of an Ondura Server, which expand to their members when you address a message.
 
 **Tasks** – task lists with subtasks, due dates, recurring tasks and reminders, **My Day**, flagged e-mail as tasks and **Planner** plans with assignees (Microsoft 365).
 
@@ -168,7 +168,7 @@ The user interface is available in German, English and French.
 
 - Notebooks with sections, pages and subpages; headings, lists, tables, pictures and links; **tags** (to-dos you can tick off, important, question, idea …) and search across the notebook.
 - Notebooks are kept **on your computer** or in **OneNote**: every Microsoft account in Ondura (Ondura Mail or *File › Account*) lists its OneNote notebooks, sections and section groups. Changes are written back to OneNote block by block, so the rest of the page stays as it is.
-- **Ondura Server** notebooks: shared with people (editors or readers, *Share notebook …*) or belonging to a site; **page templates** of your own or of the notebook (*Insert › From template*, *Save as page template* in a page's context menu).
+- **Ondura Server** notebooks: shared with people (editors or readers, *Share notebook …*) or belonging to a site; **page templates** of your own or of the notebook (*Insert › From template*, *Save as page template* in a page's context menu), **comments** on a page and its **version history** (open or restore an earlier version).
 
 ### Ondura Planner
 
@@ -201,7 +201,7 @@ The user interface is available in German, English and French.
 ![Ondura Meet: a site channel with a thread](docs/screenshots/meet.png)
 
 - **Chats** one to one, in groups and in the channels of your sites, with files and pictures, reactions, replies, editing, @mentions, "is typing" and read receipts. New messages arrive right away and as system notifications.
-- **Audio and video calls** with the people of a conversation (up to 8): mute, camera, **screen sharing**, raise hand, a chat beside the call, and a small window while you keep working. Calls ring in Ondura and in the Ondura web app.
+- **Audio and video calls** with the people of a conversation (up to 8): mute, camera, **screen sharing**, raise hand, a chat beside the call (kept with the conversation), **recording** (saved as a video file in your drive) and a small window while you keep working. Calls ring in Ondura and in the Ondura web app.
 - **Meetings**: start one with a link to share, join from a link, see today's meetings with *Join*; guests wait in the lobby until someone lets them in.
 - Needs an Ondura account (an [Ondura Server](https://github.com/Ondura-Suite/Ondura-Server)); calls connect the computers directly.
 
@@ -221,13 +221,13 @@ The user interface is available in German, English and French.
 <img src="docs/screenshots/drive.png" alt="The Ondura Drive panel above the tray icon" width="380" align="right">
 
 - The **Ondura folder** (`Ondura` in your user folder, can be moved) holds the files of your personal drive on the server. Changes on either side are synced both ways as soon as they happen – the file system reports local changes, the server reports changes in the drive (like OneDrive, no polling); works offline and catches up later.
-- **Windows, like OneDrive:** the Ondura folder has its own entry in the navigation pane of the Explorer and every file shows its state (only in the cloud, on this device, always on this device). With **Files On-Demand** files are downloaded when you open them; *Always keep on this device* and *Free up space* in the Explorer's context menu work as with OneDrive. *Copy Ondura link* and *View online* are in the context menu too. Ondura Drive lives in the tray: its icon shows the state, a click opens the panel with the recent activity.
+- **Windows, like OneDrive:** the Ondura folder has its own entry in the navigation pane of the Explorer and every file shows its state (only in the cloud, on this device, always on this device). With **Files On-Demand** files are downloaded when you open them; *Always keep on this device* and *Free up space* in the Explorer's context menu work as with OneDrive. *Share* (the sharing dialog with people and links), *Copy Ondura link*, *View online* and *Version history* are in the context menu too. Ondura Drive lives in the tray: its icon shows the state, a click opens the panel with the recent activity.
 - **Folder backup:** Desktop, Documents and Pictures are saved in your drive – the same on every computer you sign in on. On Windows they are moved into the Ondura folder, as OneDrive does (turning it off leaves the files there); on Linux and macOS they are synced where they are.
 - Deleted files go to the recycle bin on both sides; a file changed on both sides is kept twice (the computer's copy with the computer's name added). Office lock and temp files are left out; files over 100 MB are skipped.
 - **Site libraries**: *Sync* in Ondura Sites puts a library into its own folder under `Ondura Sites` (on Windows with Files On-Demand and its own Explorer entry, like OneDrive's synced SharePoint libraries).
 - **Shared folders**: *Add to My files* (Ondura Sites › *Shared with me*) puts a folder someone shared with you into the Ondura folder.
 - Deleting many files at once on the computer (a folder moved away by mistake) asks before they are deleted in the drive too; a nearly full drive is reported.
-- In the office apps, documents in the Ondura folder get **AutoSave**, *Share* (a link to the drive's copy) and their **version history** (*File › Info*); the Explorer's context menu has *Version history* as well.
+- In the office apps, documents in the Ondura folder get **AutoSave**, *Share* (a link to the drive's copy) and their **version history** (*File › Info*); the panel's activity list shares a file with one click.
 - Renaming or moving a file or folder is done the same way on the other side, so its versions and sharing links stay. The panel lists **sync problems** (which file, and why), pauses for 2, 8 or 24 hours and – on Windows – on metered connections, like OneDrive.
 - Starts when you sign in to the computer (can be turned off). On Linux the Ondura folder is in the sidebar of the file manager, and *Share*, *Copy Ondura link*, *View online* and *Version history* are in the menus of GNOME Files (Scripts) and Dolphin.
 
