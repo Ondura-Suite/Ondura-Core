@@ -82,6 +82,8 @@ export interface DriveConfig {
   onDemand: boolean;
   /** Folders at the top of the drive kept online only. */
   excluded: string[];
+  /** Pause on a metered connection (Windows). */
+  pauseMetered: boolean;
   /** Site libraries synced too ("Sync" in Ondura Sites). */
   libraries: { drive: number; name: string }[];
   /** Shared folders added to the Ondura folder. */
@@ -105,6 +107,8 @@ export interface DriveStatus {
   quota?: number | null;
   /** Files deleted here in bulk, waiting for a decision. */
   pendingDeletes?: number | null;
+  /** Paused because the connection is metered. */
+  metered?: boolean;
 }
 
 export interface DriveInfo {
@@ -114,6 +118,8 @@ export interface DriveInfo {
   autostartSupported: boolean;
   /** Files On-Demand are available (Windows). */
   onDemandSupported: boolean;
+  /** Metered connections are recognised (Windows). */
+  meteredSupported: boolean;
   /** Profile folders are moved into the Ondura folder (Windows). */
   redirects: boolean;
   /** `[id, name in the drive, local path]` */
@@ -130,7 +136,7 @@ const PANEL = !!(window as { __ONDURA_PANEL__?: boolean }).__ONDURA_PANEL__ || n
 
 // Browser preview: a drive that syncs nothing.
 let demo: DriveInfo = {
-  config: { account: null, root: null, desktop: false, documents: true, pictures: false, paused: false, autostart: true, names: {}, onDemand: true, excluded: [], libraries: [{ drive: 2, name: "Team - Dokumente" }], shortcuts: [] },
+  config: { account: null, root: null, desktop: false, documents: true, pictures: false, paused: false, autostart: true, names: {}, onDemand: true, excluded: [], libraries: [{ drive: 2, name: "Team - Dokumente" }], shortcuts: [], pauseMetered: true },
   status: {
     state: "idle",
     lastSync: Math.floor(Date.now() / 1000) - 40,
@@ -148,6 +154,7 @@ let demo: DriveInfo = {
   defaultRoot: "C:\\Users\\Niklas\\Ondura",
   autostartSupported: true,
   onDemandSupported: true,
+  meteredSupported: true,
   redirects: true,
   profile: [
     ["desktop", "Desktop", "C:\\Users\\Niklas\\Desktop"],
@@ -417,7 +424,7 @@ function StatusCard({ info, account, onSave, onError }: { info: DriveInfo; accou
     status.state === "syncing"
       ? [CloudSync48Regular, s.busy, tl("Wird synchronisiert …")]
       : status.state === "paused"
-        ? [CloudOff48Regular, s.muted, tl("Synchronisierung angehalten")]
+        ? [CloudOff48Regular, s.muted, status.metered ? tl("Angehalten: getaktete Verbindung") : tl("Synchronisierung angehalten")]
         : status.state === "error"
           ? [CloudDismiss48Regular, s.bad, tl("Nicht alles konnte synchronisiert werden")]
           : status.state === "off"
@@ -607,6 +614,7 @@ function SettingsView({ info, onSave }: { info: DriveInfo; onSave: (c: DriveConf
             </Text>
           </>
         )}
+        {info.meteredSupported && <Switch checked={config.pauseMetered ?? true} label={tl("Bei getakteter Verbindung anhalten (z. B. Hotspot am Handy)")} onChange={(_, d) => void onSave({ ...config, pauseMetered: d.checked })} />}
         {info.autostartSupported && <Switch checked={config.autostart} label={tl("Ondura Drive bei der Anmeldung am Computer starten")} onChange={(_, d) => void onSave({ ...config, autostart: d.checked })} />}
         <div className={s.actions}>
           <Button

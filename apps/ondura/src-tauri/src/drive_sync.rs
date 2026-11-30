@@ -76,6 +76,8 @@ pub struct Config {
     /// Folders others shared, added to the Ondura folder ("Add shortcut to
     /// My files" of OneDrive).
     pub shortcuts: Vec<Shortcut>,
+    /// Pause on a metered connection (Windows), like OneDrive.
+    pub pause_metered: bool,
 }
 
 #[derive(Debug, Clone, Serialize, Deserialize, PartialEq)]
@@ -97,7 +99,7 @@ pub struct SyncedLibrary {
 
 impl Default for Config {
     fn default() -> Self {
-        Config { account: None, root: None, desktop: false, documents: false, pictures: false, paused: false, autostart: true, names: BTreeMap::new(), on_demand: true, excluded: Vec::new(), libraries: Vec::new(), shortcuts: Vec::new() }
+        Config { account: None, root: None, desktop: false, documents: false, pictures: false, paused: false, autostart: true, names: BTreeMap::new(), on_demand: true, excluded: Vec::new(), libraries: Vec::new(), shortcuts: Vec::new(), pause_metered: true }
     }
 }
 
@@ -127,6 +129,8 @@ pub struct Status {
     /// Many files deleted on the computer at once: how many, while they
     /// wait for the user to confirm (like OneDrive's "You deleted many files").
     pub pending_deletes: Option<usize>,
+    /// Paused because the connection is metered.
+    pub metered: bool,
 }
 
 /// Deleting this many files in the drive at once (and at least a fifth of
@@ -1350,11 +1354,19 @@ pub fn start(app: AppHandle, store: Arc<Store>, data_dir: PathBuf) {
             } else if c.paused {
                 set_status(|s| {
                     s.state = "paused";
+                    s.metered = false;
+                    s.folders = folders.clone();
+                });
+            } else if c.pause_metered && cloud::metered() {
+                set_status(|s| {
+                    s.state = "paused";
+                    s.metered = true;
                     s.folders = folders.clone();
                 });
             } else {
                 set_status(|s| {
                     s.state = "syncing";
+                    s.metered = false;
                     s.folders = folders.clone();
                 });
                 match sync_all(&hub.dir).await {
@@ -1697,6 +1709,8 @@ pub struct DriveInfo {
     autostart_supported: bool,
     /// Files On-Demand are available (Windows).
     on_demand_supported: bool,
+    /// Metered connections are recognised (Windows).
+    metered_supported: bool,
     /// Profile folders are moved into the Ondura folder (Windows).
     redirects: bool,
     /// The profile folders of this computer: `(id, name in the drive, local path)`.
@@ -1719,6 +1733,7 @@ pub fn drive_info() -> CmdResult<DriveInfo> {
         default_root: default_root().to_string_lossy().into_owned(),
         autostart_supported: !cfg!(windows) || !crate::package::is_packaged(),
         on_demand_supported: cloud::supported(),
+        metered_supported: cfg!(windows),
         redirects: redirects(),
         profile,
         libraries: library_folders(&c),
