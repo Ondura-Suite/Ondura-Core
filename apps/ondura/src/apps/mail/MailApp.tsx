@@ -34,7 +34,7 @@ import { writable } from "../pim/usePim";
 import { FollowUpDialog, followUpMenu } from "./followUp";
 import { QuickStepsDialog, SnoozeDialog, SweepDialog, actionLabel, loadQuickSteps, printMessage, snoozeMenu, taskFromMessage, type QuickStep } from "./MailExtras";
 import { setCategoryColors } from "../../lib/categories";
-import { QuarantineDialog, RecallDialog, useQuarantine, useServerQuickSteps } from "./onduraMail";
+import { FocusedSendersDialog, QuarantineDialog, RecallDialog, useQuarantine, useServerQuickSteps } from "./onduraMail";
 import { onduraApi, onduraFor, type OnduraAccount } from "../../lib/ondura";
 
 const useStyles = makeStyles({
@@ -141,6 +141,7 @@ export function MailApp() {
   }, [accounts]);
   const [quickSteps, setQuickSteps] = useState<QuickStep[]>(loadQuickSteps);
   const [quickStepsOpen, setQuickStepsOpen] = useState(false);
+  const [sendersOpen, setSendersOpen] = useState(false);
   // Outlook parity: arrangement, preview lines, density, reading zoom, folder dialogs.
   const [sort, setSort] = useState<{ by: MessageSort; desc: boolean }>({ by: "date", desc: true });
   const [showPreview, setShowPreview] = useState(() => {
@@ -1221,6 +1222,7 @@ export function MailApp() {
                   if (q && selected) runQuickStep(q, selected);
                 }}
                 onManageQuickSteps={() => setQuickStepsOpen(true)}
+                onFocusedSenders={onduraIds.size ? () => setSendersOpen(true) : undefined}
                 focusedInbox={focusedInbox}
                 onToggleFocusedInbox={() =>
                   setFocusedInbox((v) => {
@@ -1459,6 +1461,7 @@ export function MailApp() {
           if (sweepFor) refreshCounts(sweepFor.accountId);
         }}
       />
+      {sendersOpen && <FocusedSendersDialog accounts={(accounts ?? []).filter((a) => onduraIds.has(a.id))} onClose={() => setSendersOpen(false)} />}
       <QuickStepsDialog open={quickStepsOpen} folders={allFolders} serverSteps={[...new Set(Object.values(serverSteps).flat().map((q) => q.name))]} onClose={(list) => (setQuickSteps(list), setQuickStepsOpen(false))} />
       <ReauthDialog account={reauth} onClose={() => setReauth(null)} onDone={() => (notify(tl("Konto verbunden"), reauth?.email, "success"), loadStatuses())} />
       <OutboxDialog
