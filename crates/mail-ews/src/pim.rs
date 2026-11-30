@@ -725,7 +725,7 @@ impl PimProvider for EwsProvider {
         .map(|_| ())
     }
 
-    fn keeps_task_details(&self) -> bool {
+    fn keeps_task_steps(&self) -> bool {
         false
     }
 

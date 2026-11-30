@@ -11,6 +11,7 @@ mod pdf;
 mod printing;
 mod cloud;
 mod ondura_account;
+mod ondura_pim;
 mod ondura_drive;
 mod drive_sync;
 mod drive_cloud;

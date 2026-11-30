@@ -110,6 +110,12 @@ fn password(account: &Account, secrets: &Arc<dyn SecretStore>) -> Result<String>
         .ok_or_else(|| Error::Auth("Kein Passwort gespeichert".into()))
 }
 
+/// `https://host[:port]` of a server URL (the EWS address of an Ondura Server).
+fn server_origin(url: &str) -> Option<String> {
+    let u = url::Url::parse(url).ok()?;
+    Some(u.origin().ascii_serialization()).filter(|o| o != "null")
+}
+
 pub fn build_providers(account: &Account, secrets: &Arc<dyn SecretStore>) -> Result<Providers> {
     let me = Address::new(Some(account.display_name.clone()), &account.email);
     let dav = |pw: &str| -> Option<Arc<dyn PimProvider>> {
@@ -142,7 +148,18 @@ pub fn build_providers(account: &Account, secrets: &Arc<dyn SecretStore>) -> Res
             } else {
                 e.clone()
             };
-            Providers { mail: Some(mail), pim: Some(e) }
+            // Its task lists come over CalDAV (see ondura_pim.rs).
+            let pim: Arc<dyn PimProvider> = match (cfg.is_ondura_server() && cfg.mailbox.is_none()).then(|| server_origin(&cfg.url)).flatten() {
+                Some(origin) => {
+                    let user = if cfg.username.is_empty() { account.email.as_str() } else { cfg.username.as_str() };
+                    match ondura_pim_dav::provider(&origin, user, &pw, me.clone()) {
+                        Ok(dav) => Arc::new(crate::ondura_pim::OnduraPim { ews: e.clone(), dav }),
+                        Err(_) => e,
+                    }
+                }
+                None => e,
+            };
+            Providers { mail: Some(mail), pim: Some(pim) }
         }
         AccountKind::Dav(cfg) => {
             let pw = password(account, secrets)?;
