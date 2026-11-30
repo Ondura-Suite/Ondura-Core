@@ -33,6 +33,7 @@ import { dragOutProps } from "../../shell/fileDrop";
 import { CategoryChips } from "./Categories";
 import { InvitationBar } from "./InvitationBar";
 import { SecurityBar } from "./SecurityBar";
+import { ReceiptBar } from "./onduraMail";
 import type { Account } from "../../lib/types";
 import { LOCALE, tl } from "../../lib/i18n";
 import { followUpLabel, isOverdue } from "./followUp";
@@ -361,6 +362,7 @@ export function ReadingPane({ detail, alwaysLoadRemote, loading, onReply, onDele
         )}
         <SecurityBar detail={detail} onNotify={onNotify} />
         <InvitationBar detail={detail} accounts={accounts ?? []} onNotify={onNotify} />
+        <ReceiptBar detail={detail} accounts={accounts ?? []} />
         <Attachments detail={detail} onNotify={onNotify} />
         <MailFrame detail={detail} allowRemote={allowRemote} />
         {detail.body.html === null && detail.body.text === null && (
