@@ -246,13 +246,15 @@ export async function searchPeople(_account: string, q: string): Promise<Person[
   return [...people.values()].filter((p) => p.name.toLowerCase().includes(t) || (p.mail ?? "").toLowerCase().includes(t)).slice(0, 10);
 }
 
-let me_: Person | null = null;
+const myself = new Map<string, Person>();
 export async function me(account: string): Promise<Person> {
-  if (me_) return me_;
+  const known = myself.get(account);
+  if (known) return known;
   const r = await onduraApi<{ id: number; name: string; email: string }>(account, "GET", "/me");
-  me_ = { id: String(r.id), name: r.name || r.email, mail: r.email };
-  people.set(me_.id, me_);
-  return me_;
+  const p = { id: String(r.id), name: r.name || r.email, mail: r.email };
+  myself.set(account, p);
+  people.set(p.id, p);
+  return p;
 }
 
 /** The plan being worked on (for renaming an empty bucket). */
