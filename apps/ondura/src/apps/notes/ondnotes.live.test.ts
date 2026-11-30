@@ -108,5 +108,12 @@ describe.skipIf(!spec)("notebooks on an Ondura Server", () => {
     await ond.movePage("u-x", page.id, shared.id);
     expect(await ond.pages("u-x", `nPrivat\u0001Ideen`)).toEqual([]);
     expect((await ond.pages("u-x", shared.id)).map((p) => p.title)).toEqual(["Liste 2"]);
+    // Sections renamed, notebooks deleted.
+    const renamed = await ond.renameSection("u-x", shared.id, "Gedanken");
+    expect((await ond.pages("u-x", renamed)).map((p) => p.title)).toEqual(["Liste 2"]);
+    const priv = await ond.renameSection("u-x", `nPrivat\u0001Ideen`, "Später");
+    expect(priv).toBe(`nPrivat\u0001Später`);
+    await ond.deleteNotebook("u-x", book.id);
+    expect((await ond.notebooks("u-x")).some((b) => b.id === book.id)).toBe(false);
   });
 });
