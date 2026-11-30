@@ -183,6 +183,13 @@ export function installDemo() {
           { id: 2, name: "Status", kind: "choice", choices: ["Entwurf", "Freigegeben"] },
         ],
       };
+    if (path === "/cloud/members")
+      return {
+        members: [
+          { id: 1, email: "niklas@mirranet.de", name: "Niklas Linz", role: "owner" },
+          { id: 2, email: "anna@mirranet.de", name: "Anna Becker", role: "editor" },
+        ],
+      };
     if (path === "/cloud/views") return { views: libraryViews, canShare: true };
     if (path === "/cloud/view") {
       const v = body as { id?: number; drive: number; name: string; shared: boolean; isDefault: boolean; spec: LibraryView["spec"] };
