@@ -49,10 +49,11 @@ import {
   Person24Regular,
   Search20Regular,
   SignOut20Regular,
+  Globe20Regular,
 } from "@fluentui/react-icons";
 import { accountsChanged, cloud, formatSize, isCloudPath, isSharedDoc, openSharedDoc, type CloudAccount, type CloudEntry, type CloudVersion, type DriveInfo } from "../lib/cloud";
 import { FORMATS, extOf, type OfficeApp } from "../lib/office";
-import { errorMessage, isTauri } from "../lib/api";
+import { api, errorMessage, isTauri } from "../lib/api";
 import { invoke } from "@tauri-apps/api/core";
 import { tl, LOCALE } from "../lib/i18n";
 import { writeClipboardText } from "./contextMenu";
@@ -733,7 +734,8 @@ function ManageLinks({ path, synced, onError }: { path: string; synced: boolean;
       if (synced) found = await invoke<{ key: string; item: number; name: string }>("drive_item_of", { path });
       else {
         const [key, , item, name] = path.slice(CLOUD_SCHEME.length).split("/").map(decodeURIComponent);
-        found = { key, item: Number(item), name };
+        // The item segment is `<id>@<parent>`.
+        found = { key, item: Number(item.split("@")[0]), name };
       }
       const [{ ShareDialog }, { sitesApi }, { onduraAccounts }] = await Promise.all([import("../apps/sites/LibraryDialogs"), import("../apps/sites/api"), import("../lib/ondura")]);
       const account = (await onduraAccounts()).find((a) => a.key === found.key);
@@ -824,6 +826,44 @@ export function VersionHistory({ path, app, dirty }: { path: string; app: Office
           )}
         </div>
       ))}
+    </div>
+  );
+}
+
+/**
+ * "Open in browser" for a document on the Ondura Server or in the Ondura
+ * folder: the web app's editor (`/files#open=<item>`), like Office's
+ * "Open in Word for the web".
+ */
+export function OpenInBrowser({ path }: { path: string }) {
+  const [url, setUrl] = useState<string | null>(null);
+  useEffect(() => {
+    setUrl(null);
+    if (!isTauri) return;
+    let live = true;
+    void (async () => {
+      let found: { key: string; item: number } | null = null;
+      if (isOnduraPath(path)) {
+        const [key, , item] = path.slice(CLOUD_SCHEME.length).split("/").map(decodeURIComponent);
+        found = { key, item: Number(item.split("@")[0]) };
+      } else if (!isCloudPath(path) && (await invoke<boolean>("drive_is_synced", { path }).catch(() => false))) {
+        found = await invoke<{ key: string; item: number }>("drive_item_of", { path }).catch(() => null);
+      }
+      if (!found || !Number.isFinite(found.item)) return;
+      const { onduraAccounts } = await import("../lib/ondura");
+      const account = (await onduraAccounts()).find((a) => a.key === found!.key);
+      if (live && account) setUrl(`${account.server}/files#open=${found.item}`);
+    })();
+    return () => {
+      live = false;
+    };
+  }, [path]);
+  if (!url) return null;
+  return (
+    <div>
+      <Button icon={<Globe20Regular />} onClick={() => void api.openExternal(url)}>
+        {tl("Im Browser öffnen")}
+      </Button>
     </div>
   );
 }

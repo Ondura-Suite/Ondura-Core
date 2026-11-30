@@ -46,7 +46,7 @@ import {
 } from "@fluentui/react-icons";
 import { type OfficeApp, type RecentFile, recentFiles, removeRecent } from "../lib/office";
 import { isCloudPath } from "../lib/cloud";
-import { AccountPage, CloudPlaces, SharePage, SyncedVersionHistory, VersionHistory } from "./cloud";
+import { AccountPage, CloudPlaces, OpenInBrowser, SharePage, SyncedVersionHistory, VersionHistory } from "./cloud";
 import { ProtectSection } from "./password";
 import { CommandSearch, QuickAccessBar, commandOf, loadQuick, runRibbonCommand, saveQuick, type QuickCommand } from "./ribbonTools";
 import { openContextMenu } from "./contextMenu";
@@ -833,6 +833,7 @@ export function DocumentInfo({
       </Field>
       {stats}
       {app && path && isCloudPath(path) && <VersionHistory path={path} app={app} dirty={!!dirty} />}
+      {path && <OpenInBrowser path={path} />}
       {path && !isCloudPath(path) && <SyncedVersionHistory path={path} />}
       {warnings.length > 0 && (
         <MessageBar intent="warning">
