@@ -184,6 +184,15 @@ export async function setLabels(account: string, plan: Plan, labels: Record<stri
   return undefined;
 }
 
+export async function renamePlan(account: string, id: string, name: string): Promise<void> {
+  await onduraApi(account, "POST", "/plan/update", {}, { id: Number(id), name });
+}
+
+/** Deletes a plan with its tasks (the owners of its library). */
+export async function deletePlan(account: string, id: string): Promise<void> {
+  await onduraApi(account, "POST", "/plan/delete", {}, { id: Number(id) });
+}
+
 /** A new plan in a library (`groupId`, or the first library). */
 export async function createPlan(account: string, groupId: string, name: string): Promise<PlanRef> {
   let drive = Number(groupId);
