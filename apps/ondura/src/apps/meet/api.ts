@@ -79,6 +79,8 @@ export interface Call {
   members: CallPerson[];
   ringing: CallPerson[];
   lobby: CallPerson[];
+  /** Webinar attendees in the call (they only watch and listen). */
+  attendees?: number[];
 }
 
 /** What the server tells about calls, typing and reading (`/call/wait`). */
@@ -107,6 +109,36 @@ export interface Rooms {
   until: number;
   /** Only in answers to GET: whether I may open and close rooms. */
   host?: boolean;
+}
+
+export interface WebinarSpec {
+  start: number;
+  end: number;
+  description: string;
+  presenters: string[];
+  registration: boolean;
+  qa: boolean;
+}
+
+export interface Webinar {
+  id: number;
+  token: string;
+  title: string;
+  url: string;
+  spec: WebinarSpec;
+  registrations: number;
+}
+
+export interface Question {
+  id: number;
+  author: string;
+  text: string;
+  votes: number;
+  voted: boolean;
+  answered: boolean;
+  hidden: boolean;
+  mine: boolean;
+  at: number;
 }
 
 export const REACTIONS = ["👍", "❤️", "😂", "😮", "😢", "🙏"];
@@ -157,8 +189,17 @@ export function meetApi(key: string) {
     moveTo: (callId: number, to: number) => call<Rooms>("POST", "/call/move", {}, { call: callId, to }),
     // Meetings.
     newMeeting: (title: string) => call<{ token: string; url: string }>("POST", "/meet", {}, { title }),
-    meeting: (token: string) => call<{ title: string; owner: string; running: boolean; people: number }>("GET", `/meet/${token}`),
-    joinMeeting: (token: string, video: boolean) => call<{ call: Call }>("POST", `/meet/${token}/join`, {}, { video }),
+    meeting: (token: string) => call<{ title: string; owner: string; running: boolean; people: number; webinar?: { start: number; end: number; description: string; registration: boolean; qa: boolean; presenter: boolean; owner: boolean } | null }>("GET", `/meet/${token}`),
+    /** A webinar's attendee comes in as `attendee`; before a presenter is there, `waiting`. */
+    joinMeeting: (token: string, video: boolean) => call<{ call?: Call; presenter?: boolean; attendee?: boolean; waiting?: boolean; webinar?: boolean }>("POST", `/meet/${token}/join`, {}, { video }),
+    // Webinars.
+    webinars: () => call<{ webinars: Webinar[] }>("GET", "/meet/webinars"),
+    newWebinar: (title: string, spec: WebinarSpec) => call<{ id: number; token: string; url: string }>("POST", "/meet/webinar", {}, { title, ...spec }),
+    registrations: (token: string) => call<{ registrations: { id: number; name: string; email: string; created: number }[] }>("GET", `/meet/${token}/registrations`),
+    questions: (token: string) => call<{ questions: Question[]; presenter: boolean }>("GET", `/meet/${token}/qa`),
+    ask: (token: string, text: string) => call<{ id: number }>("POST", `/meet/${token}/qa`, {}, { text }),
+    voteQuestion: (token: string, id: number) => call("POST", `/meet/${token}/qa/vote`, {}, { id }),
+    markQuestion: (token: string, id: number, mark: { answered?: boolean; hidden?: boolean }) => call("POST", `/meet/${token}/qa/mark`, {}, { id, ...mark }),
     admit: (token: string, guest: number, admit: boolean) => call("POST", `/meet/${token}/admit`, {}, { guest, admit }),
     todaysMeetings: async (): Promise<Meeting[]> => {
       const now = Math.floor(Date.now() / 1000);

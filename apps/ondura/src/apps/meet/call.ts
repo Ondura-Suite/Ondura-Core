@@ -112,6 +112,12 @@ export class CallSession {
   breakout: { name: string; main: number; until: number } | null = null;
   /** The host opened breakout rooms. */
   roomsLive = false;
+  /** A webinar: whether it has questions and answers, and whether I present. */
+  webinar: { qa: boolean; presenter: boolean } | null = null;
+  /** A webinar: I only watch and listen (no microphone or camera). */
+  readonly attendee: boolean;
+  /** A webinar's attendees: they are not shown as pictures. */
+  attendees = new Set<number>();
   readonly chat: number;
   readonly me: number;
   /** A meeting room: its token (guests can be let in). */
@@ -153,7 +159,10 @@ export class CallSession {
     room: string | null,
     /** Something changed: draw again. */
     private changed: () => void,
+    attendee = false,
   ) {
+    this.attendee = attendee;
+    for (const id of call.attendees ?? []) this.attendees.add(id);
     this.id = call.id;
     this.chat = call.chat;
     this.me = me;
@@ -167,10 +176,24 @@ export class CallSession {
   }
 
   /** Enters `call` (already started or joined on the server). */
-  static async enter(api: MeetApi, call: Call, me: number, video: boolean, title: string, room: string | null, changed: () => void, mic = true): Promise<CallSession> {
-    if (!window.RTCPeerConnection || !navigator.mediaDevices?.getUserMedia) {
+  static async enter(api: MeetApi, call: Call, me: number, video: boolean, title: string, room: string | null, changed: () => void, mic = true, attendee = false): Promise<CallSession> {
+    if (!window.RTCPeerConnection || (!attendee && !navigator.mediaDevices?.getUserMedia)) {
       await api.leaveCall(call.id).catch(() => {});
       throw new Error("unsupported");
+    }
+    if (attendee) {
+      // Webinar attendees watch and listen: they connect to the presenters only.
+      let ice: RTCIceServer[] = [];
+      try {
+        ice = (await api.ice()).iceServers ?? [];
+      } catch {
+        /* direct connections only */
+      }
+      const s = new CallSession(api, call, me, new MediaStream(), ice, title, room, changed, true);
+      s.answered = true;
+      s.levelTimer = setInterval(() => s.measure(), 200);
+      for (const m of call.members) if (m.id !== me && !s.attendees.has(m.id)) await s.connect(m.id);
+      return s;
     }
     let ice: RTCIceServer[] = [];
     try {
@@ -230,8 +253,11 @@ export class CallSession {
     return !!this.myLevel?.on;
   }
 
+  /** The people shown in the call (a webinar's attendees are only counted). */
   get peerList(): Peer[] {
-    return Object.entries(this.peers).map(([id, p]) => ({ id: +id, name: this.names[+id] ?? "", stream: p.stream, state: this.states[+id] ?? null, connection: p.pc.connectionState, speaking: !!p.level?.on }));
+    return Object.entries(this.peers)
+      .filter(([id]) => !this.attendees.has(+id))
+      .map(([id, p]) => ({ id: +id, name: this.names[+id] ?? "", stream: p.stream, state: this.states[+id] ?? null, connection: p.pc.connectionState, speaking: !!p.level?.on }));
   }
 
   /** The video sent: the shared screen or the camera (blurred or not). */
@@ -332,8 +358,13 @@ export class CallSession {
   private async connect(uid: number) {
     const p = this.peer(uid);
     p.initiator = true;
-    p.pc.addTransceiver(this.local.getAudioTracks()[0], { direction: "sendrecv" });
-    p.pc.addTransceiver(this.video ?? "video", { direction: "sendrecv" });
+    if (this.attendee) {
+      p.pc.addTransceiver("audio", { direction: "recvonly" });
+      p.pc.addTransceiver("video", { direction: "recvonly" });
+    } else {
+      p.pc.addTransceiver(this.local.getAudioTracks()[0], { direction: "sendrecv" });
+      p.pc.addTransceiver(this.video ?? "video", { direction: "sendrecv" });
+    }
     await p.pc.setLocalDescription(await p.pc.createOffer());
     this.send(uid, { sdp: p.pc.localDescription!.toJSON(), state: this.myState });
     this.sendHistory(uid);
@@ -397,6 +428,10 @@ export class CallSession {
       const p = this.peer(uid);
       await p.pc.setRemoteDescription(d.sdp);
       for (const tr of p.pc.getTransceivers()) {
+        if (this.attendee) {
+          tr.direction = "recvonly";
+          continue;
+        }
         const track = tr.receiver.track.kind === "audio" ? this.local.getAudioTracks()[0] : this.video;
         if (track) await tr.sender.replaceTrack(track);
         tr.direction = "sendrecv";
@@ -420,8 +455,14 @@ export class CallSession {
     this.changed();
   }
 
-  joined(uid: number, name: string) {
+  /** Attendees of a webinar who are connected to me. */
+  get audience(): number {
+    return Object.keys(this.peers).filter((id) => this.attendees.has(+id)).length;
+  }
+
+  joined(uid: number, name: string, attendee = false) {
     this.names[uid] = name;
+    if (attendee) this.attendees.add(uid);
     this.answered = true;
     this.changed();
   }
@@ -681,7 +722,7 @@ export class CallSession {
       this.changed();
       return;
     }
-    if (!SpeechRec) {
+    if (!SpeechRec || this.attendee) {
       this.ccView = !this.ccView;
       this.changed();
       return;

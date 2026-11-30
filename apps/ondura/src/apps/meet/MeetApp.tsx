@@ -43,6 +43,7 @@ import {
   ArrowReply16Regular,
   Attach20Regular,
   Poll20Regular,
+  Presenter20Regular,
   Call20Regular,
   ChatAdd20Regular,
   ChatMultiple24Regular,
@@ -73,6 +74,7 @@ import { JOIN_MEETING_KEY, OPEN_CHAT_KEY, onduraAccounts, onduraDownloadTo, type
 import { formatSize } from "../../lib/cloud";
 import { chatTitle, meetApi, meetingToken, REACTIONS, type Call, type Chat, type ChatFile, type MeetApi, type Meeting, type Message, type Signal } from "./api";
 import { PollCard, PollDialog } from "./polls";
+import { WebinarsDialog } from "./webinar";
 import { CallSession } from "./call";
 import { CallView } from "./CallView";
 import { installDemo } from "./demo";
@@ -309,6 +311,7 @@ function Meet({ account, notify }: { account: OnduraAccount; notify: ReturnType<
   const [activeCall, setActiveCall] = useState<Call | null>(null);
   const [newChat, setNewChat] = useState(false);
   const [joinMeeting, setJoinMeeting] = useState(false);
+  const [webinars, setWebinars] = useState(false);
   const [viewer, setViewer] = useState<string | null>(null);
   const callRef = useRef<CallSession | null>(null);
   callRef.current = call;
@@ -486,7 +489,7 @@ function Meet({ account, notify }: { account: OnduraAccount; notify: ReturnType<
         cur.announce(sig.from, String(sig.data.text ?? ""), tl("Moderation"));
       } else if (sig.kind === "rooms-open") cur.setRoomsLive(true);
       else if (sig.kind === "rooms-closed") cur.setRoomsLive(false);
-      else if (sig.kind === "joined") cur.joined(sig.from, sig.name ?? "");
+      else if (sig.kind === "joined") cur.joined(sig.from, sig.name ?? "", !!sig.data.attendee);
       else if (sig.kind === "left") {
         cur.drop(sig.from);
         const chat = chatsRef.current?.find((c) => c.id === cur.chat);
@@ -555,9 +558,10 @@ function Meet({ account, notify }: { account: OnduraAccount; notify: ReturnType<
   }, []);
 
   const enter = useCallback(
-    async (c: Call, video: boolean, title: string, room: string | null) => {
+    async (c: Call, video: boolean, title: string, room: string | null, webinar?: { qa: boolean; presenter: boolean; attendee: boolean }) => {
       try {
-        const session = await CallSession.enter(api, c, me, video, title, room, () => redraw((n) => n + 1));
+        const session = await CallSession.enter(api, c, me, video, title, room, () => redraw((n) => n + 1), true, !!webinar?.attendee);
+        if (webinar) session.webinar = { qa: webinar.qa, presenter: webinar.presenter };
         setCall(session);
       } catch (e) {
         const m = (e as Error).message;
@@ -608,7 +612,15 @@ function Meet({ account, notify }: { account: OnduraAccount; notify: ReturnType<
     if (!token) throw new Error(tl("Das ist kein Link zu einer Ondura-Besprechung."));
     const info = await api.meeting(token);
     const r = await api.joinMeeting(token, video);
-    await enter(r.call, video, info.title || tl("Besprechung"), token);
+    if (!r.call) {
+      if (r.webinar) {
+        const start = info.webinar ? new Date(info.webinar.start * 1000).toLocaleString(LOCALE, { dateStyle: "medium", timeStyle: "short" }) : "";
+        throw new Error(start ? tl("Das Webinar hat noch nicht begonnen (Beginn: {0}). Versuchen Sie es gleich noch einmal.", start) : tl("Das Webinar hat noch nicht begonnen. Versuchen Sie es gleich noch einmal."));
+      }
+      throw new Error(tl("Sie warten darauf, eingelassen zu werden. Versuchen Sie es gleich noch einmal."));
+    }
+    const webinar = info.webinar ? { qa: info.webinar.qa, presenter: !!r.presenter, attendee: !!r.attendee } : undefined;
+    await enter(r.call, video && !r.attendee, info.title || tl("Besprechung"), token, webinar);
   };
   // A meeting link handed over by another app (calendar "Join").
   const joinRef = useRef(joinRoom);
@@ -684,6 +696,9 @@ function Meet({ account, notify }: { account: OnduraAccount; notify: ReturnType<
             </Tooltip>
             <Tooltip content={tl("Jetzt besprechen (Link kopieren)")} relationship="label">
               <Button appearance="subtle" icon={<VideoAdd20Regular />} onClick={() => void newMeeting()} disabled={!!call} />
+            </Tooltip>
+            <Tooltip content={tl("Webinare")} relationship="label">
+              <Button appearance="subtle" icon={<Presenter20Regular />} onClick={() => setWebinars(true)} />
             </Tooltip>
             <Tooltip content={tl("Neue Unterhaltung")} relationship="label">
               <Button appearance="subtle" icon={<ChatAdd20Regular />} onClick={() => setNewChat(true)} />
@@ -840,6 +855,7 @@ function Meet({ account, notify }: { account: OnduraAccount; notify: ReturnType<
         }}
       />
       <JoinMeetingDialog open={joinMeeting} onClose={() => setJoinMeeting(false)} onJoin={joinRoom} />
+      {webinars && <WebinarsDialog api={api} onClose={() => setWebinars(false)} />}
       <Dialog open={!!viewer} onOpenChange={(_, d) => !d.open && setViewer(null)}>
         <DialogSurface style={{ maxWidth: "90vw", padding: 8 }}>{viewer && <img src={viewer} alt="" style={{ maxWidth: "calc(90vw - 16px)", maxHeight: "85vh", display: "block" }} onClick={() => setViewer(null)} />}</DialogSurface>
       </Dialog>

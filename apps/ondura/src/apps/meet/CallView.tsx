@@ -29,10 +29,12 @@ import {
   Poll20Regular,
   ArrowDownload16Regular,
   GroupList20Regular,
+  PersonChat20Regular,
 } from "@fluentui/react-icons";
 import { CallSession, type CallPoll } from "./call";
 import { PollCard, PollDialog, type PollView } from "./polls";
 import { RoomsDialog } from "./rooms";
+import { QaPanel } from "./webinar";
 import type { MeetApi } from "./api";
 import { boardUrl, callBoard } from "./board";
 import { api } from "../../lib/api";
@@ -203,6 +205,8 @@ export function CallView({ call, myName, meetingUrl, onLeave, onAdmit, onError, 
   const [talkOpen, setTalkOpen] = useState(false);
   const [pollOpen, setPollOpen] = useState(false);
   const [roomsOpen, setRoomsOpen] = useState(false);
+  const [qaOpen, setQaOpen] = useState(false);
+  const watching = call.attendee;
   const [text, setText] = useState("");
   const [, tick] = useState(0);
   useEffect(() => {
@@ -270,7 +274,7 @@ export function CallView({ call, myName, meetingUrl, onLeave, onAdmit, onError, 
     );
   }
 
-  const count = peers.length + 1;
+  const count = Math.max(1, peers.length + (watching ? 0 : 1));
   const cols = count <= 1 ? 1 : count <= 4 ? 2 : 3;
   const rows = Math.ceil(count / cols);
   const tileW = area.w ? Math.max(120, Math.min((area.w - (cols - 1) * 10) / cols, ((area.h - (rows - 1) * 10) / rows) * (16 / 9))) : 0;
@@ -281,6 +285,8 @@ export function CallView({ call, myName, meetingUrl, onLeave, onAdmit, onError, 
         <span className={s.title}>{call.title}</span>
         <Text style={{ color: "#bbb" }}>{status}</Text>
         {call.anyoneRecording && <Text style={{ color: "#ff6b6b", fontWeight: 600 }}>● {tl("Aufzeichnung")}</Text>}
+        {call.webinar && !watching && <Text style={{ color: "#bbb" }}>{call.audience === 1 ? tl("1 Zuschauer") : tl("{0} Zuschauer", call.audience)}</Text>}
+        {watching && <Text style={{ color: "#bbb" }}>{tl("Sie sehen und hören zu")}</Text>}
         {meetingUrl && (
           <Tooltip content={tl("Besprechungslink kopieren")} relationship="label">
             <Button className={s.btn} icon={<Link20Regular />} onClick={run(() => navigator.clipboard.writeText(meetingUrl))} />
@@ -347,20 +353,26 @@ export function CallView({ call, myName, meetingUrl, onLeave, onAdmit, onError, 
               <div className={s.stage}>
                 {tile(big, true)}
                 <div className={s.strip}>
-                  {mine}
+                  {!watching && mine}
                   {peers.filter((p) => p !== big).map((p) => tile(p, false))}
                 </div>
               </div>
             );
           return (
             <div ref={gridRef} className={s.grid} style={{ gridTemplateColumns: tileW ? `repeat(${cols}, ${Math.floor(tileW)}px)` : `repeat(${cols}, minmax(0, 1fr))` }}>
-              {mine}
+              {!watching && mine}
               {peers.map((p) => tile(p, false))}
             </div>
           );
         })()}
-        {(talkOpen || lobby.length > 0) && (
+        {(talkOpen || qaOpen || lobby.length > 0) && (
           <aside className={s.side}>
+            {qaOpen && call.room && meet && (
+              <>
+                <div className={s.sideHead}>{tl("Fragen und Antworten")}</div>
+                <QaPanel api={meet} token={call.room} onError={onError} />
+              </>
+            )}
             {lobby.length > 0 && (
               <>
                 <div className={s.sideHead}>{tl("Im Wartebereich")}</div>
@@ -380,7 +392,7 @@ export function CallView({ call, myName, meetingUrl, onLeave, onAdmit, onError, 
                 ))}
               </>
             )}
-            {talkOpen && (
+            {talkOpen && !qaOpen && (
               <>
                 <div className={s.sideHead} style={{ display: "flex", alignItems: "center", gap: 6 }}>
                   <span style={{ flex: 1 }}>{tl("Chat im Anruf")}</span>
@@ -453,6 +465,8 @@ export function CallView({ call, myName, meetingUrl, onLeave, onAdmit, onError, 
         }}
       />
       <div className={s.bar}>
+        {!watching && (
+          <>
         <Tooltip content={me.mic ? tl("Stummschalten") : tl("Stummschaltung aufheben")} relationship="label">
           <Button className={mergeClasses(s.btn, !me.mic && s.on)} icon={me.mic ? <Mic20Regular /> : <MicOff20Regular />} onClick={run(() => call.toggleMic())} />
         </Tooltip>
@@ -477,10 +491,19 @@ export function CallView({ call, myName, meetingUrl, onLeave, onAdmit, onError, 
         <Tooltip content={me.hand ? tl("Hand senken") : tl("Hand heben")} relationship="label">
           <Button className={mergeClasses(s.btn, me.hand && s.on)} icon={<HandRight20Regular />} onClick={run(() => call.toggleHand())} />
         </Tooltip>
-        <Tooltip content={tl("Chat im Anruf")} relationship="label">
-          <Button className={mergeClasses(s.btn, talkOpen && s.on)} icon={<Chat20Regular />} onClick={() => setTalkOpen((o) => !o)} />
-        </Tooltip>
-        {meet && (
+          </>
+        )}
+        {!watching && (
+          <Tooltip content={tl("Chat im Anruf")} relationship="label">
+            <Button className={mergeClasses(s.btn, talkOpen && !qaOpen && s.on)} icon={<Chat20Regular />} onClick={() => (setQaOpen(false), setTalkOpen((o) => !o || qaOpen))} />
+          </Tooltip>
+        )}
+        {call.webinar?.qa && meet && call.room && (
+          <Tooltip content={tl("Fragen und Antworten")} relationship="label">
+            <Button className={mergeClasses(s.btn, qaOpen && s.on)} icon={<PersonChat20Regular />} onClick={() => setQaOpen((o) => !o)} />
+          </Tooltip>
+        )}
+        {meet && !watching && !call.webinar && (
           <Tooltip content={tl("Breakout-Räume")} relationship="label">
             <Button className={mergeClasses(s.btn, roomsOpen && s.on)} icon={<GroupList20Regular />} onClick={() => setRoomsOpen(true)} />
           </Tooltip>
@@ -488,7 +511,7 @@ export function CallView({ call, myName, meetingUrl, onLeave, onAdmit, onError, 
         <Tooltip content={call.captioning || call.ccView ? tl("Live-Untertitel ausschalten") : CallSession.canCaption ? tl("Live-Untertitel einschalten") : tl("Untertitel der anderen zeigen (eigene Sprache erkennt dieses System nicht)")} relationship="label">
           <Button className={mergeClasses(s.btn, (call.captioning || call.ccView) && s.on)} icon={<ClosedCaption20Regular />} onClick={() => call.toggleCaptions(LANG, myName, onError)} />
         </Tooltip>
-        {recordKey && (
+        {recordKey && (!watching || call.board) && (
           <Tooltip content={call.board ? tl("Whiteboard des Anrufs öffnen") : tl("Whiteboard für den Anruf anlegen")} relationship="label">
             <Button className={s.btn} icon={<Whiteboard20Regular />} onClick={run(() => openBoard())} />
           </Tooltip>
