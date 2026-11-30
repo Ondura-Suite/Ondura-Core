@@ -173,6 +173,11 @@ export const cloud = {
   async versionCopy(path: string, version: string, label: string): Promise<string> {
     return invoke("cloud_version_copy", { path, version, label });
   },
+  /** A local copy of a cloud file (to attach it to a message). */
+  async copy(path: string): Promise<string> {
+    if (!isTauri) throw new Error(tl("Im Browser-Vorschaumodus nicht verfügbar."));
+    return invoke("cloud_copy", { path });
+  },
   /** Sharing link (copied by the caller). */
   async share(path: string, edit: boolean, organization: boolean): Promise<string> {
     if (!isTauri) return "https://1drv.ms/w/s!demo-link";

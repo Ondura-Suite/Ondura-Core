@@ -422,6 +422,21 @@ pub async fn cloud_version_copy(path: String, version: String, label: String) ->
     Ok(file.to_string_lossy().into_owned())
 }
 
+/// A local copy of a cloud file (to attach it to a message).
+#[tauri::command]
+pub async fn cloud_copy(path: String) -> CmdResult<String> {
+    let (_, _, item, name) = parse(&path).ok_or_else(|| ondura_i18n::tr!("Ungültige OneDrive-Adresse"))?;
+    let data = read(&path).await?;
+    let safe: String = name.chars().map(|c| if r#"\/:*?"<>|"#.contains(c) || c.is_control() { '_' } else { c }).collect();
+    // One folder per item, so files of the same name don't overwrite each other.
+    let tag: String = item.chars().filter(char::is_ascii_alphanumeric).rev().take(24).collect();
+    let dir = std::env::temp_dir().join("ondura-attachments").join(if tag.is_empty() { "file".into() } else { tag });
+    std::fs::create_dir_all(&dir).map_err(|e| e.to_string())?;
+    let file = dir.join(if safe.trim().is_empty() { "file".into() } else { safe });
+    std::fs::write(&file, data).map_err(|e| e.to_string())?;
+    Ok(file.to_string_lossy().into_owned())
+}
+
 /// Sharing link for a cloud file. `edit` = recipients can edit;
 /// `organization` = only people of the organisation (work accounts).
 #[tauri::command]
