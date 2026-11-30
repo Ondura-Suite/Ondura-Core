@@ -473,6 +473,11 @@ pub fn open_drive_share(app: &AppHandle, path: &str) -> tauri::Result<()> {
     open_drive_tool(app, "share", path, &ondura_i18n::tr!("Freigeben"))
 }
 
+/// The recycle bin of the drive (panel menu), like OneDrive's.
+pub fn open_drive_trash(app: &AppHandle, account: &str) -> tauri::Result<()> {
+    open_drive_tool(app, "trash", account, &ondura_i18n::tr!("Papierkorb"))
+}
+
 fn open_drive_tool(app: &AppHandle, kind: &str, path: &str, title: &str) -> tauri::Result<()> {
     let label = format!("drive-{kind}");
     if let Some(old) = app.get_webview_window(&label) {
@@ -482,7 +487,11 @@ fn open_drive_tool(app: &AppHandle, kind: &str, path: &str, title: &str) -> taur
     let window = WebviewWindowBuilder::new(app, &label, WebviewUrl::App("index.html".into()))
         .initialization_script(script)
         .title(title);
-    let size = if kind == "share" { (660.0, 620.0) } else { (520.0, 560.0) };
+    let size = match kind {
+        "share" => (660.0, 620.0),
+        "trash" => (760.0, 580.0),
+        _ => (520.0, 560.0),
+    };
     let window = chrome(sized(app, window, size, (400.0, 360.0))).center().build()?;
     set_app_identity(&window, "drive", "Ondura Drive");
     window.set_focus()

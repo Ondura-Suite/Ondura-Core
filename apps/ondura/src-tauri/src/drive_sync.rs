@@ -1991,6 +1991,13 @@ pub fn drive_quit(app: AppHandle) {
     crate::request_quit(&app);
 }
 
+/// The drive's recycle bin, in a window of its own.
+#[tauri::command]
+pub fn drive_open_trash(app: AppHandle) -> CmdResult<()> {
+    let key = config().account.ok_or("not signed in")?;
+    crate::windows::open_drive_trash(&app, &key).map_err(|e| e.to_string())
+}
+
 /// The drive in the web app.
 #[tauri::command]
 pub fn drive_open_online(app: AppHandle) -> CmdResult<()> {

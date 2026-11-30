@@ -59,6 +59,7 @@ import {
   Power20Regular,
   Settings20Regular,
   Warning16Regular,
+  Delete20Regular,
 } from "@fluentui/react-icons";
 import { invoke } from "@tauri-apps/api/core";
 import { SuiteHeader } from "../../shell/SuiteHeader";
@@ -424,6 +425,9 @@ function DriveMain() {
                 </MenuItem>
               ))
             )}
+            <MenuItem icon={<Delete20Regular />} disabled={!isTauri || !config.account} onClick={() => void invoke("drive_open_trash").catch(() => {})}>
+              {tl("Papierkorb")}
+            </MenuItem>
             <MenuDivider />
             <MenuItem icon={<Power20Regular />} onClick={() => void quit()}>
               {tl("Ondura Drive beenden")}
