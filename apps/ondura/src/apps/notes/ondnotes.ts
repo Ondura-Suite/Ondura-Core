@@ -166,6 +166,32 @@ export async function createSection(_account: string, notebookId: string, name: 
   return { id: sectionId(id, name), name };
 }
 
+/** Renames a section (all its pages or notes); the section's new id. */
+export async function renameSection(account: string, section: string, to: string): Promise<string> {
+  if (isPersonal(section)) {
+    const { notebook, name } = splitNoteSection(section);
+    if (!notebook) throw new Error(tl("Abschnitte gibt es nur in Notizbüchern."));
+    const id = NOTES + notebook;
+    for (const n of (await loadNotes(account)).filter((x) => x.notebook === notebook && x.section === name)) {
+      await onduraApi(account, "POST", "/note", {}, { id: n.id, note: { ...n.note, section: to } });
+    }
+    newNoteSections.set(id, (newNoteSections.get(id) ?? []).map((x) => (x === name ? to : x)));
+    await loadNotes(account);
+    return `${id}${SEP}${to}`;
+  }
+  const { notebook, name } = splitSection(section);
+  if (pagesOf.get(notebook)?.some((p) => p.section === name)) await onduraApi(account, "POST", "/notebook/section", {}, { notebook, from: name, to });
+  newSections.set(notebook, (newSections.get(notebook) ?? []).map((x) => (x === name ? to : x)));
+  await loadNotebook(account, notebook);
+  return sectionId(notebook, to);
+}
+
+/** Deletes a shared notebook with its pages (its owners; site notebooks: the site's owners). */
+export async function deleteNotebook(account: string, id: string): Promise<void> {
+  await onduraApi(account, "POST", "/notebook/delete", {}, { id: Number(id) });
+  pagesOf.delete(Number(id));
+}
+
 export async function createPage(account: string, section: string, title: string): Promise<OnePageInfo> {
   if (isPersonal(section)) return createNote(account, section, title, "");
   const { notebook, name } = splitSection(section);

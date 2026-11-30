@@ -868,6 +868,38 @@ export function NotesApp() {
     setAsk({ label: tl("Abschnitt umbenennen"), value: sec.name, onOk: (name) => void updateLocal((doc) => ({ ...doc, sections: doc.sections.map((x) => (x.id === id ? { ...x, name } : x)) })) });
   };
 
+  /** Renames a section of an Ondura notebook (on the server, for all its pages). */
+  const renameRemoteSection = (id: string, current: string) => {
+    if (!nb) return;
+    const ref = nb;
+    setAsk({
+      label: tl("Abschnitt umbenennen"),
+      value: current,
+      onOk: async (name) => {
+        try {
+          const to = await ond.renameSection(ref.source, id, name.trim());
+          await loadOneBooks(ref.source);
+          await openNotebook(ref, { section: to });
+        } catch (e) {
+          notify(tl("Abschnitt nicht umbenannt"), errorMessage(e), "error");
+        }
+      },
+    });
+  };
+
+  const deleteRemoteNotebook = async () => {
+    if (!nb || !isShared(nb)) return;
+    if (!confirm(tl("Notizbuch „{0}“ mit allen Seiten für alle Mitglieder löschen? Das kann nicht rückgängig gemacht werden.", nb.name))) return;
+    try {
+      await ond.deleteNotebook(nb.source, nb.id);
+      await loadOneBooks(nb.source);
+      const list = await refreshLocal();
+      await openNotebook({ source: "local", id: list[0].id, name: list[0].name });
+    } catch (e) {
+      notify(tl("Notizbuch nicht gelöscht"), errorMessage(e), "error");
+    }
+  };
+
   const deleteSection = async (id: string) => {
     const sec = localNb?.sections.find((x) => x.id === id);
     if (!sec || !confirm(tl("Abschnitt „{0}“ mit {1} Seiten löschen?", sec.name, sec.pages.length))) return;
@@ -1227,6 +1259,9 @@ export function NotesApp() {
               <MenuItem icon={<Share20Regular />} onClick={() => setShareNb(true)}>
                 {tl("Notizbuch freigeben …")}
               </MenuItem>
+              <MenuItem icon={<Delete20Regular />} onClick={() => void deleteRemoteNotebook()}>
+                {tl("Dieses Notizbuch löschen …")}
+              </MenuItem>
             </>
           )}
           {isLocal(nb) && localList.length > 1 && (
@@ -1254,8 +1289,10 @@ export function NotesApp() {
           onClick={() => void selectSection(sec.id)}
           {...(sec.id === sectionId ? {} : pageDragProps(`section:${sec.id}`, (id) => void placePage(id, sec.id, null)))}
           onContextMenu={(e) =>
-            localNb &&
-            openContextMenu(e, [
+            nb && isOndura(nb.source) && sec.name !== "—"
+              ? openContextMenu(e, [{ label: tl("Umbenennen"), onClick: () => renameRemoteSection(sec.id, sec.name) }])
+              : localNb &&
+                openContextMenu(e, [
               { label: tl("Umbenennen"), onClick: () => renameSection(sec.id) },
               {
                 label: tl("Farbe"),
