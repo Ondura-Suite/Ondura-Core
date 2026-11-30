@@ -66,6 +66,7 @@ import { installDemo } from "./demo";
 import { OPEN_DOC_KEY } from "../../lib/cloud";
 import { ChannelsView } from "./Channels";
 import { DocEditor, LibraryPage, openEntry } from "./Library";
+import { Libraries } from "./Libraries";
 import { writeClipboardText } from "../../shell/contextMenu";
 import { ListEditor, ListPage } from "./Lists";
 import { EventList, PageBody, PageEditor, PageView } from "./Pages";
@@ -132,7 +133,7 @@ function Sites({ account }: { account: OnduraAccount }) {
   const api = useMemo(() => sitesApi(account.key), [account.key]);
   const [sites, setSites] = useState<SiteSummary[] | null>(null);
   const [current, setCurrent] = useState<number | null>(() => Number(localStorage.getItem(LAST_KEY)) || null);
-  const [myFiles, setMyFiles] = useState(false);
+  const [myFiles, setMyFiles] = useState<false | "files" | "libraries">(false);
   // A shared document opened in another app (Text's "Open").
   const [handed, setHanded] = useState<DriveEntry | null>(null);
   useEffect(() => {
@@ -208,9 +209,13 @@ function Sites({ account }: { account: OnduraAccount }) {
             )}
           </div>
           <div style={{ padding: "6px 8px 10px", borderTop: "1px solid var(--colorNeutralStroke2)" }}>
-            <button className={`${s.railItem} ${myFiles ? s.railActive : ""}`} onClick={() => setMyFiles(true)}>
+            <button className={`${s.railItem} ${myFiles === "files" ? s.railActive : ""}`} onClick={() => setMyFiles("files")}>
               <Folder20Regular />
               <span>{tl("Meine Dateien")}</span>
+            </button>
+            <button className={`${s.railItem} ${myFiles === "libraries" ? s.railActive : ""}`} onClick={() => setMyFiles("libraries")}>
+              <Library20Regular />
+              <span>{tl("Bibliotheken")}</span>
             </button>
           </div>
         </nav>
@@ -224,6 +229,8 @@ function Sites({ account }: { account: OnduraAccount }) {
             <div className={s.scroll}>
               <DocEditor key={handed.id} api={api} account={account} entry={handed} onClose={() => setHanded(null)} />
             </div>
+          ) : myFiles === "libraries" ? (
+            <Libraries api={api} account={account} />
           ) : myFiles ? (
             <MyFiles api={api} account={account} />
           ) : current ? (
