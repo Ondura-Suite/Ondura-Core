@@ -535,6 +535,8 @@ interface FileRef {
   updated: number;
   size: number;
   where: string;
+  /** Search: the words around the match in the file's text. */
+  snippet?: string;
 }
 
 /**
@@ -573,7 +575,7 @@ function MyFiles({ api, account }: { api: SitesApi; account: OnduraAccount }) {
     setList(null);
     setFolder(null);
     if (tab === "files") return;
-    type Raw = { kind: string; id?: number; item?: number; name: string; drive?: number; driveId?: number; doc?: number | null; updated: number; size?: number; driveName?: string; driveKind?: string; owner?: string };
+    type Raw = { kind: string; id?: number; item?: number; name: string; drive?: number; driveId?: number; doc?: number | null; updated: number; size?: number; driveName?: string; driveKind?: string; owner?: string; snippet?: string };
     const path = tab === "recent" ? "/cloud/recent" : tab === "favorites" ? "/cloud/favorites" : tab === "search" ? "/cloud/search" : "/cloud/shared-with-me";
     onduraApi<{ items: Raw[] }>(api.key, "GET", path, tab === "search" ? { q: search } : "").then(
       (r) =>
@@ -587,6 +589,7 @@ function MyFiles({ api, account }: { api: SitesApi; account: OnduraAccount }) {
             updated: x.updated,
             size: x.size ?? 0,
             where: x.owner ?? (x.driveKind === "personal" ? tl("Meine Dateien") : (x.driveName ?? "")),
+            snippet: x.snippet,
           })),
         ),
       (e) => setError(errorMessage(e)),
@@ -660,7 +663,14 @@ function MyFiles({ api, account }: { api: SitesApi; account: OnduraAccount }) {
                     <td>
                       <span className={s.row} style={{ flexWrap: "nowrap" }}>
                         {f.kind === "folder" ? <Folder20Regular /> : <Document20Regular />}
-                        <span className={s.ellipsis}>{f.name}</span>
+                        <span className={s.railText}>
+                          <span className={s.ellipsis}>{f.name}</span>
+                          {f.snippet && (
+                            <span className={`${s.ellipsis} ${s.muted} ${s.small}`} title={f.snippet}>
+                              … {f.snippet} …
+                            </span>
+                          )}
+                        </span>
                       </span>
                     </td>
                     <td className={s.muted}>{f.where}</td>
