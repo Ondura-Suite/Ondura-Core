@@ -456,6 +456,9 @@ export function SlideView({
   const slideNo = (pres.slides?.indexOf(slide) ?? -1) + 1;
   const master = slide.hideMaster ? null : pres.master;
   const fadeStyle = (id: number): React.CSSProperties | undefined => (fade && !morph?.has(id) ? { animation: `nx-tr-fade ${fade}ms ease-in-out both` } : undefined);
+  const bgFill = noBackground ? "transparent" : (slide.background ?? pres.master?.background ?? "#fff");
+  // A gradient (or picture) fill is an image layer, a colour is a colour.
+  const bgLayer = /gradient\(|url\(/.test(bgFill);
   return (
     <SlideNumberContext.Provider value={slideNo}>
     <div
@@ -464,8 +467,9 @@ export function SlideView({
         width,
         height,
         overflow: "hidden",
-        background: noBackground ? "transparent" : (slide.background ?? pres.master?.background ?? "#fff"),
-        backgroundImage: slide.backgroundImage && !noBackground ? `url("${slide.backgroundImage}")` : undefined,
+        // Longhand properties only: React warns when a shorthand and its parts change together.
+        backgroundColor: bgLayer ? undefined : bgFill,
+        backgroundImage: slide.backgroundImage && !noBackground ? `url("${slide.backgroundImage}")` : bgLayer ? bgFill : undefined,
         backgroundSize: "100% 100%",
         color: "#000",
       }}
