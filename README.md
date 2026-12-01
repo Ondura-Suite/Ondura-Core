@@ -104,6 +104,7 @@ The user interface is available in German, English and French.
 - **Focused inbox**, pinned messages, **snooze**, ignore conversation, **sweep**, block sender and **quick steps**.
 - With an **Ondura Server** account: **recall** a sent message from colleagues who haven't read it yet, **sensitivity labels** when writing (internal only, encrypted), **My templates** (the server's message templates, shared with its web app), the **quick steps** made in its web app next to your own, **read receipts** (answer a request – or as set in the web app – and see who read your message), **snooze** on the server (the message comes back also while Ondura is closed, and the web app and phones see it snoozed) and the server's **quarantine** of held-back spam to look at, release or delete; messages sent **later** (more than two minutes ahead) wait on the server and go out even while Ondura is closed – the outbox lists them and takes them back into Drafts.
 - Importance, read and delivery receipts, **@mentions**, voting buttons and sending as a shared mailbox; the **global address list** suggests colleagues while you type. Mailbox quota and the online archive (Exchange) are shown in the folder pane; *Print* prints a message.
+- **Person card**: a click on a name in a message shows the person – picture, title, department, office, phone and manager from the Microsoft 365 or Ondura Server directory – with *Send e-mail* and *Copy address*.
 - **Automatic replies** (out of office) for Microsoft 365, Exchange and IMAP servers with Sieve – they are stored on the server and work while your PC is off.
 - **Shared mailboxes** of Microsoft 365 and Exchange, shown as their own account.
 - **S/MIME**: sign and encrypt messages with your certificate, check signatures and read encrypted mail.
@@ -207,6 +208,7 @@ The user interface is available in German, English and French.
 
 ![Ondura Meet: a site channel with a thread](docs/screenshots/meet.png)
 
+- **People from your Ondura Server** are suggested after the first letter when you start a conversation, add people or choose webinar presenters.
 - **Chats** one to one, in groups and in the channels of your sites, with files and pictures, reactions, replies, editing, @mentions, **polls**, "is typing" and read receipts. New messages arrive right away and as system notifications.
 - **Audio and video calls** with the people of a conversation (up to 8): mute, camera with **background blur**, **screen sharing**, raise hand, a chat beside the call (kept with the conversation), **recording** (saved as a video file in your drive), **polls** in the call, **live captions** with a transcript to save, a shared **whiteboard**, **breakout rooms** (the host puts people into rooms, visits them and sends a message to all) and a small window while you keep working. Calls ring in Ondura and in the Ondura web app.
 - **Meetings**: start one with a link to share, join from a link, see today's meetings with *Join*; guests wait in the lobby until someone lets them in.
