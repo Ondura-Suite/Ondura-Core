@@ -40,6 +40,7 @@ import { followUpLabel, isOverdue } from "./followUp";
 import { Checkmark16Regular, Flag16Regular, Print20Regular } from "@fluentui/react-icons";
 import { tallyVotes, voteOptions } from "./MailExtras";
 import { PersonAvatar } from "./personPhoto";
+import { PeopleNames, PersonName } from "./PersonCard";
 
 const useStyles = makeStyles({
   root: {
@@ -324,11 +325,19 @@ export function ReadingPane({ detail, alwaysLoadRemote, loading, onReply, onDele
           <PersonAvatar email={m.from?.email} name={displayName(m.from)} size={40} />
           <div className={s.meta}>
             <span>
-              <span className={s.sender}>{displayName(m.from)}</span>{" "}
+              <PersonName person={m.from} className={s.sender} />{" "}
               {m.from?.name && <span className={s.muted}>&lt;{m.from.email}&gt;</span>}
             </span>
-            {m.to.length > 0 && <span className={s.muted}>{tl("An:")} {m.to.map(displayName).join("; ")}</span>}
-            {m.cc.length > 0 && <span className={s.muted}>{tl("Cc:")} {m.cc.map(displayName).join("; ")}</span>}
+            {m.to.length > 0 && (
+              <span className={s.muted}>
+                {tl("An:")} <PeopleNames people={m.to} />
+              </span>
+            )}
+            {m.cc.length > 0 && (
+              <span className={s.muted}>
+                {tl("Cc:")} <PeopleNames people={m.cc} />
+              </span>
+            )}
             <span className={s.muted}>{longDate(m.date)}</span>
           </div>
           <div className={s.actions}>

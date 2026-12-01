@@ -120,9 +120,11 @@ export function RecipientInput({
   }, [items.length]);
 
   const token = value.split(/[,;]/).pop()!.trim();
+  // Only what the user types gets suggestions, not a value given in advance.
+  const [typed, setTyped] = useState(false);
 
   useEffect(() => {
-    if (token.length < minChars || token.includes(">")) {
+    if (!typed || token.length < minChars || token.includes(">")) {
       setItems([]);
       return;
     }
@@ -134,7 +136,7 @@ export function RecipientInput({
       );
     }, 120);
     return () => clearTimeout(t);
-  }, [token, suggest, minChars]);
+  }, [token, suggest, minChars, typed]);
 
   const pick = (sug: Suggestion) => {
     const parts = value.split(/[,;]/);
@@ -158,7 +160,7 @@ export function RecipientInput({
         style={{ flex: 1 }}
         value={value}
         autoFocus={autoFocus}
-        onChange={(_, d) => onChange(d.value)}
+        onChange={(_, d) => (setTyped(true), onChange(d.value))}
         onBlur={() => setTimeout(() => setItems([]), 150)}
         onKeyDown={(e) => {
           if (!items.length) return;
