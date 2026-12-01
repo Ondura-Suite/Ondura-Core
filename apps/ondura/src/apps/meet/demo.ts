@@ -51,6 +51,12 @@ export function installDemo() {
     const b = (body ?? {}) as Record<string, unknown>;
     const key = `${method} ${path}`;
     switch (key) {
+      case "GET /directory":
+        return [
+          ...Object.values(people).map((x) => ({ id: x.userId, name: x.name, email: x.email, kind: "user", title: "", department: "" })),
+          { id: 5, name: "Jonas Weber", email: "jonas@mirranet.de", kind: "user", title: "Entwickler", department: "IT" },
+          { id: 6, name: "Besprechungsraum Kiel", email: "raum.kiel@mirranet.de", kind: "room" },
+        ];
       case "GET /chats":
         sync();
         return { chats: structuredClone(chats), unread: chats.reduce((n, c) => n + c.unread, 0), seq, me: ME };

@@ -30,6 +30,8 @@ import { Add20Regular, ArrowLeft20Regular, CheckmarkCircle16Regular, Copy20Regul
 import { errorMessage } from "../../lib/api";
 import { LOCALE, tl } from "../../lib/i18n";
 import type { MeetApi, Question, Webinar, WebinarSpec } from "./api";
+import { RecipientInput } from "../mail/RecipientInput";
+import { addressesIn, suggestOnduraPeople } from "../../lib/onduraPeople";
 
 const useStyles = makeStyles({
   list: { display: "flex", flexDirection: "column", gap: "8px" },
@@ -60,6 +62,8 @@ export function WebinarsDialog({ api, onClose }: { api: MeetApi; onClose: () => 
   const [form, setForm] = useState<{ title: string; spec: WebinarSpec } | null>(null);
   const [regs, setRegs] = useState<{ webinar: Webinar; people: { id: number; name: string; email: string; created: number }[] } | null>(null);
   const [busy, setBusy] = useState(false);
+  /** Further presenters, as typed ("Name <address>, …"). */
+  const [presenters, setPresenters] = useState("");
   const load = useCallback(async () => {
     try {
       setList((await api.webinars()).webinars.sort((a, b) => b.spec.start - a.spec.start));
@@ -74,13 +78,14 @@ export function WebinarsDialog({ api, onClose }: { api: MeetApi; onClose: () => 
   const fresh = () => {
     const start = Math.ceil(Date.now() / 3_600_000) * 3600 + 86_400;
     setForm({ title: "", spec: { start, end: start + 3600, description: "", presenters: [], registration: true, qa: true } });
+    setPresenters("");
     setInfo(null);
   };
   const create = async () => {
     if (!form) return;
     setBusy(true);
     try {
-      const r = await api.newWebinar(form.title.trim() || tl("Webinar"), { ...form.spec, presenters: form.spec.presenters.map((x) => x.trim()).filter(Boolean) });
+      const r = await api.newWebinar(form.title.trim() || tl("Webinar"), { ...form.spec, presenters: addressesIn(presenters) });
       await navigator.clipboard.writeText(r.url).catch(() => {});
       setInfo(tl("Das Webinar ist geplant; der Link ist kopiert: {0}", r.url));
       setForm(null);
@@ -149,8 +154,8 @@ export function WebinarsDialog({ api, onClose }: { api: MeetApi; onClose: () => 
                 <Field label={tl("Beschreibung (optional)")}>
                   <Textarea rows={3} value={form.spec.description} onChange={(_, d) => setSpec({ description: d.value })} />
                 </Field>
-                <Field label={tl("Weitere Vortragende (Adressen, eine pro Zeile)")} hint={tl("Sie selbst tragen immer vor. Alle anderen sehen und hören zu.")}>
-                  <Textarea rows={2} value={form.spec.presenters.join("\n")} onChange={(_, d) => setSpec({ presenters: d.value.split("\n") })} />
+                <Field label={tl("Weitere Vortragende")} hint={tl("Sie selbst tragen immer vor. Alle anderen sehen und hören zu.")}>
+                  <RecipientInput value={presenters} onChange={setPresenters} suggest={(q) => suggestOnduraPeople(api.key, q)} minChars={1} appearance="outline" placeholder={tl("Name oder Adresse")} />
                 </Field>
                 <Checkbox checked={form.spec.registration} label={tl("Anmeldung nötig (Leute von außen melden sich mit Name und Adresse an und bekommen einen persönlichen Link)")} onChange={(_, d) => setSpec({ registration: !!d.checked })} />
                 <Checkbox checked={form.spec.qa} label={tl("Fragen und Antworten")} onChange={(_, d) => setSpec({ qa: !!d.checked })} />

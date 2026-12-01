@@ -78,6 +78,8 @@ import { WebinarsDialog } from "./webinar";
 import { CallSession } from "./call";
 import { CallView } from "./CallView";
 import { installDemo } from "./demo";
+import { RecipientInput } from "../mail/RecipientInput";
+import { addressesIn, suggestOnduraPeople } from "../../lib/onduraPeople";
 
 const useStyles = makeStyles({
   root: { height: "100vh", display: "flex", flexDirection: "column", backgroundColor: tokens.colorNeutralBackground2 },
@@ -846,6 +848,7 @@ function Meet({ account, notify }: { account: OnduraAccount; notify: ReturnType<
         />
       )}
       <NewChatDialog
+        peopleKey={account.key}
         open={newChat}
         onClose={() => setNewChat(false)}
         onCreate={async (emails, name) => {
@@ -1338,7 +1341,7 @@ function Conversation(p: {
             <DialogTitle>{tl("Personen hinzufügen")}</DialogTitle>
             <DialogContent>
               <Field label={tl("E-Mail-Adresse")} hint={tl("Neue Personen sehen die Nachrichten ab jetzt.")}>
-                <Input type="email" value={add ?? ""} onChange={(_, d) => setAdd(d.value)} autoFocus />
+                <RecipientInput value={add ?? ""} onChange={setAdd} suggest={(q) => suggestOnduraPeople(p.api.key, q)} minChars={1} appearance="outline" autoFocus placeholder={tl("Name oder Adresse")} />
               </Field>
             </DialogContent>
             <DialogActions>
@@ -1348,7 +1351,7 @@ function Conversation(p: {
                 disabled={!add?.includes("@")}
                 onClick={async () => {
                   try {
-                    for (const e of (add ?? "").split(/[,;\s]+/).filter((x) => x.includes("@"))) await api.addMember(chat.id, e);
+                    for (const e of addressesIn(add ?? "")) await api.addMember(chat.id, e);
                     setAdd(null);
                     p.onChanged();
                   } catch (e) {
@@ -1366,7 +1369,8 @@ function Conversation(p: {
   );
 }
 
-function NewChatDialog({ open, onClose, onCreate }: { open: boolean; onClose: () => void; onCreate: (emails: string[], name: string) => Promise<void> }) {
+function NewChatDialog({ peopleKey, open, onClose, onCreate }: { peopleKey: string; open: boolean; onClose: () => void; onCreate: (emails: string[], name: string) => Promise<void> }) {
+  const suggest = useCallback((q: string) => suggestOnduraPeople(peopleKey, q), [peopleKey]);
   const [who, setWho] = useState("");
   const [name, setName] = useState("");
   const [busy, setBusy] = useState(false);
@@ -1374,7 +1378,7 @@ function NewChatDialog({ open, onClose, onCreate }: { open: boolean; onClose: ()
   useEffect(() => {
     if (open) (setWho(""), setName(""), setError(null));
   }, [open]);
-  const emails = who.split(/[,;\s]+/).filter((x) => x.includes("@"));
+  const emails = addressesIn(who);
   return (
     <Dialog open={open} onOpenChange={(_, d) => !d.open && !busy && onClose()}>
       <DialogSurface style={{ maxWidth: 460 }}>
@@ -1397,7 +1401,7 @@ function NewChatDialog({ open, onClose, onCreate }: { open: boolean; onClose: ()
             <DialogTitle>{tl("Neue Unterhaltung")}</DialogTitle>
             <DialogContent style={{ display: "flex", flexDirection: "column", gap: 12 }}>
               <Field label={tl("Mit")} hint={tl("Eine oder mehrere E-Mail-Adressen von Personen Ihres Ondura Servers.")} required>
-                <Input value={who} onChange={(_, d) => setWho(d.value)} autoFocus placeholder="anna@example.com" />
+                <RecipientInput value={who} onChange={setWho} suggest={suggest} minChars={1} appearance="outline" autoFocus placeholder={tl("Name oder Adresse")} />
               </Field>
               {emails.length > 1 && (
                 <Field label={tl("Name der Gruppe (optional)")}>
