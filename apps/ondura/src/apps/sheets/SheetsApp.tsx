@@ -87,6 +87,7 @@ import { type SplitOptions, flashFill, splitText } from "./dataTools";
 import { EvaluateDialog, TextToColumnsDialog } from "./toolDialogs";
 import "./sheets.css";
 import { RecoveryBar, useAutoRecover, type Snapshot } from "../../lib/recovery";
+import { announceMentions } from "../../lib/mentions";
 import { tl, tlc, LOCALE } from "../../lib/i18n";
 import type { DataQuery, SheetView } from "./model";
 import type { SheetExtra } from "./SheetsRibbon";
@@ -1086,6 +1087,7 @@ export function SheetsApp() {
       setPath(target);
       setSavedBook(book);
       addRecent("sheets", target);
+      void announceMentions(target, book).then((missing) => missing.length && notify(tl("Erwähnt, kann die Datei aber nicht öffnen"), missing.join(", "), "warning"));
       const warn = lossMessage(lost);
       if (warn) notify(tl("Gespeichert: {0}", baseName(target)), warn, "warning");
       else if (!quiet) notify(tl("Gespeichert"), baseName(target), "success");

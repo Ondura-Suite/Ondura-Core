@@ -58,6 +58,7 @@ import type { TextTool } from "./TextRibbon";
 import { DesignDialog, EnvelopeDialog, LabelsDialog, MathDialog, PROTECTION_LABEL, ProtectDialog, ShapeDialog, sheetDecoration, type PageDesign } from "./textExtras";
 import { GrammarDialog, TemplatesDialog, TranslateDialog, combineDocuments, compareDocuments, openInNewWindow, readAloud, startDictation, stopReading, takeHandoff, textToRead } from "./textTools";
 
+import { announceMentions } from "../../lib/mentions";
 import { tl, tlc, LOCALE } from "../../lib/i18n";
 import { type CopiedFormat, DateTimeDialog, FieldsDialog, THEME_COLORS, THEME_FONTS, THEME_SPACING, captureScreen, chartPng, copyFormat, insertBlankPage, insertCoverPage, insertSignatureLine, insertWordArt, pasteFormat, type QuickPart, loadQuickParts, removeQuickPart, saveQuickPart } from "./insertTools";
 import { IconsDialog, iconPng } from "../slides/slidesExtras";
@@ -598,12 +599,14 @@ export function TextApp() {
     async (target: string, quiet = false) => {
       // Page numbers in tables of contents are refreshed on save.
       if (editor) updateTocs(editor);
-      const lost = await officeInvoke<string[]>("text_save", { path: target, password, document: currentDocument() });
+      const saved = currentDocument();
+      const lost = await officeInvoke<string[]>("text_save", { path: target, password, document: saved });
       setPath(target);
       savedDoc.current = editor?.state.doc ?? null;
       setDocDirty(false);
       setDirty(false);
       addRecent("text", target);
+      void announceMentions(target, saved).then((missing) => missing.length && notify(tl("Erwähnt, kann die Datei aber nicht öffnen"), missing.join(", "), "warning"));
       const warn = lossMessage(lost);
       if (warn) notify(tl("Gespeichert: {0}", baseName(target)), warn, "warning");
       else if (!quiet) notify(tl("Gespeichert"), baseName(target), "success");
