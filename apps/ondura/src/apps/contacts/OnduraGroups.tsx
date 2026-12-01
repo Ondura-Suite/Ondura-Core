@@ -8,7 +8,7 @@ import { errorMessage } from "../../lib/api";
 import { parseAddresses } from "../../lib/format";
 import { tl } from "../../lib/i18n";
 import { onduraAccounts, onduraApi, type OnduraAccount } from "../../lib/ondura";
-import { RecipientInput } from "../mail/RecipientInput";
+import { RecipientInput, forgetOnduraGroups } from "../mail/RecipientInput";
 
 interface Member {
   name: string;
@@ -49,6 +49,7 @@ export function ContactGroupsDialog({ account, onClose }: { account: OnduraAccou
     setError(null);
     try {
       await f();
+      forgetOnduraGroups();
       await load();
       return true;
     } catch (e) {

@@ -38,6 +38,11 @@ export interface Suggestion {
 type OnduraGroup = { id: number; name: string; members: { name: string; email: string }[] };
 let groupCache: { at: number; groups: OnduraGroup[] } | null = null;
 
+/** Contact groups changed: the next suggestions load them again. */
+export function forgetOnduraGroups() {
+  groupCache = null;
+}
+
 /** Contact groups of the signed-in Ondura accounts (kept for five minutes). */
 async function onduraGroups(): Promise<OnduraGroup[]> {
   if (groupCache && Date.now() - groupCache.at < 300_000) return groupCache.groups;
