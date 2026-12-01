@@ -96,7 +96,9 @@ export function accountsChanged() {
 /** The app of this window (`#/text`, …; the start page is `launcher`): Microsoft
  *  accounts are signed in per app, the Ondura account counts for all of them. */
 export function currentApp(): string {
-  const app = window.location.hash.replace(/^#\/?/, "").split(/[/?]/)[0];
+  // Like the router: `#/drive` in the browser, `__ONDURA_APP__` in the
+  // desktop windows (each app its own window, without a hash).
+  const app = window.location.hash.replace(/^#\/?/, "").split(/[/?]/)[0] || (window as { __ONDURA_APP__?: string }).__ONDURA_APP__ || "";
   // Calendar, contacts and tasks belong to Ondura Mail.
   if (["calendar", "contacts", "tasks", "message"].includes(app)) return "mail";
   return !app || app === "home" ? "launcher" : app;
