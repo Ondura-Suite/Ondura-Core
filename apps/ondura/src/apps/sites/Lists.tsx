@@ -29,6 +29,7 @@ import {
   TabList,
   Text,
   Textarea,
+  mergeClasses,
 } from "@fluentui/react-components";
 import { Add20Regular, ArrowDown12Regular, ArrowUp12Regular, Attach16Regular, Comment16Regular, Delete16Regular, Delete20Regular, Edit20Regular, MoreHorizontal20Regular, Save20Regular, Dismiss16Regular, ArrowDownload16Regular } from "@fluentui/react-icons";
 import { errorMessage, isTauri } from "../../lib/api";
@@ -499,7 +500,7 @@ function ItemDialog({ api, list, item, writable, onClose }: { api: SitesApi; lis
                   <div key={c.id} className={s.card} style={{ boxShadow: "none", background: "var(--colorNeutralBackground3)", padding: "8px 12px" }}>
                     <div className={s.row}>
                       <Text weight="semibold">{c.author}</Text>
-                      <Text size={200} className={`${s.muted} ${s.grow}`}>
+                      <Text size={200} className={mergeClasses(s.muted, s.grow)}>
                         {fmtDateTime(c.created)}
                       </Text>
                       {(c.authorId === extra.me || extra.canModerate) && (

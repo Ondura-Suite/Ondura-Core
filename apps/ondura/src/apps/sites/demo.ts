@@ -131,6 +131,7 @@ export function installDemo() {
         upcoming: events,
         pages: pages.map((p) => ({ id: p.id, title: p.title, news: p.news, excerpt: p.body.replace(/[#*]/g, "").slice(0, 160), updated: p.updated, updatedBy: p.updatedBy, created: p.created, createdBy: p.createdBy })),
       };
+    if (path === "/site/templates") return { templates: [] };
     if (path === "/site/page" && method === "GET") return { page: pages.find((p) => p.id === +q.get("id")!), canEdit: true };
     if (path === "/site/page" && method === "POST") {
       const p = pages.find((x) => x.id === b.id);

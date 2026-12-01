@@ -35,6 +35,7 @@ import {
   ToggleButton,
   Tooltip,
   tokens,
+  mergeClasses,
 } from "@fluentui/react-components";
 import {
   Add20Regular,
@@ -694,7 +695,7 @@ export function DocEditor({ api, account, entry, onClose }: { api: SitesApi; acc
       <div className={s.row}>
         <Button appearance="subtle" icon={<ArrowLeft20Regular />} onClick={() => (void flush(), onClose())} aria-label={tl("Zurück")} />
         <DocumentText20Regular style={{ color: "#0f6cbd" }} />
-        <Text size={500} weight="semibold" className={`${s.grow} ${s.ellipsis}`}>
+        <Text size={500} weight="semibold" className={mergeClasses(s.grow, s.ellipsis)}>
           {entry.name}
         </Text>
         <Text size={200} className={s.muted}>

@@ -4,7 +4,7 @@
 // where the chat itself lives.
 
 import { useCallback, useEffect, useState } from "react";
-import { Badge, Button, Input, MessageBar, MessageBarBody, Spinner, Text, Tooltip } from "@fluentui/react-components";
+import { Badge, Button, Input, MessageBar, MessageBarBody, Spinner, Text, Tooltip, mergeClasses } from "@fluentui/react-components";
 import { Add20Regular, ChatMultiple20Regular, Delete20Regular } from "@fluentui/react-icons";
 import { errorMessage } from "../../lib/api";
 import { tl } from "../../lib/i18n";
@@ -76,7 +76,7 @@ export function ChannelsView({ api, site }: { api: SitesApi; site: SiteDetails }
               <div className={`${s.railText} ${s.grow}`}>
                 <Text weight={c.unread ? "bold" : "semibold"}># {c.name}</Text>
                 {c.last && !c.last.deleted && (
-                  <Text size={200} className={`${s.muted} ${s.ellipsis}`}>
+                  <Text size={200} className={mergeClasses(s.muted, s.ellipsis)}>
                     {c.last.author}: {c.last.body || tl("Datei")} · {fmtDate(c.last.created)}
                   </Text>
                 )}

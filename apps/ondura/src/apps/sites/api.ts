@@ -303,7 +303,7 @@ export function sitesApi(key: string) {
     saveSite: (site: { id?: number; name: string; description: string }) => post<{ id: number }>("/site", site).then((r) => r.id),
     fromTemplate: (template: string, name: string, description: string, lang: string) => post<{ id: number }>("/site/from-template", { template, name, description, lang }).then((r) => r.id),
     deleteSite: (id: number) => post("/site/delete", { id }),
-    siteTemplates: () => get<{ templates: SavedSiteTemplate[] }>("/site/templates").then((r) => r.templates),
+    siteTemplates: () => get<{ templates?: SavedSiteTemplate[] }>("/site/templates").then((r) => r?.templates ?? []),
     saveSiteTemplate: (site: number, name: string, description: string, notebookPages: boolean) => post<{ id: number }>("/site/save-template", { site, name, description, notebookPages }),
     deleteSiteTemplate: (id: number) => post("/site/template/delete", { id }),
     setMember: (site: number, email: string, role: Role) => post<{ members: Member[] }>("/site/member", { site, email, role }).then((r) => r.members),
