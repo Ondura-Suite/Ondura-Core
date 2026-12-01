@@ -102,6 +102,15 @@ export function currentApp(): string {
   return !app || app === "home" ? "launcher" : app;
 }
 
+/** Apps that can also work with a Microsoft account (OneDrive, SharePoint,
+ * Outlook); the start page lists the accounts of all apps. Every other app
+ * (Drive, Forms, Sites, Meet, …) works with the Ondura account only. */
+const MICROSOFT_APPS = ["launcher", "text", "sheets", "slides", "pdf", "diagram", "notes", "planner", "mail"];
+
+export function microsoftAllowed(app = currentApp()): boolean {
+  return MICROSOFT_APPS.includes(app);
+}
+
 /** Microsoft accounts are signed out of this app only (on the start page: of all apps); the Ondura account of the whole suite. */
 export function signOutLabel(a: { ondura?: boolean }): string {
   return !a.ondura && currentApp() !== "launcher" ? tl("In dieser App abmelden") : tl("Abmelden");
@@ -110,7 +119,8 @@ export function signOutLabel(a: { ondura?: boolean }): string {
 export const cloud = {
   async accounts(): Promise<CloudAccount[]> {
     if (!isTauri) return demoSignedIn ? [demoAccount] : [];
-    return invoke("cloud_accounts", { app: currentApp() });
+    const list: CloudAccount[] = await invoke("cloud_accounts", { app: currentApp() });
+    return microsoftAllowed() ? list : list.filter((a) => a.ondura);
   },
   /** Sign in in the browser; `personal` = Outlook.com/Hotmail account. */
   async signIn(personal: boolean, tenant?: string): Promise<CloudAccount> {

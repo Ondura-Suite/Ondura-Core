@@ -51,7 +51,7 @@ import {
   SignOut20Regular,
   Globe20Regular,
 } from "@fluentui/react-icons";
-import { accountsChanged, cloud, formatSize, signOutLabel, isCloudPath, isSharedDoc, openSharedDoc, type CloudAccount, type CloudEntry, type CloudVersion, type DriveInfo } from "../lib/cloud";
+import { accountsChanged, cloud, formatSize, microsoftAllowed, signOutLabel, isCloudPath, isSharedDoc, openSharedDoc, type CloudAccount, type CloudEntry, type CloudVersion, type DriveInfo } from "../lib/cloud";
 import { FORMATS, extOf, type OfficeApp } from "../lib/office";
 import { api, errorMessage, isTauri } from "../lib/api";
 import { invoke } from "@tauri-apps/api/core";
@@ -132,7 +132,9 @@ const dateText = (iso?: string | null) => (iso ? new Date(iso).toLocaleDateStrin
  * (OneDrive, SharePoint; sign-in in the browser) besides.
  */
 export function CloudSignInDialog({ open, onClose, onSignedIn, initial = "ondura" }: { open: boolean; onClose: () => void; onSignedIn: (a: CloudAccount) => void; initial?: "ondura" | "work" | "personal" }) {
-  const [kind, setKind] = useState<"ondura" | "work" | "personal">(initial);
+  // Apps without Microsoft support offer the Ondura account only.
+  const onduraOnly = !microsoftAllowed();
+  const [kind, setKind] = useState<"ondura" | "work" | "personal">(onduraOnly ? "ondura" : initial);
   const [busy, setBusy] = useState(false);
   const [error, setError] = useState<string | null>(null);
   const [server, setServer] = useState("");
@@ -141,10 +143,10 @@ export function CloudSignInDialog({ open, onClose, onSignedIn, initial = "ondura
   useEffect(() => {
     if (open) {
       setError(null);
-      setKind(initial);
+      setKind(onduraOnly ? "ondura" : initial);
       setPassword("");
     }
-  }, [open, initial]);
+  }, [open, initial, onduraOnly]);
   const ondura = kind === "ondura";
   const [browser, setBrowser] = useState(false);
   const signInBrowser = async () => {
@@ -189,13 +191,15 @@ export function CloudSignInDialog({ open, onClose, onSignedIn, initial = "ondura
           }}
         >
           <DialogBody>
-            <DialogTitle>{tl("Anmelden")}</DialogTitle>
+            <DialogTitle>{onduraOnly ? tl("Mit Ondura-Konto anmelden") : tl("Anmelden")}</DialogTitle>
             <DialogContent style={{ display: "flex", flexDirection: "column", gap: 12 }}>
-              <RadioGroup value={kind} onChange={(_, d) => setKind(d.value as "ondura" | "work" | "personal")}>
-                <Radio value="ondura" label={tl("Ondura-Konto (Ondura Server: Mail, Dateien, Meet)")} />
-                <Radio value="work" label={tl("Microsoft: Geschäfts-, Schul- oder Unikonto (OneDrive for Business, SharePoint)")} />
-                <Radio value="personal" label={tl("Microsoft: privates Konto (OneDrive, Outlook.com, Hotmail)")} />
-              </RadioGroup>
+              {!onduraOnly && (
+                <RadioGroup value={kind} onChange={(_, d) => setKind(d.value as "ondura" | "work" | "personal")}>
+                  <Radio value="ondura" label={tl("Ondura-Konto (Ondura Server: Mail, Dateien, Meet)")} />
+                  <Radio value="work" label={tl("Microsoft: Geschäfts-, Schul- oder Unikonto (OneDrive for Business, SharePoint)")} />
+                  <Radio value="personal" label={tl("Microsoft: privates Konto (OneDrive, Outlook.com, Hotmail)")} />
+                </RadioGroup>
+              )}
               {ondura ? (
                 <>
                   <Field label={tl("E-Mail-Adresse")} required>
