@@ -140,7 +140,7 @@ Organisations that want full control can register Ondura in their own tenant and
 
 ### OneDrive and SharePoint in the office apps
 
-Under *Datei › Konto* users sign in with their Microsoft account (separately from Ondura Mail). The office apps then open and save documents in OneDrive for Business and in the document libraries of the SharePoint sites the user follows; documents in the cloud are saved automatically. A Microsoft 365 mail account set up in Ondura Mail gives access to its own OneDrive without another sign-in. Sharing links (*Datei › Freigeben*) follow the sharing settings of your tenant.
+Under *Datei › Konto* users sign in with their Microsoft account, in each app separately: an account signed in to Ondura Text is not shown in Notizen or Planer until it is signed in there too (it then counts for both). The Microsoft 365 mail accounts of Ondura Mail stay in Mail, Kalender, Kontakte and Aufgaben. The Ondura account is the exception: signed in once, it counts for the whole suite. The office apps open and save documents in OneDrive for Business and in the document libraries of the SharePoint sites the user follows; documents in the cloud are saved automatically. Sharing links (*Datei › Freigeben*) follow the sharing settings of your tenant.
 
 ### Shared mailboxes and rooms
 

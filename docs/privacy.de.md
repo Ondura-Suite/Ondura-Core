@@ -32,6 +32,7 @@ dieser Dienste.
 | Dienst | Wann | Was übertragen wird |
 | --- | --- | --- |
 | Ihre Mail-, Kalender- und Kontaktserver (IMAP/SMTP, Exchange, CalDAV/CardDAV) | Solange Ondura Mail läuft | Ihre Anmeldung und die Daten, die Sie senden oder abgleichen |
+| Ihr Ondura Server (die Adresse, bei der Sie sich anmelden) | Wenn Sie sich mit einem Ondura-Konto anmelden | Ihre Anmeldung, danach Mails, Dateien, Formulare, Chats, Anrufe und die übrigen Daten der Apps, so wie Sie sie nutzen; später gesendete Nachrichten warten dort bis zu ihrem Zeitpunkt |
 | Microsoft 365 / Microsoft-Konto (`login.microsoftonline.com`, `graph.microsoft.com`, OneDrive, SharePoint) | Wenn Sie ein solches Konto hinzufügen oder Dateien aus OneDrive/SharePoint öffnen | Anmeldung über Microsoft, danach Ihre Mails, Termine, Kontakte, Aufgaben, Notizbücher, Pläne und Dateien, so wie Sie sie nutzen |
 | Automatische Kontoeinrichtung (`autoconfig.thunderbird.net`, `cloudflare-dns.com`, `autoconfig.<Domain>`, `autodiscover.<Domain>`, `/.well-known/ondura-server` auf `<Domain>` und `mail.<Domain>`) | Beim Hinzufügen eines Kontos | Nur die Domain Ihrer E-Mail-Adresse |
 | Wetter im Kalender (Open-Meteo) | Nur wenn Sie es einschalten | Der eingegebene Ortsname |

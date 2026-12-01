@@ -31,6 +31,7 @@ involved in these connections, and the privacy policies of those services apply.
 | Service | When | What is sent |
 | --- | --- | --- |
 | Your mail, calendar and contact servers (IMAP/SMTP, Exchange, CalDAV/CardDAV) | While Ondura Mail runs | Your sign-in and the data you send or sync |
+| Your Ondura Server (the address you sign in to) | When you sign in with an Ondura account | Your sign-in, then the mail, files, forms, chats, calls and other data of the apps as you use them; messages sent later wait there until their time |
 | Microsoft 365 / Microsoft account (`login.microsoftonline.com`, `graph.microsoft.com`, OneDrive, SharePoint) | When you add such an account or open files from OneDrive/SharePoint | Sign-in through Microsoft, then your mail, calendar, contacts, tasks, notebooks, plans and files as you use them |
 | Automatic account setup (`autoconfig.thunderbird.net`, `cloudflare-dns.com`, `autoconfig.<domain>`, `autodiscover.<domain>`, `/.well-known/ondura-server` on `<domain>` and `mail.<domain>`) | When you add an account | Only the domain of your e-mail address |
 | Weather in the calendar (Open-Meteo) | Only when you switch it on | The place name you enter |
