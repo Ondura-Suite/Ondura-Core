@@ -51,7 +51,7 @@ import {
   SignOut20Regular,
   Globe20Regular,
 } from "@fluentui/react-icons";
-import { accountsChanged, cloud, formatSize, isCloudPath, isSharedDoc, openSharedDoc, type CloudAccount, type CloudEntry, type CloudVersion, type DriveInfo } from "../lib/cloud";
+import { accountsChanged, cloud, formatSize, signOutLabel, isCloudPath, isSharedDoc, openSharedDoc, type CloudAccount, type CloudEntry, type CloudVersion, type DriveInfo } from "../lib/cloud";
 import { FORMATS, extOf, type OfficeApp } from "../lib/office";
 import { api, errorMessage, isTauri } from "../lib/api";
 import { invoke } from "@tauri-apps/api/core";
@@ -620,7 +620,7 @@ export function AccountPage() {
                   }
                 }}
               >
-                {tl("Abmelden")}
+                {signOutLabel(a)}
               </Button>
             )}
           </div>

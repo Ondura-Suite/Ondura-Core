@@ -1003,7 +1003,7 @@ export function PlannerApp() {
         })}
         {isTauri && accounts.length === 0 && (
           <Text size={200} className={s.muted} block style={{ padding: "12px" }}>
-            {tl("Microsoft Planner: Melden Sie ein Geschäfts- oder Schulkonto in Ondura Mail oder unter Datei › Konto an.")}
+            {tl("Microsoft Planner: Melden Sie ein Geschäfts- oder Schulkonto unter Datei › Konto an.")}
           </Text>
         )}
       </div>

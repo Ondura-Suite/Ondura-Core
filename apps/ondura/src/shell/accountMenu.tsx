@@ -6,7 +6,7 @@
 import { useCallback, useEffect, useState } from "react";
 import { Avatar, Button, Divider, Popover, PopoverSurface, PopoverTrigger, Text, Tooltip, makeStyles, tokens } from "@fluentui/react-components";
 import { Add20Regular, Cloud20Regular, Open16Regular, PersonCircle20Regular, ShieldLock16Regular } from "@fluentui/react-icons";
-import { accountsChanged, cloud, type CloudAccount } from "../lib/cloud";
+import { accountsChanged, cloud, signOutLabel, type CloudAccount } from "../lib/cloud";
 import { api, errorMessage, isTauri } from "../lib/api";
 import { CloudSignInDialog } from "./cloud";
 import { onduraAccounts, type OnduraAccount } from "../lib/ondura";
@@ -148,7 +148,7 @@ export function AccountButton({ fallbackName }: { fallbackName?: string }) {
                   <Text size={200} title={tl("Dieses Konto gehört zu Ondura Mail und wird dort entfernt.")}>{tl("Ondura Mail")}</Text>
                 ) : (
                   <Button appearance="transparent" size="small" className={s.link} onClick={() => void signOut(current)}>
-                    {tl("Abmelden")}
+                    {signOutLabel(current)}
                   </Button>
                 )}
               </div>

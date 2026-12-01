@@ -93,10 +93,24 @@ export function accountsChanged() {
   window.dispatchEvent(new Event("ondura-accounts-changed"));
 }
 
+/** The app of this window (`#/text`, …; the start page is `launcher`): Microsoft
+ *  accounts are signed in per app, the Ondura account counts for all of them. */
+export function currentApp(): string {
+  const app = window.location.hash.replace(/^#\/?/, "").split(/[/?]/)[0];
+  // Calendar, contacts and tasks belong to Ondura Mail.
+  if (["calendar", "contacts", "tasks", "message"].includes(app)) return "mail";
+  return !app || app === "home" ? "launcher" : app;
+}
+
+/** Microsoft accounts are signed out of this app only (on the start page: of all apps); the Ondura account of the whole suite. */
+export function signOutLabel(a: { ondura?: boolean }): string {
+  return !a.ondura && currentApp() !== "launcher" ? tl("In dieser App abmelden") : tl("Abmelden");
+}
+
 export const cloud = {
   async accounts(): Promise<CloudAccount[]> {
     if (!isTauri) return demoSignedIn ? [demoAccount] : [];
-    return invoke("cloud_accounts");
+    return invoke("cloud_accounts", { app: currentApp() });
   },
   /** Sign in in the browser; `personal` = Outlook.com/Hotmail account. */
   async signIn(personal: boolean, tenant?: string): Promise<CloudAccount> {
@@ -105,14 +119,14 @@ export const cloud = {
       demoSignedIn = true;
       return demoAccount;
     }
-    return invoke("cloud_sign_in", { personal, tenant: tenant || null });
+    return invoke("cloud_sign_in", { personal, tenant: tenant || null, forApp: currentApp() });
   },
   async signOut(key: string): Promise<void> {
     if (!isTauri) {
       demoSignedIn = false;
       return;
     }
-    return invoke("cloud_sign_out", { key });
+    return invoke("cloud_sign_out", { key, app: currentApp() });
   },
   /** Profile picture (data URL), cached for the session. */
   async photo(key: string): Promise<string | null> {

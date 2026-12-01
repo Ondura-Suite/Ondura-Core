@@ -1269,7 +1269,7 @@ export function NotesApp() {
           {isTauri && accounts.length === 0 && (
             <>
               <MenuDivider />
-              <MenuItem disabled>{tl("Für OneNote: Microsoft-Konto in Ondura Mail oder unter Datei › Konto hinzufügen.")}</MenuItem>
+              <MenuItem disabled>{tl("Für OneNote: Microsoft-Konto unter Datei › Konto hinzufügen.")}</MenuItem>
             </>
           )}
           {isShared(nb) && (
