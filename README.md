@@ -192,7 +192,9 @@ The user interface is available in German, English and French.
 
 ### Ondura Forms
 
-![Ondura Forms](docs/screenshots/forms.png)
+| Questions | Answers |
+| --- | --- |
+| ![Ondura Forms: questions](docs/screenshots/forms.png) | ![Ondura Forms: answers as charts](docs/screenshots/forms-responses.png) |
 
 - Forms live on your **Ondura Server**: share a link, people answer in the browser – everyone in your organisation signed in, or anyone with the link – and the answers arrive on the server straight away. The web app of the server edits the same forms.
 - Questions with choice (also as a drop-down list, with an answer of one's own), multiple choice, text, number, date, **star rating**, **scale** (with net promoter score), **Likert scale**, **ranking** and **file upload**; sections with **branching** by answer, required answers, colours and templates.
@@ -213,7 +215,9 @@ The user interface is available in German, English and French.
 
 ### Ondura Sites
 
-![Ondura Sites](docs/screenshots/sites.png)
+| Site | Document library |
+| --- | --- |
+| ![Ondura Sites](docs/screenshots/sites.png) | ![A document library with its views](docs/screenshots/sites-library.png) |
 
 - The **sites** of your Ondura Server, like SharePoint: create one from a template (team, project, event) or empty, edit it and its members (owners, editors, readers).
 - **Pages and news** with sections of one to three columns and web parts – text (Markdown), news, events, a list, files, a picture gallery, links, people, a notebook and a document – and an editor for all of them.
