@@ -10,6 +10,7 @@ import { accountsChanged, cloud, signOutLabel, type CloudAccount } from "../lib/
 import { api, errorMessage, isTauri } from "../lib/api";
 import { CloudSignInDialog } from "./cloud";
 import { onduraAccounts, type OnduraAccount } from "../lib/ondura";
+import { onduraDirectory } from "../lib/onduraPeople";
 import { SecurityDialog } from "./onduraSecurity";
 import { useNotify } from "./notify";
 import { tl } from "../lib/i18n";
@@ -94,6 +95,18 @@ export function AccountButton({ fallbackName }: { fallbackName?: string }) {
   useEffect(() => {
     void onduraAccounts().then((l) => setOnduraServers(Object.fromEntries(l.map((a) => [a.key, a.server]))));
   }, [accounts]);
+  // Title and department of the Ondura account, from its server's directory.
+  const [work, setWork] = useState("");
+  useEffect(() => {
+    setWork("");
+    if (!current?.ondura) return;
+    let live = true;
+    onduraDirectory(current.key).then((d) => {
+      const me = d.find((p) => p.email.toLowerCase() === current.email.toLowerCase());
+      if (live) setWork(me ? [me.title, me.department].filter(Boolean).join(" · ") : "");
+    });
+    return () => void (live = false);
+  }, [current?.key, current?.ondura, current?.email]);
   if (accounts === null) return null;
   const others = (accounts ?? []).filter((a) => a.key !== current?.key);
   const server = (a: CloudAccount) => onduraServers[a.key] ?? "";
@@ -157,6 +170,7 @@ export function AccountButton({ fallbackName }: { fallbackName?: string }) {
                 <div className={s.meText}>
                   <Text weight="semibold" size={400} className={s.ellipsis}>{current.name || current.email}</Text>
                   <Text size={200} className={s.ellipsis}>{current.email}</Text>
+                  {work && <Text size={200} className={s.ellipsis} style={{ color: tokens.colorNeutralForeground3 }}>{work}</Text>}
                   <Button appearance="transparent" size="small" className={s.link} icon={<Open16Regular />} onClick={() => openUrl(accountUrl(current))}>
                     {tl("Konto anzeigen")}
                   </Button>
@@ -173,7 +187,7 @@ export function AccountButton({ fallbackName }: { fallbackName?: string }) {
             </>
           ) : (
             <div className={s.me}>
-              {fallbackName ? <Avatar name={fallbackName} size={48} color="colorful" /> : <PersonCircle20Regular style={{ fontSize: 48 }} />}
+              <Avatar name={fallbackName} size={48} color={fallbackName ? "colorful" : "neutral"} />
               <div className={s.meText}>
                 {fallbackName && <Text weight="semibold">{fallbackName}</Text>}
                 <Text size={200}>{tl("Melden Sie sich mit Ihrem Ondura-Konto an: Mail, Dateien und Meet Ihres Ondura Servers. Ein Microsoft-Konto für OneDrive können Sie zusätzlich anmelden.")}</Text>

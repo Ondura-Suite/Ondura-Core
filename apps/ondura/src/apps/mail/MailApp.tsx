@@ -794,9 +794,13 @@ export function MailApp() {
     let unlisten: (() => void) | undefined;
     let disposed = false;
     void api.onMailto(setMailto).then((u) => (disposed ? u() : (unlisten = u)));
+    // "Send e-mail" on a person's card.
+    const fromCard = (e: Event) => setMailto((e as CustomEvent<string>).detail);
+    window.addEventListener("ondura-mailto", fromCard);
     return () => {
       disposed = true;
       unlisten?.();
+      window.removeEventListener("ondura-mailto", fromCard);
     };
   }, []);
   useEffect(() => {
