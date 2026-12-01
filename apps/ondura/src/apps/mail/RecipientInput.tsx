@@ -1,19 +1,18 @@
 import { useEffect, useRef, useState } from "react";
-import { Avatar, Input, makeStyles, mergeClasses, tokens } from "@fluentui/react-components";
+import { Avatar, Input, Portal, makeStyles, mergeClasses, tokens } from "@fluentui/react-components";
 import { pim } from "../../lib/pim";
 import { api } from "../../lib/api";
 import { tl } from "../../lib/i18n";
 
 const useStyles = makeStyles({
   wrap: { position: "relative", flex: 1, minWidth: 0, display: "flex" },
+  // Fixed, so that a dialog's scrolling content doesn't cut it off.
   list: {
-    position: "absolute",
-    top: "100%",
-    left: 0,
-    zIndex: 10,
+    position: "fixed",
+    zIndex: 1000000,
     minWidth: "320px",
-    maxWidth: "100%",
-    marginTop: "2px",
+    maxHeight: "320px",
+    overflowY: "auto",
     padding: "4px",
     backgroundColor: tokens.colorNeutralBackground1,
     borderRadius: tokens.borderRadiusMedium,
@@ -88,6 +87,8 @@ export function RecipientInput({
   autoFocus,
   appearance = "underline",
   placeholder,
+  suggest = suggestPeople,
+  minChars = 2,
 }: {
   value: string;
   onChange: (v: string) => void;
@@ -95,28 +96,45 @@ export function RecipientInput({
   autoFocus?: boolean;
   appearance?: "underline" | "outline";
   placeholder?: string;
+  /** Where suggestions come from (default: address books and directories). */
+  suggest?: (query: string) => Promise<Suggestion[]>;
+  /** Letters typed before suggestions show. */
+  minChars?: number;
 }) {
   const s = useStyles();
   const [items, setItems] = useState<Suggestion[]>([]);
   const [active, setActive] = useState(0);
   const seq = useRef(0);
+  const wrap = useRef<HTMLDivElement>(null);
+  const [at, setAt] = useState<{ left: number; top: number; width: number } | null>(null);
+  useEffect(() => {
+    if (!items.length) return;
+    const place = () => {
+      const r = wrap.current?.getBoundingClientRect();
+      if (r) setAt({ left: r.left, top: r.bottom + 2, width: r.width });
+    };
+    place();
+    window.addEventListener("resize", place);
+    window.addEventListener("scroll", place, true);
+    return () => (window.removeEventListener("resize", place), window.removeEventListener("scroll", place, true));
+  }, [items.length]);
 
   const token = value.split(/[,;]/).pop()!.trim();
 
   useEffect(() => {
-    if (token.length < 2 || token.includes(">")) {
+    if (token.length < minChars || token.includes(">")) {
       setItems([]);
       return;
     }
     const n = ++seq.current;
     const t = setTimeout(() => {
-      suggestPeople(token).then(
+      suggest(token).then(
         (r) => n === seq.current && (setItems(r), setActive(0)),
         () => setItems([]),
       );
     }, 120);
     return () => clearTimeout(t);
-  }, [token]);
+  }, [token, suggest, minChars]);
 
   const pick = (sug: Suggestion) => {
     const parts = value.split(/[,;]/);
@@ -132,7 +150,7 @@ export function RecipientInput({
   };
 
   return (
-    <div className={s.wrap}>
+    <div className={s.wrap} ref={wrap}>
       <Input
         appearance={appearance}
         placeholder={placeholder}
@@ -151,7 +169,8 @@ export function RecipientInput({
         }}
       />
       {items.length > 0 && (
-        <div className={s.list} role="listbox">
+        <Portal>
+        <div className={s.list} role="listbox" style={at ? { left: at.left, top: at.top, width: Math.max(at.width, 320) } : { visibility: "hidden" }}>
           {items.map((it, i) => (
             <div
               key={it.email}
@@ -170,6 +189,7 @@ export function RecipientInput({
             </div>
           ))}
         </div>
+        </Portal>
       )}
     </div>
   );
