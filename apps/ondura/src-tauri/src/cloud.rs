@@ -37,6 +37,25 @@ struct StoredAccount {
     name: String,
     tenant: String,
     personal: bool,
+    /// The apps this account is signed in to (each app has its own Microsoft
+    /// accounts; the Ondura account counts for all of them). Empty: all of
+    /// them (accounts from before apps had their own).
+    #[serde(default)]
+    apps: Vec<String>,
+}
+
+/// The apps that sign in to Microsoft accounts of their own.
+const APPS: &[&str] = &["text", "sheets", "slides", "pdf", "diagram", "notes", "planner", "drive", "mail"];
+
+impl StoredAccount {
+    /// Whether `app` shows this account. The start page shows those of
+    /// every app; without an app (internal use) all count.
+    fn in_app(&self, app: Option<&str>) -> bool {
+        match app {
+            None | Some("launcher" | "office" | "") => true,
+            Some(a) => self.apps.is_empty() || self.apps.iter().any(|x| x == a),
+        }
+    }
 }
 
 /// An account with files, as shown in the office apps.
@@ -103,12 +122,16 @@ fn personal_graph_account(tenant: &str, email: &str) -> bool {
     matches!(name, "outlook" | "hotmail" | "live" | "msn" | "windowslive" | "passport") && domain.contains('.')
 }
 
-fn list_accounts(h: &Hub) -> Vec<CloudAccount> {
+/// The accounts with files in `app`: the Ondura account (it counts for the
+/// whole suite), the Microsoft accounts signed in to that app, and in Mail
+/// its own Microsoft 365 mail accounts.
+fn list_accounts(h: &Hub, app: Option<&str>) -> Vec<CloudAccount> {
     // The Ondura account is the primary one: first.
     let mut out: Vec<CloudAccount> =
         crate::ondura_account::accounts().into_iter().map(|a| CloudAccount { key: a.key, email: a.email, name: a.name, personal: false, from_mail: false, ondura: true }).collect();
-    out.extend(stored(&h.store).iter().map(|a| CloudAccount { key: a.key.clone(), email: a.email.clone(), name: a.name.clone(), personal: a.personal, from_mail: false, ondura: false }));
-    for acc in h.store.list_accounts().unwrap_or_default() {
+    out.extend(stored(&h.store).iter().filter(|a| a.in_app(app)).map(|a| CloudAccount { key: a.key.clone(), email: a.email.clone(), name: a.name.clone(), personal: a.personal, from_mail: false, ondura: false }));
+    let mail_accounts = matches!(app, None | Some("mail"));
+    for acc in h.store.list_accounts().unwrap_or_default().into_iter().filter(|_| mail_accounts) {
         if let AccountKind::Graph(cfg) = &acc.kind
             && cfg.mailbox.is_none()
             && !out.iter().any(|o| o.email.eq_ignore_ascii_case(&acc.email))
@@ -214,15 +237,16 @@ pub async fn write(path: &str, data: Vec<u8>) -> CmdResult<()> {
 
 // ----------------------------------------------------------- commands --
 
+/// The accounts with files of an app (`app`: the app asking, e.g. `text`).
 #[tauri::command]
-pub fn cloud_accounts() -> CmdResult<Vec<CloudAccount>> {
-    Ok(list_accounts(hub()?))
+pub fn cloud_accounts(app: Option<String>) -> CmdResult<Vec<CloudAccount>> {
+    Ok(list_accounts(hub()?, app.as_deref()))
 }
 
 /// Sign in to OneDrive in the browser. `personal` = Microsoft account
 /// (Outlook.com etc.), otherwise work or school account.
 #[tauri::command]
-pub async fn cloud_sign_in(app: AppHandle, state: State<'_, AppState>, personal: bool, tenant: Option<String>) -> CmdResult<CloudAccount> {
+pub async fn cloud_sign_in(app: AppHandle, state: State<'_, AppState>, personal: bool, tenant: Option<String>, for_app: Option<String>) -> CmdResult<CloudAccount> {
     let h = hub()?;
     let client_id = effective_client_id("")?;
     let tenant = tenant.map(|t| t.trim().to_string()).filter(|t| !t.is_empty()).unwrap_or_else(|| (if personal { "consumers" } else { "organizations" }).to_string());
@@ -238,20 +262,31 @@ pub async fn cloud_sign_in(app: AppHandle, state: State<'_, AppState>, personal:
     c.tokens().store(&token).await.map_err(err)?;
     let (name, email) = c.me().await.map_err(err)?;
     let mut list = stored(&h.store);
+    // Signed in to another app already: now in this one too.
+    let mut apps: Vec<String> = for_app.into_iter().filter(|a| APPS.contains(&a.as_str())).collect();
+    for old in list.iter().filter(|a| a.email.eq_ignore_ascii_case(&email)) {
+        if old.apps.is_empty() {
+            apps.clear();
+            break;
+        }
+        apps.extend(old.apps.iter().filter(|a| !apps.contains(a)).cloned().collect::<Vec<_>>());
+    }
     // Signing in again replaces the old entry of the same address.
     for old in list.iter().filter(|a| a.email.eq_ignore_ascii_case(&email)) {
         let _ = h.secrets.delete(&secret_key(&old.key));
         h.clients.lock().unwrap().remove(&old.key);
     }
     list.retain(|a| !a.email.eq_ignore_ascii_case(&email));
-    list.push(StoredAccount { key: key.clone(), email: email.clone(), name: name.clone(), tenant, personal });
+    list.push(StoredAccount { key: key.clone(), email: email.clone(), name: name.clone(), tenant, personal, apps });
     save_stored(&h.store, &list)?;
     h.clients.lock().unwrap().insert(key.clone(), Arc::new(c));
     Ok(CloudAccount { key, email, name, personal, from_mail: false, ondura: false })
 }
 
+/// Signs an account out of `app` (still signed in to other apps it was
+/// added to), or out of all of them without one.
 #[tauri::command]
-pub fn cloud_sign_out(key: String) -> CmdResult<()> {
+pub fn cloud_sign_out(key: String, app: Option<String>) -> CmdResult<()> {
     if ondura(&key) {
         return crate::ondura_account::ondura_sign_out(key);
     }
@@ -260,6 +295,17 @@ pub fn cloud_sign_out(key: String) -> CmdResult<()> {
         return Err(ondura_i18n::tr!("Dieses Konto gehört zu Ondura Mail und wird dort entfernt."));
     }
     let mut list = stored(&h.store);
+    if let Some(app) = app.filter(|a| APPS.contains(&a.as_str()))
+        && let Some(entry) = list.iter_mut().find(|a| a.key == key)
+    {
+        if entry.apps.is_empty() {
+            entry.apps = APPS.iter().map(|a| a.to_string()).collect();
+        }
+        entry.apps.retain(|a| *a != app);
+        if !entry.apps.is_empty() {
+            return save_stored(&h.store, &list);
+        }
+    }
     list.retain(|a| a.key != key);
     save_stored(&h.store, &list)?;
     let _ = h.secrets.delete(&secret_key(&key));
