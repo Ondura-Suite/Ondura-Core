@@ -111,7 +111,7 @@ The user interface is available in German, English and French.
 
 **Calendar** – day, work week, week and month views; recurring events; reminders; meeting invitations (send, accept, decline, **propose a new time**); scheduling assistant with free/busy times; room finder; drag & drop; **Teams meetings**; **shared calendars** and permissions (Microsoft 365; on an Ondura Server: who may see when you are busy, all details or edit); **calendar subscriptions** of an Ondura Server account (published `.ics` calendars the server fetches every hour); a second time zone; categories; public holidays; the weather; scheduling polls; **room booking requests** on an Ondura Server (rooms that need approval, with the requests to approve for their managers); **booking pages** of the Ondura account (people book a free time through a link, with services, team members and weekly hours; upcoming bookings can be cancelled); export as `.ics`.
 
-**Contacts** – address books with groups and photos, vCard import and export, address completion while writing, **merge duplicates**, the **organization chart** (Microsoft 365) and the **contact groups** of an Ondura Server, which expand to their members when you address a message.
+**Contacts** – address books with groups and photos, vCard import and export, address completion while writing, **merge duplicates**, the **organization chart** (Microsoft 365) and the **contact groups** of an Ondura Server (made and changed here or in its web app), which expand to their members when you address a message.
 
 **Tasks** – task lists with subtasks, due dates, recurring tasks and reminders, **My Day**, flagged e-mail as tasks and **Planner** plans with assignees (Microsoft 365).
 

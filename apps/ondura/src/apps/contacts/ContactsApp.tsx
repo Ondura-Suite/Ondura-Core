@@ -46,6 +46,7 @@ import { DuplicatesDialog, OrgChartView, mergeContacts } from "./ContactExtras";
 import type { DirectoryEntry, OrgInfo } from "../../lib/types";
 import { PeopleSync16Regular, Organization16Regular } from "@fluentui/react-icons";
 import { tl, LOCALE } from "../../lib/i18n";
+import { ContactGroupsDialog, useOnduraMailAccount } from "./OnduraGroups";
 import { openContextMenu, type MenuEntry } from "../../shell/contextMenu";
 
 const useStyles = makeStyles({
@@ -150,6 +151,8 @@ export function ContactsApp() {
   const [loading, setLoading] = useState(false);
   const [accountDialog, setAccountDialog] = useState(false);
   const [group, setGroup] = useState<string | null>(null);
+  const ondura = useOnduraMailAccount();
+  const [groupsOpen, setGroupsOpen] = useState(false);
   const [allGroups, setAllGroups] = useState<string[]>([]);
   const [dupesOpen, setDupesOpen] = useState(false);
   // Multi-selection (Strg/Umschalt+Klick, Strg+A): two or more ids.
@@ -474,6 +477,9 @@ export function ContactsApp() {
                     }
                   }}
                 />
+                {ondura && (
+                  <Button appearance="subtle" size="small" icon={<PeopleTeam16Regular />} title={tl("Kontaktgruppen des Ondura Servers")} aria-label={tl("Kontaktgruppen")} onClick={() => setGroupsOpen(true)} />
+                )}
                 <Button
                   appearance="subtle"
                   size="small"
@@ -665,6 +671,7 @@ export function ContactsApp() {
         </div>
       </div>
       <AccountDialog pim open={accountDialog} onClose={() => setAccountDialog(false)} onAdded={() => void reload()} />
+      {groupsOpen && ondura && <ContactGroupsDialog account={ondura} onClose={() => setGroupsOpen(false)} />}
       <DuplicatesDialog
         open={dupesOpen}
         contacts={contacts.filter((c) => books.some((b) => b.id === c.collectionId))}
