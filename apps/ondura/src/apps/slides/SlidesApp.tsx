@@ -32,6 +32,7 @@ import { samplePresentation } from "./sample";
 import "./slides.css";
 import { RecoveryBar, useAutoRecover, type Snapshot } from "../../lib/recovery";
 import { LANG, LOCALE, tl, tlc } from "../../lib/i18n";
+import { announceMentions } from "../../lib/mentions";
 import { InkLayer, type Stroke } from "./ink";
 import type { SlideExtra } from "./SlidesRibbon";
 import { QUICK_STYLES } from "./SlidesRibbon";
@@ -1178,6 +1179,7 @@ function SlidesEditor() {
       setSaved(p);
       setPresState(p);
       addRecent("slides", target);
+      void announceMentions(target, p).then((missing) => missing.length && notify(tl("Erwähnt, kann die Datei aber nicht öffnen"), missing.join(", "), "warning"));
       const warn = lossMessage(lost);
       if (warn) notify(tl("Gespeichert: {0}", baseName(target)), warn, "warning");
       else if (!quiet) notify(tl("Gespeichert"), baseName(target), "success");
