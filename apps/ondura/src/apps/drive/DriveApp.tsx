@@ -128,8 +128,6 @@ export interface DriveInfo {
   onDemandSupported: boolean;
   /** Metered connections are recognised (Windows). */
   meteredSupported: boolean;
-  /** Profile folders are moved into the Ondura folder (Windows). */
-  redirects: boolean;
   /** `[id, name in the drive, local path]` */
   profile: [string, string, string][];
   /** `[drive, folder name, local path]` of the synced site libraries. */
@@ -164,7 +162,6 @@ let demo: DriveInfo = {
   autostartSupported: true,
   onDemandSupported: true,
   meteredSupported: true,
-  redirects: true,
   profile: [
     ["desktop", "Desktop", "C:\\Users\\Niklas\\Desktop"],
     ["documents", "Dokumente", "C:\\Users\\Niklas\\Documents"],
@@ -604,15 +601,12 @@ function SettingsView({ info, onSave }: { info: DriveInfo; onSave: (c: DriveConf
   const { config } = info;
   const [choose, setChoose] = useState(false);
   const root = config.root ?? info.defaultRoot;
-  const sep = root.includes("\\") ? "\\" : "/";
   return (
     <>
       <section className={s.card}>
         <Text className={s.heading}>{tl("Ordner auf diesem Computer sichern")}</Text>
         <Text className={s.muted} size={200}>
-          {info.redirects
-            ? tl("Desktop, Dokumente und Bilder werden in den Ondura-Ordner verschoben und dort synchronisiert – wie bei OneDrive. Beim Ausschalten bleiben die Dateien im Ondura-Ordner.")
-            : tl("Desktop, Dokumente und Bilder bleiben, wo sie sind, und werden zusätzlich in Ihrem Ondura Drive gespeichert – auf jedem Ihrer Computer gleich.")}
+          {tl("Desktop, Dokumente und Bilder bleiben, wo sie sind, und werden zusätzlich in Ihrem Ondura Drive gespeichert – auf jedem Ihrer Computer gleich.")}
         </Text>
         <FolderRow icon={<FolderOpen20Regular />} name={tl("Ondura-Ordner")} path={root} onOpen={() => void openFolder(root)} />
         <div>
@@ -628,15 +622,14 @@ function SettingsView({ info, onSave }: { info: DriveInfo; onSave: (c: DriveConf
         {info.profile.map(([id, name, path]) => {
           const Icon = PROFILE_ICONS[id as ProfileId];
           const on = config[id as ProfileId];
-          const inRoot = `${root}${sep}${name}`;
-          const shown = on ? (info.redirects ? inRoot : tl("{0} ↔ Ondura Drive/{1}", path, name)) : path;
+          const shown = on ? tl("{0} ↔ Ondura Drive/{1}", path, name) : path;
           return (
             <FolderRow
               key={id}
               icon={<Icon />}
               name={PROFILE_LABELS[id as ProfileId]()}
               path={shown}
-              onOpen={on ? () => void openFolder(info.redirects ? inRoot : path) : undefined}
+              onOpen={on ? () => void openFolder(path) : undefined}
               action={<Switch checked={on} aria-label={PROFILE_LABELS[id as ProfileId]()} onChange={(_, d) => void onSave({ ...config, [id]: d.checked })} />}
             />
           );
@@ -742,7 +735,8 @@ function ChooseFolders({ info, onClose, onSave }: { info: DriveInfo; onClose: ()
   const [folders, setFolders] = useState<string[] | null>(null);
   const [excluded, setExcluded] = useState<string[]>(info.config.excluded);
   const [error, setError] = useState<string | null>(null);
-  const profile = new Set(info.redirects ? info.profile.filter(([id]) => info.config[id as ProfileId]).map(([, name]) => name) : []);
+  // Folders synced where they are on this computer are not part of the Ondura folder.
+  const profile = new Set(info.profile.filter(([id]) => info.config[id as ProfileId]).map(([, name]) => name));
   useEffect(() => {
     void driveFolders().then(setFolders, (e) => setError(errorMessage(e)));
   }, []);
@@ -844,9 +838,7 @@ function Setup({ info, accounts, onStart }: { info: DriveInfo; accounts: OnduraA
       <section className={mergeClasses(s.card, PANEL && s.flat)}>
         <Text className={s.heading}>{tl("Ordner auf diesem Computer sichern")}</Text>
         <Text className={s.muted} size={200}>
-          {info.redirects
-            ? tl("Die gewählten Ordner werden in den Ondura-Ordner verschoben und in Ihrem Ondura Drive gespeichert. So sind sie geschützt und auf Ihren anderen Computern verfügbar.")
-            : tl("Die gewählten Ordner bleiben, wo sie sind, und werden in Ihrem Ondura Drive gespeichert. So sind sie geschützt und auf Ihren anderen Computern verfügbar.")}
+          {tl("Die gewählten Ordner bleiben, wo sie sind, und werden in Ihrem Ondura Drive gespeichert. So sind sie geschützt und auf Ihren anderen Computern verfügbar.")}
         </Text>
         <div className={s.setup}>
           {info.profile.map(([id, name, path]) => (
@@ -856,7 +848,7 @@ function Setup({ info, accounts, onStart }: { info: DriveInfo; accounts: OnduraA
               onChange={(_, d) => setFolders((f) => ({ ...f, [id]: !!d.checked }))}
               label={
                 <span>
-                  {PROFILE_LABELS[id as ProfileId]()} <span className={s.path}>({info.redirects ? path : tl("{0} ↔ Ondura Drive/{1}", path, name)})</span>
+                  {PROFILE_LABELS[id as ProfileId]()} <span className={s.path}>({tl("{0} ↔ Ondura Drive/{1}", path, name)})</span>
                 </span>
               }
             />

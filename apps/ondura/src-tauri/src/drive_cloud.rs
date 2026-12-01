@@ -76,9 +76,6 @@ mod other {
     pub fn dehydrate(_path: &Path) -> Result<(), String> {
         Ok(())
     }
-    pub fn redirect_known_folder(_id: &str, _target: &Path) -> Result<(), String> {
-        Err("unsupported".into())
-    }
     pub fn restore_known_folder(_id: &str) -> Result<(), String> {
         Ok(())
     }
@@ -508,29 +505,8 @@ mod imp {
         known_folder(id).is_some_and(|p| p.starts_with(root))
     }
 
-    /// Moves Desktop, Documents or Pictures into the Ondura folder, the way
-    /// OneDrive's folder backup does: the contents go to `target` and
-    /// Windows uses `target` as that folder from now on.
-    pub fn redirect_known_folder(id: &str, target: &Path) -> Result<(), String> {
-        use windows::Win32::UI::Shell::*;
-        let guid = folder_id(id).ok_or("unknown folder")?;
-        let current = known_folder(id).ok_or("unknown folder")?;
-        if current == target {
-            return Ok(());
-        }
-        std::fs::create_dir_all(target).map_err(|e| e.to_string())?;
-        if current.exists() {
-            move_contents(&current, target)?;
-        }
-        let t = wide(target.as_os_str());
-        unsafe { SHSetKnownFolderPath(&guid, 0, None, PCWSTR(t.as_ptr())) }.map_err(err)?;
-        let _ = std::fs::remove_dir(&current);
-        notify_shell();
-        Ok(())
-    }
-
-    /// Ends the backup of a folder: Windows uses the folder in the user
-    /// profile again; the files stay in the Ondura folder (like OneDrive).
+    /// Windows uses the folder in the user profile again (for a folder an
+    /// earlier release moved into the Ondura folder).
     pub fn restore_known_folder(id: &str) -> Result<(), String> {
         use windows::Win32::UI::Shell::*;
         let guid = folder_id(id).ok_or("unknown folder")?;
@@ -545,26 +521,6 @@ mod imp {
         let t = wide(original.as_os_str());
         unsafe { SHSetKnownFolderPath(&guid, 0, None, PCWSTR(t.as_ptr())) }.map_err(err)?;
         notify_shell();
-        Ok(())
-    }
-
-    fn move_contents(from: &Path, to: &Path) -> Result<(), String> {
-        for e in std::fs::read_dir(from).map_err(|e| e.to_string())?.flatten() {
-            let name = e.file_name();
-            if name.to_string_lossy().eq_ignore_ascii_case("desktop.ini") {
-                continue;
-            }
-            let mut dest = to.join(&name);
-            if dest.exists() {
-                if e.path().is_dir() && dest.is_dir() {
-                    move_contents(&e.path(), &dest)?;
-                    let _ = std::fs::remove_dir(e.path());
-                    continue;
-                }
-                dest = to.join(crate::drive_sync::conflict_name(&name.to_string_lossy(), &std::env::var("COMPUTERNAME").unwrap_or_else(|_| "PC".into())));
-            }
-            std::fs::rename(e.path(), &dest).map_err(|err| format!("{}: {err}", e.path().display()))?;
-        }
         Ok(())
     }
 

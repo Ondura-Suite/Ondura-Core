@@ -323,10 +323,12 @@ fn virtualized(c: &Config) -> bool {
     c.on_demand && cloud::supported()
 }
 
-/// Whether profile folders are moved into the Ondura folder (Windows)
-/// rather than synced where they are.
-fn redirects() -> bool {
-    cfg!(windows)
+/// Windows: whether a profile folder still sits in the Ondura folder, where
+/// releases up to 1.0.5 moved it. It then syncs as part of the Ondura folder
+/// until [`unmove_profiles`] puts it back; profile folders now sync where
+/// they are, on every system.
+fn moved_into_root(c: &Config, id: &str) -> bool {
+    cloud::known_folder_redirected(id, &root_of(c))
 }
 
 fn profile_on(c: &Config, id: &str) -> bool {
@@ -347,13 +349,11 @@ fn pairs(c: &Config) -> Vec<Pair> {
     for l in &c.libraries {
         out.push(Pair { id: format!("lib-{}", l.drive), drive: Some(l.drive), base: None, local: libs.join(safe_name(&l.name)), remote: None, virt: virtualized(c) });
     }
-    if redirects() {
-        return out;
-    }
     let Some(dirs) = directories::UserDirs::new() else { return out };
     let paths = [dirs.desktop_dir(), dirs.document_dir(), dirs.picture_dir()];
     for ((id, name), path) in profile_names().into_iter().zip(paths) {
         if profile_on(c, id)
+            && !moved_into_root(c, id)
             && let Some(p) = path
         {
             let name = c.names.get(id).cloned().unwrap_or(name);
@@ -1326,6 +1326,62 @@ pub async fn drive_folders() -> CmdResult<Vec<String>> {
 
 /// A folder that is to stay online only: its local copy goes, unless
 /// something in it hasn't been uploaded yet.
+/// Fails when a file in the folder `name` of the Ondura folder has changes
+/// that are not on the server yet.
+fn all_uploaded(seen: &HashMap<String, Seen>, root: &Path, name: &str) -> CmdResult<()> {
+    let prefix = format!("{name}/");
+    for (rel, n) in walk_local(&root.join(name)) {
+        let path = format!("{prefix}{rel}");
+        if !n.folder && seen.get(&path).is_none_or(|s| local_changed(&n, s)) {
+            return Err(ondura_i18n::tr!("Im Ordner „{0}“ gibt es Änderungen, die noch nicht hochgeladen sind. Bitte zuerst synchronisieren.", name));
+        }
+    }
+    Ok(())
+}
+
+/// Windows: puts the profile folders that releases up to 1.0.5 moved into
+/// the Ondura folder back where Windows keeps them, after a successful sync
+/// (so everything in them is on the server). Windows uses the folder in the
+/// profile again, the copy in the Ondura folder goes, and from the next pass
+/// the folder syncs where it is (its files come down from the server), like
+/// on the other systems. Returns whether anything changed.
+async fn unmove_profiles(dir: &Path) -> bool {
+    let c = config();
+    if !cfg!(windows) || c.account.is_none() {
+        return false;
+    }
+    let root = root_of(&c);
+    let state = Pair { id: "root".into(), drive: None, base: None, local: root.clone(), remote: None, virt: false };
+    let mut changed = false;
+    for (id, name) in profile_names() {
+        if !profile_on(&c, id) {
+            continue;
+        }
+        let name = c.names.get(id).cloned().unwrap_or(name);
+        if moved_into_root(&c, id) {
+            if let Err(e) = all_uploaded(&load_state(dir, &state), &root, &name) {
+                tracing::warn!(error = %e, folder = %name, "profile folder not moved back yet");
+                continue;
+            }
+            let id2 = id.to_string();
+            if let Err(e) = blocking(move || cloud::restore_known_folder(&id2)).await {
+                tracing::warn!(error = %e, folder = %name, "could not move the profile folder back");
+                continue;
+            }
+            changed = true;
+        }
+        // The copy in the Ondura folder; tried again on the next pass when
+        // a file in it was in use.
+        if !moved_into_root(&c, id) && root.join(&name).exists() {
+            match drop_local_folder(dir, &root, &name) {
+                Ok(()) => changed = true,
+                Err(e) => tracing::warn!(error = %e, folder = %name, "could not remove the old copy of the profile folder"),
+            }
+        }
+    }
+    changed
+}
+
 fn drop_local_folder(dir: &Path, root: &Path, name: &str) -> CmdResult<()> {
     let local = root.join(name);
     if !local.exists() {
@@ -1333,13 +1389,8 @@ fn drop_local_folder(dir: &Path, root: &Path, name: &str) -> CmdResult<()> {
     }
     let pair = Pair { id: "root".into(), drive: None, base: None, local: root.to_path_buf(), remote: None, virt: false };
     let mut seen = load_state(dir, &pair);
+    all_uploaded(&seen, root, name)?;
     let prefix = format!("{name}/");
-    for (rel, n) in walk_local(&local) {
-        let path = format!("{prefix}{rel}");
-        if !n.folder && seen.get(&path).is_none_or(|s| local_changed(&n, s)) {
-            return Err(ondura_i18n::tr!("Im Ordner „{0}“ gibt es Änderungen, die noch nicht hochgeladen sind. Bitte zuerst synchronisieren.", name));
-        }
-    }
     std::fs::remove_dir_all(&local).map_err(|e| e.to_string())?;
     seen.retain(|p, _| p != name && !p.starts_with(&prefix));
     save_state(dir, &pair, &seen);
@@ -1580,12 +1631,19 @@ pub fn start(app: AppHandle, store: Arc<Store>, data_dir: PathBuf) {
                     s.folders = folders.clone();
                 });
                 match sync_all(&hub.dir).await {
-                    Ok(n) => set_status(|s| {
-                        s.state = "idle";
-                        s.error = None;
-                        s.last_sync = Some(now());
-                        s.files = n;
-                    }),
+                    Ok(n) => {
+                        set_status(|s| {
+                            s.state = "idle";
+                            s.error = None;
+                            s.last_sync = Some(now());
+                            s.files = n;
+                        });
+                        // Everything is on the server now: profile folders an
+                        // earlier release moved can go back.
+                        if unmove_profiles(&hub.dir).await {
+                            hub.wake.notify_one();
+                        }
+                    }
                     Err(e) => set_status(|s| {
                         s.state = "error";
                         s.error = Some(e.clone());
@@ -1927,8 +1985,6 @@ pub struct DriveInfo {
     on_demand_supported: bool,
     /// Metered connections are recognised (Windows).
     metered_supported: bool,
-    /// Profile folders are moved into the Ondura folder (Windows).
-    redirects: bool,
     /// The profile folders of this computer: `(id, name in the drive, local path)`.
     profile: Vec<(String, String, String)>,
     /// Synced site libraries: `(drive, folder name, local path)`.
@@ -1950,7 +2006,6 @@ pub fn drive_info() -> CmdResult<DriveInfo> {
         autostart_supported: !cfg!(windows) || !crate::package::is_packaged(),
         on_demand_supported: cloud::supported(),
         metered_supported: cfg!(windows),
-        redirects: redirects(),
         profile,
         libraries: library_folders(&c),
         shortcuts: c.shortcuts.iter().map(|s| (s.folder, s.name.clone(), root_of(&c).join(safe_name(&s.name)).to_string_lossy().into_owned())).collect(),
@@ -2006,20 +2061,13 @@ pub async fn drive_configure(mut config: Config) -> CmdResult<()> {
             drop_local_folder(&h.dir, &root, name)?;
         }
     }
-    // Windows: Desktop, Documents and Pictures move into the Ondura folder
-    // (and back to the profile when their backup ends).
-    if redirects() {
-        for (id, _) in profile_names() {
-            let (was, is) = (profile_on(&old, id) && old.account.is_some(), profile_on(&config, id) && config.account.is_some());
-            let name = config.names.get(id).cloned().unwrap_or_default();
-            if is && (!was || moved) {
-                let target = root.join(&name);
-                let id2 = id.to_string();
-                tokio::task::spawn_blocking(move || cloud::redirect_known_folder(&id2, &target)).await.map_err(|e| e.to_string())??;
-            } else if was && !is {
-                let id2 = id.to_string();
-                tokio::task::spawn_blocking(move || cloud::restore_known_folder(&id2)).await.map_err(|e| e.to_string())??;
-            }
+    // Windows: a profile folder an earlier release moved into the Ondura
+    // folder goes back to the profile when its backup ends (the files stay
+    // in the Ondura folder, like OneDrive).
+    for (id, _) in profile_names() {
+        if profile_on(&old, id) && !profile_on(&config, id) && moved_into_root(&old, id) {
+            let id2 = id.to_string();
+            tokio::task::spawn_blocking(move || cloud::restore_known_folder(&id2)).await.map_err(|e| e.to_string())??;
         }
     }
     if old.autostart != config.autostart || (old.account.is_none() && config.account.is_some()) {
