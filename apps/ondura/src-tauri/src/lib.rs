@@ -163,6 +163,11 @@ pub fn run() -> i32 {
             let handle = app.handle().clone();
             tauri::async_runtime::spawn(async move {
                 let state = handle.state::<AppState>();
+                // The mailboxes of Ondura accounts, also of those signed in
+                // from another app (Ondura Mail is the one that adds them).
+                if syncs {
+                    ondura_account::ensure_mail_accounts(&state);
+                }
                 for account in state.store().list_accounts().unwrap_or_default() {
                     if let Err(e) = state.activate(&account) {
                         error!(account = %account.email, error = %e, "could not activate account");
@@ -481,8 +486,27 @@ fn on_message(handle: &AppHandle, message: instance::Message) {
             }
         }
         instance::Message::Ping => {}
+        instance::Message::AccountsChanged => pick_up_accounts(&h),
         instance::Message::Restart { version } => update::restart_for_update(&h, version.as_deref()),
     });
+}
+
+/// Starts the accounts another app added (and the mailboxes of new Ondura
+/// accounts) and tells the windows to show them.
+fn pick_up_accounts(handle: &AppHandle) {
+    let state = handle.state::<AppState>();
+    if windows::syncs() {
+        ondura_account::ensure_mail_accounts(&state);
+    }
+    let running = state.engine.account_ids();
+    for account in state.store().list_accounts().unwrap_or_default() {
+        if !running.contains(&account.id)
+            && let Err(e) = state.activate(&account)
+        {
+            error!(account = %account.email, error = %e, "could not activate account");
+        }
+    }
+    let _ = handle.emit("mail-accounts-changed", ());
 }
 
 /// Relay engine events to all windows and show desktop notifications.

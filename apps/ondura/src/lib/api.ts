@@ -905,6 +905,12 @@ export const api = {
     return listen<string>("mail-local-change", (e) => handler(e.payload));
   },
 
+  /** Accounts added by another app of the suite (the mailbox of an Ondura sign-in). */
+  async onAccountsAdded(handler: () => void): Promise<UnlistenFn> {
+    if (!isTauri) return () => {};
+    return listen("mail-accounts-changed", () => handler());
+  },
+
   /** Opens (or focuses) another app of the suite in its own window. */
   async openApp(app: string): Promise<void> {
     if (!isTauri) {

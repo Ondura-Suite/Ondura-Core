@@ -23,6 +23,9 @@ pub enum Message {
     Open { args: Vec<String> },
     /// Liveness check, answered without doing anything.
     Ping,
+    /// Another app added accounts (an Ondura sign-in brings its mailbox):
+    /// Ondura Mail picks them up without a restart.
+    AccountsChanged,
     /// An update is being installed: quit and start again. With a version,
     /// once that version is in place (Windows, the installer runs after
     /// quitting); without, right away (the new version is already there).

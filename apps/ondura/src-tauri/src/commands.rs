@@ -399,6 +399,9 @@ fn sync_now(state: &AppState, account_id: String) {
 
 #[tauri::command]
 pub fn remove_account(state: State<'_, AppState>, account_id: String) -> CmdResult<()> {
+    if let Ok(account) = state.store().get_account(&account_id) {
+        crate::ondura_account::mail_account_removed(&account);
+    }
     state.engine.unregister(&account_id);
     state.pim.unregister(&account_id).map_err(err)?;
     let _ = state.secrets.delete(&password_key(&account_id));
