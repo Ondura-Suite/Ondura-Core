@@ -257,7 +257,17 @@ pub async fn ondura_sign_in(state: State<'_, AppState>, server: String, email: S
     save(&list)?;
 
     if acc.mail {
-        add_mail_account(&state, &acc, &password).await;
+        // Signing in on purpose brings the mailbox back even if it was removed.
+        forget_removed(&acc.email);
+        if let Some(account) = create_mail_account(&state, &acc, &password) {
+            if let Err(e) = state.activate(&account) {
+                tracing::warn!(error = %e, "the Ondura mail account could not start");
+            }
+            // Ondura Mail runs in its own process when the sign-in was in another app.
+            if !crate::windows::syncs() {
+                crate::instance::send("mail", &crate::instance::Message::AccountsChanged);
+            }
+        }
     }
     Ok(acc)
 }
@@ -300,14 +310,63 @@ pub async fn ondura_sign_in_browser(app: tauri::AppHandle, state: State<'_, AppS
     Err(ondura_i18n::tr!("Die Anmeldung im Browser wurde nicht abgeschlossen."))
 }
 
+const REMOVED_KEY: &str = "ondura.mailRemoved";
+
+/// Addresses of Ondura mailboxes the user removed from Ondura Mail: they
+/// are not added again by themselves (only by signing in again).
+fn removed() -> Vec<String> {
+    hub().ok().and_then(|h| h.store.setting(REMOVED_KEY).ok().flatten()).and_then(|v| serde_json::from_str(&v).ok()).unwrap_or_default()
+}
+
+fn forget_removed(email: &str) {
+    let mut list = removed();
+    let before = list.len();
+    list.retain(|e| !e.eq_ignore_ascii_case(email));
+    if list.len() != before
+        && let Ok(h) = hub()
+    {
+        let _ = h.store.set_setting(REMOVED_KEY, &serde_json::to_string(&list).unwrap_or_default());
+    }
+}
+
+/// Remembers that the mail account `account` was removed, when it is the
+/// mailbox of an Ondura account.
+pub fn mail_account_removed(account: &Account) {
+    let ondura = matches!(&account.kind, AccountKind::Ews(c) if c.mailbox.is_none() && c.product.as_deref() == Some(ondura_mail_core::ONDURA_SERVER));
+    if !ondura || !accounts().iter().any(|a| a.email.eq_ignore_ascii_case(&account.email)) {
+        return;
+    }
+    let mut list = removed();
+    list.push(account.email.to_lowercase());
+    if let Ok(h) = hub() {
+        let _ = h.store.set_setting(REMOVED_KEY, &serde_json::to_string(&list).unwrap_or_default());
+    }
+}
+
+/// Brings the mailboxes of all signed-in Ondura accounts into Ondura Mail,
+/// also of accounts signed in from another app or before this was done at
+/// sign-in. Returns the mail accounts added (not started yet).
+pub fn ensure_mail_accounts(state: &AppState) -> Vec<Account> {
+    let Ok(h) = hub() else { return Vec::new() };
+    let skip = removed();
+    accounts()
+        .into_iter()
+        .filter(|a| a.mail && !skip.iter().any(|e| e.eq_ignore_ascii_case(&a.email)))
+        .filter_map(|a| {
+            let password = h.secrets.get(&secret_key(&a.key)).ok().flatten()?;
+            create_mail_account(state, &a, &password)
+        })
+        .collect()
+}
+
 /// Adds the account's mailbox to Ondura Mail (an Ondura Server account), if
-/// it isn't there yet. A failure leaves the sign-in as it is: mail can still
-/// be added by hand.
-async fn add_mail_account(state: &AppState, acc: &OnduraAccount, password: &str) {
+/// it isn't there yet, and returns it. A failure leaves the sign-in as it
+/// is: mail can still be added by hand.
+fn create_mail_account(state: &AppState, acc: &OnduraAccount, password: &str) -> Option<Account> {
     let store = state.store();
     let exists = store.list_accounts().unwrap_or_default().iter().any(|a| a.email.eq_ignore_ascii_case(&acc.email) && !matches!(&a.kind, AccountKind::Ews(c) if c.mailbox.is_some()));
     if exists {
-        return;
+        return None;
     }
     let config = ondura_mail_core::model::EwsConfig { url: format!("{}/EWS/Exchange.asmx", acc.server), username: acc.email.clone(), mailbox: None, product: Some(ondura_mail_core::ONDURA_SERVER.into()) };
     let account = Account {
@@ -320,9 +379,7 @@ async fn add_mail_account(state: &AppState, acc: &OnduraAccount, password: &str)
         dav: None,
     };
     let saved = state.secrets.set(&ondura_mail_core::secrets::password_key(&account.id), password).is_ok() && store.upsert_account(&account).is_ok();
-    if saved && let Err(e) = state.activate(&account) {
-        tracing::warn!(error = %e, "the Ondura mail account could not start");
-    }
+    saved.then_some(account)
 }
 
 /// Signs out: forgets the account and its password. Its mail account stays

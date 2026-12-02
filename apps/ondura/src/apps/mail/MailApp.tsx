@@ -269,6 +269,22 @@ export function MailApp() {
     api.getSettings().then(setSettings).catch(() => {});
   }, [loadAccounts, notify]);
 
+  // An Ondura sign-in in another app brings its mailbox here.
+  useEffect(() => {
+    let unlisten: (() => void) | undefined;
+    let disposed = false;
+    void api.onAccountsAdded(() => void loadAccounts().catch(() => {})).then((u) => (disposed ? u() : (unlisten = u)));
+    window.addEventListener("ondura-accounts-changed", onduraChanged);
+    function onduraChanged() {
+      void loadAccounts().catch(() => {});
+    }
+    return () => {
+      disposed = true;
+      unlisten?.();
+      window.removeEventListener("ondura-accounts-changed", onduraChanged);
+    };
+  }, [loadAccounts]);
+
   useEffect(() => {
     setSelectedId(null);
     setDetail(null);
