@@ -125,7 +125,8 @@ pub struct Activity {
 #[derive(Debug, Clone, Serialize, Default)]
 #[serde(rename_all = "camelCase")]
 pub struct Status {
-    /// `off`, `idle`, `syncing`, `paused`, `error`
+    /// `off`, `idle`, `checking` (a pass that has found nothing to do
+    /// yet; shown as up to date), `syncing`, `paused`, `error`
     pub state: &'static str,
     pub last_sync: Option<i64>,
     pub error: Option<String>,
@@ -274,6 +275,10 @@ fn note(path: &str, kind: &'static str) {
     set_status(|s| {
         s.activity.push_front(Activity { path: path.to_string(), kind, at: now() });
         s.activity.truncate(50);
+        // Something to transfer: the check becomes a sync.
+        if s.state == "checking" && matches!(kind, "upload" | "download" | "delete-local" | "delete-remote") {
+            s.state = "syncing";
+        }
     });
     if kind == "conflict"
         && let Some(app) = app()
@@ -396,7 +401,7 @@ struct LocalNode {
 }
 
 /// What the last pass saw of a path on both sides.
-#[derive(Debug, Clone, Serialize, Deserialize)]
+#[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
 struct Seen {
     id: i64,
     folder: bool,
@@ -718,7 +723,9 @@ async fn sync_pair(remote: &Remote<'_>, pair: &Pair, skip: &HashSet<String>, dir
             seen.remove(&path);
             continue;
         }
+        let before = seen.get(&path).cloned();
         let step = sync_path(remote, pair, &path, &l, &r, &mut seen, &mut ids, base, now).await;
+        let changed = seen.get(&path) != before.as_ref() || matches!(step, Ok(Some(_)));
         match step {
             Ok(Some(folder)) => gone.push(folder),
             Ok(None) => {}
@@ -735,8 +742,12 @@ async fn sync_pair(remote: &Remote<'_>, pair: &Pair, skip: &HashSet<String>, dir
             }
         }
         // Progress is kept after every change, so an interrupted pass
-        // doesn't redo (or undo) what it did.
-        save_state(dir, pair, &seen);
+        // doesn't redo (or undo) what it did; a path with nothing to do
+        // writes nothing (with 20 000 files the state was written 20 000
+        // times per pass, which made the first pass after a start slow).
+        if changed {
+            save_state(dir, pair, &seen);
+        }
     }
     save_state(dir, pair, &seen);
     if let Some(e) = errors.first() {
@@ -1579,8 +1590,51 @@ fn watch_remote(hub: Arc<Hub>) {
 }
 
 /// Starts the sync loop of this process (Ondura Drive).
+const SNAPSHOT_KEY: &str = "drive.snapshot";
+
+/// What the window shows of the last pass, kept for the next start: it
+/// shows at once instead of only after the first pass.
+#[derive(Serialize, Deserialize, Default)]
+struct Snapshot {
+    last_sync: Option<i64>,
+    files: usize,
+    used: Option<u64>,
+    quota: Option<u64>,
+    activity: Vec<(String, String, i64)>,
+}
+
+fn save_snapshot(store: &Store, s: &Status) {
+    let snap = Snapshot { last_sync: s.last_sync, files: s.files, used: s.used, quota: s.quota, activity: s.activity.iter().map(|a| (a.path.clone(), a.kind.to_string(), a.at)).collect() };
+    let _ = store.set_setting(SNAPSHOT_KEY, &serde_json::to_string(&snap).unwrap_or_default());
+}
+
+fn load_snapshot(store: &Store) -> Status {
+    let snap: Snapshot = store.setting(SNAPSHOT_KEY).ok().flatten().and_then(|v| serde_json::from_str(&v).ok()).unwrap_or_default();
+    let kind = |k: &str| -> &'static str {
+        match k {
+            "upload" => "upload",
+            "download" => "download",
+            "delete-local" => "delete-local",
+            "delete-remote" => "delete-remote",
+            "conflict" => "conflict",
+            "skipped" => "skipped",
+            _ => "error",
+        }
+    };
+    Status {
+        state: "off",
+        last_sync: snap.last_sync,
+        files: snap.files,
+        used: snap.used,
+        quota: snap.quota,
+        activity: snap.activity.into_iter().map(|(path, k, at)| Activity { path, kind: kind(&k), at }).collect(),
+        ..Default::default()
+    }
+}
+
 pub fn start(app: AppHandle, store: Arc<Store>, data_dir: PathBuf) {
-    let hub = Arc::new(Hub { store, dir: data_dir.join("drive"), status: Mutex::new(Status { state: "off", ..Default::default() }), wake: Notify::new(), app: Mutex::new(Some(app)) });
+    let status = load_snapshot(&store);
+    let hub = Arc::new(Hub { store, dir: data_dir.join("drive"), status: Mutex::new(status), wake: Notify::new(), app: Mutex::new(Some(app)) });
     if HUB.set(Arc::clone(&hub)).is_err() {
         return;
     }
@@ -1625,8 +1679,10 @@ pub fn start(app: AppHandle, store: Arc<Store>, data_dir: PathBuf) {
                     s.folders = folders.clone();
                 });
             } else {
+                // After a pass before (also before this start), a pass is a
+                // check until it finds something to transfer.
                 set_status(|s| {
-                    s.state = "syncing";
+                    s.state = if s.last_sync.is_some() { "checking" } else { "syncing" };
                     s.metered = false;
                     s.folders = folders.clone();
                 });
@@ -1638,6 +1694,7 @@ pub fn start(app: AppHandle, store: Arc<Store>, data_dir: PathBuf) {
                             s.last_sync = Some(now());
                             s.files = n;
                         });
+                        save_snapshot(&hub.store, &hub.status.lock().unwrap());
                         // Everything is on the server now: profile folders an
                         // earlier release moved can go back.
                         if unmove_profiles(&hub.dir).await {
