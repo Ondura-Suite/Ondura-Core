@@ -1,6 +1,6 @@
 import type React from "react";
-import { useMemo, useState } from "react";
-import { Button, CounterBadge, Tab, TabList, Menu, MenuItemRadio, MenuList, MenuPopover, MenuTrigger, Spinner, Text, Tooltip, makeStyles, mergeClasses, tokens } from "@fluentui/react-components";
+import { useMemo, useRef, useState } from "react";
+import { Button, CounterBadge, Switch, Tab, TabList, Menu, MenuItemRadio, MenuList, MenuPopover, MenuTrigger, Spinner, Text, Tooltip, makeStyles, mergeClasses, tokens } from "@fluentui/react-components";
 import {
   Attach16Regular,
   Delete16Regular,
@@ -44,6 +44,7 @@ const useStyles = makeStyles({
     padding: "12px 12px 8px 16px",
     borderBottom: `1px solid ${tokens.colorNeutralStroke2}`,
   },
+  unreadSwitch: { flexShrink: 0, "& label": { paddingRight: "2px", color: tokens.colorNeutralForeground2, fontSize: tokens.fontSizeBase200 } },
   title: { flex: 1, fontSize: tokens.fontSizeBase400, fontWeight: tokens.fontWeightSemibold, overflow: "hidden", textOverflow: "ellipsis", whiteSpace: "nowrap" },
   list: { flex: 1, overflowY: "auto" },
   group: {
@@ -201,8 +202,13 @@ export const SORT_LABELS = (): Record<MessageSort, string> => ({
 export function MessageList(p: MessageListProps) {
   const s = useStyles();
   const [filter, setFilter] = useState<Filter>("all");
+  // With "unread" on, a message read meanwhile stays in the list until the
+  // filter changes, as in Outlook — otherwise it would vanish while reading.
+  const keepUnread = useRef<Set<string>>(new Set());
+  const changeFilter = (f: Filter) => { keepUnread.current = new Set(); setFilter(f); };
   const filtered = useMemo(() => {
-    const list = p.messages.filter((m) => (filter === "unread" ? !m.isRead : filter === "flagged" ? m.isFlagged : true));
+    if (filter === "unread") for (const m of p.messages) if (!m.isRead) keepUnread.current.add(m.id);
+    const list = p.messages.filter((m) => (filter === "unread" ? !m.isRead || keepUnread.current.has(m.id) : filter === "flagged" ? m.isFlagged : true));
     if (!p.conversations) return list;
     // Newest message represents the conversation; unread if any part is unread.
     const seen = new Map<string, MessageSummary>();
@@ -255,9 +261,16 @@ export function MessageList(p: MessageListProps) {
           <span className={s.title}>{p.title}</span>
         )}
         {p.loading && <Spinner size="tiny" />}
+        <Switch
+          className={s.unreadSwitch}
+          checked={filter === "unread"}
+          onChange={(_, d) => changeFilter(d.checked ? "unread" : "all")}
+          label={tl("Ungelesen")}
+          labelPosition="before"
+        />
         <Menu
           checkedValues={{ filter: [filter] }}
-          onCheckedValueChange={(_, d) => setFilter((d.checkedItems[0] as Filter) ?? "all")}
+          onCheckedValueChange={(_, d) => changeFilter((d.checkedItems[0] as Filter) ?? "all")}
         >
           <MenuTrigger disableButtonEnhancement>
             <Tooltip content={tl("Filter")} relationship="label">
