@@ -166,6 +166,8 @@ pub fn run() -> i32 {
                 // The mailboxes of Ondura accounts, also of those signed in
                 // from another app (Ondura Mail is the one that adds them).
                 if syncs {
+                    // Once per account: an app password instead of the account password.
+                    ondura_account::upgrade_to_app_passwords(&state).await;
                     ondura_account::ensure_mail_accounts(&state);
                 }
                 for account in state.store().list_accounts().unwrap_or_default() {

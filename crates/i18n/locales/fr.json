@@ -316,5 +316,6 @@
  "„{0}“ ist jetzt im Ondura-Ordner.": "« {0} » est maintenant dans le dossier Ondura.",
  "„{0}“ konnte nicht gesendet werden": "« {0} » n’a pas pu être envoyé",
  "„{0}“ wird jetzt mit diesem Computer synchronisiert.": "« {0} » est maintenant synchronisé avec cet ordinateur.",
- "„{0}“ wurde hier und im Ondura Drive geändert. Beide Fassungen sind erhalten.": "« {0} » a été modifié ici et dans Ondura Drive. Les deux versions sont conservées."
+ "„{0}“ wurde hier und im Ondura Drive geändert. Beide Fassungen sind erhalten.": "« {0} » a été modifié ici et dans Ondura Drive. Les deux versions sont conservées.",
+ "Der Ondura Server sperrt die Anmeldung gerade, weil zu oft ein falsches Passwort versucht wurde. In 15 Minuten geht es wieder; mit „Im Browser anmelden“ bekommt dieses Gerät ein eigenes App-Passwort, das davon nicht betroffen ist.": "L'Ondura Server bloque les connexions pour le moment, car un mauvais mot de passe a été essayé trop souvent. Cela refonctionnera dans 15 minutes ; avec « Se connecter dans le navigateur », cet appareil obtient son propre mot de passe d'application, qui n'est pas concerné."
 }

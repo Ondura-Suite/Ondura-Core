@@ -645,7 +645,7 @@ pub fn conflict_name(name: &str, computer: &str) -> String {
     }
 }
 
-fn computer_name() -> String {
+pub(crate) fn computer_name() -> String {
     std::env::var("COMPUTERNAME").or_else(|_| std::env::var("HOSTNAME")).ok().filter(|n| !n.is_empty()).unwrap_or_else(|| "PC".into())
 }
 
