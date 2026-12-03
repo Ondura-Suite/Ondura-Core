@@ -146,6 +146,7 @@ impl Request<'_> {
             403 if v["appPassword"] == true => ondura_i18n::tr!("Ihr Konto meldet sich in Programmen nur mit App-Passwörtern an (zum Beispiel, weil Zwei-Schritt-Anmeldung verlangt ist). Bitte „Im Browser anmelden“ wählen."),
             403 if v["network"] == true => ondura_i18n::tr!("Von diesem Netzwerk aus ist die Anmeldung für Ihr Konto nicht erlaubt."),
             404 if msg.is_none() => ondura_i18n::tr!("Diese Funktion bietet der Ondura Server nicht an."),
+            429 => ondura_i18n::tr!("Der Ondura Server sperrt die Anmeldung gerade, weil zu oft ein falsches Passwort versucht wurde. In 15 Minuten geht es wieder; mit „Im Browser anmelden“ bekommt dieses Gerät ein eigenes App-Passwort, das davon nicht betroffen ist."),
             _ => msg.unwrap_or_else(|| format!("HTTP {status}")),
         })
     }
@@ -244,6 +245,11 @@ pub async fn ondura_sign_in(state: State<'_, AppState>, server: String, email: S
     acc.mail = me["mail"].as_bool().unwrap_or(true);
     acc.cloud = me["cloud"].as_bool().unwrap_or(false);
     acc.collab = me["collab"].as_bool().unwrap_or(false);
+    // Keep an app password of this device rather than the account password.
+    let password = match trade_for_app_password(&acc, &password).await {
+        Ok(Some(app)) => app,
+        _ => password,
+    };
 
     let h = hub()?;
     let mut list = accounts();
@@ -340,6 +346,69 @@ pub fn mail_account_removed(account: &Account) {
     list.push(account.email.to_lowercase());
     if let Ok(h) = hub() {
         let _ = h.store.set_setting(REMOVED_KEY, &serde_json::to_string(&list).unwrap_or_default());
+    }
+}
+
+/// Accounts whose password was already offered for an app password (keys).
+const APP_PW_CHECKED_KEY: &str = "ondura.appPasswordChecked";
+
+/// Asks the server for an app password of this device in exchange for the
+/// password `acc` signed in with. `Ok(None)`: the password already is an app
+/// password, or the server doesn't offer the exchange (older servers).
+async fn trade_for_app_password(acc: &OnduraAccount, password: &str) -> CmdResult<Option<String>> {
+    let name = format!("Ondura ({})", crate::drive_sync::computer_name());
+    let req = Request { account: acc, password: password.to_string() };
+    let resp = req.builder(reqwest::Method::POST, "/app-password", "")?.json(&json!({ "name": name })).timeout(Duration::from_secs(20)).send().await.map_err(|e| e.to_string())?;
+    match resp.status().as_u16() {
+        200 => {
+            let v: Value = resp.json().await.map_err(|e| e.to_string())?;
+            Ok(v["password"].as_str().filter(|p| p.len() >= 16).map(str::to_string))
+        }
+        // An older server doesn't know the path.
+        404 | 405 => Ok(None),
+        s => Err(format!("HTTP {s}")),
+    }
+}
+
+/// Moves accounts signed in with the account password (before the client
+/// did the exchange itself) to an app password of this device, once per
+/// account. App passwords keep working when the account password changes
+/// and when failed guesses by others lock sign-ins with the account
+/// password. The Ondura Server mailbox in Ondura Mail that used the same
+/// password gets the app password too.
+pub async fn upgrade_to_app_passwords(state: &AppState) {
+    let Ok(h) = hub() else { return };
+    let mut checked: Vec<String> = h.store.setting(APP_PW_CHECKED_KEY).ok().flatten().and_then(|v| serde_json::from_str(&v).ok()).unwrap_or_default();
+    let mut changed = false;
+    let todo: Vec<OnduraAccount> = accounts().into_iter().filter(|a| !checked.contains(&a.key)).collect();
+    for acc in todo {
+        let Some(old) = h.secrets.get(&secret_key(&acc.key)).ok().flatten() else { continue };
+        let new = match trade_for_app_password(&acc, &old).await {
+            Ok(n) => n,
+            // Not reachable or refused now: try again at the next start.
+            Err(e) => {
+                tracing::info!(account = %acc.email, error = %e, "app password not obtained yet");
+                continue;
+            }
+        };
+        if let Some(new) = new
+            && h.secrets.set(&secret_key(&acc.key), &new).is_ok()
+        {
+            let store = state.store();
+            for m in store.list_accounts().unwrap_or_default() {
+                let ondura = matches!(&m.kind, AccountKind::Ews(c) if c.mailbox.is_none() && c.product.as_deref() == Some(ondura_mail_core::ONDURA_SERVER));
+                let key = ondura_mail_core::secrets::password_key(&m.id);
+                if ondura && m.email.eq_ignore_ascii_case(&acc.email) && state.secrets.get(&key).ok().flatten().as_deref() == Some(old.as_str()) {
+                    let _ = state.secrets.set(&key, &new);
+                }
+            }
+            tracing::info!(account = %acc.email, "signed in with an app password of this device now");
+        }
+        checked.push(acc.key.clone());
+        changed = true;
+    }
+    if changed {
+        let _ = h.store.set_setting(APP_PW_CHECKED_KEY, &serde_json::to_string(&checked).unwrap_or_default());
     }
 }
 
