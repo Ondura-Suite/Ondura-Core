@@ -168,6 +168,8 @@ pub fn run() -> i32 {
                 if syncs {
                     // Once per account: an app password instead of the account password.
                     ondura_account::upgrade_to_app_passwords(&state).await;
+                    // The server may know the account by a new primary address.
+                    ondura_account::refresh_identities(&state).await;
                     ondura_account::ensure_mail_accounts(&state);
                 }
                 for account in state.store().list_accounts().unwrap_or_default() {
