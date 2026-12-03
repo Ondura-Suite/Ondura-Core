@@ -51,6 +51,8 @@ echo "deb [signed-by=/etc/apt/keyrings/mirranet.gpg] https://apt.mirranet.de sta
 sudo apt update && sudo apt install ondura
 ```
 
+Development builds of `main` (not released, for testing) are in the `dev` suite instead of `stable`; see [packaging/apt/README.md](packaging/apt/README.md).
+
 ![Ondura Setup](docs/screenshots/setup.png)
 
 Every app runs as its own program – Ondura Mail, Text, Sheets and the others show up separately in the Task Manager and keep running when you close another one – and they still work together as a suite: shared accounts, opening documents and mail across apps. On Windows, the setup asks which apps to install: **Ondura Mail** on its own, the **office apps** (Text, Sheets, Slides, PDF, Notes, Planner, Diagrams, Forms), or both. Ondura is installed for all users of the PC and keeps itself up to date: new versions are downloaded in the background, and a *Restart* button in the title bar installs them – no setup window, no administrator prompt. This works the same way with the Linux packages.
