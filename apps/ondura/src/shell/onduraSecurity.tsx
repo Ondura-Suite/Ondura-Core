@@ -371,7 +371,10 @@ function ProfileForm({ call, run, onInfo }: { call: Call; run: Run; onInfo: (t: 
       {field("office", tl("Büro"))}
       {field("phone", tl("Telefon"), "tel")}
       {field("mobile", tl("Mobiltelefon"), "tel")}
-      {field("manager", tl("Vorgesetzte Person (E-Mail-Adresse)"), "email")}
+      {/* The manager is set by an administrator; shown, not editable. */}
+      <Field label={tl("Vorgesetzte Person")} hint={tl("Wird von einem Administrator festgelegt.")}>
+        <Input value={p.manager || "—"} readOnly />
+      </Field>
       <Button appearance="primary" style={{ alignSelf: "flex-start" }} onClick={() => void run(async () => (await call("POST", "/profile", p), onInfo(tl("Profil gespeichert."))))}>
         {tl("Speichern")}
       </Button>
