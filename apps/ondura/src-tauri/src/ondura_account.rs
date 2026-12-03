@@ -412,6 +412,54 @@ pub async fn upgrade_to_app_passwords(state: &AppState) {
     }
 }
 
+/// Brings the stored address and name of each Ondura account up to date
+/// with the server (`/me`): an administrator may have made another address
+/// the primary one. The account's mailbox in Ondura Mail follows, so it is
+/// not added a second time under the new address.
+pub async fn refresh_identities(state: &AppState) {
+    let Ok(h) = hub() else { return };
+    let mut list = accounts();
+    let mut changed = false;
+    for acc in list.iter_mut() {
+        let Some(password) = h.secrets.get(&secret_key(&acc.key)).ok().flatten() else { continue };
+        let req = Request { account: acc, password };
+        let Ok(Ok(me)) = tokio::time::timeout(Duration::from_secs(20), req.json("GET", "/me", "", None)).await else { continue };
+        let email = me["email"].as_str().unwrap_or_default().to_string();
+        let name = me["name"].as_str().filter(|n| !n.is_empty()).unwrap_or(&email).to_string();
+        if email.is_empty() || (email == acc.email && name == acc.name) {
+            continue;
+        }
+        if !email.eq_ignore_ascii_case(&acc.email) {
+            tracing::info!(old = %acc.email, new = %email, "Ondura account has a new primary address");
+            let store = state.store();
+            for mut m in store.list_accounts().unwrap_or_default() {
+                let ondura = matches!(&m.kind, AccountKind::Ews(c) if c.mailbox.is_none() && c.product.as_deref() == Some(ondura_mail_core::ONDURA_SERVER));
+                if !ondura || !m.email.eq_ignore_ascii_case(&acc.email) {
+                    continue;
+                }
+                m.email = email.clone();
+                if let AccountKind::Ews(c) = &mut m.kind
+                    && c.username.eq_ignore_ascii_case(&acc.email)
+                {
+                    c.username = email.clone();
+                }
+                let _ = store.upsert_account(&m);
+            }
+            let mut gone = removed();
+            if let Some(e) = gone.iter_mut().find(|e| e.eq_ignore_ascii_case(&acc.email)) {
+                *e = email.to_lowercase();
+                let _ = h.store.set_setting(REMOVED_KEY, &serde_json::to_string(&gone).unwrap_or_default());
+            }
+        }
+        acc.email = email;
+        acc.name = name;
+        changed = true;
+    }
+    if changed {
+        let _ = save(&list);
+    }
+}
+
 /// Brings the mailboxes of all signed-in Ondura accounts into Ondura Mail,
 /// also of accounts signed in from another app or before this was done at
 /// sign-in. Returns the mail accounts added (not started yet).
