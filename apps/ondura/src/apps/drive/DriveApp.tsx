@@ -103,7 +103,8 @@ export interface DriveActivity {
 }
 
 export interface DriveStatus {
-  state: "off" | "idle" | "syncing" | "paused" | "error";
+  /** `checking`: a pass that has found nothing to do (yet) – up to date. */
+  state: "off" | "idle" | "checking" | "syncing" | "paused" | "error";
   lastSync: number | null;
   error: string | null;
   activity: DriveActivity[];
@@ -457,7 +458,11 @@ function StatusCard({ info, account, onSave, onError }: { info: DriveInfo; accou
             ? [CloudOff48Regular, s.muted, tl("Synchronisierung startet …")]
             : [CloudCheckmark48Regular, s.ok, tl("Ihre Dateien sind synchronisiert")];
   const until = config.paused && config.pausedUntil ? new Date(config.pausedUntil * 1000).toLocaleString(LOCALE, { weekday: "short", hour: "2-digit", minute: "2-digit" }) : null;
-  const subtitle = until ? tl("Geht weiter am {0}", until) : status.state === "error" && status.error ? status.error : [status.files ? tl("{0} Dateien", status.files) : "", status.lastSync ? tl("Zuletzt synchronisiert {0}", ago(status.lastSync)) : ""].filter(Boolean).join(" · ");
+  const subtitle = until
+    ? tl("Geht weiter am {0}", until)
+    : status.state === "error" && status.error
+      ? status.error
+      : [status.files ? tl("{0} Dateien", status.files) : "", status.state === "checking" ? tl("Wird auf Änderungen geprüft …") : status.lastSync ? tl("Zuletzt synchronisiert {0}", ago(status.lastSync)) : ""].filter(Boolean).join(" · ");
   return (
     <section className={mergeClasses(s.card, PANEL && s.flat)}>
       <div className={s.hero}>
@@ -479,7 +484,7 @@ function StatusCard({ info, account, onSave, onError }: { info: DriveInfo; accou
           <Button appearance="primary" icon={<FolderOpen20Regular />} onClick={() => void openFolder().catch((e) => onError(errorMessage(e)))}>
             {tl("Ondura-Ordner öffnen")}
           </Button>
-          <Button icon={<ArrowSync20Regular />} disabled={config.paused || status.state === "syncing"} onClick={() => void syncNow()}>
+          <Button icon={<ArrowSync20Regular />} disabled={config.paused || status.state === "syncing" || status.state === "checking"} onClick={() => void syncNow()}>
             {tl("Jetzt synchronisieren")}
           </Button>
           <Button icon={config.paused ? <Play20Regular /> : <Pause20Regular />} onClick={() => void onSave({ ...config, paused: !config.paused, pausedUntil: null })}>
