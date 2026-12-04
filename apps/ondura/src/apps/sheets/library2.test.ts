@@ -132,7 +132,7 @@ describe("functions as values", () => {
 });
 
 describe("library 3", () => {
-  it("prices securities with odd periods like Excel", () => {
+  it("prices securities with odd periods", () => {
     near("ODDFPRICE(DATE(2008,11,11),DATE(2021,3,1),DATE(2008,10,15),DATE(2009,3,1),0.0785,0.0625,100,2,1)", 113.597717, 1);
     near("ODDFYIELD(DATE(2008,11,11),DATE(2021,3,1),DATE(2008,10,15),DATE(2009,3,1),0.0575,84.5,100,2,0)", 0.0772, 3);
     near("ODDLPRICE(DATE(2008,2,7),DATE(2008,6,15),DATE(2007,10,15),0.0375,0.0405,100,2,0)", 99.87829, 2);

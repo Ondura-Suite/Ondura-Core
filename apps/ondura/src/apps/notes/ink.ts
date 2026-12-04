@@ -181,8 +181,7 @@ const num = (v: number) => (Math.round(v * 10) / 10).toString();
 
 /**
  * SVG of strokes, cropped to their extent and sized like on the page.
- * Black ink follows the text colour, so it stays readable in dark mode
- * (as in OneNote).
+ * Black ink follows the text colour, so it stays readable in dark mode.
  */
 export function inkSvg(strokes: Stroke[]): string {
   if (!strokes.length) return "";

@@ -32,7 +32,7 @@ export interface CellStyle {
   borderLeft?: string;
   borderRight?: string;
   indent?: number;
-  /** Text orientation as in Excel: 1–90 up, 91–180 down (90 + angle), 255 vertical. */
+  /** Text orientation as stored in xlsx: 1–90 up, 91–180 down (90 + angle), 255 vertical. */
   rotation?: number;
   /** false = not locked when the sheet is protected (cells are locked by default). */
   locked?: boolean;

@@ -131,7 +131,7 @@ jobs:
           $version = (Get-Content apps/ondura/src-tauri/tauri.conf.json | ConvertFrom-Json).version
           $nsis = Get-ChildItem target/release/bundle/nsis/*-setup.exe | Select-Object -First 1
           Move-Item $nsis.FullName "target/release/bundle/nsis/Ondura_${version}_x64_SilentInstall.exe"
-      - name: Build Ondura Setup (Office-style installer)
+      - name: Build Ondura Setup (installer with app selection)
         if: runner.os == 'Windows'
         shell: pwsh
         run: |

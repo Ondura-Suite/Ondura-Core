@@ -1,4 +1,4 @@
-// Accessibility checks for Ondura Präsentation (following PowerPoint's
+// Accessibility checks for Ondura Präsentation (following the usual
 // checker): slide titles, alternative texts, contrast.
 
 import { contrastTooLow, type A11yIssue } from "../../shell/a11y";

@@ -1,4 +1,4 @@
-// "Undo send", like Outlook: a message waits a few seconds in the outbox
+// "Undo send": a message waits a few seconds in the outbox
 // before it goes out; the toast's "Undo" takes it back into a new compose
 // window. The delay is set in the mail settings (0 turns it off).
 

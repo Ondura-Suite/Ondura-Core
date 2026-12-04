@@ -200,8 +200,8 @@ export function insertWordArt(editor: Editor, text: string, style: number) {
 
 // ------------------------------------------------------------ quick parts --
 
-/** Schnellbausteine live in the app's data folder (like Word's Building
- *  Blocks.dotx), shared by all documents. */
+/** Schnellbausteine live in the app's data folder
+ *  (Blocks.dotx), shared by all documents. */
 const PARTS_DOC = "quickparts";
 const LEGACY_KEY = "ondura.text.quickParts";
 

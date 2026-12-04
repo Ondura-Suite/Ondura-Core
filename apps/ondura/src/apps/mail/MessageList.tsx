@@ -203,7 +203,7 @@ export function MessageList(p: MessageListProps) {
   const s = useStyles();
   const [filter, setFilter] = useState<Filter>("all");
   // With "unread" on, a message read meanwhile stays in the list until the
-  // filter changes, as in Outlook — otherwise it would vanish while reading.
+  // filter changes — otherwise it would vanish while reading.
   const keepUnread = useRef<Set<string>>(new Set());
   const changeFilter = (f: Filter) => { keepUnread.current = new Set(); setFilter(f); };
   const filtered = useMemo(() => {

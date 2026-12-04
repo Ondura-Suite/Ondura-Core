@@ -1,6 +1,6 @@
 // "Attach › Cloud files": a file of OneDrive, SharePoint or the Ondura
-// Server attached as a copy or shared as a link, like Outlook's
-// "Browse cloud locations" ("Share link" / "Attach as copy").
+// Server attached as a copy or shared as a link ("Share link" /
+// "Attach as copy").
 
 import { useEffect, useState } from "react";
 import { Breadcrumb, BreadcrumbButton, BreadcrumbDivider, BreadcrumbItem, Button, Dialog, DialogActions, DialogBody, DialogContent, DialogSurface, DialogTitle, Dropdown, Input, MessageBar, MessageBarBody, Option, Spinner, Text, makeStyles, mergeClasses, tokens } from "@fluentui/react-components";

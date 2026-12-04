@@ -836,8 +836,7 @@ export function VersionHistory({ path, app, dirty }: { path: string; app: Office
 
 /**
  * "Open in browser" for a document on the Ondura Server or in the Ondura
- * folder: the web app's editor (`/files#open=<item>`), like Office's
- * "Open in Word for the web".
+ * folder: the web app's editor (`/files#open=<item>`).
  */
 export function OpenInBrowser({ path }: { path: string }) {
   const [url, setUrl] = useState<string | null>(null);
@@ -953,7 +952,7 @@ const AUTOSAVE_KEY = "ondura.autosave";
 
 /**
  * AutoSave for documents in OneDrive/SharePoint and for files in a folder
- * Ondura Drive keeps in sync (like Office with the OneDrive folder): saves
+ * Ondura Drive keeps in sync: saves
  * a few seconds after the last change. On by default for these documents.
  */
 export function useCloudAutoSave(path: string | null, dirty: boolean, save: () => Promise<boolean>) {

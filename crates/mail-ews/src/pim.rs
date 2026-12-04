@@ -2,7 +2,7 @@
 //!
 //! Events are read with `FindItem` + `CalendarView`, which expands
 //! recurring series on the server. Tasks are offered for Ondura Servers
-//! (their own task lists; Exchange's are left to Microsoft To Do).
+//! (their own task lists; Exchange task lists are not synced).
 
 use std::collections::HashMap;
 

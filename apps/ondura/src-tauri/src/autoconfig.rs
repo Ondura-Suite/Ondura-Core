@@ -1,5 +1,4 @@
-//! Finds the mail server settings for an email address, like Thunderbird
-//! and Outlook do, so the account dialog only needs the password:
+//! Finds the mail server settings for an email address, so the account dialog only needs the password:
 //!
 //! 1. the provider's own autoconfig file (`autoconfig.<domain>`,
 //!    `<domain>/.well-known/autoconfig`),

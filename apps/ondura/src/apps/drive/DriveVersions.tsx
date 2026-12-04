@@ -1,6 +1,6 @@
 // The version history and the sharing of a file in the Ondura folder,
-// opened from the Explorer's context menu ("Version history", "Share",
-// like OneDrive's), and the drive's recycle bin (panel menu): a small window
+// opened from the Explorer's context menu ("Version history", "Share"),
+// and the drive's recycle bin (panel menu): a small window
 // around the dialogs of the libraries.
 
 import { useEffect, useMemo, useState } from "react";

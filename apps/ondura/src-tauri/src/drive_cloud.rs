@@ -1,4 +1,4 @@
-//! How Ondura Drive is built into the system, like OneDrive.
+//! How Ondura Drive is built into the system.
 //!
 //! Windows: the Ondura folder is a cloud sync root (Cloud Files API). It has
 //! its own entry in the navigation pane of the Explorer, files show their
@@ -7,7 +7,7 @@
 //! "Always keep on this device" and "Free up space" of the Explorer set the
 //! pin state; the sync passes download or drop the content. Desktop,
 //! Documents and Pictures are moved into the Ondura folder (known folder
-//! redirection, as OneDrive's folder backup does). Files in the Ondura folder
+//! redirection). Files in the Ondura folder
 //! get "Copy Ondura link" and "View online" in their context menu.
 //!
 //! Linux: the Ondura folder is a bookmark in the sidebar of the file

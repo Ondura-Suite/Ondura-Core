@@ -1,9 +1,9 @@
 // Ondura Drive: keeps a folder of the computer (and, if wanted, Desktop,
 // Documents and Pictures) in sync with the personal drive of the Ondura
-// account, like OneDrive. The syncing is done by the Ondura Drive process
+// account. The syncing is done by the Ondura Drive process
 // (src-tauri/src/drive_sync.rs), which keeps running in the tray; this
 // window shows its status and settings. On Windows it is the panel above the
-// tray icon (`__ONDURA_PANEL__`), like OneDrive's.
+// tray icon (`__ONDURA_PANEL__`).
 
 import { useEffect, useState, type ReactNode } from "react";
 import {
@@ -437,7 +437,7 @@ function DriveMain() {
   );
 }
 
-/** Pausing for a while, like OneDrive's 2, 8 or 24 hours. */
+/** Pausing for a while: 2, 8 or 24 hours. */
 const PAUSES: [number, () => string][] = [
   [2, () => tl("Für 2 Stunden anhalten")],
   [8, () => tl("Für 8 Stunden anhalten")],
@@ -503,7 +503,7 @@ function StatusCard({ info, account, onSave, onError }: { info: DriveInfo; accou
   );
 }
 
-/** "Sync problems" (like OneDrive's): files that couldn't be synced, and why. */
+/** "Sync problems": files that couldn't be synced, and why. */
 function ProblemsCard({ info, flat }: { info: DriveInfo; flat?: boolean }) {
   const s = useStyles();
   const list = info.status.problems ?? [];

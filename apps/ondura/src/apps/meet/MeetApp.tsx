@@ -681,7 +681,7 @@ function Meet({ account, notify }: { account: OnduraAccount; notify: ReturnType<
   const hasChannels = (chats ?? []).some((c) => c.kind === "channel");
   const listView = hasChannels ? kinds : "all";
   const shown = (chats ?? []).filter((c) => (!filter.trim() || chatTitle(c, me, "").toLowerCase().includes(filter.trim().toLowerCase()) || (c.site?.name ?? "").toLowerCase().includes(filter.trim().toLowerCase())) && (listView === "all" || (listView === "teams") === (c.kind === "channel")));
-  // Teams: the channels grouped by their site, like teams in Microsoft Teams.
+  // Teams: the channels grouped by their site.
   const teams = [...new Map(shown.filter((c) => c.kind === "channel").map((c) => [c.site?.id ?? 0, c.site?.name ?? tl("Kanäle")])).entries()].sort((a, b) => a[1].localeCompare(b[1]));
   const myName = account.name;
   const typingNames = current ? Object.values(typing[current] ?? {}).map((p) => p.name) : [];

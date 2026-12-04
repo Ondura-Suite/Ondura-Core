@@ -13,7 +13,7 @@ import { tl, tlc } from "../lib/i18n";
 import { AccountButton } from "./accountMenu";
 
 // The window has no native decorations (see src-tauri/src/windows.rs): this
-// header is the title bar, in the style of the new Outlook. Empty parts carry
+// header is the title bar. Empty parts carry
 // `data-tauri-drag-region`, so the window can be dragged and double-clicked
 // to maximise there.
 

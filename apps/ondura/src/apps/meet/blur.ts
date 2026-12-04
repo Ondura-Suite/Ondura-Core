@@ -1,4 +1,4 @@
-// Background blur for the camera in calls, like Teams: MediaPipe's selfie
+// Background blur for the camera in calls: MediaPipe's selfie
 // segmentation (bundled under /mediapipe/, loaded on first use) separates
 // the person from the background; the person is drawn sharp over a blurred
 // copy of the frame into a canvas whose stream is sent instead of the camera.

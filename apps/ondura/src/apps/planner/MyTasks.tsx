@@ -1,4 +1,4 @@
-// "My tasks" across every plan, like the Planner hub: tasks assigned to
+// "My tasks" across every plan: tasks assigned to
 // the user in the plans on this computer, on the Ondura Server and in
 // Microsoft Planner, grouped by due date. A click opens the task in its plan.
 

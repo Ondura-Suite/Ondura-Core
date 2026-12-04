@@ -533,7 +533,7 @@ export function registerLibrary(F: Record<string, Fn>, h: Helpers) {
     const name = AGG[Math.trunc(n) % 100];
     if (!name || Math.trunc(n) % 100 > 11) return E("value");
     // Cells that hold SUBTOTAL or AGGREGATE themselves are left out (nested
-    // subtotals are not counted twice, as in Excel).
+    // subtotals are not counted twice).
     const nested = /^\s*(SUBTOTAL|AGGREGATE)\s*\(/i;
     const skip = (node: Node | undefined, v: Value): Value => {
       if (!ctx.formula || !node || (node.k !== "range" && node.k !== "ref")) return v;

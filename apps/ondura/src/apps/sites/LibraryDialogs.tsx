@@ -1,5 +1,5 @@
 // Dialogs of a document library: the recycle bin, the versions of a file
-// and its sharing links (like OneDrive/SharePoint).
+// and its sharing links.
 
 import { useCallback, useEffect, useState } from "react";
 import { Button, Checkbox, Dialog, DialogActions, DialogBody, DialogContent, DialogSurface, DialogTitle, Dropdown, Field, Input, Menu, MenuDivider, MenuItem, MenuList, MenuPopover, MenuTrigger, MessageBar, MessageBarBody, Option, Spinner, Text, Textarea } from "@fluentui/react-components";
@@ -298,7 +298,7 @@ const ROLES: [Role, () => string][] = [
   ["viewer", () => tl("Leser")],
 ];
 
-/** A folder's own permissions (like "Stop inheriting permissions" in SharePoint). */
+/** A folder's own permissions ("Stop inheriting permissions"). */
 export function PermissionsDialog({ api, entry, onClose, onChanged }: { api: SitesApi; entry: DriveEntry; onClose: () => void; onChanged: () => void }) {
   const s = useSiteStyles();
   const [perm, setPerm] = useState<FolderPermissions | null>(null);

@@ -43,5 +43,5 @@ export function categoryColor(name: string): string {
   return listColors.get(name.trim().toLowerCase()) ?? defaultCategoryColor(name);
 }
 
-/** Offered while no category exists yet (as in Outlook). */
+/** Offered while no category exists yet. */
 export const DEFAULT_CATEGORIES = ["Rot", "Orange", "Gelb", "Grün", "Blau", "Lila"];

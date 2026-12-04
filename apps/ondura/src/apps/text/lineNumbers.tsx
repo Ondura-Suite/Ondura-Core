@@ -1,10 +1,10 @@
-// Line numbers in the left margin, like Word's "Line Numbers" (Layout tab).
+// Line numbers in the left margin (Layout tab).
 //
 // The editor flows as one column of blocks, so the numbers are drawn on top
 // of the page: after each layout the lines of every paragraph are measured
 // (the boxes of its text) and numbered per section setting. Tables, text in
 // headers/footers and paragraphs marked "suppress line numbers" are not
-// counted, as in Word.
+// counted.
 
 import { useEffect, useState } from "react";
 import type { Editor } from "@tiptap/react";

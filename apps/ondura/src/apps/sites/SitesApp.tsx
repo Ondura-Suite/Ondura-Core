@@ -1,4 +1,4 @@
-// Ondura Sites: the team sites of the Ondura Server (like SharePoint) –
+// Ondura Sites: the team sites of the Ondura Server –
 // pages and news, lists, document libraries with collaborative documents,
 // a calendar and the members, for the signed-in Ondura account.
 
@@ -547,7 +547,7 @@ interface FileRef {
 }
 
 /**
- * The personal drive, like OneDrive's web view: my files, recent files,
+ * The personal drive: my files, recent files,
  * favorites and what others shared with me.
  */
 function MyFiles({ api, account }: { api: SitesApi; account: OnduraAccount }) {
