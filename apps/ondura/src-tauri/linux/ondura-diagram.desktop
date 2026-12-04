@@ -14,5 +14,5 @@ Icon=ondura-diagram
 Terminal=false
 Categories=Office;Graphics;
 MimeType=application/vnd.jgraph.mxfile;
-Keywords=diagramm;diagram;visio;drawio;flussdiagramm;flowchart;
+Keywords=diagramm;diagram;flussdiagramm;flowchart;
 StartupWMClass=ondura-diagram

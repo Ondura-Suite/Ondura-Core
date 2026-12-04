@@ -13,5 +13,5 @@ Exec=ondura-notes --app notes
 Icon=ondura-notes
 Terminal=false
 Categories=Office;
-Keywords=notizen;notes;onenote;notizbuch;notebook;
+Keywords=notizen;notes;notizbuch;notebook;
 StartupWMClass=ondura-notes

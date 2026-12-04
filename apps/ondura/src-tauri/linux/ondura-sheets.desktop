@@ -14,5 +14,5 @@ Icon=ondura-sheets
 Terminal=false
 Categories=Office;Spreadsheet;
 MimeType=application/vnd.openxmlformats-officedocument.spreadsheetml.sheet;application/vnd.oasis.opendocument.spreadsheet;
-Keywords=tabelle;excel;xlsx;kalkulation;spreadsheet;rechnen;ods;opendocument;
+Keywords=tabelle;xlsx;kalkulation;spreadsheet;rechnen;ods;opendocument;
 StartupWMClass=ondura-sheets

@@ -11,5 +11,5 @@ Exec=ondura-drive --app drive
 Icon=ondura-drive
 Terminal=false
 Categories=Network;FileTransfer;
-Keywords=drive;cloud;sync;dateien;files;onedrive;
+Keywords=drive;cloud;sync;dateien;files;
 StartupWMClass=ondura-drive

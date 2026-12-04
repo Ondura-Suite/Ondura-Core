@@ -14,5 +14,5 @@ Icon=ondura-pdf
 Terminal=false
 Categories=Office;Viewer;
 MimeType=application/pdf;
-Keywords=pdf;acrobat;signieren;sign;unterschrift;formular;form;kommentar;
+Keywords=pdf;signieren;sign;unterschrift;formular;form;kommentar;
 StartupWMClass=ondura-pdf

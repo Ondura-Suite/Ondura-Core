@@ -83,8 +83,8 @@ The source code is public, but you don't need it to use Ondura – just install 
 | **Ondura Diagrams** | Flowcharts, org charts and network plans; saved as `.drawio` |
 | **Ondura Forms** | Surveys, registrations, polls and quizzes on the Ondura Server, answered through a link, with charts of the responses |
 | **Ondura Meet** | Chats, audio and video calls and meetings with the people of your Ondura Server |
-| **Ondura Sites** | The team sites of your Ondura Server, like SharePoint: pages and news, lists, document libraries, a calendar and members |
-| **Ondura Drive** | Keeps your files and your Desktop, Documents and Pictures folders in sync with your Ondura Server, like OneDrive |
+| **Ondura Sites** | The team sites of your Ondura Server: pages and news, lists, document libraries, a calendar and members |
+| **Ondura Drive** | Keeps your files and your Desktop, Documents and Pictures folders in sync with your Ondura Server |
 
 The user interface is available in German, English and French.
 
@@ -223,7 +223,7 @@ The user interface is available in German, English and French.
 | --- | --- |
 | ![Ondura Sites](docs/screenshots/sites.png) | ![A document library with its views](docs/screenshots/sites-library.png) |
 
-- The **sites** of your Ondura Server, like SharePoint: create one from a template (team, project, event) or empty, edit it and its members (owners, editors, readers).
+- The **sites** of your Ondura Server: create one from a template (team, project, event) or empty, edit it and its members (owners, editors, readers).
 - **Pages and news** with sections of one to three columns and web parts – text (Markdown), news, events, a list, files, a picture gallery, links, people, a notebook and a document – and an editor for all of them.
 - **Lists** with text, number, date, choice, person and yes/no columns: search, filter, sort, group, saved and shared views, an item form with sections, hints and conditional fields, comments, attachments and the history of every item.
 - **Document libraries** and *My files*: folders, upload, rename, delete, recycle bin, versions, sharing links, check-out and check-in, favorites, content approval, **metadata columns** (text, number, date, choice, yes/no), sorting by any column, a filter and the columns shown, kept as **saved views** (personal, or shown to everyone and the library's default by its owners), **sensitivity labels** and folders with their own permissions; *Sync* puts a library on the computer with Ondura Drive. *Libraries* lists every library you are a member of, also those outside sites; owners make new ones, add members (owners, editors, readers), rename and delete them. Office files open in Ondura Text, Tabellen and Präsentation and are saved back to the server. Writing `@address` in a comment of such a file (also one synced by Ondura Drive) tells that person when the file is saved – a notice and an e-mail with a link, as in the server's web app. The server's **shared documents** (Markdown, edited by several people at once) are edited right in Ondura Sites, with comments, history and export.
@@ -234,15 +234,15 @@ The user interface is available in German, English and French.
 
 <img src="docs/screenshots/drive.png" alt="The Ondura Drive panel above the tray icon" width="380" align="right">
 
-- The **Ondura folder** (`Ondura` in your user folder, can be moved) holds the files of your personal drive on the server. Changes on either side are synced both ways as soon as they happen – the file system reports local changes, the server reports changes in the drive (like OneDrive, no polling); works offline and catches up later.
-- **Windows, like OneDrive:** the Ondura folder has its own entry in the navigation pane of the Explorer and every file shows its state (only in the cloud, on this device, always on this device). With **Files On-Demand** files are downloaded when you open them; *Always keep on this device* and *Free up space* in the Explorer's context menu work as with OneDrive. *Share* (the sharing dialog with people and links), *Copy Ondura link*, *View online* and *Version history* are in the context menu too. Ondura Drive lives in the tray: its icon shows the state, a click opens the panel with the recent activity.
+- The **Ondura folder** (`Ondura` in your user folder, can be moved) holds the files of your personal drive on the server. Changes on either side are synced both ways as soon as they happen – the file system reports local changes, the server reports changes in the drive (no polling); works offline and catches up later.
+- **Windows:** the Ondura folder has its own entry in the navigation pane of the Explorer and every file shows its state (only in the cloud, on this device, always on this device). With **Files On-Demand** files are downloaded when you open them; *Always keep on this device* and *Free up space* in the Explorer's context menu work as in other sync clients. *Share* (the sharing dialog with people and links), *Copy Ondura link*, *View online* and *Version history* are in the context menu too. Ondura Drive lives in the tray: its icon shows the state, a click opens the panel with the recent activity.
 - **Folder backup:** Desktop, Documents and Pictures are saved in your drive – the same on every computer you sign in on. They stay where they are and are synced from there, on every system; nothing is moved. Folders that Ondura 1.0.5 and earlier moved into the Ondura folder on Windows go back to the user profile by themselves after the next complete sync.
 - Deleted files go to the recycle bin on both sides; a file changed on both sides is kept twice (the computer's copy with the computer's name added). Office lock and temp files are left out; big files (up to 4 GB) are sent in pieces.
-- **Site libraries**: *Sync* in Ondura Sites puts a library into its own folder under `Ondura Sites` (on Windows with Files On-Demand and its own Explorer entry, like OneDrive's synced SharePoint libraries).
+- **Site libraries**: *Sync* in Ondura Sites puts a library into its own folder under `Ondura Sites` (on Windows with Files On-Demand and its own Explorer entry).
 - **Shared folders**: *Add to My files* (Ondura Sites › *Shared with me*) puts a folder someone shared with you into the Ondura folder.
 - Deleting many files at once on the computer (a folder moved away by mistake) asks before they are deleted in the drive too; a nearly full drive is reported.
 - In the office apps, documents in the Ondura folder get **AutoSave**, *Share* (a link to the drive's copy), *Open in browser* (the web app's editor) and their **version history** (*File › Info*); the panel's activity list shares a file with one click.
-- Renaming or moving a file or folder is done the same way on the other side, so its versions and sharing links stay. The panel lists **sync problems** (which file, and why), pauses for 2, 8 or 24 hours and – on Windows – on metered connections, like OneDrive.
+- Renaming or moving a file or folder is done the same way on the other side, so its versions and sharing links stay. The panel lists **sync problems** (which file, and why), pauses for 2, 8 or 24 hours and – on Windows – on metered connections.
 - Starts when you sign in to the computer (can be turned off). On Linux the Ondura folder is in the sidebar of the file manager, and *Share*, *Copy Ondura link*, *View online* and *Version history* are in the menus of GNOME Files (Scripts) and Dolphin.
 
 <br clear="right">
