@@ -8,6 +8,7 @@ import { Delete16Regular, DocumentAdd20Regular } from "@fluentui/react-icons";
 import { errorMessage } from "../../lib/api";
 import { tl } from "../../lib/i18n";
 import * as ond from "./ondnotes";
+import { RecipientInput } from "../mail/RecipientInput";
 
 const useStyles = makeStyles({
   col: { display: "flex", flexDirection: "column", gap: "10px" },
@@ -65,13 +66,14 @@ export function ShareNotebookDialog({ account, notebook, name, onClose }: { acco
         <div className={s.col}>
           {access.canManage ? (
             <div className={s.row}>
-              <Input
+              <RecipientInput
+                single
+                appearance="outline"
                 style={{ flex: 1, minWidth: 0 }}
-                type="email"
                 value={email}
-                placeholder={tl("E-Mail-Adresse")}
-                onChange={(_, d) => setEmail(d.value)}
-                onKeyDown={(e) => e.key === "Enter" && email.trim() && void run(() => ond.shareNotebook(account, notebook, email.trim(), role)).then(() => setEmail(""))}
+                placeholder={tl("Name oder E-Mail-Adresse")}
+                onChange={setEmail}
+                onEnter={() => email.trim() && void run(() => ond.shareNotebook(account, notebook, email.trim(), role)).then(() => setEmail(""))}
               />
               <Dropdown value={ROLE(role)} selectedOptions={[role]} onOptionSelect={(_, d) => setRole(d.optionValue as "editor" | "viewer")} style={{ minWidth: 150 }}>
                 <Option value="editor">{tl("Kann bearbeiten")}</Option>

@@ -11,6 +11,7 @@ import { onduraBlob, type OnduraAccount } from "../../lib/ondura";
 import type { DriveEntry, FileLabel, FolderPermissions, LibraryColumn, Role, SitesApi } from "./api";
 import type { LibraryView } from "./libraryView";
 import { Confirm, fmtDateTime, useSiteStyles } from "./ui";
+import { RecipientInput } from "../mail/RecipientInput";
 
 function Shell({ title, onClose, children, actions, wide }: { title: string; onClose: () => void; children: React.ReactNode; actions?: React.ReactNode; wide?: boolean }) {
   return (
@@ -350,7 +351,7 @@ export function PermissionsDialog({ api, entry, onClose, onChanged }: { api: Sit
             <>
               {perm.canManage && (
                 <div className={s.row}>
-                  <Input value={email} type="email" placeholder={tl("E-Mail-Adresse")} onChange={(_, d) => setEmail(d.value)} style={{ flex: 1, minWidth: 200 }} />
+                  <RecipientInput single appearance="outline" value={email} placeholder={tl("Name oder E-Mail-Adresse")} onChange={setEmail} style={{ flex: 1, minWidth: 200 }} />
                   <Dropdown value={label(role)} selectedOptions={[role]} onOptionSelect={(_, d) => setRole(d.optionValue as Role)} style={{ minWidth: 130 }}>
                     {ROLES.map(([r, l]) => (
                       <Option key={r} value={r}>

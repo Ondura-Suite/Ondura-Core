@@ -64,6 +64,8 @@ import {
 } from "@fluentui/react-icons";
 import { invoke } from "@tauri-apps/api/core";
 import { SuiteHeader } from "../../shell/SuiteHeader";
+import { MeetSearch, ProfileDialog } from "./people";
+import { PersonAvatar } from "../mail/personPhoto";
 import { splashDone } from "../../shell/splash";
 import { useNotify } from "../../shell/notify";
 import { CloudSignInDialog } from "../../shell/cloud";
@@ -82,6 +84,9 @@ import { RecipientInput } from "../mail/RecipientInput";
 import { addressesIn, suggestOnduraPeople } from "../../lib/onduraPeople";
 
 const useStyles = makeStyles({
+  // A name or picture that opens the person's profile.
+  personBtn: { background: "none", border: "none", padding: 0, margin: 0, font: "inherit", color: "inherit", cursor: "pointer", textAlign: "left", flexShrink: 0, borderRadius: "50%" },
+  personName: { borderRadius: 0, fontWeight: tokens.fontWeightSemibold, color: tokens.colorNeutralForeground1, ":hover": { textDecorationLine: "underline", color: tokens.colorBrandForeground1 } },
   root: { height: "100vh", display: "flex", flexDirection: "column", backgroundColor: tokens.colorNeutralBackground2 },
   main: { flex: 1, display: "flex", minHeight: 0 },
   list: { width: "320px", flexShrink: 0, display: "flex", flexDirection: "column", borderRight: `1px solid ${tokens.colorNeutralStroke2}`, backgroundColor: tokens.colorNeutralBackground1 },
@@ -315,6 +320,8 @@ function Meet({ account, notify }: { account: OnduraAccount; notify: ReturnType<
   const [joinMeeting, setJoinMeeting] = useState(false);
   const [webinars, setWebinars] = useState(false);
   const [viewer, setViewer] = useState<string | null>(null);
+  // The person whose profile is open.
+  const [profile, setProfile] = useState<string | null>(null);
   const callRef = useRef<CallSession | null>(null);
   callRef.current = call;
   const currentRef = useRef(current);
@@ -592,6 +599,28 @@ function Meet({ account, notify }: { account: OnduraAccount; notify: ReturnType<
       report(e);
     }
   };
+  // From a profile: the direct conversation with a person, or a call to them.
+  const chatWith = async (email: string) => {
+    try {
+      const r = await api.open([email], "");
+      await loadChats();
+      setCurrent(r.id);
+      return r.id;
+    } catch (e) {
+      report(e);
+      return null;
+    }
+  };
+  const callPerson = async (email: string, video: boolean) => {
+    const id = await chatWith(email);
+    if (!id) return;
+    try {
+      const r = await api.chat(id);
+      await startCall(r.chat, video);
+    } catch (e) {
+      report(e);
+    }
+  };
   const answer = async (video: boolean) => {
     const r = ringing;
     hideRing();
@@ -688,7 +717,11 @@ function Meet({ account, notify }: { account: OnduraAccount; notify: ReturnType<
 
   return (
     <div className={s.root}>
-      <SuiteHeader appName={tl("Meet")} logo="/meet.svg" center={account.server.replace(/^https?:\/\//, "")} />
+      <SuiteHeader
+        appName={tl("Meet")}
+        logo="/meet.svg"
+        center={<MeetSearch accountKey={account.key} chats={(chats ?? []).map((c) => ({ id: c.id, title: chatTitle(c, me, tl("Unterhaltung")) }))} onPerson={setProfile} onChat={setCurrent} />}
+      />
       <div className={s.main}>
         <nav className={s.list} aria-label={tl("Unterhaltungen")}>
           <div className={s.listHead}>
@@ -798,6 +831,7 @@ function Meet({ account, notify }: { account: OnduraAccount; notify: ReturnType<
             onJoin={() => activeCall && void api.joinCall(activeCall.id).then((r) => enter(r.call, false, chatTitle(chat, me, tl("Unterhaltung")), null), report)}
             onLeft={() => (setCurrent(null), void loadChats())}
             onPicture={setViewer}
+            onPerson={setProfile}
             report={report}
           />
         ) : (
@@ -857,6 +891,17 @@ function Meet({ account, notify }: { account: OnduraAccount; notify: ReturnType<
           setCurrent(r.id);
         }}
       />
+      {profile && (
+        <ProfileDialog
+          accountKey={account.key}
+          email={profile}
+          myEmail={account.email}
+          onClose={() => setProfile(null)}
+          onPerson={setProfile}
+          onChat={(e) => (setProfile(null), void chatWith(e))}
+          onCall={(e, video) => (setProfile(null), void callPerson(e, video))}
+        />
+      )}
       <JoinMeetingDialog open={joinMeeting} onClose={() => setJoinMeeting(false)} onJoin={joinRoom} />
       {webinars && <WebinarsDialog api={api} onClose={() => setWebinars(false)} />}
       <Dialog open={!!viewer} onOpenChange={(_, d) => !d.open && setViewer(null)}>
@@ -882,6 +927,8 @@ function Conversation(p: {
   onJoin: () => void;
   onLeft: () => void;
   onPicture: (url: string) => void;
+  /** Opens a person's profile. */
+  onPerson: (email: string) => void;
   report: (e: unknown) => void;
 }) {
   const s = useStyles();
@@ -1004,15 +1051,27 @@ function Conversation(p: {
     setThread(id);
     setTimeout(() => threadInput.current?.focus(), 50);
   };
+  const authorEmail = (m: Message) => chat.members.find((x) => x.userId === m.userId)?.email;
   const row = (m: Message, head: boolean, inThreadView: boolean) => {
     const mine = m.userId === me;
     return (
         <div key={m.id} id={inThreadView ? undefined : `meet-msg-${m.id}`} className={mergeClasses(s.row, mine && s.mine)} style={{ marginTop: head ? 10 : 0 }}>
-          {!mine && (head ? <Avatar name={m.author} size={32} color="colorful" /> : <span style={{ width: 32, flexShrink: 0 }} />)}
+          {!mine &&
+            (head ? (
+              <button className={s.personBtn} onClick={() => authorEmail(m) && p.onPerson(authorEmail(m)!)} aria-label={m.author}>
+                <PersonAvatar email={authorEmail(m)} name={m.author} size={32} />
+              </button>
+            ) : (
+              <span style={{ width: 32, flexShrink: 0 }} />
+            ))}
           <div className={mergeClasses(s.bubble, mine && s.bubbleMine)}>
             {head && (
               <div className={s.meta}>
-                {!mine && <b style={{ color: tokens.colorNeutralForeground1 }}>{m.author}</b>}
+                {!mine && (
+                  <button className={mergeClasses(s.personBtn, s.personName)} onClick={() => authorEmail(m) && p.onPerson(authorEmail(m)!)}>
+                    {m.author}
+                  </button>
+                )}
                 <span>{time(m.created)}</span>
                 {m.edited > 0 && !m.deleted && <span>{tl("bearbeitet")}</span>}
               </div>
@@ -1145,11 +1204,25 @@ function Conversation(p: {
   return (
     <section className={s.pane} aria-label={title}>
       <div className={s.paneHead}>
-        <Avatar name={title} size={36} color="colorful" shape={chat.kind === "direct" ? "circular" : "square"} />
+        {chat.kind === "direct" && others[0] ? (
+          <button className={s.personBtn} onClick={() => p.onPerson(others[0].email)} aria-label={title}>
+            <PersonAvatar email={others[0].email} name={title} size={36} />
+          </button>
+        ) : (
+          <Avatar name={title} size={36} color="colorful" shape={chat.kind === "direct" ? "circular" : "square"} />
+        )}
         <span className={s.paneTitle}>
-          <Text weight="semibold" size={400} truncate wrap={false}>
-            {chat.kind === "channel" ? `# ${title}` : title}
-          </Text>
+          {chat.kind === "direct" && others[0] ? (
+            <button className={mergeClasses(s.personBtn, s.personName)} onClick={() => p.onPerson(others[0].email)}>
+              <Text weight="semibold" size={400} truncate wrap={false}>
+                {title}
+              </Text>
+            </button>
+          ) : (
+            <Text weight="semibold" size={400} truncate wrap={false}>
+              {chat.kind === "channel" ? `# ${title}` : title}
+            </Text>
+          )}
           <Text size={200} className={s.muted} truncate wrap={false}>
             {subtitle}
           </Text>
