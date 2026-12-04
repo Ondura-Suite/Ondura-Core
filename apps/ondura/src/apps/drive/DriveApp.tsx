@@ -748,7 +748,8 @@ function DriveMain() {
 
   const shell = (content: ReactNode) => (
     <div className={mergeClasses(s.root, PANEL && !SETTINGS && s.panel)}>
-      {!PANEL && !SETTINGS && <SuiteHeader appName={tl("Drive")} logo="/drive.svg" />}
+      {/* The settings window has no frame of its own either: the header carries the window buttons. */}
+      {(!PANEL || SETTINGS) && <SuiteHeader appName={SETTINGS ? tl("Einstellungen") : tl("Drive")} logo="/drive.svg" />}
       {content}
     </div>
   );
