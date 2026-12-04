@@ -3847,7 +3847,7 @@
  "Text in Markdown": "Text in Markdown",
  "Text in Spalten": "Text to columns",
  "Text markieren": "Highlight text",
- "Text markieren, dann kommentieren. Mit @Adresse erwähnen Sie jemanden.": "Select text, then comment. Mention someone with @address.",
+ "Text markieren, dann kommentieren. Mit @ erwähnen Sie jemanden.": "Select text, then comment. Type @ to mention someone.",
  "Text mit Seitenansicht und .docx": "Text with page view and .docx",
  "Text nach dem Absenden": "Text after submitting",
  "Text nach oben drehen": "Rotate text up",

@@ -23,6 +23,7 @@ import {
 import { api, errorMessage } from "../../lib/api";
 import type { Account } from "../../lib/types";
 import { tl } from "../../lib/i18n";
+import { RecipientInput, suggestMailboxes } from "./RecipientInput";
 
 const useStyles = makeStyles({
   form: { display: "flex", flexDirection: "column", gap: "12px" },
@@ -99,7 +100,7 @@ export function SharedMailboxDialog({ open, accounts, onClose, onAdded }: Shared
                     </Dropdown>
                   </Field>
                   <Field label={tl("E-Mail-Adresse des Postfachs")} required>
-                    <Input type="email" value={address} onChange={(_, d) => setAddress(d.value)} placeholder="info@example.com" />
+                    <RecipientInput single appearance="outline" value={address} onChange={setAddress} suggest={suggestMailboxes} placeholder="info@example.com" />
                   </Field>
                   <Field label={tl("Anzeigename")}>
                     <Input value={name} onChange={(_, d) => setName(d.value)} placeholder="z. B. Support-Team" />

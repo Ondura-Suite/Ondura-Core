@@ -64,6 +64,22 @@ async function onduraPeople(query: string, limit: number): Promise<Suggestion[]>
   return lists.flat();
 }
 
+/** Shared mailboxes of the signed-in Ondura Servers, then the directories
+ * (for opening a shared mailbox). */
+export async function suggestMailboxes(query: string): Promise<Suggestion[]> {
+  const { onduraAccounts } = await import("../../lib/ondura");
+  const { onduraDirectory, matchRank } = await import("../../lib/onduraPeople");
+  const out: Suggestion[] = [];
+  for (const a of await onduraAccounts().catch(() => [])) {
+    for (const p of await onduraDirectory(a.key)) {
+      if (p.kind === "shared" && matchRank(p, query) !== null) out.push({ name: p.name || p.email, email: p.email, detail: tl("Freigegebenes Postfach") });
+    }
+  }
+  const seen = new Set(out.map((x) => x.email.toLowerCase()));
+  for (const p of await suggestPeople(query, 10)) if (!p.members && !seen.has(p.email.toLowerCase())) out.push(p);
+  return out.slice(0, 10);
+}
+
 /** Address book contacts first, then the directories (the people of the
  * Ondura Servers signed in, global address lists) and frequent
  * correspondents, without duplicates. */
