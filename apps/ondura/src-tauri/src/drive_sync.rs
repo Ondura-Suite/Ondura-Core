@@ -2172,8 +2172,9 @@ pub fn drive_open_activity(app: AppHandle, path: String, reveal: bool) -> CmdRes
 }
 
 /// "Share" or "Version history" for a file of the recent activity.
+// Async: a window created from a synchronous command stays blank on Windows (see commands::open_app).
 #[tauri::command]
-pub fn drive_activity_tool(app: AppHandle, path: String, kind: String) -> CmdResult<()> {
+pub async fn drive_activity_tool(app: AppHandle, path: String, kind: String) -> CmdResult<()> {
     let c = config();
     let full = pairs(&c).into_iter().map(|p| p.local.join(&path)).find(|p| p.exists()).ok_or_else(|| ondura_i18n::tr!("„{0}“ gibt es auf diesem Computer nicht mehr.", name_of(&path)))?;
     let full = full.to_string_lossy().into_owned();
@@ -2188,15 +2189,17 @@ pub fn drive_quit(app: AppHandle) {
 }
 
 /// The drive's recycle bin, in a window of its own.
+// Async: a window created from a synchronous command stays blank on Windows (see commands::open_app).
 #[tauri::command]
-pub fn drive_open_trash(app: AppHandle) -> CmdResult<()> {
+pub async fn drive_open_trash(app: AppHandle) -> CmdResult<()> {
     let key = config().account.ok_or("not signed in")?;
     crate::windows::open_drive_trash(&app, &key).map_err(|e| e.to_string())
 }
 
 /// The settings of Ondura Drive, in a window of their own.
+// Async: a window created from a synchronous command stays blank on Windows (see commands::open_app).
 #[tauri::command]
-pub fn drive_open_settings(app: AppHandle) -> CmdResult<()> {
+pub async fn drive_open_settings(app: AppHandle) -> CmdResult<()> {
     crate::windows::open_drive_settings(&app).map_err(|e| e.to_string())
 }
 

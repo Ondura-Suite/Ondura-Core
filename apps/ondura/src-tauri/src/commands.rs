@@ -750,8 +750,9 @@ pub async fn copy_message(state: State<'_, AppState>, message_id: String, target
 
 /// Open files dropped onto a window, each in its app; returns the names of
 /// files no app opens.
+/// Async: it may create windows (see `open_app`).
 #[tauri::command]
-pub fn open_files(app: tauri::AppHandle, paths: Vec<String>) -> Vec<String> {
+pub async fn open_files(app: tauri::AppHandle, paths: Vec<String>) -> Vec<String> {
     crate::windows::open_files(&app, &paths)
 }
 
