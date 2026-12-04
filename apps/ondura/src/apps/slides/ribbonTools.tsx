@@ -166,7 +166,7 @@ export interface HeaderFooterOptions {
   all: boolean;
 }
 
-/** Footer placeholders (as in PowerPoint): date, footer text, slide number. */
+/** Footer placeholders: date, footer text, slide number. */
 const HF_PLACEHOLDERS = ["dt", "ftr", "sldNum"];
 
 /** Kopf- und Fußzeile: date, footer text and slide number boxes at the

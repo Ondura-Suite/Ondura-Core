@@ -1,12 +1,12 @@
 //! Ondura Drive: keeps folders on this computer in step with the personal
-//! drive of the Ondura account, the way OneDrive does.
+//! drive of the Ondura account.
 //!
 //! * The **Ondura folder** (`~/Ondura`, can be moved) mirrors the whole
 //!   drive. On Windows it is a cloud sync root (see drive_cloud.rs): files
 //!   are placeholders that are downloaded when opened, the Explorer shows
 //!   their state and offers "Always keep on this device" / "Free up space".
 //! * **Folder backup**: Desktop, Documents and Pictures. On Windows they are
-//!   moved into the Ondura folder (like OneDrive). Elsewhere they are synced
+//!   moved into the Ondura folder. Elsewhere they are synced
 //!   where they are, each with a folder of the same name at the top of the
 //!   drive, and the Ondura folder leaves those out.
 //!
@@ -83,10 +83,10 @@ pub struct Config {
     /// Folders others shared, added to the Ondura folder ("Add shortcut to
     /// My files" of OneDrive).
     pub shortcuts: Vec<Shortcut>,
-    /// Pause on a metered connection (Windows), like OneDrive.
+    /// Pause on a metered connection (Windows).
     pub pause_metered: bool,
     /// Show the account's notices (shares, mentions, assigned tasks …) as
-    /// system notifications, like OneDrive's "when people share with me".
+    /// system notifications ("when people share with me").
     pub notices: bool,
 }
 
@@ -138,7 +138,7 @@ pub struct Status {
     pub used: Option<u64>,
     pub quota: Option<u64>,
     /// Many files deleted on the computer at once: how many, while they
-    /// wait for the user to confirm (like OneDrive's "You deleted many files").
+    /// wait for the user to confirm ("You deleted many files").
     pub pending_deletes: Option<usize>,
     /// Paused because the connection is metered.
     pub metered: bool,
@@ -236,7 +236,7 @@ pub async fn drive_share_link(path: String, write: bool) -> CmdResult<String> {
 }
 
 /// Whether a file is in a folder Ondura Drive keeps in sync (for AutoSave
-/// in the office apps, like Office with OneDrive).
+/// in the office apps).
 #[tauri::command]
 pub fn drive_is_synced(path: String) -> bool {
     let c = config();
@@ -1188,7 +1188,7 @@ async fn sync_all_pairs(dir: &Path) -> CmdResult<usize> {
     error.map_or(Ok(files), Err)
 }
 
-/// "Your storage is almost full" at 90 % (once a day), like OneDrive.
+/// "Your storage is almost full" at 90 % (once a day).
 fn warn_quota(used: u64, quota: u64) {
     const KEY: &str = "drive.quota_warned";
     if quota == 0 || used * 10 < quota * 9 {
@@ -2086,7 +2086,7 @@ pub async fn drive_configure(mut config: Config) -> CmdResult<()> {
     let old_root = root_of(&old);
     let moved = old.account != config.account || old_root != root || old.on_demand != config.on_demand;
     // Libraries belong to the account; one no longer synced keeps its folder
-    // (like "Stop sync" of OneDrive) but forgets what was seen.
+    // ("Stop sync") but forgets what was seen.
     if old.account != config.account {
         config.libraries.clear();
         config.shortcuts.clear();
@@ -2120,7 +2120,7 @@ pub async fn drive_configure(mut config: Config) -> CmdResult<()> {
     }
     // Windows: a profile folder an earlier release moved into the Ondura
     // folder goes back to the profile when its backup ends (the files stay
-    // in the Ondura folder, like OneDrive).
+    // in the Ondura folder).
     for (id, _) in profile_names() {
         if profile_on(&old, id) && !profile_on(&config, id) && moved_into_root(&old, id) {
             let id2 = id.to_string();

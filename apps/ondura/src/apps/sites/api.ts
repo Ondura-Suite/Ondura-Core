@@ -1,4 +1,4 @@
-// The sites of the Ondura Server (like SharePoint): pages and news, lists,
+// The sites of the Ondura Server: pages and news, lists,
 // document libraries, a calendar and members. Everything goes through the
 // server's API (`/sites`, `/site/…`, `/cloud/…`), see `docs/sites.md` of the
 // server.

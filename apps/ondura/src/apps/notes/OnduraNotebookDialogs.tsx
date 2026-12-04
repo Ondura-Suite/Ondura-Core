@@ -1,5 +1,5 @@
-// Dialogs for notebooks of an Ondura Server: sharing a notebook with people
-// (like "Share" in OneNote), and page templates (the caller's own and the
+// Dialogs for notebooks of an Ondura Server: sharing a notebook with people,
+// and page templates (the caller's own and the
 // notebook's).
 
 import { useCallback, useEffect, useState } from "react";

@@ -816,8 +816,8 @@ export function buildPivot(book: Book, values: CalcResult, si: number, src: Rect
     const parts = rows.map((_it, k) => `(${fn([rowCrit(k), ...filterCrit, ...extra])})`);
     if (agg === "MAX" || agg === "MIN") return `${agg}(${parts.join(",")})`;
     if (agg === "SUM" || agg === "COUNT" || agg === "COUNTNUMS" || calcExpr) return parts.join("+");
-    // Other summaries over the shown rows: over all rows (as Excel does
-    // without "include hidden items in totals").
+    // Other summaries over the shown rows: over all rows (unless hidden
+    // items are to be included in totals).
     return fn([...filterCrit, ...extra]);
   };
   const percent = showAs === "percentTotal" || showAs === "percentCol" || showAs === "percentRow" || showAs === "percentDiffPrev";
@@ -851,7 +851,7 @@ export function buildPivot(book: Book, values: CalcResult, si: number, src: Rect
   });
   set(tr, 0, { v: "Gesamtergebnis", s: total });
   // Totals: the summary over all shown rows; a running total or a
-  // difference has none (as in Excel).
+  // difference has none.
   const totalValue = (j: number | null) => (showAs === "running" || showAs === "diffPrev" || showAs === "percentDiffPrev" ? `""` : value(null, j, tr, 0));
   colsOut.forEach((cv, j) => set(tr, 1 + j, { f: totalValue(cv === null ? null : j), s: percent ? pctTotal : total }));
   if (cols.length) set(tr, 1 + cols.length, { f: totalValue(null), s: percent ? pctTotal : total });

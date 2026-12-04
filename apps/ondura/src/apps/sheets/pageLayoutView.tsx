@@ -1,6 +1,6 @@
 // Seitenlayout view: the sheet as printed pages (paper, margins, header and
 // footer, title rows/columns, breaks and scaling) in which cells can be
-// selected and edited, like Excel's Page Layout view.
+// selected and edited.
 
 import { type Book, type CalcResult, type CellStyle, DEFAULT_COL, DEFAULT_ROW, key } from "./model";
 import { type Scalar, colName } from "./formula";

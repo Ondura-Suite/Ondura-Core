@@ -1,5 +1,5 @@
 // Macros for Ondura Tabellen: JavaScript scripts with a small workbook API
-// (in the spirit of Excel's Office Scripts), and a recorder that writes
+// and a recorder that writes
 // such scripts from cell entries and formatting.
 //
 // Scripts run on a copy of the workbook; the result is applied as one

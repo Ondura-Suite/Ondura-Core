@@ -468,12 +468,12 @@ pub fn open_drive_versions(app: &AppHandle, path: &str) -> tauri::Result<()> {
 }
 
 /// "Share" of a file in the Ondura folder (Explorer context menu): links
-/// with view or edit rights, expiry and password, like OneDrive's dialog.
+/// with view or edit rights, expiry and password.
 pub fn open_drive_share(app: &AppHandle, path: &str) -> tauri::Result<()> {
     open_drive_tool(app, "share", path, &ondura_i18n::tr!("Freigeben"))
 }
 
-/// The recycle bin of the drive (panel menu), like OneDrive's.
+/// The recycle bin of the drive (panel menu).
 pub fn open_drive_trash(app: &AppHandle, account: &str) -> tauri::Result<()> {
     open_drive_tool(app, "trash", account, &ondura_i18n::tr!("Papierkorb"))
 }
@@ -497,8 +497,7 @@ fn open_drive_tool(app: &AppHandle, kind: &str, path: &str, title: &str) -> taur
     window.set_focus()
 }
 
-/// Ondura Drive on Windows: a panel above the tray icon, like OneDrive's
-/// (no taskbar button, closes when something else is clicked). `near`: the
+/// Ondura Drive on Windows: a panel above the tray icon (no taskbar button, closes when something else is clicked). `near`: the
 /// tray icon; otherwise the corner of the screen above the clock.
 pub fn open_drive_panel(app: &AppHandle, near: Option<tauri::Rect>) -> tauri::Result<()> {
     use tauri::{PhysicalPosition, Position};
@@ -563,7 +562,7 @@ pub fn open_drive_panel(app: &AppHandle, near: Option<tauri::Rect>) -> tauri::Re
 /// window larger than the work area (a laptop with 150 % scaling has about
 /// 1280 × 690) would reach under the taskbar, out of sight: the caret goes
 /// out of view while typing and the status bar is hidden. Such windows open
-/// maximized, like Office does on small screens.
+/// maximized.
 fn sized<'a>(app: &AppHandle, builder: WebviewWindowBuilder<'a, tauri::Wry, AppHandle>, (width, height): (f64, f64), (min_w, min_h): (f64, f64)) -> WebviewWindowBuilder<'a, tauri::Wry, AppHandle> {
     let monitor = app.cursor_position().ok().and_then(|p| app.monitor_from_point(p.x, p.y).ok().flatten()).or_else(|| app.primary_monitor().ok().flatten());
     let Some(m) = monitor else { return builder.inner_size(width, height).min_inner_size(min_w, min_h) };

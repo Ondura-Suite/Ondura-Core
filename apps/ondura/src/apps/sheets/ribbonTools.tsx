@@ -22,7 +22,7 @@ export interface CellStylePreset {
 
 const accent = ["#4472c4", "#ed7d31", "#a5a5a5", "#ffc000", "#5b9bd5", "#70ad47"];
 
-/** Zellenformatvorlagen as in Excel. */
+/** Zellenformatvorlagen. */
 export const CELL_STYLES: CellStylePreset[] = [
   { group: tl("Gut, Schlecht und Neutral"), name: tl("Standard"), style: {} },
   { group: tl("Gut, Schlecht und Neutral"), name: tl("Gut"), style: { fill: "#c6efce", color: "#006100" } },
@@ -146,7 +146,7 @@ export function pasteSpecial(book: Book, si: number, r0: number, c0: number, blo
 }
 
 /** A formula moved from (sr, sc) to (dr, dc) with its relative references
- *  transposed (rows become columns), as Excel's "Transponieren" does. */
+ *  transposed (rows become columns), as "Transponieren" does. */
 export function transposeFormula(f: string, sr: number, sc: number, dr: number, dc: number): string {
   return mapTokens(f, (t) => {
     if (t.t !== "ref" || t.wholeCol || t.wholeRow) return t;
@@ -368,7 +368,7 @@ export function matchCriterion(v: Scalar, crit: Scalar): boolean {
     case ">=":
       return text.localeCompare(raw, undefined, { sensitivity: "base" }) >= 0;
     default:
-      // Plain text: "begins with", as in Excel.
+      // Plain text: "begins with".
       return wild(raw, false);
   }
 }

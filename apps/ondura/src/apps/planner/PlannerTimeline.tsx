@@ -1,4 +1,4 @@
-// Timeline of a plan (like Planner's): six weeks, one row per task grouped
+// Timeline of a plan: six weeks, one row per task grouped
 // by bucket, bars from start to due date. Drag a bar to move it (the length
 // stays), drag its ends to change start or due. Tasks with only a due date
 // are diamonds; arrows show what a task waits for.

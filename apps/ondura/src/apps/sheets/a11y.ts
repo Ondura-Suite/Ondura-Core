@@ -1,4 +1,4 @@
-// Accessibility checks for Ondura Tabellen (following Excel's checker).
+// Accessibility checks for Ondura Tabellen.
 
 import { contrastTooLow, type A11yIssue } from "../../shell/a11y";
 import { colName } from "./formula";

@@ -1,5 +1,4 @@
-// A site's conversations (like the channels of a Microsoft Teams team that
-// belongs to a SharePoint site): the list with unread counts, new channels
+// A site's conversations (channels): the list with unread counts, new channels
 // for editors and deleting for owners. A channel opens in Ondura Meet,
 // where the chat itself lives.
 

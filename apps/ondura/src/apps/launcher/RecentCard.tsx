@@ -1,4 +1,4 @@
-// "Recent" on the start page, like the Microsoft 365 home: documents opened
+// "Recent" on the start page: documents opened
 // in the office apps on this computer and files changed lately on the
 // Ondura Server, newest first. The search box looks through the recent
 // files and the files of every cloud account (Ondura Server, OneDrive,

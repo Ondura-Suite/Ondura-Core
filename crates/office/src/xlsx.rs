@@ -678,7 +678,7 @@ pub struct CellStyle {
     pub border_right: Option<String>,
     #[serde(skip_serializing_if = "Option::is_none")]
     pub indent: Option<u32>,
-    /// Text orientation in degrees as in Excel: 1–90 counter-clockwise,
+    /// Text orientation in degrees as stored in xlsx: 1–90 counter-clockwise,
     /// 91–180 clockwise (90 + angle), 255 = stacked vertical text.
     #[serde(skip_serializing_if = "Option::is_none")]
     pub rotation: Option<u32>,

@@ -85,10 +85,10 @@ function compound(sp: Spellers, word: string, nounEnd = word.charAt(0) !== word.
   return false;
 }
 
-/** Words in capitals (DSGVO) and with capitals inside (iPhone, PowerPoint) are names or codes, as in Word. */
+/** Words in capitals (DSGVO) and with capitals inside (iPhone, PowerPoint) are names or codes. */
 const ignorable = (w: string) => w.length >= 2 && (w === w.toLocaleUpperCase() || /\p{Ll}\p{Lu}/u.test(w));
 
-/** Whether a word is right; names and codes in capitals pass (as in Word). */
+/** Whether a word is right; names and codes in capitals pass. */
 export function correct(sp: Spellers, lang: Lang, w: string): boolean {
   return ignorable(w) || known(sp, lang, w);
 }

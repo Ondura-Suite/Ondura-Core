@@ -1500,7 +1500,7 @@ export function TextApp() {
   };
   const openPageSetup = (tab?: "margins" | "paper" | "layout") => setSectionEdit({ index: cursorSection().index, tab });
   /** Ribbon changes (margins, orientation, size, line numbers) apply to the
-   *  section with the cursor, as in Word. */
+   *  section with the cursor. */
   const changeSectionPage = (f: (p: PageSetup) => PageSetup) => {
     const c = cursorSection();
     applyPageSetup(c.index, { page: f(c.page), options: pageOptions(c.page), scope: sectionsOf().setups.length > 1 ? "section" : "all", start: c.start });

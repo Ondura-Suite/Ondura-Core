@@ -406,7 +406,7 @@ export function Row({ children }: { children: ReactNode }) {
 }
 
 /**
- * Long words of ribbon labels with soft hyphens (as Word breaks
+ * Long words of ribbon labels with soft hyphens (e.g.
  * "Zellenformat-vorlagen"), so they wrap inside their button instead of
  * running into the next one.
  */

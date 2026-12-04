@@ -27,7 +27,7 @@ export interface ShapeAttrs {
   wrap: "inline" | "left" | "right";
 }
 
-/** Text in columns; a block of its own, like a continuous section in Word. */
+/** Text in columns; a block of its own (a continuous section). */
 export const Columns = Node.create({
   name: "columns",
   group: "block",

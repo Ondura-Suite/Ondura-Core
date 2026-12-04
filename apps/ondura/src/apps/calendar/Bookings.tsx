@@ -1,4 +1,4 @@
-// Booking pages of the Ondura account (like Microsoft Bookings): people pick
+// Booking pages of the Ondura account: people pick
 // a free time from the calendar through a link and book it; the booking
 // becomes a meeting in the calendar. The pages live on the Ondura Server
 // (`/api/v1/bookings`, see Ondura-Server `crates/server/src/bookings.rs`).

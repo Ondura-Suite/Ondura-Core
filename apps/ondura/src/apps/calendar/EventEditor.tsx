@@ -417,7 +417,7 @@ export function EventEditor({ target, calendars, onClose, onSaved, onNotify, ann
     if (startDate) changeStart(ymd(addDays(fromYmd(startDate), delta)), startTime);
   };
 
-  // Free times of everyone and own conflicts, as in Outlook's suggestions.
+  // Free times of everyone and own conflicts, as suggestions.
   const emailKey = everyone.map((a) => a.address.email).join(",");
   useEffect(() => {
     if (!target || allDay || !range?.valid) {

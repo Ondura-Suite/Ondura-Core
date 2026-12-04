@@ -1,5 +1,4 @@
-// Start screen shown while the app loads, in the style of the Office splash
-// (logo, app name, running dots). It is plain DOM so it appears before the
+// Start screen shown while the app loads (logo, app name, running dots). It is plain DOM so it appears before the
 // React bundle has been parsed; the app removes it with
 // `window.__onduraSplashDone()` as soon as its first data is on screen.
 (function () {
