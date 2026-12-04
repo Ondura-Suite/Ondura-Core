@@ -1,7 +1,8 @@
-import { useEffect, useRef, useState } from "react";
+import { useEffect, useRef, useState, type CSSProperties } from "react";
 import { Avatar, Input, Portal, makeStyles, mergeClasses, tokens } from "@fluentui/react-components";
 import { pim } from "../../lib/pim";
 import { api } from "../../lib/api";
+import { PersonAvatar } from "./personPhoto";
 import { tl } from "../../lib/i18n";
 
 const useStyles = makeStyles({
@@ -55,10 +56,24 @@ async function onduraGroups(): Promise<OnduraGroup[]> {
   return groups;
 }
 
-/** Address book contacts first, then the directory (global address list)
- * and frequent correspondents, without duplicates. */
+/** People of the directories of all signed-in Ondura accounts. */
+async function onduraPeople(query: string, limit: number): Promise<Suggestion[]> {
+  const { onduraAccounts } = await import("../../lib/ondura");
+  const { suggestOnduraPeople } = await import("../../lib/onduraPeople");
+  const lists = await Promise.all((await onduraAccounts().catch(() => [])).map((a) => suggestOnduraPeople(a.key, query, limit).catch(() => [])));
+  return lists.flat();
+}
+
+/** Address book contacts first, then the directories (the people of the
+ * Ondura Servers signed in, global address lists) and frequent
+ * correspondents, without duplicates. */
 export async function suggestPeople(query: string, limit = 10): Promise<Suggestion[]> {
-  const [contacts, people, groups] = await Promise.all([pim.suggest(query).catch(() => []), api.searchPeople(query, limit).catch(() => []), onduraGroups().catch(() => [])]);
+  const [contacts, ondura, people, groups] = await Promise.all([
+    pim.suggest(query).catch(() => []),
+    onduraPeople(query, limit),
+    api.searchPeople(query, limit).catch(() => []),
+    onduraGroups().catch(() => []),
+  ]);
   const out: Suggestion[] = [];
   const seen = new Set<string>();
   const q = query.toLowerCase();
@@ -69,6 +84,11 @@ export async function suggestPeople(query: string, limit = 10): Promise<Suggesti
     if (seen.has(c.email.toLowerCase())) continue;
     seen.add(c.email.toLowerCase());
     out.push({ name: c.name, email: c.email });
+  }
+  for (const p of ondura) {
+    if (seen.has(p.email.toLowerCase())) continue;
+    seen.add(p.email.toLowerCase());
+    out.push(p);
   }
   for (const p of people) {
     if (seen.has(p.email.toLowerCase())) continue;
@@ -88,7 +108,11 @@ export function RecipientInput({
   appearance = "underline",
   placeholder,
   suggest = suggestPeople,
-  minChars = 2,
+  minChars = 1,
+  single = false,
+  type,
+  style,
+  onEnter,
 }: {
   value: string;
   onChange: (v: string) => void;
@@ -100,6 +124,13 @@ export function RecipientInput({
   suggest?: (query: string) => Promise<Suggestion[]>;
   /** Letters typed before suggestions show. */
   minChars?: number;
+  /** One address only: picking a person puts just their address in. */
+  single?: boolean;
+  type?: "email" | "text";
+  /** Style of the field's box (e.g. its width in a row). */
+  style?: CSSProperties;
+  /** Enter with no suggestion open. */
+  onEnter?: () => void;
 }) {
   const s = useStyles();
   const [items, setItems] = useState<Suggestion[]>([]);
@@ -119,7 +150,7 @@ export function RecipientInput({
     return () => (window.removeEventListener("resize", place), window.removeEventListener("scroll", place, true));
   }, [items.length]);
 
-  const token = value.split(/[,;]/).pop()!.trim();
+  const token = single ? value.trim() : value.split(/[,;]/).pop()!.trim();
   // Only what the user types gets suggestions, not a value given in advance.
   const [typed, setTyped] = useState(false);
 
@@ -139,6 +170,11 @@ export function RecipientInput({
   }, [token, suggest, minChars, typed]);
 
   const pick = (sug: Suggestion) => {
+    if (single) {
+      onChange(sug.members?.[0]?.email ?? sug.email);
+      setItems([]);
+      return;
+    }
     const parts = value.split(/[,;]/);
     parts.pop();
     const head = parts.map((p) => p.trim()).filter(Boolean);
@@ -152,18 +188,22 @@ export function RecipientInput({
   };
 
   return (
-    <div className={s.wrap} ref={wrap}>
+    <div className={s.wrap} ref={wrap} style={style}>
       <Input
         appearance={appearance}
         placeholder={placeholder}
         className={className}
         style={{ flex: 1 }}
         value={value}
+        type={type}
         autoFocus={autoFocus}
         onChange={(_, d) => (setTyped(true), onChange(d.value))}
         onBlur={() => setTimeout(() => setItems([]), 150)}
         onKeyDown={(e) => {
-          if (!items.length) return;
+          if (!items.length) {
+            if (e.key === "Enter" && onEnter) (e.preventDefault(), onEnter());
+            return;
+          }
           if (e.key === "ArrowDown") (e.preventDefault(), setActive((a) => (a + 1) % items.length));
           else if (e.key === "ArrowUp") (e.preventDefault(), setActive((a) => (a - 1 + items.length) % items.length));
           else if (e.key === "Enter" || e.key === "Tab") (e.preventDefault(), pick(items[active]));
@@ -182,7 +222,7 @@ export function RecipientInput({
               onMouseEnter={() => setActive(i)}
               onMouseDown={(e) => (e.preventDefault(), pick(it))}
             >
-              <Avatar name={it.name} size={28} color="colorful" />
+              {it.members || it.isGroup ? <Avatar name={it.name} size={28} color="colorful" /> : <PersonAvatar email={it.email} name={it.name} size={28} />}
               <span className={s.text}>
                 <span>{it.name}</span>
                 {!it.members && <span className={s.mail}>{it.email}</span>}

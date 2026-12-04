@@ -71,6 +71,7 @@ import { writeClipboardText } from "../../shell/contextMenu";
 import { ListEditor, ListPage } from "./Lists";
 import { EventList, PageBody, PageEditor, PageView } from "./Pages";
 import { Confirm, fmtDate, fmtTime, openExternal, Person, SiteLogo, useSiteStyles } from "./ui";
+import { RecipientInput } from "../mail/RecipientInput";
 
 type View =
   | { kind: "home" }
@@ -1000,7 +1001,7 @@ function MembersView({ api, site, onChanged }: { api: SitesApi; site: SiteDetail
       {owner && (
         <section className={s.card}>
           <div className={s.row}>
-            <Input value={email} type="email" placeholder={tl("E-Mail-Adresse")} onChange={(_, d) => setEmail(d.value)} style={{ flex: 1, minWidth: 220 }} />
+            <RecipientInput single appearance="outline" value={email} placeholder={tl("Name oder E-Mail-Adresse")} onChange={setEmail} style={{ flex: 1, minWidth: 220 }} />
             <Dropdown value={ROLE_LABEL[role]()} selectedOptions={[role]} onOptionSelect={(_, d) => setRole(d.optionValue as Role)} style={{ minWidth: 140 }}>
               {(["owner", "editor", "viewer"] as Role[]).map((r) => (
                 <Option key={r} value={r}>

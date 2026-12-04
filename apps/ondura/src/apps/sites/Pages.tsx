@@ -12,6 +12,8 @@ import { applyView, emptyPart, type DriveEntry, type ListItem, type Page, type P
 import { openEntry } from "./Library";
 import { showValue } from "./Lists";
 import { Confirm, fmtDate, fmtDateTime, fmtTime, Markdown, openExternal, Person, useSiteStyles } from "./ui";
+import { RecipientInput } from "../mail/RecipientInput";
+import { addressesIn } from "../../lib/onduraPeople";
 
 const GRID: Record<PageSection["kind"], string> = { one: "1fr", two: "1fr 1fr", three: "1fr 1fr 1fr", left: "2fr 1fr", right: "1fr 2fr" };
 const COLUMNS: Record<PageSection["kind"], number> = { one: 1, two: 2, three: 3, left: 2, right: 2 };
@@ -582,7 +584,7 @@ function PartEditor({ ctx, part, onChange, onRemove, onMove }: { ctx: Ctx; part:
       <Input value={part.title} placeholder={tl("Überschrift (optional)")} onChange={(_, d) => onChange({ title: d.value })} />
       {part.kind === "text" && <Textarea className={s.textarea} value={part.text} onChange={(_, d) => onChange({ text: d.value })} resize="vertical" rows={8} placeholder={tl("Text in Markdown")} />}
       {(part.kind === "news" || part.kind === "events" || part.kind === "people") && limitField}
-      {part.kind === "people" && <Input value={part.people.join(", ")} placeholder={tl("Adressen; leer zeigt die Mitglieder")} onChange={(_, d) => onChange({ people: d.value.split(/[,;\s]+/).filter(Boolean) })} />}
+      {part.kind === "people" && <PeopleField people={part.people} onChange={(people) => onChange({ people })} />}
       {part.kind === "list" && (
         <div className={s.row}>
           <Dropdown value={ctx.site.lists.find((l) => l.id === part.list)?.name ?? ""} selectedOptions={[String(part.list)]} onOptionSelect={(_, d) => onChange({ list: Number(d.optionValue) })} placeholder={tl("Liste wählen")}>
@@ -655,5 +657,21 @@ function PartEditor({ ctx, part, onChange, onRemove, onMove }: { ctx: Ctx; part:
           </Dropdown>
         ))}
     </div>
+  );
+}
+
+/** The people a "people" part shows: names or addresses, with suggestions. */
+function PeopleField({ people, onChange }: { people: string[]; onChange: (people: string[]) => void }) {
+  const [text, setText] = useState(() => people.join(", "));
+  return (
+    <RecipientInput
+      appearance="outline"
+      value={text}
+      placeholder={tl("Personen; leer zeigt die Mitglieder")}
+      onChange={(v) => {
+        setText(v);
+        onChange(addressesIn(v));
+      }}
+    />
   );
 }
