@@ -112,17 +112,85 @@ pub async fn identify(server: &str) -> Option<OnduraServer> {
     })
 }
 
-/// The first Ondura Server among the usual names of a mail domain
-/// (`domain`, `mail.`, `autodiscover.`, the MX host), asked in parallel.
+/// The Ondura Server of a mail domain, found the ways mail programs find
+/// their server (all asked in parallel, the first answer in this order wins):
+///
+/// 1. the usual names: `domain`, `mail.`, `autodiscover.`;
+/// 2. the MX host (`mx`, looked up when not given);
+/// 3. the SRV record `_autodiscover._tcp.<domain>`;
+/// 4. the redirect of `http://autodiscover.<domain>/` to the server's own
+///    name – for an `autodiscover` record whose name the server's
+///    certificate doesn't cover.
+///
+/// Each candidate must identify itself as an Ondura Server over HTTPS with
+/// a valid certificate (see [`identify`]).
 pub async fn find_for_domain(domain: &str, mx: Option<&str>) -> Option<OnduraServer> {
-    let mut names = vec![domain.to_string(), format!("mail.{domain}"), format!("autodiscover.{domain}")];
-    if let Some(mx) = mx.map(|m| m.trim_end_matches('.').to_string())
-        && !names.contains(&mx)
-    {
-        names.push(mx);
+    let domain = domain.trim().trim_end_matches('.').to_ascii_lowercase();
+    let mut names = vec![domain.clone(), format!("mail.{domain}"), format!("autodiscover.{domain}")];
+    let dns = crate::update::client(Some(Duration::from_secs(5)));
+    let (mx, srv, redirect) = tokio::join!(
+        async {
+            match mx {
+                Some(m) => Some(m.trim_end_matches('.').to_ascii_lowercase()),
+                None => crate::autoconfig::mx_host(&dns, &domain).await,
+            }
+        },
+        srv_host(&dns, &domain),
+        redirect_host(&domain),
+    );
+    for name in [mx, srv, redirect].into_iter().flatten() {
+        if !names.contains(&name) {
+            names.push(name);
+        }
     }
     let found = futures::future::join_all(names.iter().map(|n| identify(n))).await;
     found.into_iter().flatten().next()
+}
+
+/// `host[:port]` of `_autodiscover._tcp.<domain>` (the record Outlook uses too).
+async fn srv_host(http: &reqwest::Client, domain: &str) -> Option<String> {
+    let mut records: Vec<(u32, String)> = crate::autoconfig::dns(http, &format!("_autodiscover._tcp.{domain}"), "SRV")
+        .await
+        .into_iter()
+        .filter_map(|r| {
+            let parts: Vec<&str> = r.split_whitespace().collect();
+            let [prio, _weight, port, target] = parts[..] else { return None };
+            let target = target.trim_end_matches('.').to_ascii_lowercase();
+            let port: u16 = port.parse().ok()?;
+            (!target.is_empty()).then(|| (prio.parse().unwrap_or(u32::MAX), if port == 443 { target } else { format!("{target}:{port}") }))
+        })
+        .collect();
+    records.sort();
+    records.into_iter().next().map(|(_, h)| h)
+}
+
+/// The host `http://autodiscover.<domain>/` redirects to, if it is an
+/// `https` address within the mail domain. The plain-HTTP answer is not
+/// protected, so only names of the domain itself are believed.
+async fn redirect_host(domain: &str) -> Option<String> {
+    let http = reqwest::Client::builder().redirect(reqwest::redirect::Policy::none()).timeout(Duration::from_secs(5)).user_agent(concat!("Ondura/", env!("CARGO_PKG_VERSION"))).build().ok()?;
+    let resp = http.get(format!("http://autodiscover.{domain}/.well-known/ondura-server")).send().await.ok()?;
+    if !resp.status().is_redirection() {
+        return None;
+    }
+    let location = resp.headers().get(reqwest::header::LOCATION)?.to_str().ok()?;
+    redirect_target(location, domain)
+}
+
+/// `host[:port]` of a redirect target, if it is `https` and within `domain`.
+fn redirect_target(location: &str, domain: &str) -> Option<String> {
+    let url = reqwest::Url::parse(location).ok()?;
+    if url.scheme() != "https" {
+        return None;
+    }
+    let host = url.host_str()?.to_ascii_lowercase();
+    if host != domain && !host.ends_with(&format!(".{domain}")) {
+        return None;
+    }
+    Some(match url.port() {
+        Some(p) => format!("{host}:{p}"),
+        None => host,
+    })
 }
 
 /// Manual setup: the Ondura Server at the name the user entered.
@@ -137,6 +205,16 @@ pub async fn detect_ondura_server(server: String) -> Result<OnduraServer, String
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn redirect_targets() {
+        assert_eq!(redirect_target("https://ondura.minegaming.de/.well-known/ondura-server", "minegaming.de").as_deref(), Some("ondura.minegaming.de"));
+        assert_eq!(redirect_target("https://minegaming.de:8443/x", "minegaming.de").as_deref(), Some("minegaming.de:8443"));
+        // Plain http, or a name outside the mail domain, is not believed.
+        assert_eq!(redirect_target("http://ondura.minegaming.de/", "minegaming.de"), None);
+        assert_eq!(redirect_target("https://evil.example/", "minegaming.de"), None);
+        assert_eq!(redirect_target("https://notminegaming.de/", "minegaming.de"), None);
+    }
 
     #[test]
     fn origins() {

@@ -301,7 +301,7 @@ async fn probe_smtp(domain: &str, mx: Option<&str>) -> Option<Server> {
 }
 
 /// DNS over HTTPS (the system resolver can't look up MX/SRV records).
-async fn dns(http: &reqwest::Client, name: &str, kind: &str) -> Vec<String> {
+pub(crate) async fn dns(http: &reqwest::Client, name: &str, kind: &str) -> Vec<String> {
     #[derive(serde::Deserialize)]
     struct Answer {
         #[serde(rename = "type")]
@@ -325,7 +325,7 @@ async fn dns(http: &reqwest::Client, name: &str, kind: &str) -> Vec<String> {
 }
 
 /// Mail server with the lowest preference.
-async fn mx_host(http: &reqwest::Client, domain: &str) -> Option<String> {
+pub(crate) async fn mx_host(http: &reqwest::Client, domain: &str) -> Option<String> {
     let mut records: Vec<(u32, String)> = dns(http, domain, "MX")
         .await
         .into_iter()
