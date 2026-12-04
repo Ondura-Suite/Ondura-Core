@@ -478,6 +478,16 @@ pub fn open_drive_trash(app: &AppHandle, account: &str) -> tauri::Result<()> {
     open_drive_tool(app, "trash", account, &ondura_i18n::tr!("Papierkorb"))
 }
 
+/// The settings of Ondura Drive, in a window of their own (the panel closes as soon as it loses the focus).
+pub fn open_drive_settings(app: &AppHandle) -> tauri::Result<()> {
+    if let Some(window) = app.get_webview_window("drive-settings") {
+        let _ = window.unminimize();
+        let _ = window.show();
+        return window.set_focus();
+    }
+    open_drive_tool(app, "settings", "", &ondura_i18n::tr!("Ondura Drive – Einstellungen"))
+}
+
 fn open_drive_tool(app: &AppHandle, kind: &str, path: &str, title: &str) -> tauri::Result<()> {
     let label = format!("drive-{kind}");
     if let Some(old) = app.get_webview_window(&label) {
@@ -490,6 +500,7 @@ fn open_drive_tool(app: &AppHandle, kind: &str, path: &str, title: &str) -> taur
     let size = match kind {
         "share" => (660.0, 620.0),
         "trash" => (760.0, 580.0),
+        "settings" => (860.0, 640.0),
         _ => (520.0, 560.0),
     };
     let window = chrome(sized(app, window, size, (400.0, 360.0))).center().build()?;

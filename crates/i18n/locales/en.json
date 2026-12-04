@@ -55,6 +55,7 @@
  "Der Mailserver unterstützt keine Sieve-Abwesenheitsnotizen (vacation)": "The mail server doesn't support Sieve vacation notices",
  "Der Ondura Server antwortet nicht.": "The Ondura Server doesn't answer.",
  "Der Ondura Server ist nicht erreichbar.": "The Ondura Server can't be reached.",
+ "Der Ondura Server sperrt die Anmeldung gerade, weil zu oft ein falsches Passwort versucht wurde. In 15 Minuten geht es wieder; mit „Im Browser anmelden“ bekommt dieses Gerät ein eigenes App-Passwort, das davon nicht betroffen ist.": "The Ondura Server is blocking sign-ins for now because a wrong password was tried too often. It works again in 15 minutes; with “Sign in through the browser” this device gets an app password of its own, which isn't affected.",
  "Der OneDrive-Speicher ist voll.": "The OneDrive storage is full.",
  "Der Ordnername ist leer": "The folder name is empty",
  "Der PDF-Export hat zu lange gedauert.": "The PDF export took too long.",
@@ -218,6 +219,7 @@
  "Ondura Drive beenden": "Quit Ondura Drive",
  "Ondura Drive synchronisiert ein anderes Ondura-Konto.": "Ondura Drive syncs a different Ondura account.",
  "Ondura Drive öffnen": "Open Ondura Drive",
+ "Ondura Drive – Einstellungen": "Ondura Drive – Settings",
  "Ondura Drive – Fehler": "Ondura Drive – error",
  "Ondura Drive – angehalten": "Ondura Drive – paused",
  "Ondura Drive – auf dem neuesten Stand": "Ondura Drive – up to date",
@@ -316,6 +318,5 @@
  "„{0}“ ist jetzt im Ondura-Ordner.": "“{0}” is now in the Ondura folder.",
  "„{0}“ konnte nicht gesendet werden": "“{0}” could not be sent",
  "„{0}“ wird jetzt mit diesem Computer synchronisiert.": "“{0}” is now synced with this computer.",
- "„{0}“ wurde hier und im Ondura Drive geändert. Beide Fassungen sind erhalten.": "“{0}” was changed here and in Ondura Drive. Both versions are kept.",
- "Der Ondura Server sperrt die Anmeldung gerade, weil zu oft ein falsches Passwort versucht wurde. In 15 Minuten geht es wieder; mit „Im Browser anmelden“ bekommt dieses Gerät ein eigenes App-Passwort, das davon nicht betroffen ist.": "The Ondura Server is blocking sign-ins for now because a wrong password was tried too often. It works again in 15 minutes; with “Sign in through the browser” this device gets an app password of its own, which isn't affected."
+ "„{0}“ wurde hier und im Ondura Drive geändert. Beide Fassungen sind erhalten.": "“{0}” was changed here and in Ondura Drive. Both versions are kept."
 }
