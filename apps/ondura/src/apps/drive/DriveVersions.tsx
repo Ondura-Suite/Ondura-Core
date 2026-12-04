@@ -15,7 +15,7 @@ import { onduraAccounts, onduraApi, type OnduraAccount } from "../../lib/ondura"
 import { tl } from "../../lib/i18n";
 
 /** The small window opened from the Explorer: version history or sharing. */
-export const DRIVE_TOOL = (window as { __ONDURA_DRIVE_TOOL__?: { kind: "versions" | "share" | "trash"; path: string } }).__ONDURA_DRIVE_TOOL__;
+export const DRIVE_TOOL = (window as { __ONDURA_DRIVE_TOOL__?: { kind: "versions" | "share" | "trash" | "settings"; path: string } }).__ONDURA_DRIVE_TOOL__;
 
 export function DriveTool({ kind, path }: { kind: "versions" | "share" | "trash"; path: string }) {
   return kind === "trash" ? <DriveTrash account={path} /> : <FileTool kind={kind} path={path} />;

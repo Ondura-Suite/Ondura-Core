@@ -2194,6 +2194,12 @@ pub fn drive_open_trash(app: AppHandle) -> CmdResult<()> {
     crate::windows::open_drive_trash(&app, &key).map_err(|e| e.to_string())
 }
 
+/// The settings of Ondura Drive, in a window of their own.
+#[tauri::command]
+pub fn drive_open_settings(app: AppHandle) -> CmdResult<()> {
+    crate::windows::open_drive_settings(&app).map_err(|e| e.to_string())
+}
+
 /// The drive in the web app.
 #[tauri::command]
 pub fn drive_open_online(app: AppHandle) -> CmdResult<()> {
