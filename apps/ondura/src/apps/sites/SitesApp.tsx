@@ -376,7 +376,7 @@ function SiteView({ api, account, siteId, onSitesChanged, onDeleted }: { api: Si
             </MenuTrigger>
             <MenuPopover>
               <MenuList>
-                <MenuItem icon={<Globe20Regular />} onClick={() => void openExternal(`${account.server}/sharepoint/site/${site.site.id}`)}>
+                <MenuItem icon={<Globe20Regular />} onClick={() => void openExternal(`${account.server}/sites/site/${site.site.id}`)}>
                   {tl("Im Browser öffnen")}
                 </MenuItem>
                 {owner && (

@@ -445,7 +445,7 @@ function CardExtras({ account, plan, task }: { account: string; plan: Plan; task
       if (appId) return void openDocumentWindow(appId, entry.path);
     }
     const acc = await primaryOndura();
-    if (acc) void api.openExternal(`${acc.server}/sharepoint/${plan.groupId ?? ""}`);
+    if (acc) void api.openExternal(`${acc.server}/sites/${plan.groupId ?? ""}`);
   };
   return (
     <>
