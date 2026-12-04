@@ -149,6 +149,23 @@ function treeOrder(folders: Folder[]): { folder: Folder; depth: number }[] {
   return out;
 }
 
+/** The server's own outbox, shown by some providers as a plain folder
+ * (Outlook.com: "Outbox"/"Postausgang"). Empty, it would only stand next to
+ * the outbox of this computer under the same name. */
+const SERVER_OUTBOX = new Set(["outbox", "postausgang", "boîte d'envoi", "boite d'envoi"]);
+
+/** The folder tree with the outbox of this computer after the standard
+ * folders (inbox … deleted items, with their subfolders). */
+function withOutbox(folders: Folder[]): ({ folder: Folder; depth: number } | "outbox")[] {
+  const tree = treeOrder(folders).filter(({ folder, depth }) => !(depth === 0 && folder.role === "other" && folder.totalCount === 0 && SERVER_OUTBOX.has(folder.name.trim().toLowerCase())));
+  let at = 0;
+  tree.forEach((e, i) => {
+    if (e.depth === 0 && e.folder.role !== "other") at = i + 1;
+    else if (e.depth > 0 && at === i) at = i + 1;
+  });
+  return [...tree.slice(0, at), "outbox", ...tree.slice(at)];
+}
+
 export interface FolderPaneProps {
   accounts: Account[];
   folders: Record<string, Folder[]>;
@@ -252,13 +269,6 @@ export function FolderPane(p: FolderPaneProps) {
                 </span>
               </div>
             )}
-            {open && !!(st?.outbox || st?.scheduled) && (
-              <button className={s.folder} style={{ paddingLeft: 8 }} onClick={() => p.onOpenOutbox(account)}>
-                <Mailbox20Regular />
-                <span className={mergeClasses(s.label, s.unreadLabel)}>{tl("Postausgang")}</span>
-                <span className={s.unread}>{st.outbox + (st.scheduled ?? 0)}</span>
-              </button>
-            )}
             {open && !!p.quarantine?.[account.id] && (
               <button className={s.folder} style={{ paddingLeft: 8 }} onClick={() => p.onOpenQuarantine?.(account)} title={tl("Vom Server zurückgehaltene Nachrichten")}>
                 <ShieldError20Regular />
@@ -267,7 +277,19 @@ export function FolderPane(p: FolderPaneProps) {
               </button>
             )}
             {open &&
-              treeOrder(p.folders[account.id] ?? []).map(({ folder, depth }) => {
+              withOutbox(p.folders[account.id] ?? []).map((entry) => {
+                if (entry === "outbox") {
+                  // The outbox of this computer: always in the same place, after the standard folders.
+                  const waiting = (st?.outbox ?? 0) + (st?.scheduled ?? 0);
+                  return (
+                    <button key="outbox" className={s.folder} style={{ paddingLeft: 8 }} onClick={() => p.onOpenOutbox(account)}>
+                      <Mailbox20Regular />
+                      <span className={mergeClasses(s.label, waiting > 0 && s.unreadLabel)}>{tl("Postausgang")}</span>
+                      {waiting > 0 && <span className={s.unread}>{waiting}</span>}
+                    </button>
+                  );
+                }
+                const { folder, depth } = entry;
                 const selected = folder.id === p.selectedFolderId;
                 const showUnread = folder.unreadCount > 0 && folder.role !== "sent" && folder.role !== "drafts" && folder.role !== "trash";
                 return (
