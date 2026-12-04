@@ -11,5 +11,5 @@ Exec=ondura-sites --app sites
 Icon=ondura-sites
 Terminal=false
 Categories=Office;Network;
-Keywords=sites;sharepoint;intranet;team;liste;list;wiki;
+Keywords=sites;intranet;team;liste;list;wiki;
 StartupWMClass=ondura-sites

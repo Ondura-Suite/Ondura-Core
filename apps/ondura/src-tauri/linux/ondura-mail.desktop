@@ -14,5 +14,5 @@ MimeType=x-scheme-handler/mailto;
 Icon=ondura-mail
 Terminal=false
 Categories=Office;Network;Email;
-Keywords=mail;email;exchange;outlook;imap;kalender;calendar;kontakte;contacts;aufgaben;tasks;
+Keywords=mail;email;imap;kalender;calendar;kontakte;contacts;aufgaben;tasks;
 StartupWMClass=ondura-mail
