@@ -2,13 +2,100 @@
 // of the text, with replies, resolve and delete) and the version history
 // (look at an earlier revision, restore it).
 
-import { useCallback, useEffect, useState } from "react";
-import { Button, Checkbox, MessageBar, MessageBarBody, Spinner, Text, Textarea } from "@fluentui/react-components";
+import { useCallback, useEffect, useRef, useState } from "react";
+import { Button, Checkbox, MessageBar, MessageBarBody, Spinner, Text, Textarea, tokens } from "@fluentui/react-components";
 import { CheckmarkCircle16Regular, Delete16Regular, ArrowUndo16Regular } from "@fluentui/react-icons";
 import { errorMessage } from "../../lib/api";
 import { tl } from "../../lib/i18n";
 import type { DocComment, DocRevision, SitesApi } from "./api";
 import { fmtDateTime, Markdown, useSiteStyles } from "./ui";
+import { suggestOnduraPeople } from "../../lib/onduraPeople";
+import { PersonAvatar } from "../mail/personPhoto";
+
+/** A comment field where "@" plus a few letters suggests people of the
+ * server; picking one writes "@address". */
+function MentionField({ accountKey, value, onChange, placeholder }: { accountKey: string; value: string; onChange: (v: string) => void; placeholder?: string }) {
+  const [items, setItems] = useState<{ name: string; email: string; detail?: string }[]>([]);
+  const [active, setActive] = useState(0);
+  const ref = useRef<HTMLTextAreaElement>(null);
+  const seq = useRef(0);
+  const tokenAt = (text: string, caret: number) => /(^|\s)@([^\s@]{1,40})$/.exec(text.slice(0, caret));
+  const look = (text: string) => {
+    const m = tokenAt(text, ref.current?.selectionStart ?? text.length);
+    const n = ++seq.current;
+    if (!m) return setItems([]);
+    void suggestOnduraPeople(accountKey, m[2], 6).then((r) => n === seq.current && (setItems(r), setActive(0)));
+  };
+  const pick = (email: string) => {
+    const el = ref.current;
+    const caret = el?.selectionStart ?? value.length;
+    const m = tokenAt(value, caret);
+    if (!m) return;
+    const start = caret - m[2].length - 1;
+    const next = `${value.slice(0, start)}@${email} ${value.slice(caret)}`;
+    onChange(next);
+    setItems([]);
+    setTimeout(() => {
+      const pos = start + email.length + 2;
+      el?.focus();
+      el?.setSelectionRange(pos, pos);
+    }, 0);
+  };
+  return (
+    <div style={{ position: "relative", display: "flex", flexDirection: "column" }}>
+      <Textarea
+        textarea={{ ref }}
+        value={value}
+        placeholder={placeholder}
+        resize="vertical"
+        onChange={(_, d) => (onChange(d.value), look(d.value))}
+        onBlur={() => setTimeout(() => setItems([]), 150)}
+        onKeyDown={(e) => {
+          if (!items.length) return;
+          if (e.key === "ArrowDown") (e.preventDefault(), setActive((a) => (a + 1) % items.length));
+          else if (e.key === "ArrowUp") (e.preventDefault(), setActive((a) => (a - 1 + items.length) % items.length));
+          else if (e.key === "Enter" || e.key === "Tab") (e.preventDefault(), pick(items[active].email));
+          else if (e.key === "Escape") setItems([]);
+        }}
+      />
+      {items.length > 0 && (
+        <div
+          role="listbox"
+          style={{
+            position: "absolute",
+            top: "100%",
+            left: 0,
+            right: 0,
+            zIndex: 20,
+            marginTop: 2,
+            background: tokens.colorNeutralBackground1,
+            border: `1px solid ${tokens.colorNeutralStroke2}`,
+            borderRadius: tokens.borderRadiusMedium,
+            boxShadow: tokens.shadow16,
+            padding: 4,
+          }}
+        >
+          {items.map((it, i) => (
+            <div
+              key={it.email}
+              role="option"
+              aria-selected={i === active}
+              onMouseEnter={() => setActive(i)}
+              onMouseDown={(e) => (e.preventDefault(), pick(it.email))}
+              style={{ display: "flex", gap: 8, alignItems: "center", padding: "5px 8px", borderRadius: 4, cursor: "pointer", background: i === active ? tokens.colorSubtleBackgroundHover : undefined }}
+            >
+              <PersonAvatar email={it.email} name={it.name} size={24} />
+              <span style={{ display: "flex", flexDirection: "column", minWidth: 0 }}>
+                <span>{it.name}</span>
+                <span style={{ fontSize: tokens.fontSizeBase200, color: tokens.colorNeutralForeground3 }}>{it.detail ?? it.email}</span>
+              </span>
+            </div>
+          ))}
+        </div>
+      )}
+    </div>
+  );
+}
 
 export function CommentsPane({
   api,
@@ -79,7 +166,7 @@ export function CommentsPane({
           <MessageBarBody>{error}</MessageBarBody>
         </MessageBar>
       )}
-      <Textarea value={draft} onChange={(_, d) => setDraft(d.value)} placeholder={tl("Text markieren, dann kommentieren. Mit @Adresse erwähnen Sie jemanden.")} resize="vertical" />
+      <MentionField accountKey={api.key} value={draft} onChange={setDraft} placeholder={tl("Text markieren, dann kommentieren. Mit @ erwähnen Sie jemanden.")} />
       <div className={s.row}>
         <Button appearance="primary" size="small" disabled={!draft.trim()} onClick={() => void add()}>
           {tl("Kommentieren")}
@@ -121,7 +208,9 @@ export function CommentsPane({
               </div>
             ))}
             <div className={s.row} style={{ flexWrap: "nowrap" }}>
-              <Textarea value={replies[t.id] ?? ""} onChange={(_, d) => setReplies((r) => ({ ...r, [t.id]: d.value }))} placeholder={tl("Antworten …")} resize="vertical" style={{ flex: 1 }} rows={1} />
+              <div style={{ flex: 1, minWidth: 0 }}>
+                <MentionField accountKey={api.key} value={replies[t.id] ?? ""} onChange={(v) => setReplies((r) => ({ ...r, [t.id]: v }))} placeholder={tl("Antworten …")} />
+              </div>
               <Button size="small" disabled={!(replies[t.id] ?? "").trim()} onClick={() => void run(() => api.addComment(docId, { start: 0, end: 0, body: (replies[t.id] ?? "").trim(), parent: t.id })).then(() => setReplies((r) => ({ ...r, [t.id]: "" })))}>
                 {tl("Senden")}
               </Button>

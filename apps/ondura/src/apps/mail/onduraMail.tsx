@@ -37,6 +37,7 @@ import { LOCALE, tl } from "../../lib/i18n";
 import { onduraApi, onduraFor, type OnduraAccount } from "../../lib/ondura";
 import type { Account, Folder, MessageDetail, MessageSummary } from "../../lib/types";
 import type { QuickAction, QuickStep } from "./MailExtras";
+import { RecipientInput } from "./RecipientInput";
 
 // ------------------------------------------------------------- labels --
 
@@ -257,7 +258,7 @@ export function FocusedSendersDialog({ accounts, onClose }: { accounts: Account[
                 {items.length > 1 && <Text weight="semibold">{it.account.email}</Text>}
                 <div style={{ display: "flex", gap: 8, alignItems: "flex-end" }}>
                   <Field label={tl("Absender")} style={{ flex: 1 }}>
-                    <Input value={email} placeholder="name@example.com" onChange={(_, d) => setEmail(d.value)} />
+                    <RecipientInput single appearance="outline" value={email} placeholder={tl("Name oder E-Mail-Adresse")} onChange={setEmail} />
                   </Field>
                   <Button appearance={other ? "subtle" : "primary"} onClick={() => setOther(false)}>{tl("Relevant")}</Button>
                   <Button appearance={other ? "primary" : "subtle"} onClick={() => setOther(true)}>{tl("Sonstige")}</Button>

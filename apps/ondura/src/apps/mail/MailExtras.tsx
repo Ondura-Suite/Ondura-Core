@@ -29,6 +29,7 @@ import { displayName, escapeHtml, folderLabel, longDate } from "../../lib/format
 import { buildMailDocument } from "../../lib/html";
 import { LOCALE, tl } from "../../lib/i18n";
 import type { MenuEntry } from "../../shell/contextMenu";
+import { RecipientInput } from "./RecipientInput";
 
 // ------------------------------------------------------------------ snooze
 
@@ -370,7 +371,7 @@ export function QuickStepsDialog({ open, folders, serverSteps = [], onClose }: {
                         <Input value={a.name} placeholder={tl("Kategorie")} onChange={(_, d) => update(i, { actions: st.actions.map((x, j) => (j === k ? { type: "category", name: d.value } : x)) })} />
                       )}
                       {a.type === "forward" && (
-                        <Input value={a.to} placeholder={tl("E-Mail-Adresse")} onChange={(_, d) => update(i, { actions: st.actions.map((x, j) => (j === k ? { type: "forward", to: d.value } : x)) })} />
+                        <RecipientInput single appearance="outline" value={a.to} placeholder={tl("Name oder E-Mail-Adresse")} onChange={(v) => update(i, { actions: st.actions.map((x, j) => (j === k ? { type: "forward", to: v } : x)) })} />
                       )}
                       <Button appearance="subtle" icon={<Delete20Regular />} aria-label={tl("Aktion entfernen")} onClick={() => update(i, { actions: st.actions.filter((_, j) => j !== k) })} />
                     </div>

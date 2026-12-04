@@ -107,7 +107,7 @@ export function TaskDialog(p: {
     setPerson(q);
     if (!p.account) return;
     if (searchTimer.current) window.clearTimeout(searchTimer.current);
-    if (q.trim().length < 2) return setFound([]);
+    if (!q.trim()) return setFound([]);
     searchTimer.current = window.setTimeout(async () => {
       setSearching(true);
       try {
