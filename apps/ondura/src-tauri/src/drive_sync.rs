@@ -1312,7 +1312,8 @@ fn notice_app(link: &str) -> &'static str {
     let first = link.trim_start_matches('/').split(['/', '#', '?']).next().unwrap_or_default();
     match first {
         "meet" | "chat" => "meet",
-        "sharepoint" | "files" => "sites",
+        // `sharepoint`: the address of Sites before Ondura Server 1.0.112.
+        "sites" | "sharepoint" | "files" => "sites",
         "notes" => "notes",
         "tasks" if link.contains("#plan=") => "planner",
         "calendar" => "calendar",
@@ -1817,8 +1818,8 @@ pub fn online_url(path: &Path) -> CmdResult<String> {
         parent.and_then(|p| item_of(&p).ok()).map(|(s, _)| s.id)
     };
     Ok(match (library, folder_id) {
-        (Some(lib), Some(id)) => format!("{}/sharepoint/{lib}/{id}", account.server),
-        (Some(lib), None) => format!("{}/sharepoint/{lib}", account.server),
+        (Some(lib), Some(id)) => format!("{}/sites/{lib}/{id}", account.server),
+        (Some(lib), None) => format!("{}/sites/{lib}", account.server),
         (None, Some(id)) => format!("{}/files/{id}", account.server),
         (None, None) => format!("{}/files", account.server),
     })
@@ -2432,6 +2433,7 @@ mod live {
     #[test]
     fn notices_open_their_app() {
         assert_eq!(notice_app("/meet#c=4"), "meet");
+        assert_eq!(notice_app("/sites/3/Docs"), "sites");
         assert_eq!(notice_app("/sharepoint/3/Docs"), "sites");
         assert_eq!(notice_app("/tasks#plan=7"), "planner");
         assert_eq!(notice_app("/tasks"), "tasks");

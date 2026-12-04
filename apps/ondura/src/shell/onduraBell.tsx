@@ -60,7 +60,8 @@ function describe(n: Notice): string {
 /** The app of the suite that shows a notice's link, if any. */
 function appFor(link: string): string | null {
   if (/^\/(meet|chat)/.test(link)) return "meet";
-  if (/^\/sharepoint/.test(link)) return "sites";
+  // `/sharepoint`: the address of Sites before Ondura Server 1.0.112.
+  if (/^\/(sites|sharepoint)/.test(link)) return "sites";
   if (/^\/tasks#plan=/.test(link)) return "planner";
   if (/^\/notes/.test(link)) return "notes";
   if (/^\/(mail|calendar|contacts|tasks)/.test(link)) return "mail";
