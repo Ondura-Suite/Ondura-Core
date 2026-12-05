@@ -5,7 +5,8 @@
 //!   drive. On Windows it is a cloud sync root (see drive_cloud.rs): files
 //!   are placeholders that are downloaded when opened, the Explorer shows
 //!   their state and offers "Always keep on this device" / "Free up space".
-//! * **Folder backup**: Desktop, Documents and Pictures. On Windows they are
+//! * **Folder backup**: Desktop, Documents and Pictures, and (off by default)
+//!   Music and Videos. On Windows they are
 //!   moved into the Ondura folder. Elsewhere they are synced
 //!   where they are, each with a folder of the same name at the top of the
 //!   drive, and the Ondura folder leaves those out.
@@ -64,6 +65,10 @@ pub struct Config {
     pub desktop: bool,
     pub documents: bool,
     pub pictures: bool,
+    /// Music and Videos: off unless turned on (also in configurations
+    /// written before they existed).
+    pub music: bool,
+    pub videos: bool,
     pub paused: bool,
     /// Paused for a while: resumes by itself then (Unix time).
     pub paused_until: Option<i64>,
@@ -109,7 +114,7 @@ pub struct SyncedLibrary {
 
 impl Default for Config {
     fn default() -> Self {
-        Config { account: None, root: None, desktop: false, documents: false, pictures: false, paused: false, autostart: true, names: BTreeMap::new(), on_demand: true, excluded: Vec::new(), libraries: Vec::new(), shortcuts: Vec::new(), pause_metered: true, paused_until: None, notices: true }
+        Config { account: None, root: None, desktop: false, documents: false, pictures: false, music: false, videos: false, paused: false, autostart: true, names: BTreeMap::new(), on_demand: true, excluded: Vec::new(), libraries: Vec::new(), shortcuts: Vec::new(), pause_metered: true, paused_until: None, notices: true }
     }
 }
 
@@ -309,9 +314,16 @@ struct Pair {
 }
 
 /// Names of the profile folders in the drive, in the language of the user.
-fn profile_names() -> [(&'static str, String); 3] {
+fn profile_names() -> [(&'static str, String); 5] {
     use ondura_i18n::tr;
-    [("desktop", tr!("Desktop")), ("documents", tr!("Dokumente")), ("pictures", tr!("Bilder"))]
+    [("desktop", tr!("Desktop")), ("documents", tr!("Dokumente")), ("pictures", tr!("Bilder")), ("music", tr!("Musik")), ("videos", tr!("Videos"))]
+}
+
+/// Where the profile folders are on this computer, in the order of
+/// [`profile_names`].
+fn profile_paths(dirs: Option<&directories::UserDirs>) -> [Option<PathBuf>; 5] {
+    let p = |f: fn(&directories::UserDirs) -> Option<&Path>| dirs.and_then(f).map(Path::to_path_buf);
+    [p(|d| d.desktop_dir()), p(|d| d.document_dir()), p(|d| d.picture_dir()), p(|d| d.audio_dir()), p(|d| d.video_dir())]
 }
 
 pub fn default_root() -> PathBuf {
@@ -340,7 +352,10 @@ fn profile_on(c: &Config, id: &str) -> bool {
     match id {
         "desktop" => c.desktop,
         "documents" => c.documents,
-        _ => c.pictures,
+        "pictures" => c.pictures,
+        "music" => c.music,
+        "videos" => c.videos,
+        _ => false,
     }
 }
 
@@ -355,14 +370,14 @@ fn pairs(c: &Config) -> Vec<Pair> {
         out.push(Pair { id: format!("lib-{}", l.drive), drive: Some(l.drive), base: None, local: libs.join(safe_name(&l.name)), remote: None, virt: virtualized(c) });
     }
     let Some(dirs) = directories::UserDirs::new() else { return out };
-    let paths = [dirs.desktop_dir(), dirs.document_dir(), dirs.picture_dir()];
+    let paths = profile_paths(Some(&dirs));
     for ((id, name), path) in profile_names().into_iter().zip(paths) {
         if profile_on(c, id)
             && !moved_into_root(c, id)
             && let Some(p) = path
         {
             let name = c.names.get(id).cloned().unwrap_or(name);
-            out.push(Pair { id: id.to_string(), drive: None, base: None, local: p.to_path_buf(), remote: Some(name), virt: false });
+            out.push(Pair { id: id.to_string(), drive: None, base: None, local: p, remote: Some(name), virt: false });
         }
     }
     out
@@ -2056,7 +2071,7 @@ pub fn drive_info() -> CmdResult<DriveInfo> {
     let h = hub()?;
     let c = config();
     let dirs = directories::UserDirs::new();
-    let paths = [dirs.as_ref().and_then(|d| d.desktop_dir()), dirs.as_ref().and_then(|d| d.document_dir()), dirs.as_ref().and_then(|d| d.picture_dir())];
+    let paths = profile_paths(dirs.as_ref());
     let profile = profile_names().into_iter().zip(paths).filter_map(|((id, name), p)| p.map(|p| (id.to_string(), c.names.get(id).cloned().unwrap_or(name), p.to_string_lossy().into_owned()))).collect();
     Ok(DriveInfo {
         status: h.status.lock().unwrap().clone(),

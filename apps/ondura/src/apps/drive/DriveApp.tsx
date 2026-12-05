@@ -67,6 +67,8 @@ import {
   Globe24Regular,
   Home20Regular,
   Image20Regular,
+  MusicNote220Regular,
+  Video20Regular,
   Image24Regular,
   Info20Regular,
   Library20Regular,
@@ -100,6 +102,9 @@ export interface DriveConfig {
   desktop: boolean;
   documents: boolean;
   pictures: boolean;
+  /** Music and Videos: off by default. */
+  music?: boolean;
+  videos?: boolean;
   paused: boolean;
   /** Paused for a while: resumes then (Unix time). */
   pausedUntil?: number | null;
@@ -161,7 +166,7 @@ export interface DriveInfo {
   shortcuts: [number, string, string][];
 }
 
-type ProfileId = "desktop" | "documents" | "pictures";
+type ProfileId = "desktop" | "documents" | "pictures" | "music" | "videos";
 
 const PANEL = !!(window as { __ONDURA_PANEL__?: boolean }).__ONDURA_PANEL__ || new URLSearchParams(location.search).has("panel");
 
@@ -173,6 +178,8 @@ let demo: DriveInfo = {
     desktop: false,
     documents: true,
     pictures: false,
+    music: false,
+    videos: false,
     paused: false,
     autostart: true,
     names: {},
@@ -217,6 +224,8 @@ let demo: DriveInfo = {
     ["desktop", "Desktop", "C:\\Users\\Niklas\\Desktop"],
     ["documents", "Dokumente", "C:\\Users\\Niklas\\Documents"],
     ["pictures", "Bilder", "C:\\Users\\Niklas\\Pictures"],
+    ["music", "Musik", "C:\\Users\\Niklas\\Music"],
+    ["videos", "Videos", "C:\\Users\\Niklas\\Videos"],
   ],
   libraries: [[2, "Team - Dokumente", "C:\\Users\\Niklas\\Ondura Sites\\Team - Dokumente"]],
   shortcuts: [],
@@ -638,11 +647,15 @@ const PROFILE_ICONS: Record<ProfileId, typeof Desktop20Regular> = {
   desktop: Desktop20Regular,
   documents: DocumentMultiple20Regular,
   pictures: Image20Regular,
+  music: MusicNote220Regular,
+  videos: Video20Regular,
 };
 const PROFILE_LABELS: Record<ProfileId, () => string> = {
   desktop: () => tl("Desktop"),
   documents: () => tl("Dokumente"),
   pictures: () => tl("Bilder"),
+  music: () => tl("Musik"),
+  videos: () => tl("Videos"),
 };
 
 /** The settings in a window of their own (opened from the panel), or `?settings` in the browser preview. */
@@ -1178,7 +1191,7 @@ function SyncPage({ info, onSave }: { info: DriveInfo; onSave: (c: DriveConfig) 
       <SettingRow
         icon={<CloudArrowUp20Regular />}
         title={tl("Wichtige Ordner auf diesem Computer sichern")}
-        description={backedUp ? tl("{0} von {1} Ordnern werden in Ihrem Ondura Drive gesichert und sind auf Ihren anderen Computern verfügbar.", backedUp, info.profile.length) : tl("Desktop, Dokumente und Bilder bleiben, wo sie sind, und werden zusätzlich in Ihrem Ondura Drive gespeichert.")}
+        description={backedUp ? tl("{0} von {1} Ordnern werden in Ihrem Ondura Drive gesichert und sind auf Ihren anderen Computern verfügbar.", backedUp, info.profile.length) : tl("Ihre Ordner wie Desktop, Dokumente und Bilder bleiben, wo sie sind, und werden zusätzlich in Ihrem Ondura Drive gespeichert.")}
       >
         <Button onClick={() => setBackup(true)}>{tl("Sicherung verwalten")}</Button>
       </SettingRow>
@@ -1286,7 +1299,7 @@ function BackupDialog({ info, onClose, onSave }: { info: DriveInfo; onClose: () 
             <div style={{ display: "flex", gap: 10, flexWrap: "wrap" }}>
               {info.profile.map(([id, name, path]) => {
                 const Icon = PROFILE_ICONS[id as ProfileId];
-                const on = config[id as ProfileId];
+                const on = !!config[id as ProfileId];
                 return (
                   <div key={id} className={s.backupTile}>
                     <Icon style={{ fontSize: 32 }} className={s.busy} />
@@ -1493,6 +1506,8 @@ function Setup({ info, accounts, onStart }: { info: DriveInfo; accounts: OnduraA
     desktop: info.config.desktop,
     documents: info.config.documents || !info.config.account,
     pictures: info.config.pictures || !info.config.account,
+    music: !!info.config.music,
+    videos: !!info.config.videos,
   });
   const [busy, setBusy] = useState(false);
   const account = accounts[0];
@@ -1537,7 +1552,7 @@ function Setup({ info, accounts, onStart }: { info: DriveInfo; accounts: OnduraA
           {info.profile.map(([id, name, path]) => (
             <Checkbox
               key={id}
-              checked={folders[id as ProfileId]}
+              checked={!!folders[id as ProfileId]}
               onChange={(_, d) => setFolders((f) => ({ ...f, [id]: !!d.checked }))}
               label={
                 <span>
