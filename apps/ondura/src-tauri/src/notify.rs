@@ -20,6 +20,8 @@ pub enum Target {
 
 #[cfg_attr(not(windows), allow(dead_code))]
 fn open(app: &AppHandle, target: &Target) {
+    use tauri::Manager;
+    let before: Vec<String> = app.webview_windows().into_keys().collect();
     let r = match target {
         Target::Message { id, title } => crate::windows::open_message_window(app, id, title),
         Target::App(id) => crate::windows::open_app_window(app, id),
@@ -27,6 +29,27 @@ fn open(app: &AppHandle, target: &Target) {
     };
     if let Err(e) = r {
         tracing::warn!(error = %e, "could not open the target of a notification");
+        return;
+    }
+    // The window that shows it: a new one, else the app's own. Opened from
+    // a click on the notification it has to come to the front, not open
+    // behind the window that had the focus.
+    let windows = app.webview_windows();
+    let shown = windows
+        .iter()
+        .find(|(label, _)| !before.contains(label))
+        .map(|(_, w)| w.clone())
+        .or_else(|| {
+            let id = match target {
+                Target::Message { .. } => "mail",
+                Target::App(id) if crate::windows::MAIL_MODULES.contains(id) => "mail",
+                Target::App(id) => id,
+                Target::Document { app: id, .. } => id,
+            };
+            windows.get(id).cloned()
+        });
+    if let Some(w) = shown {
+        crate::windows::bring_to_front(&w);
     }
 }
 

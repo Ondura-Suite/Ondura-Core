@@ -408,6 +408,17 @@ pub fn open_message_window(app: &AppHandle, message_id: &str, title: &str) -> ta
     Ok(())
 }
 
+/// Puts a window in front of all others and gives it the focus. Windows
+/// lets a window that was opened or activated in the background only flash
+/// in the taskbar; staying on top for a moment brings it forward anyway.
+pub fn bring_to_front(window: &tauri::WebviewWindow) {
+    let _ = window.unminimize();
+    let _ = window.show();
+    let _ = window.set_always_on_top(true);
+    let _ = window.set_focus();
+    let _ = window.set_always_on_top(false);
+}
+
 /// Modules shown inside the Ondura Mail window.
 pub const MAIL_MODULES: &[&str] = &["calendar", "contacts", "tasks"];
 
