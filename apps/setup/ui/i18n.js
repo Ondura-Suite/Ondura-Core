@@ -1,11 +1,7 @@
 // Translations of the setup UI. German is the source text; the language
-// follows the system (German, English, French; anything else: English).
+// follows the system (German or one with a catalog below; anything else:
+// English). A text a catalog lacks is shown in English.
 // T("Version {0}", v) → translated text with placeholders filled in.
-
-const LANG = (() => {
-  const l = (navigator.languages?.[0] || navigator.language || "en").slice(0, 2).toLowerCase();
-  return l === "de" || l === "fr" ? l : "en";
-})();
 
 const CATALOG = {
   en: {
@@ -103,10 +99,204 @@ const CATALOG = {
     "Ondura ist für alle Benutzer installiert. Ondura Mail finden Sie im Startmenü und auf dem Desktop.": "Ondura est installé pour tous les utilisateurs. Vous trouverez Ondura Mail dans le menu Démarrer et sur le bureau.",
     "Ondura ist für alle Benutzer installiert. Text, Tabellen und Präsentation finden Sie im Startmenü und auf dem Desktop.": "Ondura est installé pour tous les utilisateurs. Vous trouverez Texte, Tableur et Présentation dans le menu Démarrer et sur le bureau.",
   },
+  es: {
+    "Verknüpfungen auf dem Desktop": "Accesos directos en el escritorio",
+    "Ondura ist für alle Benutzer installiert. Ondura Mail und die Office-Apps finden Sie im Startmenü.": "Ondura está instalado para todos los usuarios. Encontrará Ondura Mail y las aplicaciones de Office en el menú Inicio.",
+    "Ondura ist für alle Benutzer installiert. Ondura Mail finden Sie im Startmenü.": "Ondura está instalado para todos los usuarios. Encontrará Ondura Mail en el menú Inicio.",
+    "Ondura ist für alle Benutzer installiert. Die Office-Apps finden Sie im Startmenü.": "Ondura está instalado para todos los usuarios. Encontrará las aplicaciones de Office en el menú Inicio.",
+    "Ondura als Standard-App festlegen": "Establecer Ondura como aplicación predeterminada",
+    "Für E-Mail-Links und Office-Dateien. Windows öffnet nach der Installation die Einstellungen, in denen Sie die Auswahl bestätigen.": "Para vínculos de correo y archivos de Office. Tras la instalación, Windows abre Configuración, donde confirma la elección.",
+    "Bestätigen Sie Ondura in den Windows-Einstellungen als Standard-App.": "Confirme Ondura como aplicación predeterminada en la Configuración de Windows.",
+    "Minimieren": "Minimizar",
+    "Schließen": "Cerrar",
+    "Ondura installieren": "Instalar Ondura",
+    "Wählen Sie die Apps, die für alle Benutzer dieses PCs installiert werden.": "Elija las aplicaciones que se instalarán para todos los usuarios de este PC.",
+    "E-Mail, Kalender, Kontakte und Aufgaben": "Correo, calendario, contactos y tareas",
+    "Office-Apps": "Aplicaciones de Office",
+    "Text, Tabellen, Präsentation, PDF, Notizen, Planer, Diagramme und Formulare – werden gemeinsam installiert": "Text, Sheets, Slides, PDF, Notes, Planner, Diagrams y Forms – se instalan juntas",
+    "Installieren": "Instalar",
+    "Ondura wird installiert …": "Instalando Ondura …",
+    "Installation wird vorbereitet …": "Preparando la instalación …",
+    "Ondura Tabellen": "Ondura Sheets",
+    "Ondura Präsentation": "Ondura Slides",
+    "Alles erledigt!": "¡Todo listo!",
+    "Ondura ist installiert. Ondura Mail finden Sie im Startmenü und auf dem Desktop.": "Ondura está instalado. Encontrará Ondura Mail en el menú Inicio y en el escritorio.",
+    "Ondura Mail öffnen": "Abrir Ondura Mail",
+    "Ondura öffnen": "Abrir Ondura",
+    "Das hat nicht geklappt": "Eso no ha funcionado",
+    "Erneut versuchen": "Volver a intentarlo",
+    "Version {0}": "Versión {0}",
+    "Wird installiert in: {0} · Administratorrechte erforderlich": "Se instala en: {0} · se necesitan derechos de administrador",
+    "Ondura aktualisieren": "Actualizar Ondura",
+    "Version {0} ist nur für Ihr Benutzerkonto installiert. Ondura {1} wird jetzt für alle Benutzer installiert – Konten, E-Mails und Einstellungen bleiben erhalten.": "La versión {0} solo está instalada para su cuenta de usuario. Ondura {1} se instalará ahora para todos los usuarios; las cuentas, los correos y la configuración se conservan.",
+    "Aktualisieren": "Actualizar",
+    "Version {0} ist installiert. Das Update auf {1} übernimmt alle Konten, E-Mails und Einstellungen.": "La versión {0} está instalada. La actualización a {1} conserva todas las cuentas, correos y configuración.",
+    "Ondura ändern": "Modificar Ondura",
+    "Version {0} ist installiert. Sie können Apps hinzufügen oder entfernen oder Ondura neu installieren – Konten und Daten bleiben erhalten.": "La versión {0} está instalada. Puede agregar o quitar aplicaciones o reinstalar Ondura; las cuentas y los datos se conservan.",
+    "Übernehmen": "Aplicar",
+    "Neuere Version installiert": "Hay una versión más reciente instalada",
+    "Installiert ist Version {0}, dieses Setup enthält {1}.": "Está instalada la versión {0}; este programa de instalación contiene la {1}.",
+    "Ondura ist gerade geöffnet und wird für das Update kurz beendet.": "Ondura está abierto y se cerrará brevemente para la actualización.",
+    "Dieses Setup läuft nur unter Windows.": "Este programa de instalación solo funciona en Windows.",
+    "Dieses Setup enthält kein Installationspaket (Entwicklungs-Build).": "Este programa de instalación no contiene ningún paquete de instalación (compilación de desarrollo).",
+    "Ondura wird aktualisiert …": "Actualizando Ondura …",
+    "Update abgeschlossen!": "¡Actualización completada!",
+    "Ondura ist jetzt auf Version {0}. Ihre Konten und E-Mails sind unverändert da.": "Ondura ya está en la versión {0}. Sus cuentas y correos siguen igual.",
+    "Ondura ist für alle Benutzer installiert. Ondura Mail und die Office-Apps finden Sie im Startmenü und auf dem Desktop.": "Ondura está instalado para todos los usuarios. Encontrará Ondura Mail y las aplicaciones de Office en el menú Inicio y en el escritorio.",
+    "Ondura ist für alle Benutzer installiert. Ondura Mail finden Sie im Startmenü und auf dem Desktop.": "Ondura está instalado para todos los usuarios. Encontrará Ondura Mail en el menú Inicio y en el escritorio.",
+    "Ondura ist für alle Benutzer installiert. Text, Tabellen und Präsentation finden Sie im Startmenü und auf dem Desktop.": "Ondura está instalado para todos los usuarios. Encontrará Text, Sheets y Slides en el menú Inicio y en el escritorio.",
+  },
+  it: {
+    "Verknüpfungen auf dem Desktop": "Collegamenti sul desktop",
+    "Ondura ist für alle Benutzer installiert. Ondura Mail und die Office-Apps finden Sie im Startmenü.": "Ondura è installato per tutti gli utenti. Ondura Mail e le app Office si trovano nel menu Start.",
+    "Ondura ist für alle Benutzer installiert. Ondura Mail finden Sie im Startmenü.": "Ondura è installato per tutti gli utenti. Ondura Mail si trova nel menu Start.",
+    "Ondura ist für alle Benutzer installiert. Die Office-Apps finden Sie im Startmenü.": "Ondura è installato per tutti gli utenti. Le app Office si trovano nel menu Start.",
+    "Ondura als Standard-App festlegen": "Imposta Ondura come app predefinita",
+    "Für E-Mail-Links und Office-Dateien. Windows öffnet nach der Installation die Einstellungen, in denen Sie die Auswahl bestätigen.": "Per i collegamenti e-mail e i file Office. Dopo l'installazione Windows apre Impostazioni, dove confermi la scelta.",
+    "Bestätigen Sie Ondura in den Windows-Einstellungen als Standard-App.": "Conferma Ondura come app predefinita nelle Impostazioni di Windows.",
+    "Minimieren": "Riduci a icona",
+    "Schließen": "Chiudi",
+    "Ondura installieren": "Installa Ondura",
+    "Wählen Sie die Apps, die für alle Benutzer dieses PCs installiert werden.": "Scegli le app da installare per tutti gli utenti di questo PC.",
+    "E-Mail, Kalender, Kontakte und Aufgaben": "E-mail, calendario, contatti e attività",
+    "Office-Apps": "App Office",
+    "Text, Tabellen, Präsentation, PDF, Notizen, Planer, Diagramme und Formulare – werden gemeinsam installiert": "Text, Sheets, Slides, PDF, Notes, Planner, Diagrams e Forms – installate insieme",
+    "Installieren": "Installa",
+    "Ondura wird installiert …": "Installazione di Ondura …",
+    "Installation wird vorbereitet …": "Preparazione dell'installazione …",
+    "Ondura Tabellen": "Ondura Sheets",
+    "Ondura Präsentation": "Ondura Slides",
+    "Alles erledigt!": "Tutto fatto!",
+    "Ondura ist installiert. Ondura Mail finden Sie im Startmenü und auf dem Desktop.": "Ondura è installato. Ondura Mail si trova nel menu Start e sul desktop.",
+    "Ondura Mail öffnen": "Apri Ondura Mail",
+    "Ondura öffnen": "Apri Ondura",
+    "Das hat nicht geklappt": "Non ha funzionato",
+    "Erneut versuchen": "Riprova",
+    "Version {0}": "Versione {0}",
+    "Wird installiert in: {0} · Administratorrechte erforderlich": "Installazione in: {0} · servono diritti di amministratore",
+    "Ondura aktualisieren": "Aggiorna Ondura",
+    "Version {0} ist nur für Ihr Benutzerkonto installiert. Ondura {1} wird jetzt für alle Benutzer installiert – Konten, E-Mails und Einstellungen bleiben erhalten.": "La versione {0} è installata solo per il tuo account utente. Ondura {1} verrà ora installato per tutti gli utenti: account, e-mail e impostazioni vengono mantenuti.",
+    "Aktualisieren": "Aggiorna",
+    "Version {0} ist installiert. Das Update auf {1} übernimmt alle Konten, E-Mails und Einstellungen.": "La versione {0} è installata. L'aggiornamento a {1} mantiene tutti gli account, le e-mail e le impostazioni.",
+    "Ondura ändern": "Modifica Ondura",
+    "Version {0} ist installiert. Sie können Apps hinzufügen oder entfernen oder Ondura neu installieren – Konten und Daten bleiben erhalten.": "La versione {0} è installata. Puoi aggiungere o rimuovere app o reinstallare Ondura: account e dati vengono mantenuti.",
+    "Übernehmen": "Applica",
+    "Neuere Version installiert": "Installata una versione più recente",
+    "Installiert ist Version {0}, dieses Setup enthält {1}.": "È installata la versione {0}; questo setup contiene la {1}.",
+    "Ondura ist gerade geöffnet und wird für das Update kurz beendet.": "Ondura è aperto e verrà chiuso brevemente per l'aggiornamento.",
+    "Dieses Setup läuft nur unter Windows.": "Questo setup funziona solo su Windows.",
+    "Dieses Setup enthält kein Installationspaket (Entwicklungs-Build).": "Questo setup non contiene alcun pacchetto di installazione (build di sviluppo).",
+    "Ondura wird aktualisiert …": "Aggiornamento di Ondura …",
+    "Update abgeschlossen!": "Aggiornamento completato!",
+    "Ondura ist jetzt auf Version {0}. Ihre Konten und E-Mails sind unverändert da.": "Ondura è ora alla versione {0}. Account ed e-mail sono invariati.",
+    "Ondura ist für alle Benutzer installiert. Ondura Mail und die Office-Apps finden Sie im Startmenü und auf dem Desktop.": "Ondura è installato per tutti gli utenti. Ondura Mail e le app Office si trovano nel menu Start e sul desktop.",
+    "Ondura ist für alle Benutzer installiert. Ondura Mail finden Sie im Startmenü und auf dem Desktop.": "Ondura è installato per tutti gli utenti. Ondura Mail si trova nel menu Start e sul desktop.",
+    "Ondura ist für alle Benutzer installiert. Text, Tabellen und Präsentation finden Sie im Startmenü und auf dem Desktop.": "Ondura è installato per tutti gli utenti. Text, Sheets e Slides si trovano nel menu Start e sul desktop.",
+  },
+  nl: {
+    "Verknüpfungen auf dem Desktop": "Snelkoppelingen op het bureaublad",
+    "Ondura ist für alle Benutzer installiert. Ondura Mail und die Office-Apps finden Sie im Startmenü.": "Ondura is voor alle gebruikers geïnstalleerd. U vindt Ondura Mail en de Office-apps in het menu Start.",
+    "Ondura ist für alle Benutzer installiert. Ondura Mail finden Sie im Startmenü.": "Ondura is voor alle gebruikers geïnstalleerd. U vindt Ondura Mail in het menu Start.",
+    "Ondura ist für alle Benutzer installiert. Die Office-Apps finden Sie im Startmenü.": "Ondura is voor alle gebruikers geïnstalleerd. U vindt de Office-apps in het menu Start.",
+    "Ondura als Standard-App festlegen": "Ondura als standaard-app instellen",
+    "Für E-Mail-Links und Office-Dateien. Windows öffnet nach der Installation die Einstellungen, in denen Sie die Auswahl bestätigen.": "Voor e-mailkoppelingen en Office-bestanden. Na de installatie opent Windows Instellingen, waar u de keuze bevestigt.",
+    "Bestätigen Sie Ondura in den Windows-Einstellungen als Standard-App.": "Bevestig Ondura als standaard-app in Windows Instellingen.",
+    "Minimieren": "Minimaliseren",
+    "Schließen": "Sluiten",
+    "Ondura installieren": "Ondura installeren",
+    "Wählen Sie die Apps, die für alle Benutzer dieses PCs installiert werden.": "Kies de apps die voor alle gebruikers van deze pc worden geïnstalleerd.",
+    "E-Mail, Kalender, Kontakte und Aufgaben": "E-mail, agenda, contactpersonen en taken",
+    "Office-Apps": "Office-apps",
+    "Text, Tabellen, Präsentation, PDF, Notizen, Planer, Diagramme und Formulare – werden gemeinsam installiert": "Text, Sheets, Slides, PDF, Notes, Planner, Diagrams en Forms – worden samen geïnstalleerd",
+    "Installieren": "Installeren",
+    "Ondura wird installiert …": "Ondura wordt geïnstalleerd …",
+    "Installation wird vorbereitet …": "Installatie voorbereiden …",
+    "Ondura Tabellen": "Ondura Sheets",
+    "Ondura Präsentation": "Ondura Slides",
+    "Alles erledigt!": "Alles klaar!",
+    "Ondura ist installiert. Ondura Mail finden Sie im Startmenü und auf dem Desktop.": "Ondura is geïnstalleerd. U vindt Ondura Mail in het menu Start en op het bureaublad.",
+    "Ondura Mail öffnen": "Ondura Mail openen",
+    "Ondura öffnen": "Ondura openen",
+    "Das hat nicht geklappt": "Dat is niet gelukt",
+    "Erneut versuchen": "Opnieuw proberen",
+    "Version {0}": "Versie {0}",
+    "Wird installiert in: {0} · Administratorrechte erforderlich": "Wordt geïnstalleerd in: {0} · beheerdersrechten vereist",
+    "Ondura aktualisieren": "Ondura bijwerken",
+    "Version {0} ist nur für Ihr Benutzerkonto installiert. Ondura {1} wird jetzt für alle Benutzer installiert – Konten, E-Mails und Einstellungen bleiben erhalten.": "Versie {0} is alleen voor uw gebruikersaccount geïnstalleerd. Ondura {1} wordt nu voor alle gebruikers geïnstalleerd – accounts, e-mails en instellingen blijven behouden.",
+    "Aktualisieren": "Bijwerken",
+    "Version {0} ist installiert. Das Update auf {1} übernimmt alle Konten, E-Mails und Einstellungen.": "Versie {0} is geïnstalleerd. De update naar {1} behoudt alle accounts, e-mails en instellingen.",
+    "Ondura ändern": "Ondura wijzigen",
+    "Version {0} ist installiert. Sie können Apps hinzufügen oder entfernen oder Ondura neu installieren – Konten und Daten bleiben erhalten.": "Versie {0} is geïnstalleerd. U kunt apps toevoegen of verwijderen of Ondura opnieuw installeren – accounts en gegevens blijven behouden.",
+    "Übernehmen": "Toepassen",
+    "Neuere Version installiert": "Nieuwere versie geïnstalleerd",
+    "Installiert ist Version {0}, dieses Setup enthält {1}.": "Versie {0} is geïnstalleerd; deze setup bevat {1}.",
+    "Ondura ist gerade geöffnet und wird für das Update kurz beendet.": "Ondura is geopend en wordt voor de update kort afgesloten.",
+    "Dieses Setup läuft nur unter Windows.": "Deze setup werkt alleen op Windows.",
+    "Dieses Setup enthält kein Installationspaket (Entwicklungs-Build).": "Deze setup bevat geen installatiepakket (ontwikkelversie).",
+    "Ondura wird aktualisiert …": "Ondura wordt bijgewerkt …",
+    "Update abgeschlossen!": "Update voltooid!",
+    "Ondura ist jetzt auf Version {0}. Ihre Konten und E-Mails sind unverändert da.": "Ondura is nu bijgewerkt naar versie {0}. Uw accounts en e-mails zijn ongewijzigd.",
+    "Ondura ist für alle Benutzer installiert. Ondura Mail und die Office-Apps finden Sie im Startmenü und auf dem Desktop.": "Ondura is voor alle gebruikers geïnstalleerd. U vindt Ondura Mail en de Office-apps in het menu Start en op het bureaublad.",
+    "Ondura ist für alle Benutzer installiert. Ondura Mail finden Sie im Startmenü und auf dem Desktop.": "Ondura is voor alle gebruikers geïnstalleerd. U vindt Ondura Mail in het menu Start en op het bureaublad.",
+    "Ondura ist für alle Benutzer installiert. Text, Tabellen und Präsentation finden Sie im Startmenü und auf dem Desktop.": "Ondura is voor alle gebruikers geïnstalleerd. U vindt Text, Sheets en Slides in het menu Start en op het bureaublad.",
+  },
+  pt: {
+    "Verknüpfungen auf dem Desktop": "Atalhos no ambiente de trabalho",
+    "Ondura ist für alle Benutzer installiert. Ondura Mail und die Office-Apps finden Sie im Startmenü.": "O Ondura está instalado para todos os utilizadores. Encontra o Ondura Mail e as aplicações Office no menu Iniciar.",
+    "Ondura ist für alle Benutzer installiert. Ondura Mail finden Sie im Startmenü.": "O Ondura está instalado para todos os utilizadores. Encontra o Ondura Mail no menu Iniciar.",
+    "Ondura ist für alle Benutzer installiert. Die Office-Apps finden Sie im Startmenü.": "O Ondura está instalado para todos os utilizadores. Encontra as aplicações Office no menu Iniciar.",
+    "Ondura als Standard-App festlegen": "Definir o Ondura como aplicação predefinida",
+    "Für E-Mail-Links und Office-Dateien. Windows öffnet nach der Installation die Einstellungen, in denen Sie die Auswahl bestätigen.": "Para ligações de e-mail e ficheiros Office. Após a instalação, o Windows abre as Definições, onde confirma a escolha.",
+    "Bestätigen Sie Ondura in den Windows-Einstellungen als Standard-App.": "Confirme o Ondura como aplicação predefinida nas Definições do Windows.",
+    "Minimieren": "Minimizar",
+    "Schließen": "Fechar",
+    "Ondura installieren": "Instalar o Ondura",
+    "Wählen Sie die Apps, die für alle Benutzer dieses PCs installiert werden.": "Escolha as aplicações a instalar para todos os utilizadores deste PC.",
+    "E-Mail, Kalender, Kontakte und Aufgaben": "E-mail, calendário, contactos e tarefas",
+    "Office-Apps": "Aplicações Office",
+    "Text, Tabellen, Präsentation, PDF, Notizen, Planer, Diagramme und Formulare – werden gemeinsam installiert": "Text, Sheets, Slides, PDF, Notes, Planner, Diagrams e Forms – instaladas em conjunto",
+    "Installieren": "Instalar",
+    "Ondura wird installiert …": "A instalar o Ondura …",
+    "Installation wird vorbereitet …": "A preparar a instalação …",
+    "Ondura Tabellen": "Ondura Sheets",
+    "Ondura Präsentation": "Ondura Slides",
+    "Alles erledigt!": "Tudo pronto!",
+    "Ondura ist installiert. Ondura Mail finden Sie im Startmenü und auf dem Desktop.": "O Ondura está instalado. Encontra o Ondura Mail no menu Iniciar e no ambiente de trabalho.",
+    "Ondura Mail öffnen": "Abrir o Ondura Mail",
+    "Ondura öffnen": "Abrir o Ondura",
+    "Das hat nicht geklappt": "Isso não funcionou",
+    "Erneut versuchen": "Tentar novamente",
+    "Version {0}": "Versão {0}",
+    "Wird installiert in: {0} · Administratorrechte erforderlich": "Instala em: {0} · são necessários direitos de administrador",
+    "Ondura aktualisieren": "Atualizar o Ondura",
+    "Version {0} ist nur für Ihr Benutzerkonto installiert. Ondura {1} wird jetzt für alle Benutzer installiert – Konten, E-Mails und Einstellungen bleiben erhalten.": "A versão {0} só está instalada para a sua conta de utilizador. O Ondura {1} vai agora ser instalado para todos os utilizadores – as contas, os e-mails e as definições são mantidos.",
+    "Aktualisieren": "Atualizar",
+    "Version {0} ist installiert. Das Update auf {1} übernimmt alle Konten, E-Mails und Einstellungen.": "A versão {0} está instalada. A atualização para {1} mantém todas as contas, e-mails e definições.",
+    "Ondura ändern": "Modificar o Ondura",
+    "Version {0} ist installiert. Sie können Apps hinzufügen oder entfernen oder Ondura neu installieren – Konten und Daten bleiben erhalten.": "A versão {0} está instalada. Pode adicionar ou remover aplicações ou reinstalar o Ondura – as contas e os dados são mantidos.",
+    "Übernehmen": "Aplicar",
+    "Neuere Version installiert": "Está instalada uma versão mais recente",
+    "Installiert ist Version {0}, dieses Setup enthält {1}.": "Está instalada a versão {0}; esta instalação contém a {1}.",
+    "Ondura ist gerade geöffnet und wird für das Update kurz beendet.": "O Ondura está aberto e será fechado brevemente para a atualização.",
+    "Dieses Setup läuft nur unter Windows.": "Esta instalação só funciona no Windows.",
+    "Dieses Setup enthält kein Installationspaket (Entwicklungs-Build).": "Esta instalação não contém nenhum pacote de instalação (compilação de desenvolvimento).",
+    "Ondura wird aktualisiert …": "A atualizar o Ondura …",
+    "Update abgeschlossen!": "Atualização concluída!",
+    "Ondura ist jetzt auf Version {0}. Ihre Konten und E-Mails sind unverändert da.": "O Ondura está agora na versão {0}. As suas contas e e-mails não foram alterados.",
+    "Ondura ist für alle Benutzer installiert. Ondura Mail und die Office-Apps finden Sie im Startmenü und auf dem Desktop.": "O Ondura está instalado para todos os utilizadores. Encontra o Ondura Mail e as aplicações Office no menu Iniciar e no ambiente de trabalho.",
+    "Ondura ist für alle Benutzer installiert. Ondura Mail finden Sie im Startmenü und auf dem Desktop.": "O Ondura está instalado para todos os utilizadores. Encontra o Ondura Mail no menu Iniciar e no ambiente de trabalho.",
+    "Ondura ist für alle Benutzer installiert. Text, Tabellen und Präsentation finden Sie im Startmenü und auf dem Desktop.": "O Ondura está instalado para todos os utilizadores. Encontra Text, Sheets e Slides no menu Iniciar e no ambiente de trabalho.",
+  },
 };
 
+const LANG = (() => {
+  let l = (navigator.languages?.[0] || navigator.language || "en").slice(0, 2).toLowerCase();
+  if (l === "no" || l === "nn") l = "nb";
+  return l === "de" || CATALOG[l] ? l : "en";
+})();
+
 function T(text, ...args) {
-  const s = (CATALOG[LANG] && CATALOG[LANG][text]) || text;
+  const s = (CATALOG[LANG] && CATALOG[LANG][text]) || (LANG !== "de" && CATALOG.en[text]) || text;
   return s.replace(/\{(\d+)\}/g, (m, i) => (Number(i) < args.length ? String(args[Number(i)]) : m));
 }
 
@@ -117,12 +307,12 @@ function translateDocument() {
   const walker = document.createTreeWalker(document.body, NodeFilter.SHOW_TEXT);
   for (let n = walker.nextNode(); n; n = walker.nextNode()) {
     const t = n.nodeValue.trim();
-    if (t && CATALOG[LANG][t]) n.nodeValue = n.nodeValue.replace(t, CATALOG[LANG][t]);
+    if (t && T(t) !== t) n.nodeValue = n.nodeValue.replace(t, T(t));
   }
   for (const el of document.querySelectorAll("[title], [aria-label], [alt]")) {
     for (const a of ["title", "aria-label", "alt"]) {
       const v = el.getAttribute(a);
-      if (v && CATALOG[LANG][v]) el.setAttribute(a, CATALOG[LANG][v]);
+      if (v && T(v) !== v) el.setAttribute(a, T(v));
     }
   }
 }
