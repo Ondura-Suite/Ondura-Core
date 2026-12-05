@@ -74,7 +74,11 @@
           "Czech",
           "Russian",
           "Ukrainian",
-          "Turkish"
+          "Turkish",
+          "Swedish",
+          "Danish",
+          "Norwegian",
+          "Finnish"
         ],
         "displayLanguageSelector": false,
         "startMenuFolder": "Ondura",

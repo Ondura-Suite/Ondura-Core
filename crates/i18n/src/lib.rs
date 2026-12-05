@@ -102,6 +102,10 @@ fn catalog_json(lang: Lang) -> Option<&'static str> {
         Lang::Ru => include_str!("../locales/ru.json"),
         Lang::Uk => include_str!("../locales/uk.json"),
         Lang::Tr => include_str!("../locales/tr.json"),
+        Lang::Sv => include_str!("../locales/sv.json"),
+        Lang::Da => include_str!("../locales/da.json"),
+        Lang::Nb => include_str!("../locales/nb.json"),
+        Lang::Fi => include_str!("../locales/fi.json"),
         _ => return None,
     })
 }
