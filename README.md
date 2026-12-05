@@ -65,7 +65,7 @@ On macOS, open the `.dmg` and drag Ondura into *Applications*. Ondura opens with
 > - **Windows (SmartScreen):** "Windows protected your PC" – click **More info**, then **Run anyway**.
 > - **macOS (Gatekeeper):** "Apple could not verify 'Ondura' …" – click **Done**, open *System Settings › Privacy & Security*, scroll down to *Security* and click **Open Anyway** next to Ondura, then confirm with your password. On macOS 14 and older, right-clicking Ondura in *Applications* and choosing **Open** also works. If macOS says Ondura is "damaged", run `xattr -dr com.apple.quarantine /Applications/Ondura.app` in Terminal.
 
-**Languages:** Ondura speaks **German, English, French, Spanish, Italian, Dutch and Portuguese**. It starts in the language of your system; change it under *Help › Language*.
+**Languages:** Ondura speaks **German, English, French, Spanish, Italian, Dutch, Portuguese, Polish, Czech, Russian, Ukrainian and Turkish**. It starts in the language of your system; change it under *Help › Language*.
 
 The source code is public, but you don't need it to use Ondura – just install it.
 
@@ -86,7 +86,7 @@ The source code is public, but you don't need it to use Ondura – just install 
 | **Ondura Sites** | The team sites of your Ondura Server: pages and news, lists, document libraries, a calendar and members |
 | **Ondura Drive** | Keeps your files and your Desktop, Documents and Pictures folders in sync with your Ondura Server |
 
-The user interface is available in German, English, French, Spanish, Italian, Dutch and Portuguese.
+The user interface is available in German, English, French, Spanish, Italian, Dutch, Portuguese, Polish, Czech, Russian, Ukrainian and Turkish.
 
 ![The start page: every app, the recent documents on this computer and on your Ondura Server, and a search through the files of all your cloud accounts](docs/screenshots/launcher.png)
 

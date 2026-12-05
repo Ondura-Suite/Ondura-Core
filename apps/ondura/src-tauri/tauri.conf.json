@@ -69,7 +69,12 @@
           "Spanish",
           "Italian",
           "Dutch",
-          "Portuguese"
+          "Portuguese",
+          "Polish",
+          "Czech",
+          "Russian",
+          "Ukrainian",
+          "Turkish"
         ],
         "displayLanguageSelector": false,
         "startMenuFolder": "Ondura",
