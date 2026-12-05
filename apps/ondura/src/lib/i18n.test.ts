@@ -1,13 +1,15 @@
-// Catalog checks: every tl()/tlc() text of the sources has an English and a
-// French translation (or is listed in locales/same.json), and placeholders
+// Catalog checks: every tl()/tlc() text of the sources has a translation in
+// every catalog (or is listed in locales/same.json), and placeholders
 // survive the translation.
 
 import { readFileSync, readdirSync, statSync } from "node:fs";
 import { join } from "node:path";
 import { describe, expect, it } from "vitest";
-import en from "../locales/en.json";
-import fr from "../locales/fr.json";
 import same from "../locales/same.json";
+
+const catalogs = Object.entries(import.meta.glob<Record<string, string>>(["../locales/*.json", "!../locales/same.json"], { eager: true, import: "default" })).map(
+  ([path, c]) => [path.replace(/^.*\/(\w+)\.json$/, "$1"), c] as const,
+);
 
 const SRC = join(__dirname, "..");
 
@@ -34,7 +36,8 @@ const placeholders = (s: string) => [...s.matchAll(/\{\d+\}/g)].map((m) => m[0])
 describe("translations", () => {
   const keys = usedKeys();
   const sameSet = new Set<string>(same);
-  for (const [lang, catalog] of [["en", en], ["fr", fr]] as const) {
+  it("finds the catalogs", () => expect(catalogs.map(([l]) => l)).toContain("en"));
+  for (const [lang, catalog] of catalogs) {
     it(`${lang}: every UI text is translated`, () => {
       const missing = [...keys].filter((k) => !(k in catalog) && !sameSet.has(k));
       expect(missing).toEqual([]);

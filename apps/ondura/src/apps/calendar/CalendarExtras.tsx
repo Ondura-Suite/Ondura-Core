@@ -64,7 +64,8 @@ const OPTIONS_KEY = "ondura-calendar.options";
 function defaultCountry(): string {
   const region = (navigator.language.split("-")[1] ?? "").toUpperCase();
   if (HOLIDAY_COUNTRIES.some((c) => c.code === region)) return region;
-  return LANG === "fr" ? "FR" : LANG === "en" ? "GB" : "DE";
+  const byLang: Partial<Record<string, string>> = { de: "DE", fr: "FR", en: "GB", nl: "NL", it: "IT", es: "ES" };
+  return byLang[LANG] ?? "GB";
 }
 
 export function loadCalendarOptions(): CalendarOptions {

@@ -5,7 +5,7 @@ import { MailWindow } from "./apps/mailwindow/MailWindow";
 import { MessageWindow } from "./apps/mail/MessageWindow";
 import { isMailModule, suiteApp } from "./suite";
 import { ComingSoon, Launcher } from "./apps/launcher/Launcher";
-import { SUITE_COLOR, ThemeModeContext, loadThemeMode, saveThemeMode, themeFor, type ThemeMode } from "./shell/theme";
+import { THEME_KEYS, ThemeModeContext, accentColor, loadAccent, loadThemeChoice, saveAccent, saveThemeChoice, systemMode, themeFor, type ThemeChoice, type ThemeMode, type ThemeState } from "./shell/theme";
 import { glassStyleHooks } from "./shell/glassHooks";
 import { TOASTER_ID } from "./shell/notify";
 import { ContextMenuHost } from "./shell/contextMenu";
@@ -52,25 +52,51 @@ function useRoute(): string[] {
 const OWN_COLOR = new Set(["text", "sheets", "slides", "pdf", "notes", "planner", "diagram", "forms", "meet", "drive", "sites"]);
 
 function Root() {
-  const [mode, setMode] = useState<ThemeMode>(loadThemeMode);
+  const [choice, setChoiceState] = useState<ThemeChoice>(loadThemeChoice);
+  const [sysMode, setSysMode] = useState<ThemeMode>(systemMode);
+  const [accentId, setAccentState] = useState(loadAccent);
+  const mode: ThemeMode = choice === "system" ? sysMode : choice;
+  // Follow the system's light/dark switch, and changes made in other windows.
+  useEffect(() => {
+    const mq = window.matchMedia?.("(prefers-color-scheme: dark)");
+    const onSys = () => setSysMode(systemMode());
+    mq?.addEventListener("change", onSys);
+    const onStorage = (e: StorageEvent) => {
+      if (e.key && !THEME_KEYS.includes(e.key)) return;
+      setChoiceState(loadThemeChoice());
+      setAccentState(loadAccent());
+    };
+    window.addEventListener("storage", onStorage);
+    return () => {
+      mq?.removeEventListener("change", onSys);
+      window.removeEventListener("storage", onStorage);
+    };
+  }, []);
   const [route0, sub] = useRoute();
   // Calendar, contacts and tasks live inside Ondura Mail (old links: `#/calendar`).
   const route = isMailModule(route0) ? "mail" : route0;
-  // The office apps carry their own colour through the whole UI.
-  const accent = OWN_COLOR.has(route) ? (suiteApp(route)?.color ?? SUITE_COLOR) : SUITE_COLOR;
+  // The office apps carry their own colour through the whole UI; Mail and
+  // the shell the accent colour picked in the settings.
+  const suiteColor = accentColor(accentId);
+  const accent = OWN_COLOR.has(route) ? (suiteApp(route)?.color ?? suiteColor) : suiteColor;
   const module = isMailModule(route0) && route0 !== "mail" ? route0 : sub;
-  const ctx = useMemo(
-    () => ({
+  const ctx = useMemo<ThemeState>(() => {
+    const setChoice = (c: ThemeChoice) => {
+      saveThemeChoice(c);
+      setChoiceState(c);
+    };
+    return {
       mode,
-      toggle: () =>
-        setMode((m) => {
-          const next = m === "dark" ? "light" : "dark";
-          saveThemeMode(next);
-          return next;
-        }),
-    }),
-    [mode],
-  );
+      toggle: () => setChoice(mode === "dark" ? "light" : "dark"),
+      choice,
+      setChoice,
+      accent: accentId,
+      setAccent: (id: string) => {
+        saveAccent(id);
+        setAccentState(id);
+      },
+    };
+  }, [mode, choice, accentId]);
 
   useEffect(() => {
     if (route !== "mail" && route !== "message" && !OWN_COLOR.has(route)) document.title = route === "home" ? tl("Ondura") : suiteApp(route)?.name ?? tl("Ondura");

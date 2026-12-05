@@ -7,6 +7,7 @@ import { api, isTauri } from "../lib/api";
 import { AboutDialog } from "./about";
 import { IS_MAC } from "../lib/platform";
 import { LanguageDialog } from "./language";
+import { AppearanceDialog } from "./appearance";
 import { UpdateDialog, checkForUpdates, installUpdate, openUpdateDialog, useAutoUpdateCheck, useUpdates } from "./updates";
 import { useThemeMode } from "./theme";
 import { tl, tlc } from "../lib/i18n";
@@ -62,6 +63,7 @@ export function SuiteHeader({ appName, logo = "/mail.svg", searchPlaceholder, on
   const updates = useUpdates();
   const [about, setAbout] = useState(false);
   const [language, setLanguageOpen] = useState(false);
+  const [appearance, setAppearanceOpen] = useState(false);
   useAutoUpdateCheck();
   const [version, setVersion] = useState(__ONDURA_VERSION__);
   useEffect(() => {
@@ -116,6 +118,7 @@ export function SuiteHeader({ appName, logo = "/mail.svg", searchPlaceholder, on
           <MenuList>
             <MenuItem onClick={() => void api.openExternal("https://ondura.mirranet.de")}>{tl("Hilfe und Website")}</MenuItem>
             {isTauri && <MenuItem onClick={() => void checkForUpdates(true)}>{tl("Nach Updates suchen …")}</MenuItem>}
+            <MenuItem onClick={() => setAppearanceOpen(true)}>{tl("Darstellung …")}</MenuItem>
             <MenuItem onClick={() => setLanguageOpen(true)}>
               {tl("Sprache …")} <span lang="en">(Language)</span>
             </MenuItem>
@@ -127,6 +130,7 @@ export function SuiteHeader({ appName, logo = "/mail.svg", searchPlaceholder, on
       </Menu>
       <UpdateDialog />
       <LanguageDialog open={language} onClose={() => setLanguageOpen(false)} />
+      <AppearanceDialog open={appearance} onClose={() => setAppearanceOpen(false)} />
       <AboutDialog open={about} version={version} onClose={() => setAbout(false)} />
       <OnduraBell />
       <AccountButton fallbackName={userName} />
