@@ -183,17 +183,22 @@ German is the source language: UI texts are written in German and wrapped in `tl
 
 | Part | Function | Catalogs |
 | --- | --- | --- |
-| UI (`apps/ondura/src`) | `tl("Seite {0} von {1}", page, total)`, `tlc("app", "Tabellen")` for words with several meanings | `apps/ondura/src/locales/{en,fr}.json` |
-| Backend (errors, notifications, tray, compatibility notes) | `ondura_i18n::tr!("Die Datei konnte nicht gelesen werden: {0}", e)` | `crates/i18n/locales/{en,fr}.json` |
+| UI (`apps/ondura/src`) | `tl("Seite {0} von {1}", page, total)`, `tlc("app", "Tabellen")` for words with several meanings | `apps/ondura/src/locales/<code>.json` |
+| Backend (errors, notifications, tray, compatibility notes) | `ondura_i18n::tr!("Die Datei konnte nicht gelesen werden: {0}", e)` | `crates/i18n/locales/<code>.json` |
 | Windows setup (`apps/setup/ui`) | `T("…")` in `i18n.js` | `apps/setup/ui/i18n.js` |
 | NSIS installer | `$(OnduraAppsTitle)` | `LangString`s in `windows/installer.nsi` |
 
 - Placeholders are `{0}`, `{1}` …; keep them in every translation.
 - The language is chosen in *Hilfe › Sprache* (stored in `localStorage` as `ondura.lang`, default: system language, fallback English). Each window reports it to the backend (`set_language`), which stores it for the next start.
 - Dates and numbers use `LOCALE` from `src/lib/i18n.ts` instead of a fixed `"de-DE"`. The spreadsheet shows German function names only in the German UI.
-- `src/lib/i18n.test.ts` fails when a `tl()` text has no English or French translation; texts that are the same in every language (brand names, fonts) go into `src/locales/same.json`. `crates/i18n` tests that placeholders survive.
+- Each UI catalog is a chunk of its own; only the one of the active language is loaded (a top-level `await` in `src/lib/i18n.ts`, before any module using `tl()` runs). The language list offers the languages that have a catalog. In the backend a text a catalog lacks shows in English, then German.
+- `src/lib/i18n.test.ts` fails when a `tl()` text is missing from a catalog; texts that are the same in every language (brand names, fonts) go into `src/locales/same.json`. `crates/i18n` tests that placeholders survive.
 
-A new language needs a catalog file per part, an entry in `LANGUAGES` (`src/lib/i18n.ts`) and `Lang` (`crates/i18n`), and the NSIS language in `tauri.conf.json`.
+A new language needs a catalog file per part (`src/locales/<code>.json` is picked up by itself), an entry in `ALL_LANGUAGES` (`src/lib/i18n.ts`), `Lang` and `catalog_json` (`crates/i18n`), and the NSIS language in `tauri.conf.json`.
+
+## Appearance
+
+*Hilfe › Darstellung* and the Mail settings choose light, dark or the system's mode (`ondura.theme`, absent = system) and one of six accent colours for Ondura Mail and the shell (`ondura.accent`, absent = blue; `ACCENTS` in `src/shell/theme.tsx`, the same six as the web app). The office apps keep their own colours. Open windows follow a change through the `storage` event.
 
 ## Licenses
 

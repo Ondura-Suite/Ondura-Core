@@ -12,6 +12,7 @@ import { sanitizeHtml } from "../../lib/html";
 import { QuotaInfo } from "./MailExtras";
 import { tl } from "../../lib/i18n";
 import { LanguagePicker } from "../../shell/language";
+import { AppearancePicker } from "../../shell/appearance";
 import { ProfilePhoto, hasProfilePhoto } from "./ProfilePhoto";
 import { CategoriesDialog } from "./Categories";
 import { onduraApi, onduraFor, type OnduraAccount } from "../../lib/ondura";
@@ -167,6 +168,7 @@ export function SettingsDialog(p: SettingsDialogProps) {
                     />
                   </Field>
                   <LanguagePicker />
+                  <AppearancePicker />
                   <Field label={tl("Farbkategorien")}>
                     <div>
                       <Button onClick={() => setCategories(true)}>{tl("Kategorien verwalten …")}</Button>

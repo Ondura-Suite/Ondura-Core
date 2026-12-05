@@ -118,27 +118,88 @@ export function themeFor(color: string, mode: ThemeMode): Theme {
 }
 
 export type ThemeMode = "light" | "dark";
+/** What the person picked: a fixed mode or the system's. */
+export type ThemeChoice = ThemeMode | "system";
 
-export const ThemeModeContext = createContext<{ mode: ThemeMode; toggle: () => void }>({ mode: "light", toggle: () => {} });
+/**
+ * Accent colours for Ondura Mail and the shell, the same six as the web
+ * app (the office apps keep their own colours). Names are German source
+ * texts for tl().
+ */
+export const ACCENTS: { id: string; name: string; color: string }[] = [
+  { id: "blue", name: "Blau", color: SUITE_COLOR },
+  { id: "teal", name: "Petrol", color: "#0f766e" },
+  { id: "violet", name: "Violett", color: "#6d3fd6" },
+  { id: "green", name: "Grün", color: "#1d7a3e" },
+  { id: "orange", name: "Orange", color: "#c2410c" },
+  { id: "graphite", name: "Graphit", color: "#3f4754" },
+];
+
+export interface ThemeState {
+  /** The mode in effect. */
+  mode: ThemeMode;
+  /** Light ↔ dark (leaves "system"). */
+  toggle: () => void;
+  choice: ThemeChoice;
+  setChoice: (c: ThemeChoice) => void;
+  accent: string;
+  setAccent: (id: string) => void;
+}
+
+export const ThemeModeContext = createContext<ThemeState>({ mode: "light", toggle: () => {}, choice: "system", setChoice: () => {}, accent: "blue", setAccent: () => {} });
 
 export const useThemeMode = () => useContext(ThemeModeContext);
 
 const KEY = "ondura.theme";
+const ACCENT_KEY = "ondura.accent";
+
+const read = (key: string) => {
+  try {
+    return localStorage.getItem(key);
+  } catch {
+    return null;
+  }
+};
+const write = (key: string, v: string | null) => {
+  try {
+    if (v === null) localStorage.removeItem(key);
+    else localStorage.setItem(key, v);
+  } catch {
+    /* storage unavailable */
+  }
+};
+
+export const systemMode = (): ThemeMode => (window.matchMedia?.("(prefers-color-scheme: dark)").matches ? "dark" : "light");
+
+export function loadThemeChoice(): ThemeChoice {
+  const v = read(KEY);
+  return v === "light" || v === "dark" ? v : "system";
+}
+
+export function saveThemeChoice(c: ThemeChoice) {
+  write(KEY, c === "system" ? null : c);
+}
 
 export function loadThemeMode(): ThemeMode {
-  try {
-    const stored = localStorage.getItem(KEY);
-    if (stored === "light" || stored === "dark") return stored;
-  } catch {
-    /* storage unavailable */
-  }
-  return window.matchMedia?.("(prefers-color-scheme: dark)").matches ? "dark" : "light";
+  const c = loadThemeChoice();
+  return c === "system" ? systemMode() : c;
 }
 
+/** Kept for callers that store a fixed mode. */
 export function saveThemeMode(mode: ThemeMode) {
-  try {
-    localStorage.setItem(KEY, mode);
-  } catch {
-    /* storage unavailable */
-  }
+  saveThemeChoice(mode);
 }
+
+export function loadAccent(): string {
+  const v = read(ACCENT_KEY);
+  return ACCENTS.some((a) => a.id === v) ? (v as string) : "blue";
+}
+
+export function saveAccent(id: string) {
+  write(ACCENT_KEY, id === "blue" ? null : id);
+}
+
+export const accentColor = (id: string) => ACCENTS.find((a) => a.id === id)?.color ?? SUITE_COLOR;
+
+/** Storage keys other windows watch to follow a change. */
+export const THEME_KEYS = [KEY, ACCENT_KEY];

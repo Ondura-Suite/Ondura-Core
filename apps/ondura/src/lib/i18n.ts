@@ -1,28 +1,50 @@
 // User interface language. German is the source language: the German text
-// is the key, the catalogs in src/locales map it to English and French
-// (missing entries fall back to German). The language is fixed for the
-// lifetime of a window: a change applies to windows opened afterwards and,
-// after a reload, to the current one.
+// is the key, the catalogs in src/locales map it to the other languages
+// (missing entries fall back to German). Only the catalog of the active
+// language is loaded, before the first module that uses tl() runs. The
+// language is fixed for the lifetime of a window: a change applies to
+// windows opened afterwards and, after a reload, to the current one.
 //
 // Placeholders: tl("Seite {0} von {1}", page, total).
 
-import en from "../locales/en.json";
-import fr from "../locales/fr.json";
-
-export type Lang = "de" | "en" | "fr";
+export type Lang = "de" | "en" | "fr" | "es" | "it" | "nl" | "pt" | "pl" | "cs" | "ru" | "uk" | "tr" | "sv" | "da" | "nb" | "fi";
 export type LangChoice = Lang | "system";
 
-export const LANGUAGES: { id: Lang; name: string }[] = [
+/** All languages the suite knows, in their own names. */
+const ALL_LANGUAGES: { id: Lang; name: string }[] = [
   { id: "de", name: "Deutsch" },
   { id: "en", name: "English" },
   { id: "fr", name: "Français" },
+  { id: "es", name: "Español" },
+  { id: "it", name: "Italiano" },
+  { id: "nl", name: "Nederlands" },
+  { id: "pt", name: "Português" },
+  { id: "pl", name: "Polski" },
+  { id: "cs", name: "Čeština" },
+  { id: "ru", name: "Русский" },
+  { id: "uk", name: "Українська" },
+  { id: "tr", name: "Türkçe" },
+  { id: "sv", name: "Svenska" },
+  { id: "da", name: "Dansk" },
+  { id: "nb", name: "Norsk bokmål" },
+  { id: "fi", name: "Suomi" },
 ];
 
 const STORAGE_KEY = "ondura.lang";
-const CATALOGS: Record<Lang, Record<string, string> | null> = { de: null, en, fr };
-const DEFAULT_LOCALE: Record<Lang, string> = { de: "de-DE", en: "en-US", fr: "fr-FR" };
+// Each catalog is a chunk of its own, loaded when its language is used.
+const CATALOGS = import.meta.glob<Record<string, string>>(["../locales/*.json", "!../locales/same.json"], { import: "default" });
+const DEFAULT_LOCALE: Record<Lang, string> = {
+  de: "de-DE", en: "en-US", fr: "fr-FR", es: "es-ES", it: "it-IT", nl: "nl-NL", pt: "pt-PT", pl: "pl-PL",
+  cs: "cs-CZ", ru: "ru-RU", uk: "uk-UA", tr: "tr-TR", sv: "sv-SE", da: "da-DK", nb: "nb-NO", fi: "fi-FI",
+};
+/** Languages offered: German and those with a catalog. */
+export const LANGUAGES = ALL_LANGUAGES.filter((l) => l.id === "de" || `../locales/${l.id}.json` in CATALOGS);
+const offered = (v: unknown): v is Lang => LANGUAGES.some((l) => l.id === v);
 
-const isLang = (v: unknown): v is Lang => v === "de" || v === "en" || v === "fr";
+// Norwegian system settings often say "no" (or "nn"); both read Bokmål here.
+const ALIAS: Record<string, Lang> = { no: "nb", nn: "nb" };
+
+const baseOf = (l: string): string => { const b = l.slice(0, 2).toLowerCase(); return ALIAS[b] ?? b; };
 
 function systemLanguages(): readonly string[] {
   try {
@@ -36,7 +58,7 @@ function systemLanguages(): readonly string[] {
 export function languageChoice(): LangChoice {
   try {
     const v = localStorage.getItem(STORAGE_KEY);
-    return isLang(v) ? v : "system";
+    return offered(v) ? v : "system";
   } catch {
     return "system";
   }
@@ -47,14 +69,14 @@ function detect(): { lang: Lang; locale: string } {
   if (import.meta.env?.VITEST) return { lang: "de", locale: DEFAULT_LOCALE.de };
   const choice = languageChoice();
   const system = systemLanguages();
-  if (isLang(choice)) {
+  if (offered(choice)) {
     // Keep the user's region (de-AT, en-GB, fr-CH …) when it matches.
     const regional = system.find((l) => l.toLowerCase().startsWith(choice + "-"));
     return { lang: choice, locale: regional ?? DEFAULT_LOCALE[choice] };
   }
   for (const l of system) {
-    const base = l.slice(0, 2).toLowerCase();
-    if (isLang(base)) return { lang: base, locale: l.includes("-") ? l : DEFAULT_LOCALE[base] };
+    const base = baseOf(l);
+    if (offered(base)) return { lang: base, locale: l.includes("-") ? l : DEFAULT_LOCALE[base] };
   }
   return { lang: "en", locale: DEFAULT_LOCALE.en };
 }
@@ -65,7 +87,16 @@ export const LANG: Lang = detected.lang;
 /** BCP 47 locale for dates and numbers (e.g. LOCALE). */
 export const LOCALE: string = detected.locale;
 
-const catalog = CATALOGS[LANG];
+async function loadCatalog(lang: Lang): Promise<Record<string, string> | null> {
+  const load = lang === "de" ? undefined : CATALOGS[`../locales/${lang}.json`];
+  if (!load) return null;
+  try {
+    return await load();
+  } catch {
+    return null; // a missing chunk leaves the German texts
+  }
+}
+const catalog = await loadCatalog(LANG);
 
 // Shortcut labels on macOS: "Strg+C" → "⌘C".
 const MAC = typeof navigator !== "undefined" && /Mac/.test(`${navigator.platform} ${navigator.userAgent}`);
@@ -99,10 +130,10 @@ export function setLanguage(choice: LangChoice) {
 
 /** Language that `choice` resolves to on this system. */
 export function resolveLanguage(choice: LangChoice): Lang {
-  if (isLang(choice)) return choice;
+  if (offered(choice)) return choice;
   for (const l of systemLanguages()) {
-    const base = l.slice(0, 2).toLowerCase();
-    if (isLang(base)) return base;
+    const base = baseOf(l);
+    if (offered(base)) return base;
   }
   return "en";
 }

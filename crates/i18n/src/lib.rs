@@ -2,8 +2,8 @@
 //! notifications, compatibility notes).
 //!
 //! German is the source language: the German text is the key, the catalogs
-//! in `locales/` map it to English and French; missing entries fall back to
-//! German. The frontend sets the language ([`set_language`]) to the one of
+//! in `locales/` map it to the other languages; missing entries fall back to
+//! English, then German. The frontend sets the language ([`set_language`]) to the one of
 //! its user interface.
 //!
 //! ```
@@ -23,17 +23,30 @@ pub enum Lang {
     De,
     En,
     Fr,
+    Es,
+    It,
+    Nl,
+    Pt,
+    Pl,
+    Cs,
+    Ru,
+    Uk,
+    Tr,
+    Sv,
+    Da,
+    Nb,
+    Fi,
 }
 
+/// All languages, in the order of their numbers below.
+const ALL: [Lang; 16] = [Lang::De, Lang::En, Lang::Fr, Lang::Es, Lang::It, Lang::Nl, Lang::Pt, Lang::Pl, Lang::Cs, Lang::Ru, Lang::Uk, Lang::Tr, Lang::Sv, Lang::Da, Lang::Nb, Lang::Fi];
+
 impl Lang {
-    /// Parses "de", "en", "fr" (also "en-US" etc.).
+    /// Parses a language code ("de", "en-US", "no" for Bokmål …).
     pub fn parse(code: &str) -> Option<Lang> {
-        match code.get(..2)?.to_ascii_lowercase().as_str() {
-            "de" => Some(Lang::De),
-            "en" => Some(Lang::En),
-            "fr" => Some(Lang::Fr),
-            _ => None,
-        }
+        let base = code.get(..2)?.to_ascii_lowercase();
+        let base = if base == "no" || base == "nn" { "nb".to_string() } else { base };
+        ALL.into_iter().find(|l| l.code() == base)
     }
 
     pub fn code(self) -> &'static str {
@@ -41,49 +54,66 @@ impl Lang {
             Lang::De => "de",
             Lang::En => "en",
             Lang::Fr => "fr",
+            Lang::Es => "es",
+            Lang::It => "it",
+            Lang::Nl => "nl",
+            Lang::Pt => "pt",
+            Lang::Pl => "pl",
+            Lang::Cs => "cs",
+            Lang::Ru => "ru",
+            Lang::Uk => "uk",
+            Lang::Tr => "tr",
+            Lang::Sv => "sv",
+            Lang::Da => "da",
+            Lang::Nb => "nb",
+            Lang::Fi => "fi",
         }
     }
 }
 
-// 0 = not set yet (German), else Lang as 1..=3.
+// 0 = not set yet (German), else the position in ALL plus one.
 static LANG: AtomicU8 = AtomicU8::new(0);
 
 /// Sets the language of all following messages.
 pub fn set_language(lang: Lang) {
-    LANG.store(
-        match lang {
-            Lang::De => 1,
-            Lang::En => 2,
-            Lang::Fr => 3,
-        },
-        Ordering::Relaxed,
-    );
+    let n = ALL.iter().position(|l| *l == lang).unwrap_or(0) as u8 + 1;
+    LANG.store(n, Ordering::Relaxed);
 }
 
 /// The current language (German until [`set_language`] is called).
 pub fn language() -> Lang {
     match LANG.load(Ordering::Relaxed) {
-        2 => Lang::En,
-        3 => Lang::Fr,
-        _ => Lang::De,
+        0 => Lang::De,
+        n => ALL.get(n as usize - 1).copied().unwrap_or(Lang::De),
     }
 }
 
-fn catalog(lang: Lang) -> Option<&'static HashMap<String, String>> {
-    static EN: OnceLock<HashMap<String, String>> = OnceLock::new();
-    static FR: OnceLock<HashMap<String, String>> = OnceLock::new();
-    let (cell, json) = match lang {
-        Lang::De => return None,
-        Lang::En => (&EN, include_str!("../locales/en.json")),
-        Lang::Fr => (&FR, include_str!("../locales/fr.json")),
-    };
-    Some(cell.get_or_init(|| serde_json::from_str(json).unwrap_or_default()))
+/// The catalog JSON of a language, if there is one.
+fn catalog_json(lang: Lang) -> Option<&'static str> {
+    Some(match lang {
+        Lang::En => include_str!("../locales/en.json"),
+        Lang::Fr => include_str!("../locales/fr.json"),
+        _ => return None,
+    })
 }
 
-/// Translates a German text into the current language.
+fn catalog(lang: Lang) -> Option<&'static HashMap<String, String>> {
+    static CELLS: [OnceLock<HashMap<String, String>>; 16] = [const { OnceLock::new() }; 16];
+    let json = catalog_json(lang)?;
+    let i = ALL.iter().position(|l| *l == lang)?;
+    Some(CELLS[i].get_or_init(|| serde_json::from_str(json).unwrap_or_default()))
+}
+
+/// Translates a German text into the current language. A language without
+/// the text (or without a catalog) shows the English one, then German.
 pub fn translate(text: &str) -> String {
-    catalog(language())
+    let lang = language();
+    if lang == Lang::De {
+        return text.to_string();
+    }
+    catalog(lang)
         .and_then(|c| c.get(text))
+        .or_else(|| catalog(Lang::En).and_then(|c| c.get(text)))
         .cloned()
         .unwrap_or_else(|| text.to_string())
 }
@@ -137,7 +167,7 @@ mod tests {
 
     #[test]
     fn catalogs_parse() {
-        for lang in [Lang::En, Lang::Fr] {
+        for lang in ALL.into_iter().filter(|l| catalog_json(*l).is_some()) {
             let c = catalog(lang).unwrap();
             assert!(c.len() > 100, "{lang:?} catalog is empty or invalid");
             // Placeholders must survive the translation.

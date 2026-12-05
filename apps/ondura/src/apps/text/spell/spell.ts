@@ -24,7 +24,7 @@ class SpellClient {
   /** Ignored for this session ("Alle ignorieren"). */
   readonly ignored = new Set<string>();
   // Until the user picks one: the language of the user interface.
-  lang: Lang = (stored(LANG_KEY) as Lang | null) || UI_LANG;
+  lang: Lang = (stored(LANG_KEY) as Lang | null) || (UI_LANG === "de" || UI_LANG === "fr" ? UI_LANG : "en");
 
   private call(req: Req): Promise<Response> {
     if (!this.worker) {
