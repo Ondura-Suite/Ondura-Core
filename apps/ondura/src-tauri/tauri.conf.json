@@ -65,7 +65,11 @@
         "languages": [
           "German",
           "English",
-          "French"
+          "French",
+          "Spanish",
+          "Italian",
+          "Dutch",
+          "Portuguese"
         ],
         "displayLanguageSelector": false,
         "startMenuFolder": "Ondura",
