@@ -25,6 +25,7 @@
 
 use std::collections::{BTreeMap, HashMap, HashSet, VecDeque};
 use std::path::{Path, PathBuf};
+use std::sync::atomic::{AtomicU64, Ordering};
 use std::sync::{Arc, Mutex, OnceLock};
 use std::time::{Duration, SystemTime, UNIX_EPOCH};
 
@@ -125,7 +126,59 @@ pub struct Activity {
     /// `upload`, `download`, `delete-local`, `delete-remote`, `conflict`, `skipped`, `error`
     pub kind: &'static str,
     pub at: i64,
+    /// Size of the file transferred (uploads, downloads, conflicts).
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub size: Option<u64>,
 }
+
+/// What the running pass still has to transfer.
+#[derive(Debug, Clone, Copy, Serialize, Default, PartialEq)]
+#[serde(rename_all = "camelCase")]
+pub struct Pending {
+    pub up_files: usize,
+    pub up_bytes: u64,
+    pub down_files: usize,
+    pub down_bytes: u64,
+}
+
+impl Pending {
+    fn is_empty(&self) -> bool {
+        self.up_files == 0 && self.down_files == 0
+    }
+
+    fn add(&mut self, o: &Pending) {
+        self.up_files += o.up_files;
+        self.up_bytes += o.up_bytes;
+        self.down_files += o.down_files;
+        self.down_bytes += o.down_bytes;
+    }
+
+    fn sub(&mut self, o: &Pending) {
+        self.up_files = self.up_files.saturating_sub(o.up_files);
+        self.up_bytes = self.up_bytes.saturating_sub(o.up_bytes);
+        self.down_files = self.down_files.saturating_sub(o.down_files);
+        self.down_bytes = self.down_bytes.saturating_sub(o.down_bytes);
+    }
+}
+
+/// Takes `done` off what is left to transfer; nothing left: `None`.
+fn transferred(done: &Pending) {
+    if done.up_bytes == 0 && done.is_empty() {
+        return;
+    }
+    set_status(|s| {
+        if let Some(p) = s.pending.as_mut() {
+            p.sub(done);
+            if p.is_empty() {
+                s.pending = None;
+            }
+        }
+    });
+}
+
+/// Bytes of the big file being uploaded that are already sent (and taken
+/// off `Status::pending`).
+static SENT: AtomicU64 = AtomicU64::new(0);
 
 #[derive(Debug, Clone, Serialize, Default)]
 #[serde(rename_all = "camelCase")]
@@ -149,6 +202,10 @@ pub struct Status {
     pub metered: bool,
     /// Files the last pass couldn't sync: `(local path, why)`.
     pub problems: Vec<(String, String)>,
+    /// What the running pass still has to upload and download (`None`:
+    /// nothing, or no pass running). Grows as the pass reaches each
+    /// synced folder.
+    pub pending: Option<Pending>,
 }
 
 /// Problems of the running pass.
@@ -277,8 +334,13 @@ fn set_status(f: impl FnOnce(&mut Status)) {
 }
 
 fn note(path: &str, kind: &'static str) {
+    note_sized(path, kind, None);
+}
+
+/// `note` with the size of the file transferred.
+fn note_sized(path: &str, kind: &'static str, size: Option<u64>) {
     set_status(|s| {
-        s.activity.push_front(Activity { path: path.to_string(), kind, at: now() });
+        s.activity.push_front(Activity { path: path.to_string(), kind, at: now(), size });
         s.activity.truncate(50);
         // Something to transfer: the check becomes a sync.
         if s.state == "checking" && matches!(kind, "upload" | "download" | "delete-local" | "delete-remote") {
@@ -733,6 +795,20 @@ async fn sync_pair(remote: &Remote<'_>, pair: &Pair, skip: &HashSet<String>, dir
     let mut gone: Vec<String> = Vec::new();
     let now = now();
     let mut errors: Vec<String> = Vec::new();
+    // What is left to transfer, for the window.
+    let mut planned = plan(pair, &l, &r, &seen, now);
+    let total = planned.values().fold(Pending::default(), |mut t, p| {
+        t.add(p);
+        t
+    });
+    if !total.is_empty() {
+        set_status(|s| {
+            s.pending.get_or_insert_with(Pending::default).add(&total);
+            if s.state == "checking" {
+                s.state = "syncing";
+            }
+        });
+    }
     for path in paths {
         if gone.iter().any(|g| path.starts_with(&format!("{g}/"))) {
             seen.remove(&path);
@@ -740,6 +816,12 @@ async fn sync_pair(remote: &Remote<'_>, pair: &Pair, skip: &HashSet<String>, dir
         }
         let before = seen.get(&path).cloned();
         let step = sync_path(remote, pair, &path, &l, &r, &mut seen, &mut ids, base, now).await;
+        // Done (or failed): off the list either way; a big upload already
+        // took off what it sent.
+        if let Some(mut done) = planned.remove(&path) {
+            done.up_bytes = done.up_bytes.saturating_sub(SENT.swap(0, Ordering::Relaxed));
+            transferred(&done);
+        }
         let changed = seen.get(&path) != before.as_ref() || matches!(step, Ok(Some(_)));
         match step {
             Ok(Some(folder)) => gone.push(folder),
@@ -765,6 +847,12 @@ async fn sync_pair(remote: &Remote<'_>, pair: &Pair, skip: &HashSet<String>, dir
         }
     }
     save_state(dir, pair, &seen);
+    // Not reached in this pass (stopped after too many errors).
+    let left = planned.values().fold(Pending::default(), |mut t, p| {
+        t.add(p);
+        t
+    });
+    transferred(&left);
     if let Some(e) = errors.first() {
         return Err(e.clone());
     }
@@ -885,6 +973,50 @@ async fn follow_moves(remote: &Remote<'_>, pair: &Pair, base: Option<i64>, l: &B
 
 /// Whether anything below `folder` on one side is new or changed since
 /// the last pass (then a folder deleted on the other side is kept).
+/// What a pass over these trees will transfer, by path: an estimate for
+/// the window ("340 MB left to upload"), made before the pass. It follows
+/// `sync_path` for the paths whose content moves; placeholders (Files
+/// On-Demand) transfer nothing.
+fn plan(pair: &Pair, l: &BTreeMap<String, LocalNode>, r: &BTreeMap<String, RemoteNode>, seen: &HashMap<String, Seen>, now: i64) -> HashMap<String, Pending> {
+    let mut out: HashMap<String, Pending> = HashMap::new();
+    let settled = |n: &LocalNode| now - n.mtime >= SETTLE_SECS || n.cloud.dehydrated;
+    for (path, ln) in l.iter().filter(|(_, n)| !n.folder) {
+        let rn = r.get(path);
+        let up = ln.size <= LARGEST
+            && now - ln.mtime >= SETTLE_SECS
+            && match (seen.get(path), rn) {
+                (None, None) => true,
+                // Different on both sides at the first pass: both kept.
+                (None, Some(rn)) => !rn.folder && rn.size != ln.size,
+                (Some(s), Some(rn)) => !rn.folder && local_changed(ln, s),
+                // Changed here, deleted in the drive: uploaded again.
+                (Some(s), None) => local_changed(ln, s),
+            };
+        if up {
+            let p = out.entry(path.clone()).or_default();
+            p.up_files += 1;
+            p.up_bytes += ln.size;
+        }
+    }
+    if pair.virt {
+        return out;
+    }
+    for (path, rn) in r.iter().filter(|(_, n)| !n.folder) {
+        let down = match (l.get(path), seen.get(path)) {
+            (None, None) => true,
+            (None, Some(s)) => remote_changed(rn, s),
+            (Some(ln), Some(s)) => !ln.folder && settled(ln) && remote_changed(rn, s),
+            (Some(ln), None) => !ln.folder && settled(ln) && ln.size != rn.size,
+        };
+        if down {
+            let p = out.entry(path.clone()).or_default();
+            p.down_files += 1;
+            p.down_bytes += rn.size;
+        }
+    }
+    out
+}
+
 fn changed_below<N>(folder: &str, nodes: &BTreeMap<String, N>, seen: &HashMap<String, Seen>, changed: impl Fn(&N, &Seen) -> bool) -> bool {
     let prefix = format!("{folder}/");
     nodes.range(prefix.clone()..).take_while(|(p, _)| p.starts_with(&prefix)).any(|(p, n)| seen.get(p).is_none_or(|s| changed(n, s)))
@@ -960,15 +1092,25 @@ async fn send_big(remote: &Remote<'_>, full: &Path, name: &str, parent: Option<i
         file.by_ref().take(CHUNK as u64).read_to_end(&mut buf).map_err(|e| e.to_string())?;
         Ok(buf)
     };
+    // Each piece sent is taken off what is left to upload at once (a big
+    // file takes minutes).
+    let progress = |n: usize| {
+        SENT.fetch_add(n as u64, Ordering::Relaxed);
+        transferred(&Pending { up_bytes: n as u64, ..Default::default() });
+    };
     let first = piece(&mut file)?;
+    let len = first.len();
     let id = remote.upload(parent, &format!(".ondura-upload-{name}"), first).await?;
+    progress(len);
     let rest = async {
         loop {
             let next = piece(&mut file)?;
             if next.is_empty() {
                 break;
             }
+            let len = next.len();
             remote.append(id, next).await?;
+            progress(len);
         }
         if let Some(old) = replace {
             remote.delete(old).await?;
@@ -1032,12 +1174,12 @@ async fn sync_path(remote: &Remote<'_>, pair: &Pair, path: &str, l: &BTreeMap<St
                         return Ok(None);
                     }
                     let new = send_up(remote, pair, &full, name_of(path), parent, ln, Some(rn.id)).await?;
-                    note(path, "upload");
+                    note_sized(path, "upload", Some(ln.size));
                     seen.insert(path.into(), new);
                 }
                 (false, true) => {
                     let new = bring_down(remote, pair, &full, rn, Some(ln)).await?;
-                    note(path, "download");
+                    note_sized(path, "download", Some(rn.size));
                     seen.insert(path.into(), new);
                 }
                 (true, true) => keep_both(remote, pair, path, &full, ln, rn, parent, seen).await?,
@@ -1076,7 +1218,7 @@ async fn sync_path(remote: &Remote<'_>, pair: &Pair, path: &str, l: &BTreeMap<St
                     return Ok(None);
                 }
                 let new = send_up(remote, pair, &full, name_of(path), parent, ln, None).await?;
-                note(path, "upload");
+                note_sized(path, "upload", Some(ln.size));
                 seen.insert(path.into(), new);
             }
         }
@@ -1107,7 +1249,7 @@ async fn sync_path(remote: &Remote<'_>, pair: &Pair, path: &str, l: &BTreeMap<St
             } else {
                 let new = bring_down(remote, pair, &full, rn, None).await?;
                 if !pair.virt {
-                    note(path, "download");
+                    note_sized(path, "download", Some(rn.size));
                 }
                 seen.insert(path.into(), new);
             }
@@ -1134,7 +1276,7 @@ async fn keep_both(remote: &Remote<'_>, pair: &Pair, path: &str, full: &Path, ln
         seen.insert(other_path, new);
     }
     let new = bring_down(remote, pair, full, rn, None).await?;
-    note(path, "conflict");
+    note_sized(path, "conflict", Some(rn.size));
     seen.insert(path.into(), new);
     Ok(())
 }
@@ -1148,9 +1290,14 @@ async fn personal_drive(req: &Request<'_>) -> CmdResult<i64> {
 /// One pass over every pair of the configuration.
 async fn sync_all(dir: &Path) -> CmdResult<usize> {
     PROBLEMS.lock().unwrap().clear();
+    SENT.store(0, Ordering::Relaxed);
+    set_status(|s| s.pending = None);
     let result = sync_all_pairs(dir).await;
     let problems = std::mem::take(&mut *PROBLEMS.lock().unwrap());
-    set_status(|s| s.problems = problems);
+    set_status(|s| {
+        s.problems = problems;
+        s.pending = None;
+    });
     result
 }
 
@@ -1488,7 +1635,7 @@ fn watch_pins() {
                     let full = root.join(&rel);
                     if n.cloud.pinned && n.cloud.dehydrated {
                         match cloud::hydrate(&full) {
-                            Ok(()) => note(&rel, "download"),
+                            Ok(()) => note_sized(&rel, "download", Some(n.size)),
                             Err(e) => tracing::warn!(error = %e, rel, "could not keep on this device"),
                         }
                     } else if n.cloud.unpinned
@@ -1617,10 +1764,14 @@ struct Snapshot {
     used: Option<u64>,
     quota: Option<u64>,
     activity: Vec<(String, String, i64)>,
+    /// Sizes of the activity entries, by position. A separate field, so
+    /// snapshots written before sizes were shown still load (no sizes).
+    #[serde(default)]
+    sizes: Vec<Option<u64>>,
 }
 
 fn save_snapshot(store: &Store, s: &Status) {
-    let snap = Snapshot { last_sync: s.last_sync, files: s.files, used: s.used, quota: s.quota, activity: s.activity.iter().map(|a| (a.path.clone(), a.kind.to_string(), a.at)).collect() };
+    let snap = Snapshot { last_sync: s.last_sync, files: s.files, used: s.used, quota: s.quota, activity: s.activity.iter().map(|a| (a.path.clone(), a.kind.to_string(), a.at)).collect(), sizes: s.activity.iter().map(|a| a.size).collect() };
     let _ = store.set_setting(SNAPSHOT_KEY, &serde_json::to_string(&snap).unwrap_or_default());
 }
 
@@ -1643,7 +1794,7 @@ fn load_snapshot(store: &Store) -> Status {
         files: snap.files,
         used: snap.used,
         quota: snap.quota,
-        activity: snap.activity.into_iter().map(|(path, k, at)| Activity { path, kind: kind(&k), at }).collect(),
+        activity: snap.activity.into_iter().enumerate().map(|(i, (path, k, at))| Activity { path, kind: kind(&k), at, size: snap.sizes.get(i).copied().flatten() }).collect(),
         ..Default::default()
     }
 }
@@ -2230,6 +2381,39 @@ pub fn drive_open_online(app: AppHandle) -> CmdResult<()> {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn plans_what_a_pass_transfers() {
+        let pair = Pair { id: "root".into(), drive: None, base: None, local: PathBuf::from("/tmp/x"), remote: None, virt: false };
+        let file = |size: u64, mtime: i64| LocalNode { folder: false, size, mtime, cloud: LocalState::default() };
+        let rfile = |id: i64, size: u64, updated: i64| RemoteNode { id, folder: false, size, updated };
+        let seen_of = |id: i64, size: u64| Seen { id, folder: false, size, r: 10, l: 10 };
+        let now = 1000;
+        let l: BTreeMap<String, LocalNode> = [
+            ("neu.txt".to_string(), file(100, 10)),
+            ("gleich.txt".to_string(), file(5, 10)),
+            ("geaendert.txt".to_string(), file(70, 20)),
+            ("frisch.txt".to_string(), file(9, now)),
+        ]
+        .into();
+        let r: BTreeMap<String, RemoteNode> = [
+            ("gleich.txt".to_string(), rfile(1, 5, 10)),
+            ("geaendert.txt".to_string(), rfile(2, 60, 10)),
+            ("online.txt".to_string(), rfile(3, 4000, 50)),
+        ]
+        .into();
+        let seen: HashMap<String, Seen> = [("gleich.txt".to_string(), seen_of(1, 5)), ("geaendert.txt".to_string(), seen_of(2, 60))].into();
+        let p = plan(&pair, &l, &r, &seen, now);
+        // New and changed here: up; new in the drive: down; unchanged and
+        // still being written: nothing.
+        assert_eq!(p.get("neu.txt"), Some(&Pending { up_files: 1, up_bytes: 100, ..Default::default() }));
+        assert_eq!(p.get("geaendert.txt"), Some(&Pending { up_files: 1, up_bytes: 70, ..Default::default() }));
+        assert_eq!(p.get("online.txt"), Some(&Pending { down_files: 1, down_bytes: 4000, ..Default::default() }));
+        assert!(!p.contains_key("gleich.txt") && !p.contains_key("frisch.txt"));
+        // Files On-Demand: drive files become placeholders, nothing to download.
+        let virt = Pair { virt: true, ..pair };
+        assert!(!plan(&virt, &l, &r, &seen, now).contains_key("online.txt"));
+    }
 
     #[test]
     fn names_and_ignored_files() {

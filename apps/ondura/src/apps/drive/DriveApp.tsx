@@ -95,6 +95,7 @@ import { DRIVE_TOOL, DriveTool } from "./DriveVersions";
 import { errorMessage, isTauri } from "../../lib/api";
 import { LOCALE, tl } from "../../lib/i18n";
 import { onduraAccounts, type OnduraAccount } from "../../lib/ondura";
+import { formatSize } from "../../lib/cloud";
 
 export interface DriveConfig {
   account: string | null;
@@ -129,6 +130,16 @@ export interface DriveActivity {
   path: string;
   kind: "upload" | "download" | "delete-local" | "delete-remote" | "conflict" | "skipped" | "error";
   at: number;
+  /** Size of the file transferred (uploads, downloads, conflicts). */
+  size?: number | null;
+}
+
+/** What the running pass still has to transfer. */
+export interface DrivePending {
+  upFiles: number;
+  upBytes: number;
+  downFiles: number;
+  downBytes: number;
 }
 
 export interface DriveStatus {
@@ -147,6 +158,8 @@ export interface DriveStatus {
   metered?: boolean;
   /** Files the last pass couldn't sync: `[local path, why]`. */
   problems?: [string, string][];
+  /** Left to upload and download in the running pass. */
+  pending?: DrivePending | null;
 }
 
 export interface DriveInfo {
@@ -203,11 +216,13 @@ let demo: DriveInfo = {
         path: "Projekte/Angebot Müller.docx",
         kind: "upload",
         at: Math.floor(Date.now() / 1000) - 60,
+        size: 245_760,
       },
       {
         path: "Rechnungen/2026-11.pdf",
         kind: "download",
         at: Math.floor(Date.now() / 1000) - 600,
+        size: 1_310_720,
       },
       {
         path: "Notizen alt.txt",
@@ -950,6 +965,14 @@ function GearMenu({ config, onSave, onSettings, onError }: { config: DriveConfig
   );
 }
 
+/** "340 MB left to upload (12 files)", or the same for downloads. */
+function leftText(p: DrivePending | null | undefined, up: boolean): string | null {
+  const [files, bytes] = up ? [p?.upFiles ?? 0, p?.upBytes ?? 0] : [p?.downFiles ?? 0, p?.downBytes ?? 0];
+  if (!files) return null;
+  if (up) return files === 1 ? tl("Noch {0} hochzuladen (1 Datei)", formatSize(bytes)) : tl("Noch {0} hochzuladen ({1} Dateien)", formatSize(bytes), files);
+  return files === 1 ? tl("Noch {0} herunterzuladen (1 Datei)", formatSize(bytes)) : tl("Noch {0} herunterzuladen ({1} Dateien)", formatSize(bytes), files);
+}
+
 /** State of the sync in one line: icon and text. */
 function StatusLine({ info }: { info: DriveInfo }) {
   const s = useStyles();
@@ -962,9 +985,11 @@ function StatusLine({ info }: { info: DriveInfo }) {
           minute: "2-digit",
         })
       : null;
+  const up = leftText(status.pending, true);
+  const down = leftText(status.pending, false);
   const [icon, text] =
     status.state === "syncing"
-      ? [<Spinner key="i" size="extra-tiny" />, tl("Wird synchronisiert …")]
+      ? [<Spinner key="i" size="extra-tiny" />, up ?? down ?? tl("Wird synchronisiert …")]
       : status.state === "paused"
         ? [<PauseCircle16Regular key="i" className={s.statusIcon} />, status.metered ? tl("Angehalten: getaktete Verbindung") : until ? tl("Angehalten bis {0}", until) : tl("Synchronisierung angehalten")]
         : status.state === "error"
@@ -972,7 +997,7 @@ function StatusLine({ info }: { info: DriveInfo }) {
           : status.state === "off"
             ? [<Spinner key="i" size="extra-tiny" />, tl("Synchronisierung startet …")]
             : [<CheckmarkCircle16Filled key="i" className={mergeClasses(s.statusIcon, s.ok)} />, tl("Auf dem neuesten Stand")];
-  const detail = [status.state === "error" ? status.error : null, status.files ? tl("{0} Dateien", status.files) : "", status.lastSync ? tl("Zuletzt synchronisiert {0}", ago(status.lastSync)) : ""].filter(Boolean).join(" · ");
+  const detail = [status.state === "error" ? status.error : null, status.state === "syncing" ? up : null, status.state === "syncing" ? down : null, status.files ? tl("{0} Dateien", status.files) : "", status.lastSync ? tl("Zuletzt synchronisiert {0}", ago(status.lastSync)) : ""].filter(Boolean).join(" · ");
   return (
     <span className={s.status} title={detail}>
       {icon}
@@ -1052,6 +1077,7 @@ function ActivityList({ info, limit = 30 }: { info: DriveInfo; limit?: number })
               </Tooltip>
               <Text size={200} className={mergeClasses(s.ellipsis, (a.kind === "error" || a.kind === "skipped") && s.bad)}>
                 {ACTIVITY[a.kind](folderName(a.path))}
+                {a.size != null && ` · ${formatSize(a.size)}`}
               </Text>
               <Text size={200} className={s.muted}>
                 {ago(a.at)}
