@@ -270,8 +270,9 @@ pub async fn ondura_sign_in(state: State<'_, AppState>, server: String, email: S
                 tracing::warn!(error = %e, "the Ondura mail account could not start");
             }
             // Ondura Mail runs in its own process when the sign-in was in another app.
+            // Told in the background: the sign-in doesn't wait for it.
             if !crate::windows::syncs() {
-                crate::instance::send("mail", &crate::instance::Message::AccountsChanged);
+                std::thread::spawn(|| crate::instance::send("mail", &crate::instance::Message::AccountsChanged));
             }
         }
     }

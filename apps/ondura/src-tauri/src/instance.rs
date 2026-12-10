@@ -45,10 +45,20 @@ pub fn send(app: &str, message: &Message) -> bool {
     unsafe {
         windows_sys::Win32::UI::WindowsAndMessaging::AllowSetForegroundWindow(windows_sys::Win32::UI::WindowsAndMessaging::ASFW_ANY);
     }
-    match connect(app) {
-        Some(stream) => exchange(stream, &line).is_some(),
-        None => false,
+    let Some(stream) = connect(app) else { return false };
+    // A named pipe has no read timeout: the answer is awaited on a thread
+    // of its own, so a process that doesn't answer (busy or hung) can't
+    // hold up the caller (it held up the sign-in forever).
+    #[cfg(windows)]
+    {
+        let (tx, rx) = std::sync::mpsc::channel();
+        std::thread::spawn(move || {
+            let _ = tx.send(exchange(stream, &line).is_some());
+        });
+        return rx.recv_timeout(TIMEOUT).unwrap_or(false);
     }
+    #[cfg(unix)]
+    return exchange(stream, &line).is_some();
 }
 
 /// Whether `app` is running (for the current user).
