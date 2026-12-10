@@ -113,7 +113,7 @@ pub async fn identify(server: &str) -> Option<OnduraServer> {
 }
 
 /// The Ondura Server of a mail domain, found the ways mail programs find
-/// their server (all asked in parallel, the first answer in this order wins):
+/// their server:
 ///
 /// 1. the usual names: `domain`, `mail.`, `autodiscover.`;
 /// 2. the MX host (`mx`, looked up when not given);
@@ -123,28 +123,49 @@ pub async fn identify(server: &str) -> Option<OnduraServer> {
 ///    certificate doesn't cover.
 ///
 /// Each candidate must identify itself as an Ondura Server over HTTPS with
-/// a valid certificate (see [`identify`]).
+/// a valid certificate (see [`identify`]). All are asked at once, the names
+/// from DNS as soon as they are known, and the first one that answers wins:
+/// every candidate leads to the same server, whose document names its own
+/// endpoints. Waiting for all of them made the sign-in as slow as the
+/// slowest name (one that drops connections costs the full timeout).
 pub async fn find_for_domain(domain: &str, mx: Option<&str>) -> Option<OnduraServer> {
+    use futures::stream::{FuturesUnordered, StreamExt};
+    use std::future::Future;
+    use std::pin::Pin;
+    type Boxed<'a, T> = Pin<Box<dyn Future<Output = T> + Send + 'a>>;
+
     let domain = domain.trim().trim_end_matches('.').to_ascii_lowercase();
-    let mut names = vec![domain.clone(), format!("mail.{domain}"), format!("autodiscover.{domain}")];
     let dns = crate::update::client(Some(Duration::from_secs(5)));
-    let (mx, srv, redirect) = tokio::join!(
-        async {
-            match mx {
-                Some(m) => Some(m.trim_end_matches('.').to_ascii_lowercase()),
-                None => crate::autoconfig::mx_host(&dns, &domain).await,
+    let probe = |name: String| -> Boxed<'static, Option<OnduraServer>> { Box::pin(async move { identify(&name).await }) };
+    let mut tried: Vec<String> = vec![domain.clone(), format!("mail.{domain}"), format!("autodiscover.{domain}")];
+    let mut probes: FuturesUnordered<Boxed<'static, Option<OnduraServer>>> = tried.iter().cloned().map(probe).collect();
+    let mut lookups: FuturesUnordered<Boxed<'_, Option<String>>> = FuturesUnordered::new();
+    lookups.push(Box::pin(async {
+        match mx {
+            Some(m) => Some(m.trim_end_matches('.').to_ascii_lowercase()),
+            None => crate::autoconfig::mx_host(&dns, &domain).await,
+        }
+    }));
+    lookups.push(Box::pin(srv_host(&dns, &domain)));
+    lookups.push(Box::pin(redirect_host(&domain)));
+    loop {
+        tokio::select! {
+            Some(found) = probes.next() => {
+                if found.is_some() {
+                    return found;
+                }
             }
-        },
-        srv_host(&dns, &domain),
-        redirect_host(&domain),
-    );
-    for name in [mx, srv, redirect].into_iter().flatten() {
-        if !names.contains(&name) {
-            names.push(name);
+            Some(name) = lookups.next() => {
+                if let Some(name) = name
+                    && !tried.contains(&name)
+                {
+                    tried.push(name.clone());
+                    probes.push(probe(name));
+                }
+            }
+            else => return None,
         }
     }
-    let found = futures::future::join_all(names.iter().map(|n| identify(n))).await;
-    found.into_iter().flatten().next()
 }
 
 /// `host[:port]` of `_autodiscover._tcp.<domain>` (the record Outlook uses too).
