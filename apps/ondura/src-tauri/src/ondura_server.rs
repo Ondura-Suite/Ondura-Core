@@ -189,7 +189,9 @@ async fn srv_host(http: &reqwest::Client, domain: &str) -> Option<String> {
 /// `https` address within the mail domain. The plain-HTTP answer is not
 /// protected, so only names of the domain itself are believed.
 async fn redirect_host(domain: &str) -> Option<String> {
-    let http = reqwest::Client::builder().redirect(reqwest::redirect::Policy::none()).timeout(Duration::from_secs(5)).user_agent(concat!("Ondura/", env!("CARGO_PKG_VERSION"))).build().ok()?;
+    // Our TLS configuration, as everywhere: without it reqwest has no crypto
+    // provider and panics, which ended the sign-in task without an answer.
+    let http = reqwest::Client::builder().tls_backend_preconfigured((*ondura_mail_core::net::tls_client_config()).clone()).redirect(reqwest::redirect::Policy::none()).timeout(Duration::from_secs(5)).user_agent(concat!("Ondura/", env!("CARGO_PKG_VERSION"))).build().ok()?;
     let resp = http.get(format!("http://autodiscover.{domain}/.well-known/ondura-server")).send().await.ok()?;
     if !resp.status().is_redirection() {
         return None;
@@ -260,5 +262,15 @@ mod tests {
         let minimal = parse_identity(r#"{"identifier":"ondura-server"}"#, "https://mail.example.org").unwrap();
         assert_eq!(minimal.ews_url, "https://mail.example.org/EWS/Exchange.asmx");
         assert_eq!(minimal.hostname, "mail.example.org");
+    }
+}
+
+#[cfg(test)]
+mod no_panic {
+    /// The plain-HTTP probe builds a client of its own: it must not panic
+    /// (it did without a crypto provider, and the sign-in hung).
+    #[tokio::test]
+    async fn redirect_probe_builds_its_client() {
+        assert_eq!(super::redirect_host("example.invalid").await, None);
     }
 }
