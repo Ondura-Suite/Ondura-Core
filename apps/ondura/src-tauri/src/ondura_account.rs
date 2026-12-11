@@ -224,7 +224,11 @@ pub fn ondura_accounts() -> Vec<OnduraAccount> {
 /// `DISCOVERY_LIMIT`, then the user is asked for the server's name.
 async fn discover(domain: &str) -> CmdResult<String> {
     let started = std::time::Instant::now();
-    let found = tokio::time::timeout(DISCOVERY_LIMIT, crate::ondura_server::find_for_domain(domain, None)).await.ok().flatten();
+    // On a task of its own: a panic in there ends with an error message
+    // instead of a sign-in that never answers.
+    let owned = domain.to_string();
+    let search = tokio::spawn(async move { crate::ondura_server::find_for_domain(&owned, None).await });
+    let found = tokio::time::timeout(DISCOVERY_LIMIT, search).await.ok().and_then(Result::ok).flatten();
     tracing::info!(domain, ms = started.elapsed().as_millis() as u64, found = ?found.as_ref().map(|f| &f.ews_url), "sign-in: server discovery");
     let found = found.ok_or_else(|| ondura_i18n::tr!("Für {0} wurde kein Ondura Server gefunden. Bitte die Adresse des Servers eingeben.", domain))?;
     crate::ondura_server::origin(&found.ews_url).ok_or_else(|| "server".to_string())
