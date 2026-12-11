@@ -62,9 +62,7 @@ pub fn run() -> i32 {
     if std::env::args().any(|a| a == "--apply-update") {
         return update_helper::apply_linux_requests();
     }
-    let _ = tracing_subscriber::fmt()
-        .with_env_filter(tracing_subscriber::EnvFilter::try_from_default_env().unwrap_or_else(|_| "info,ondura=debug,ondura_app=debug".into()))
-        .try_init();
+    init_logging();
 
     // Which app this process is: the program (`ondura-text`) unless the
     // command line names another app or a document.
@@ -682,6 +680,26 @@ pub(crate) fn drive_tray(app: &AppHandle, state: &str, error: Option<&str>) {
     }
     let tip: String = tip.chars().take(120).collect();
     let _ = tray.set_tooltip(Some(tip));
+}
+
+/// Logs to stderr and, since a Windows app has no console, to
+/// `<local data>/logs/ondura.log` (all apps of the suite append to it; it
+/// starts over once it is larger than 5 MB). The file is what a user can
+/// send when something hangs.
+fn init_logging() {
+    use tracing_subscriber::fmt::writer::MakeWriterExt;
+    let filter = || tracing_subscriber::EnvFilter::try_from_default_env().unwrap_or_else(|_| "info,ondura=debug,ondura_app=debug".into());
+    let file = directories::ProjectDirs::from("de", "MirraNET", "Ondura").and_then(|d| {
+        let dir = d.data_local_dir().join("logs");
+        std::fs::create_dir_all(&dir).ok()?;
+        let path = dir.join("ondura.log");
+        let fresh = std::fs::metadata(&path).is_ok_and(|m| m.len() > 5 * 1024 * 1024);
+        std::fs::OpenOptions::new().create(true).append(!fresh).write(true).truncate(fresh).open(path).ok()
+    });
+    let _ = match file {
+        Some(file) => tracing_subscriber::fmt().with_env_filter(filter()).with_ansi(false).with_writer(std::io::stderr.and(std::sync::Mutex::new(file))).try_init(),
+        None => tracing_subscriber::fmt().with_env_filter(filter()).try_init(),
+    };
 }
 
 /// Data directory of the suite.

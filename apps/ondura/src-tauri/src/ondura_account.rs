@@ -220,6 +220,21 @@ pub fn ondura_accounts() -> Vec<OnduraAccount> {
     accounts()
 }
 
+/// The Ondura Server of a mail domain, for the sign-in: at most
+/// `DISCOVERY_LIMIT`, then the user is asked for the server's name.
+async fn discover(domain: &str) -> CmdResult<String> {
+    let started = std::time::Instant::now();
+    let found = tokio::time::timeout(DISCOVERY_LIMIT, crate::ondura_server::find_for_domain(domain, None)).await.ok().flatten();
+    tracing::info!(domain, ms = started.elapsed().as_millis() as u64, found = ?found.as_ref().map(|f| &f.ews_url), "sign-in: server discovery");
+    let found = found.ok_or_else(|| ondura_i18n::tr!("Für {0} wurde kein Ondura Server gefunden. Bitte die Adresse des Servers eingeben.", domain))?;
+    crate::ondura_server::origin(&found.ews_url).ok_or_else(|| "server".to_string())
+}
+
+/// Longest wait for the server discovery of a sign-in.
+const DISCOVERY_LIMIT: Duration = Duration::from_secs(20);
+/// Longest wait for the server's answer to the sign-in itself.
+const SIGN_IN_LIMIT: Duration = Duration::from_secs(30);
+
 /// Signs in to the Ondura Server: `server` may be empty (it is looked for
 /// next to the address's domain). An account with a mailbox also gets its
 /// mail account in Ondura Mail, unless there is one already.
@@ -231,14 +246,17 @@ pub async fn ondura_sign_in(state: State<'_, AppState>, server: String, email: S
     }
     let origin = if server.trim().is_empty() {
         let domain = email.rsplit('@').next().unwrap_or_default().to_string();
-        let found = crate::ondura_server::find_for_domain(&domain, None).await.ok_or_else(|| ondura_i18n::tr!("Für {0} wurde kein Ondura Server gefunden. Bitte die Adresse des Servers eingeben.", domain))?;
-        crate::ondura_server::origin(&found.ews_url).ok_or_else(|| "server".to_string())?
+        discover(&domain).await?
     } else {
         crate::ondura_server::origin(&server).ok_or_else(|| ondura_i18n::tr!("Bitte den Namen des Servers eingeben, z. B. mail.example.com."))?
     };
     // The address the server knows the account by may differ in case.
     let mut acc = OnduraAccount { key: String::new(), server: origin.clone(), email: email.clone(), name: String::new(), user_id: 0, mail: false, cloud: false, collab: false };
-    let me = Request { account: &acc, password: password.clone() }.json("GET", "/me", "", None).await?;
+    tracing::info!(server = %origin, "sign-in: asking the server");
+    let started = std::time::Instant::now();
+    let me = tokio::time::timeout(SIGN_IN_LIMIT, Request { account: &acc, password: password.clone() }.json("GET", "/me", "", None)).await.map_err(|_| ondura_i18n::tr!("Der Ondura Server antwortet nicht."))?;
+    tracing::info!(ms = started.elapsed().as_millis() as u64, ok = me.is_ok(), "sign-in: /me");
+    let me = me?;
     acc.email = me["email"].as_str().unwrap_or(&email).to_string();
     acc.name = me["name"].as_str().filter(|n| !n.is_empty()).unwrap_or(&acc.email).to_string();
     acc.user_id = me["id"].as_i64().unwrap_or(0);
@@ -250,6 +268,7 @@ pub async fn ondura_sign_in(state: State<'_, AppState>, server: String, email: S
         Ok(Some(app)) => app,
         _ => password,
     };
+    tracing::info!(ms = started.elapsed().as_millis() as u64, "sign-in: app password");
 
     let h = hub()?;
     let mut list = accounts();
@@ -261,6 +280,7 @@ pub async fn ondura_sign_in(state: State<'_, AppState>, server: String, email: S
     // The primary account comes first.
     list.insert(0, acc.clone());
     save(&list)?;
+    tracing::info!(ms = started.elapsed().as_millis() as u64, "sign-in: account saved");
 
     if acc.mail {
         // Signing in on purpose brings the mailbox back even if it was removed.
@@ -276,6 +296,7 @@ pub async fn ondura_sign_in(state: State<'_, AppState>, server: String, email: S
             }
         }
     }
+    tracing::info!(ms = started.elapsed().as_millis() as u64, "sign-in: done");
     Ok(acc)
 }
 
@@ -291,8 +312,7 @@ pub async fn ondura_sign_in_browser(app: tauri::AppHandle, state: State<'_, AppS
         crate::ondura_server::origin(&server).ok_or_else(|| ondura_i18n::tr!("Bitte den Namen des Servers eingeben, z. B. mail.example.com."))?
     } else if email.contains('@') {
         let domain = email.rsplit('@').next().unwrap_or_default().to_string();
-        let found = crate::ondura_server::find_for_domain(&domain, None).await.ok_or_else(|| ondura_i18n::tr!("Für {0} wurde kein Ondura Server gefunden. Bitte die Adresse des Servers eingeben.", domain))?;
-        crate::ondura_server::origin(&found.ews_url).ok_or_else(|| "server".to_string())?
+        discover(&domain).await?
     } else {
         return Err(ondura_i18n::tr!("Bitte die E-Mail-Adresse oder den Server eingeben."));
     };
