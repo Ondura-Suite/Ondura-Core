@@ -4932,5 +4932,6 @@
  "„{0}“ wurde nicht gefunden": "Kohdetta ”{0}” ei löytynyt",
  "„{0}“ wurde nicht gespeichert, bevor Ondura beendet wurde (Stand {1}).": "Kohdetta ”{0}” ei tallennettu ennen Onduran sulkemista (tila {1}).",
  "… dann": "… sitten",
- "⚠ Kompatibilitätshinweise": "⚠ Yhteensopivuushuomautukset"
+ "⚠ Kompatibilitätshinweise": "⚠ Yhteensopivuushuomautukset",
+ "Jede Adresse @{0} – einfach eintippen": "Mikä tahansa osoite @{0} – kirjoita se vain"
 }

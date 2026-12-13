@@ -4932,5 +4932,6 @@
  "„{0}“ wurde nicht gefunden": "\"{0}\" wasn't found",
  "„{0}“ wurde nicht gespeichert, bevor Ondura beendet wurde (Stand {1}).": "\"{0}\" wasn't saved before Ondura closed (as of {1}).",
  "… dann": "… then",
- "⚠ Kompatibilitätshinweise": "⚠ Compatibility notes"
+ "⚠ Kompatibilitätshinweise": "⚠ Compatibility notes",
+ "Jede Adresse @{0} – einfach eintippen": "Any address @{0} – just type it"
 }

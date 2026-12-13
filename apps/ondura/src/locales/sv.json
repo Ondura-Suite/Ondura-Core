@@ -4932,5 +4932,6 @@
  "„{0}“ wurde nicht gefunden": "”{0}” hittades inte",
  "„{0}“ wurde nicht gespeichert, bevor Ondura beendet wurde (Stand {1}).": "”{0}” sparades inte innan Ondura stängdes (status {1}).",
  "… dann": "… sedan",
- "⚠ Kompatibilitätshinweise": "⚠ Kompatibilitetsanteckningar"
+ "⚠ Kompatibilitätshinweise": "⚠ Kompatibilitetsanteckningar",
+ "Jede Adresse @{0} – einfach eintippen": "Valfri adress @{0} – skriv den bara"
 }

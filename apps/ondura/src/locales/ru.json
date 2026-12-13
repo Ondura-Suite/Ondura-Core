@@ -4932,5 +4932,6 @@
  "„{0}“ wurde nicht gefunden": "«{0}» не найден",
  "„{0}“ wurde nicht gespeichert, bevor Ondura beendet wurde (Stand {1}).": "«{0}» не был сохранён до закрытия Ondura (состояние на {1}).",
  "… dann": "… затем",
- "⚠ Kompatibilitätshinweise": "⚠ Примечания о совместимости"
+ "⚠ Kompatibilitätshinweise": "⚠ Примечания о совместимости",
+ "Jede Adresse @{0} – einfach eintippen": "Любой адрес @{0} – просто введите его"
 }

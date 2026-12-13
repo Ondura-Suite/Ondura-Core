@@ -1,13 +1,13 @@
 import { useEffect, useMemo, useRef, useState } from "react";
 import {
   Button,
+  Combobox,
   Dialog,
   DialogActions,
   DialogBody,
   DialogContent,
   DialogSurface,
   DialogTitle,
-  Dropdown,
   Input,
   Option,
   Popover,
@@ -58,6 +58,7 @@ import { RecipientInput } from "./RecipientInput";
 import { SendLaterButton } from "./SendLater";
 import { CloudAttachDialog } from "./CloudAttach";
 import { LabelPicker, TemplatesButton, useLabels } from "./onduraMail";
+import { isAddress, resolveSender, senderLabel, useSenderOptions } from "./senders";
 import { escapeHtml, formatAddress, longDate, parseAddresses } from "../../lib/format";
 import { sanitizeHtml } from "../../lib/html";
 import { api } from "../../lib/api";
@@ -262,6 +263,16 @@ export function Compose({ state, accounts, onSend, onSaveDraft, onClose }: Compo
   const [deliveryReceipt, setDeliveryReceipt] = useState(!!state.preset?.deliveryReceipt);
   const [sendAs, setSendAs] = useState(state.preset?.from ? formatAddress(state.preset.from) : "");
   const [showSendAs, setShowSendAs] = useState(!!state.preset?.from);
+  // Sending from another of the account's addresses (alias, shared mailbox,
+  // any address of a catch-all domain); null: the account's own address.
+  const [alias, setAlias] = useState<Address | null>(() => {
+    const f = state.mode === "draft" ? state.original?.summary.from : null;
+    const own = accounts.find((a) => a.id === state.accountId)?.email.toLowerCase();
+    return f && f.email.toLowerCase() !== own ? f : null;
+  });
+  const aliasTouched = useRef(alias !== null);
+  const senders = useSenderOptions(accounts);
+  const [fromText, setFromText] = useState<string | null>(null);
   const [label, setLabel] = useState<string | null>(state.preset?.label ?? null);
   // Sensitivity labels of the sending account's Ondura Server.
   const labels = useLabels(accounts.find((a) => a.id === accountId)?.email);
@@ -320,6 +331,40 @@ export function Compose({ state, accounts, onSend, onSaveDraft, onClose }: Compo
     };
   }, [state.mode, state.original]);
 
+  // A reply goes out from the alias the original was sent to.
+  useEffect(() => {
+    if (aliasTouched.current || showSendAs) return;
+    if (state.mode !== "reply" && state.mode !== "replyAll" && state.mode !== "forward") return;
+    const o = state.original?.summary;
+    const mine = senders[accountId]?.addresses;
+    if (!o || !mine?.length) return;
+    const own = accounts.find((a) => a.id === accountId)?.email.toLowerCase();
+    const got = [...o.to, ...o.cc].map((a) => a.email.toLowerCase());
+    if (own && got.includes(own)) return;
+    const hit = mine.find((a) => got.includes(a.email.toLowerCase()));
+    if (hit) {
+      aliasTouched.current = true;
+      setAlias(hit);
+    }
+  }, [senders, accountId, state, accounts, showSendAs]);
+
+  /** A sender picked in the From list or typed there. */
+  const pickSender = (accountIdNext: string, next: Address | null) => {
+    aliasTouched.current = true;
+    if (accountIdNext !== accountId) changeAccount(accountIdNext);
+    setAlias(next);
+    setFromText(null);
+    setDirty(true);
+  };
+
+  const commitTypedSender = () => {
+    if (fromText === null) return;
+    const typed = parseAddresses(fromText)[0];
+    if (!typed || !isAddress(typed.email)) return setFromText(null);
+    const r = resolveSender(typed, accounts, senders, accountId);
+    pickSender(r.accountId, r.alias);
+  };
+
   // Swap the signature when the sending account changes.
   const changeAccount = (id: string) => {
     // A draft saved for the previous account goes; the new one starts fresh.
@@ -361,7 +406,7 @@ export function Compose({ state, accounts, onSend, onSaveDraft, onClose }: Compo
     importance,
     readReceipt,
     deliveryReceipt,
-    from: showSendAs ? parseAddresses(sendAs)[0] ?? null : null,
+    from: showSendAs ? parseAddresses(sendAs)[0] ?? null : alias,
     label: labels.some((l) => l.name === label) ? label : null,
   });
 
@@ -450,13 +495,13 @@ export function Compose({ state, accounts, onSend, onSaveDraft, onClose }: Compo
       sel?.removeAllRanges();
       sel?.addRange(r);
     }
-    const replyTo = (showSendAs && parseAddresses(sendAs)[0]?.email) || fromEmail;
+    const replyTo = (showSendAs && parseAddresses(sendAs)[0]?.email) || alias?.email || fromEmail;
     exec("insertHTML", voteBlock(opts, replyTo, subject));
   };
 
   /** What the draft consists of (attachments by name, not content). */
   const snapshot = () =>
-    JSON.stringify([accountId, to, cc, bcc, subject, editor.current?.innerHTML ?? "", attachments.map((a) => a.key), importance, readReceipt, deliveryReceipt, showSendAs ? sendAs : "", sign, encrypt, label]);
+    JSON.stringify([accountId, to, cc, bcc, subject, editor.current?.innerHTML ?? "", attachments.map((a) => a.key), importance, readReceipt, deliveryReceipt, showSendAs ? sendAs : "", alias?.email ?? "", sign, encrypt, label]);
 
   // Saves a changed draft after 3 s without typing, at the latest every 30 s.
   useEffect(() => {
@@ -697,19 +742,57 @@ export function Compose({ state, accounts, onSend, onSaveDraft, onClose }: Compo
       <div className={s.fields}>
         <div className={s.field}>
           <span className={s.label}>{tl("Von")}</span>
-          <Dropdown
+          <Combobox
+            freeform
             appearance="underline"
             className={s.input}
-            value={account ? `${account.displayName} <${account.email}>` : ""}
-            selectedOptions={[accountId]}
-            onOptionSelect={(_, d) => d.optionValue && changeAccount(d.optionValue)}
+            aria-label={tl("Von")}
+            value={fromText ?? (alias ? senderLabel(alias) : account ? senderLabel({ name: account.displayName, email: account.email }) : "")}
+            selectedOptions={[JSON.stringify([accountId, alias?.email.toLowerCase() ?? ""])]}
+            onChange={(e) => setFromText(e.target.value)}
+            onOptionSelect={(_, d) => {
+              if (!d.optionValue || d.optionValue.startsWith("@")) return;
+              const [id, email] = JSON.parse(d.optionValue) as [string, string];
+              const known = senders[id]?.addresses.find((a) => a.email.toLowerCase() === email);
+              pickSender(id, email ? (known ?? (alias?.email.toLowerCase() === email ? alias : null)) : null);
+            }}
+            onFocus={(e) => e.target.select()}
+            onBlur={commitTypedSender}
+            onKeyDown={(e) => {
+              if (e.key === "Enter" && fromText !== null) {
+                e.preventDefault();
+                commitTypedSender();
+              }
+            }}
           >
-            {accounts.map((a) => (
-              <Option key={a.id} value={a.id} text={`${a.displayName} <${a.email}>`}>
-                {a.displayName} &lt;{a.email}&gt;
-              </Option>
-            ))}
-          </Dropdown>
+            {accounts.flatMap((a) => {
+              const own = { name: a.displayName, email: a.email };
+              // While an address is typed, only the matching ones stay, so
+              // leaving the field keeps what was typed.
+              const q = fromText?.trim().toLowerCase();
+              const shown = (x: Address) => !q || senderLabel(x).toLowerCase().includes(q);
+              const items = [own, ...(senders[a.id]?.addresses ?? [])].map((x, i) => shown(x) && (
+                <Option key={`${a.id}:${x.email}`} value={JSON.stringify([a.id, i === 0 ? "" : x.email.toLowerCase()])} text={senderLabel(x)}>
+                  <span style={i === 0 ? undefined : { paddingInlineStart: 16 }}>{senderLabel(x)}</span>
+                </Option>
+              ));
+              if (alias && a.id === accountId && shown(alias) && !items.some((_, i) => i > 0 && senders[a.id]?.addresses[i - 1]?.email.toLowerCase() === alias.email.toLowerCase())) {
+                items.push(
+                  <Option key={`${a.id}:typed`} value={JSON.stringify([a.id, alias.email.toLowerCase()])} text={senderLabel(alias)}>
+                    <span style={{ paddingInlineStart: 16 }}>{senderLabel(alias)}</span>
+                  </Option>,
+                );
+              }
+              for (const d of senders[a.id]?.catchAll ?? []) {
+                items.push(
+                  <Option key={`${a.id}:@${d}`} value={`@${d}`} text="" disabled>
+                    <span style={{ paddingInlineStart: 16, color: tokens.colorNeutralForeground3 }}>{tl("Jede Adresse @{0} – einfach eintippen", d)}</span>
+                  </Option>,
+                );
+              }
+              return items.filter(Boolean);
+            })}
+          </Combobox>
         </div>
         {showSendAs && (
           <div className={s.field}>

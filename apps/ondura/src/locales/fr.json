@@ -4932,5 +4932,6 @@
  "„{0}“ wurde nicht gefunden": "« {0} » est introuvable",
  "„{0}“ wurde nicht gespeichert, bevor Ondura beendet wurde (Stand {1}).": "« {0} » n'a pas été enregistré avant la fermeture d'Ondura (état du {1}).",
  "… dann": "… alors",
- "⚠ Kompatibilitätshinweise": "⚠ Remarques de compatibilité"
+ "⚠ Kompatibilitätshinweise": "⚠ Remarques de compatibilité",
+ "Jede Adresse @{0} – einfach eintippen": "N’importe quelle adresse @{0} – il suffit de la saisir"
 }
