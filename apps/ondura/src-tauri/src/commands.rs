@@ -397,6 +397,14 @@ fn sync_now(state: &AppState, account_id: String) {
     });
 }
 
+/// New order of the mail accounts (folder pane, sender list), shown in all windows.
+#[tauri::command]
+pub fn reorder_accounts(app: AppHandle, state: State<'_, AppState>, account_ids: Vec<String>) -> CmdResult<()> {
+    state.store().reorder_accounts(&account_ids).map_err(err)?;
+    let _ = tauri::Emitter::emit(&app, "mail-accounts-changed", ());
+    Ok(())
+}
+
 #[tauri::command]
 pub fn remove_account(state: State<'_, AppState>, account_id: String) -> CmdResult<()> {
     if let Ok(account) = state.store().get_account(&account_id) {

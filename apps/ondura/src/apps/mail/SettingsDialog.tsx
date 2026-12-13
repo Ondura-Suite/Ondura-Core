@@ -11,6 +11,7 @@ import { api, errorMessage } from "../../lib/api";
 import { sanitizeHtml } from "../../lib/html";
 import { QuotaInfo } from "./MailExtras";
 import { tl } from "../../lib/i18n";
+import { ArrowDown16Regular, ArrowUp16Regular } from "@fluentui/react-icons";
 import { LanguagePicker } from "../../shell/language";
 import { AppearancePicker } from "../../shell/appearance";
 import { ProfilePhoto, hasProfilePhoto } from "./ProfilePhoto";
@@ -59,6 +60,8 @@ export interface SettingsDialogProps {
   onClose: () => void;
   onAccountsChanged: () => void;
   onRemoveAccount: (a: Account) => void;
+  /** Moves an account `by` places up (-1) or down (1) in the list. */
+  onMoveAccount?: (a: Account, by: number) => void;
   onReauth: (a: Account) => void;
   onSettingsChanged: (s: AppSettings) => void;
   /** The category list was edited. */
@@ -209,6 +212,16 @@ export function SettingsDialog(p: SettingsDialogProps) {
                         {a.email}
                       </button>
                     ))}
+                    {account && p.onMoveAccount && p.accounts.length > 1 && (
+                      <div style={{ display: "flex", gap: 4, marginTop: 8 }}>
+                        {([[-1, tl("Nach oben"), <ArrowUp16Regular key="u" />], [1, tl("Nach unten"), <ArrowDown16Regular key="d" />]] as const).map(([by, label, icon]) => {
+                          const i = p.accounts.findIndex((a) => a.id === account.id);
+                          return (
+                            <Button key={by} size="small" appearance="subtle" icon={icon} title={label} aria-label={label} disabled={i + by < 0 || i + by >= p.accounts.length} onClick={() => p.onMoveAccount?.(account, by)} />
+                          );
+                        })}
+                      </div>
+                    )}
                   </div>
                   {account ? (
                     <div className={s.form}>

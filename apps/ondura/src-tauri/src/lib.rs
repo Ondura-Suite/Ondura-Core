@@ -297,6 +297,7 @@ pub fn run() -> i32 {
             commands::reauth_graph,
             commands::account_statuses,
             commands::remove_account,
+            commands::reorder_accounts,
             commands::list_folders,
             commands::list_messages,
             commands::load_older,

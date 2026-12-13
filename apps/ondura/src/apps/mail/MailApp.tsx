@@ -1085,6 +1085,26 @@ export function MailApp() {
       notify(tl("Konto entfernt"), a.email, "success");
     });
 
+  /** Puts `a` before `before` (null: at the end), or `by` places up/down. */
+  const moveAccount = (a: Account, to: { before: Account | null } | { by: number }) => {
+    const list = (accounts ?? []).filter((x) => x.id !== a.id);
+    const from = (accounts ?? []).findIndex((x) => x.id === a.id);
+    if (from < 0) return;
+    let at = "by" in to ? from + to.by : to.before ? list.findIndex((x) => x.id === to.before!.id) : list.length;
+    if (at < 0) at = "by" in to ? 0 : list.length;
+    at = Math.min(at, list.length);
+    if (at === from) return;
+    list.splice(at, 0, a);
+    setAccounts(list);
+    void run(tl("Speichern fehlgeschlagen"), async () => {
+      try {
+        await api.reorderAccounts(list.map((x) => x.id));
+      } finally {
+        await loadAccounts();
+      }
+    });
+  };
+
   // Keyboard shortcuts (Outlook-compatible where possible).
   useEffect(() => {
     const onKey = (e: KeyboardEvent) => {
@@ -1335,6 +1355,7 @@ export function MailApp() {
                     onOpenSnoozed={() => (setQuery(""), setCompose(null), setFolderId(SNOOZED))}
                     onAddAccount={() => setAccountDialog(true)}
                     onRemoveAccount={removeAccount}
+                    onMoveAccount={moveAccount}
                     onSyncAccount={syncAccount}
                     onFixAccount={setReauth}
                     onOpenOutbox={setOutboxFor}
@@ -1360,6 +1381,9 @@ export function MailApp() {
                         { label: tl("Jetzt synchronisieren"), onClick: () => syncAccount(a) },
                         { label: tl("Postausgang"), onClick: () => setOutboxFor(a) },
                         { label: tl("Automatische Antworten"), onClick: () => setAutoReplyFor({ accountId: a.id }) },
+                        "divider",
+                        { label: tl("Nach oben"), disabled: accounts?.[0]?.id === a.id, onClick: () => moveAccount(a, { by: -1 }) },
+                        { label: tl("Nach unten"), disabled: accounts?.[accounts.length - 1]?.id === a.id, onClick: () => moveAccount(a, { by: 1 }) },
                         "divider",
                         { label: tl("Kontoeinstellungen…"), onClick: () => setSettingsFor({ accountId: a.id }) },
                         { label: tl("Konto entfernen"), onClick: () => removeAccount(a) },
@@ -1436,6 +1460,7 @@ export function MailApp() {
         onClose={() => (setSettingsFor(null), setSettingsTab(undefined))}
         onAccountsChanged={() => loadAccounts()}
         onRemoveAccount={removeAccount}
+        onMoveAccount={(a, by) => moveAccount(a, { by })}
         onReauth={(a) => (setSettingsFor(null), setReauth(a))}
         onSettingsChanged={setSettings}
       />

@@ -317,6 +317,18 @@ export const api = {
     return invoke("account_statuses");
   },
 
+  /** New order of the mail accounts; the other windows hear of it too. */
+  async reorderAccounts(accountIds: string[]): Promise<void> {
+    if (!isTauri) {
+      const rank = (a: Account) => accountIds.indexOf(a.id);
+      const listed = mockAccounts.filter((a) => rank(a) >= 0);
+      const slots = mockAccounts.map((a, i) => (rank(a) >= 0 ? i : -1)).filter((i) => i >= 0);
+      listed.sort((a, b) => rank(a) - rank(b)).forEach((a, k) => (mockAccounts[slots[k]] = a));
+      return;
+    }
+    return invoke("reorder_accounts", { accountIds });
+  },
+
   async removeAccount(accountId: string): Promise<void> {
     if (!isTauri) {
       const i = mockAccounts.findIndex((a) => a.id === accountId);

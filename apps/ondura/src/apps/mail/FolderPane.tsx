@@ -72,6 +72,9 @@ const useStyles = makeStyles({
     borderRadius: tokens.borderRadiusMedium,
     ":hover": { backgroundColor: tokens.colorNeutralBackground1Hover },
   },
+  // Where a dragged account will land.
+  accountDropBefore: { boxShadow: `inset 0 2px 0 ${tokens.colorBrandStroke1}` },
+  accountDropAfter: { boxShadow: `inset 0 -2px 0 ${tokens.colorBrandStroke1}` },
   accountName: { flex: 1, overflow: "hidden", textOverflow: "ellipsis", whiteSpace: "nowrap" },
   dot: { width: "8px", height: "8px", borderRadius: "50%", flexShrink: 0, marginRight: "4px" },
   folder: {
@@ -166,6 +169,9 @@ function withOutbox(folders: Folder[]): ({ folder: Folder; depth: number } | "ou
   return [...tree.slice(0, at), "outbox", ...tree.slice(at)];
 }
 
+/** Drag type of an account header (reordering in the folder pane). */
+const ACCOUNT_DRAG = "application/x-ondura-account";
+
 export interface FolderPaneProps {
   accounts: Account[];
   folders: Record<string, Folder[]>;
@@ -179,6 +185,8 @@ export interface FolderPaneProps {
   onAddAccount: () => void;
   onRemoveAccount: (account: Account) => void;
   onSyncAccount: (account: Account) => void;
+  /** An account dragged above another (`before`) or to the end (null). */
+  onMoveAccount?: (account: Account, to: { before: Account | null }) => void;
   /** Right-click on an account. */
   onAccountMenu?: (account: Account, e: React.MouseEvent) => void;
   /** Right-click on a folder. */
@@ -203,6 +211,10 @@ export function FolderPane(p: FolderPaneProps) {
   const [collapsed, setCollapsed] = useState<Set<string>>(new Set());
   // Folder under the dragged message.
   const [dropTarget, setDropTarget] = useState<string | null>(null);
+  // Account being dragged, and where it would go.
+  const [dragAccount, setDragAccount] = useState<string | null>(null);
+  const [accountDrop, setAccountDrop] = useState<{ id: string; after: boolean } | null>(null);
+  const endAccountDrag = () => (setDragAccount(null), setAccountDrop(null));
   const toggle = (id: string) =>
     setCollapsed((c) => {
       const n = new Set(c);
@@ -222,13 +234,50 @@ export function FolderPane(p: FolderPaneProps) {
           <span className={s.unread}>{p.snoozedCount}</span>
         </button>
       )}
-      {p.accounts.map((account) => {
+      {p.accounts.map((account, index) => {
         const open = !collapsed.has(account.id);
         const st = p.statuses[account.id];
+        const drop = accountDrop?.id === account.id ? accountDrop : null;
         return (
-          <div key={account.id} style={{ marginBottom: 8 }}>
+          <div
+            key={account.id}
+            style={{ marginBottom: 8, opacity: dragAccount === account.id ? 0.5 : undefined }}
+            className={mergeClasses(drop && !drop.after ? s.accountDropBefore : undefined, drop?.after ? s.accountDropAfter : undefined)}
+            onDragOver={(e) => {
+              if (!dragAccount || !e.dataTransfer.types.includes(ACCOUNT_DRAG)) return;
+              e.preventDefault();
+              e.dataTransfer.dropEffect = "move";
+              const r = e.currentTarget.getBoundingClientRect();
+              // The upper half of the header (or of a collapsed account) drops before it.
+              const after = e.clientY > r.top + Math.min(r.height, 36) / 2;
+              if (drop?.after !== after) setAccountDrop({ id: account.id, after });
+            }}
+            onDragLeave={(e) => {
+              if (!e.currentTarget.contains(e.relatedTarget as Node | null)) setAccountDrop((d) => (d?.id === account.id ? null : d));
+            }}
+            onDrop={(e) => {
+              if (!dragAccount || !e.dataTransfer.types.includes(ACCOUNT_DRAG)) return;
+              e.preventDefault();
+              const moved = p.accounts.find((a) => a.id === dragAccount);
+              const after = !!drop?.after;
+              endAccountDrag();
+              if (!moved || moved.id === account.id) return;
+              const before = after ? (p.accounts.slice(index + 1).find((a) => a.id !== moved.id) ?? null) : account;
+              p.onMoveAccount?.(moved, { before });
+            }}
+          >
             <div style={{ display: "flex", alignItems: "center" }}>
-              <button className={s.account} onClick={() => toggle(account.id)} onContextMenu={(e) => p.onAccountMenu?.(account, e)} title={`${account.email}\n${lastSyncText(st)}`}>
+              <button
+                className={s.account}
+                draggable={!!p.onMoveAccount && p.accounts.length > 1}
+                onDragStart={(e) => {
+                  e.dataTransfer.effectAllowed = "move";
+                  e.dataTransfer.setData(ACCOUNT_DRAG, account.id);
+                  e.dataTransfer.setData("text/plain", account.email);
+                  setDragAccount(account.id);
+                }}
+                onDragEnd={endAccountDrag}
+                onClick={() => toggle(account.id)} onContextMenu={(e) => p.onAccountMenu?.(account, e)} title={`${account.email}\n${lastSyncText(st)}`}>
                 {open ? <ChevronDown16Regular /> : <ChevronRight16Regular />}
                 <span className={s.dot} style={{ background: account.color ?? tokens.colorBrandBackground }} />
                 <span className={s.accountName}>{account.email}</span>
@@ -247,6 +296,12 @@ export function FolderPane(p: FolderPaneProps) {
                 <MenuPopover>
                   <MenuList>
                     <MenuItem onClick={() => p.onSyncAccount(account)}>{tl("Jetzt synchronisieren")}</MenuItem>
+                    {p.onMoveAccount && p.accounts.length > 1 && (
+                      <>
+                        <MenuItem disabled={index === 0} onClick={() => p.onMoveAccount?.(account, { before: p.accounts[index - 1] })}>{tl("Nach oben")}</MenuItem>
+                        <MenuItem disabled={index === p.accounts.length - 1} onClick={() => p.onMoveAccount?.(account, { before: p.accounts[index + 2] ?? null })}>{tl("Nach unten")}</MenuItem>
+                      </>
+                    )}
                     <MenuItem onClick={() => p.onAccountSettings(account)}>{tl("Kontoeinstellungen…")}</MenuItem>
                     <MenuItem onClick={() => p.onRemoveAccount(account)}>{tl("Konto entfernen")}</MenuItem>
                   </MenuList>

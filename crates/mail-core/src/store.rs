@@ -279,6 +279,34 @@ impl Store {
         Ok(out)
     }
 
+    /// Puts the given accounts in this order. They take the places the same
+    /// accounts held so far, so accounts left out (e.g. calendar-only ones)
+    /// keep theirs; unknown ids are ignored.
+    pub fn reorder_accounts(&self, ids: &[String]) -> Result<()> {
+        let mut conn = self.conn();
+        let tx = conn.transaction()?;
+        let current: Vec<(String, i64)> = {
+            let mut stmt = tx.prepare("SELECT id, sort FROM accounts ORDER BY sort")?;
+            let rows = stmt.query_map([], |r| Ok((r.get::<_, String>(0)?, r.get::<_, i64>(1)?)))?;
+            rows.collect::<std::result::Result<_, _>>()?
+        };
+        let mut wanted: Vec<&String> = Vec::new();
+        for id in ids {
+            if current.iter().any(|(c, _)| c == id) && !wanted.contains(&id) {
+                wanted.push(id);
+            }
+        }
+        let slots: Vec<i64> = current.iter().filter(|(c, _)| wanted.contains(&c)).map(|(_, s)| *s).collect();
+        // Slots may repeat (old databases): number from the smallest one upward then.
+        let distinct = slots.windows(2).all(|w| w[0] < w[1]);
+        for (i, id) in wanted.iter().enumerate() {
+            let sort = if distinct { slots[i] } else { slots.first().copied().unwrap_or(0) + i as i64 };
+            tx.execute("UPDATE accounts SET sort = ?1 WHERE id = ?2", params![sort, id])?;
+        }
+        tx.commit()?;
+        Ok(())
+    }
+
     pub fn get_account(&self, id: &str) -> Result<Account> {
         let data: Option<String> = self
             .conn()
@@ -1246,6 +1274,22 @@ mod tests {
         assert_eq!(folders[0].role, FolderRole::Inbox, "inbox sorts first");
         let inbox = folders[0].clone();
         (store, inbox)
+    }
+
+    #[test]
+    fn reorders_accounts_in_their_own_places() {
+        let store = Store::open_in_memory().unwrap();
+        for id in ["a", "b", "c", "d"] {
+            store.upsert_account(&Account { id: id.into(), ..account() }).unwrap();
+        }
+        let ids = |store: &Store| store.list_accounts().unwrap().into_iter().map(|a| a.id).collect::<Vec<_>>();
+        store.reorder_accounts(&["c".into(), "a".into()]).unwrap();
+        assert_eq!(ids(&store), ["c", "b", "a", "d"]);
+        store.reorder_accounts(&["d".into(), "x".into(), "b".into(), "a".into(), "c".into()]).unwrap();
+        assert_eq!(ids(&store), ["d", "b", "a", "c"]);
+        // Saving an account keeps its place.
+        store.upsert_account(&Account { id: "d".into(), ..account() }).unwrap();
+        assert_eq!(ids(&store), ["d", "b", "a", "c"]);
     }
 
     #[test]
