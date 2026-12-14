@@ -615,7 +615,7 @@ fn build_tray(app: &AppHandle) -> tauri::Result<()> {
                 let _ = windows::open_app_window(tray.app_handle(), "mail");
             }
         });
-    if let Ok(icon) = tauri::image::Image::from_bytes(include_bytes!("../icons/apps/mail.png")) {
+    if let Ok(icon) = tauri::image::Image::from_bytes(include_bytes!("../icons/tray/mail.png")) {
         tray = tray.icon(icon);
     } else if let Some(icon) = app.default_window_icon() {
         tray = tray.icon(icon.clone());
@@ -659,7 +659,7 @@ fn build_drive_tray(app: &AppHandle) -> tauri::Result<()> {
                 let _ = windows::open_drive_panel(tray.app_handle(), Some(rect));
             }
         });
-    if let Ok(icon) = tauri::image::Image::from_bytes(include_bytes!("../icons/apps/drive.png")) {
+    if let Ok(icon) = tauri::image::Image::from_bytes(include_bytes!("../icons/tray/drive.png")) {
         tray = tray.icon(icon);
     }
     tray.build(app)?;
@@ -675,7 +675,7 @@ pub(crate) fn drive_tray(app: &AppHandle, state: &str, error: Option<&str>) {
         "paused" => (include_bytes!("../icons/tray/drive-paused.png"), tr!("Ondura Drive – angehalten")),
         "error" => (include_bytes!("../icons/tray/drive-error.png"), error.map(|e| format!("Ondura Drive – {e}")).unwrap_or_else(|| tr!("Ondura Drive – Fehler"))),
         "off" => (include_bytes!("../icons/tray/drive-paused.png"), tr!("Ondura Drive – nicht angemeldet")),
-        _ => (include_bytes!("../icons/apps/drive.png"), tr!("Ondura Drive – auf dem neuesten Stand")),
+        _ => (include_bytes!("../icons/tray/drive.png"), tr!("Ondura Drive – auf dem neuesten Stand")),
     };
     if let Ok(icon) = tauri::image::Image::from_bytes(bytes) {
         let _ = tray.set_icon(Some(icon));

@@ -75,7 +75,7 @@ ROUND = 'stroke-linecap="round" stroke-linejoin="round"'
 
 DARK_BASE = '#1f2128'
 
-def symbol(name, color, dark=False):
+def symbol(name, color, dark=False, place='translate(32 32) scale(0.8736) translate(-32 -32)', cut=0.85):
     soft = mix(color, DARK_BASE, 0.35) if dark else mix(color, '#ffffff', 0.5)
     cutc = mix(color, DARK_BASE, 0.8) if dark else '#fff'
     line = lighten(color, 0.12) if dark else color
@@ -83,12 +83,12 @@ def symbol(name, color, dark=False):
     for role, el in SYMBOLS[name]:
         if role == "base": out.append(f'<g fill="url(#f)">{el}</g>')
         elif role == "soft": out.append(f'<g fill="{soft}">{el}</g>')
-        elif role == "cut": out.append(f'<g fill="none" stroke="{cutc}" stroke-width="{SW * 0.85:g}" {ROUND}>{el}</g>')
+        elif role == "cut": out.append(f'<g fill="none" stroke="{cutc}" stroke-width="{SW * cut:g}" {ROUND}>{el}</g>')
         elif role == "out": out.append(f'<g fill="none" stroke="{line}" stroke-width="{SW:g}" {ROUND}>{el}</g>')
         elif role == "dot": out.append(f'<g fill="none" stroke="{cutc}" stroke-width="{SW * 1.1:g}" stroke-linecap="round">{el}</g>')
         elif role == "clip": out.append(f'<g fill="{soft}" stroke="{cutc}" stroke-width="2.5">{el}</g>')
     # the symbol is drawn at full size and scaled into the tile
-    return f'<g transform="translate(32 32) scale(0.8736) translate(-32 -32)">{"".join(out)}</g>'
+    return f'<g transform="{place}">{"".join(out)}</g>'
 
 def ondura(color, dark=False):
     wave = lighten(color, 0.3) if dark else mix(color, "#ffffff", 0.45)
@@ -115,6 +115,41 @@ def tile(color, name, dark=False, write=True):
         open(os.path.join(OUT, 'dark' if dark else '', f'{name}.svg'), 'w').write(svg)
     return svg
 
+
+# Tray icons (src-tauri/icons/tray/*.svg, rendered to 64 px PNGs): the bare
+# symbol without a tile, filling the square, so it reads at 16-24 px next to
+# the other icons in the notification area. Drive's states add a badge.
+TRAY_BOX = {"mail": (12, 18, 52, 46), "drive": (11, 15.5, 55, 46)}
+TRAY = os.path.join(os.path.dirname(__file__), "..", "apps", "ondura", "src-tauri", "icons", "tray")
+BADGES = {
+    "sync": '<circle cx="49" cy="49" r="13.5" fill="#0f6cbd" stroke="#fff" stroke-width="3"/>'
+            '<g fill="none" stroke="#fff" stroke-width="2.8" stroke-linecap="round" stroke-linejoin="round">'
+            '<path d="M43.2 48a6 6 0 0 1 10.3-3.6"/><path d="M54.2 41.4v3.8h-3.8"/><path d="M54.8 50a6 6 0 0 1-10.3 3.6"/><path d="M43.8 56.6v-3.8h3.8"/></g>',
+    "paused": '<circle cx="49" cy="49" r="13.5" fill="#4b5563" stroke="#fff" stroke-width="3"/>'
+              '<path d="M45.5 44v10M52.5 44v10" stroke="#fff" stroke-width="3.2" stroke-linecap="round"/>',
+    "error": '<circle cx="49" cy="49" r="13.5" fill="#d13438" stroke="#fff" stroke-width="3"/>'
+             '<path d="M49 42.5v8" stroke="#fff" stroke-width="3.4" stroke-linecap="round"/><circle cx="49" cy="55.6" r="2" fill="#fff"/>',
+}
+
+def tray_icon(name, color, file, badge=None, grey=False):
+    x0, y0, x1, y1 = TRAY_BOX[name]
+    k = 60 / max(x1 - x0, y1 - y0)
+    place = f"translate(32 32) scale({k:.4f}) translate({-(x0 + x1) / 2:g} {-(y0 + y1) / 2:g})"
+    body = symbol(name, color, place=place, cut=1.15)
+    if grey: body = f'<g filter="url(#g)">{body}</g>'
+    svg = f'''<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 64 64">
+  <defs>
+    <linearGradient id="f" x1="0" y1="0" x2="0" y2="1">
+      <stop offset="0" stop-color="{lighten(color, 0.10)}"/>
+      <stop offset="1" stop-color="{lighten(color, -0.07)}"/>
+    </linearGradient>
+    <filter id="g"><feColorMatrix type="saturate" values="0"/></filter>
+  </defs>
+  {body}{BADGES.get(badge, "")}
+</svg>
+'''
+    open(os.path.join(TRAY, f"{file}.svg"), "w").write(svg)
+
 if len(sys.argv) > 1 and sys.argv[1] == "--web":
     # The APP_LOGO / APP_LOGO_DARK tables of Ondura Server's web app
     # (crates/server/src/webmail/index.html), keyed by its app ids.
@@ -137,3 +172,9 @@ for color, name in [('#2b5bd7', 'text'), ('#107c41', 'sheets'), ('#c43e1c', 'sli
                     ('#038387', 'sites')]:
     tile(color, name)
     tile(color, name, dark=True)
+
+tray_icon("mail", "#3b5bdb", "mail")
+tray_icon("drive", "#0f6cbd", "drive")
+tray_icon("drive", "#0f6cbd", "drive-sync", "sync")
+tray_icon("drive", "#0f6cbd", "drive-paused", "paused", grey=True)
+tray_icon("drive", "#0f6cbd", "drive-error", "error")
