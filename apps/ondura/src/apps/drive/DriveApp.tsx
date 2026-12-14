@@ -1597,7 +1597,7 @@ function Setup({ info, accounts, onStart }: { info: DriveInfo; accounts: OnduraA
               await onStart({
                 ...info.config,
                 account: account.key,
-                root: root === info.defaultRoot ? null : root,
+                root,
                 ...folders,
                 paused: false,
               });

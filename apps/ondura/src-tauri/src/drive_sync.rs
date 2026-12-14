@@ -403,14 +403,21 @@ fn legacy_root() -> PathBuf {
     home().join("Ondura")
 }
 
-/// Setups that synced into the default folder before it was renamed keep
-/// "~/Ondura": the folder is written into the configuration, so the files
-/// already there stay in sync instead of being taken for deleted.
+/// A configuration without a folder means the default. That changed from
+/// "~/Ondura" to "~/OnduraDrive" in 1.0.116, so the folder meant is fixed
+/// in the configuration: "~/OnduraDrive" if it is there (set up with
+/// 1.0.116), otherwise "~/Ondura" (set up earlier). Files already synced
+/// then stay in sync instead of being taken for deleted.
 fn keep_legacy_root(c: &mut Config) -> bool {
+    pin_root(c, &default_root(), &legacy_root())
+}
+
+fn pin_root(c: &mut Config, new: &Path, legacy: &Path) -> bool {
     if c.root.is_some() || c.account.is_none() {
         return false;
     }
-    c.root = Some(legacy_root().to_string_lossy().into_owned());
+    let root = if new.is_dir() || !legacy.is_dir() { new } else { legacy };
+    c.root = Some(root.to_string_lossy().into_owned());
     true
 }
 
@@ -2278,6 +2285,11 @@ pub async fn drive_configure(mut config: Config) -> CmdResult<()> {
             config.names.entry(id.to_string()).or_insert(name);
         }
     }
+    // The folder is always written down while syncing, so a later change
+    // of the default can't move it.
+    if config.account.is_some() && config.root.is_none() {
+        config.root = Some(default_root().to_string_lossy().into_owned());
+    }
     let root = root_of(&config);
     let old_root = root_of(&old);
     let moved = old.account != config.account || old_root != root || old.on_demand != config.on_demand;
@@ -2447,18 +2459,28 @@ mod tests {
     #[test]
     fn earlier_setups_keep_their_folder() {
         assert!(default_root().ends_with("OnduraDrive"));
-        // Synced into the old default: it is kept.
-        let mut c = Config { account: Some("a".into()), ..Default::default() };
-        assert!(keep_legacy_root(&mut c));
-        assert_eq!(c.root.as_deref().map(Path::new), Some(legacy_root().as_path()));
         assert!(legacy_root().ends_with("Ondura"));
+        let dir = std::env::temp_dir().join(format!("ondura-root-{}", std::process::id()));
+        let (new, legacy) = (dir.join("OnduraDrive"), dir.join("Ondura"));
+        let syncing = || Config { account: Some("a".into()), ..Default::default() };
+        // Set up before 1.0.116: the old folder is kept.
+        std::fs::create_dir_all(&legacy).unwrap();
+        let mut c = syncing();
+        assert!(pin_root(&mut c, &new, &legacy));
+        assert_eq!(c.root.as_deref().map(Path::new), Some(legacy.as_path()));
+        // Set up with 1.0.116 (default meant "OnduraDrive"): that one.
+        std::fs::create_dir_all(&new).unwrap();
+        let mut c = syncing();
+        assert!(pin_root(&mut c, &new, &legacy));
+        assert_eq!(c.root.as_deref().map(Path::new), Some(new.as_path()));
         // A folder of one's own, or no sync yet: nothing changes.
-        let mut own = Config { account: Some("a".into()), root: Some("/data/Cloud".into()), ..Default::default() };
-        assert!(!keep_legacy_root(&mut own));
+        let mut own = Config { root: Some("/data/Cloud".into()), ..syncing() };
+        assert!(!pin_root(&mut own, &new, &legacy));
         assert_eq!(own.root.as_deref(), Some("/data/Cloud"));
         let mut fresh = Config::default();
-        assert!(!keep_legacy_root(&mut fresh));
+        assert!(!pin_root(&mut fresh, &new, &legacy));
         assert_eq!(fresh.root, None);
+        let _ = std::fs::remove_dir_all(&dir);
     }
 
     #[test]
