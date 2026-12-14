@@ -32,7 +32,7 @@ mod weather;
 mod windows;
 
 use std::sync::Arc;
-use std::sync::atomic::{AtomicBool, Ordering};
+use std::sync::atomic::{AtomicBool, AtomicU32, Ordering};
 
 use ondura_mail_core::{SecretStore, Store, SyncEngine, SyncEvent};
 use ondura_pim_core::{PimEngine, PimEvent, PimStore};
@@ -179,6 +179,7 @@ pub fn run() -> i32 {
                     state.engine.start();
                     state.pim.start();
                     tauri::async_runtime::spawn(forward_pim_events(handle.clone(), state.pim.subscribe()));
+                    tauri::async_runtime::spawn(watch_unread(handle.clone()));
                     forward_events(handle.clone(), state.engine.subscribe()).await;
                 }
             });
@@ -528,11 +529,48 @@ async fn forward_events(handle: AppHandle, mut events: tokio::sync::broadcast::R
                     notify::show(&handle, &title, subject, target);
                 }
                 let _ = handle.emit("mail-sync", event);
+                refresh_mail_tray(&handle);
             }
             Err(tokio::sync::broadcast::error::RecvError::Lagged(_)) => continue,
             Err(_) => break,
         }
     }
+}
+
+/// Messages read in a window change no sync event; the tray looks again now and then.
+async fn watch_unread(handle: AppHandle) {
+    loop {
+        refresh_mail_tray(&handle);
+        tokio::time::sleep(std::time::Duration::from_secs(10)).await;
+    }
+}
+
+/// The tray icon of Ondura Mail shows a dot while an inbox holds unread mail.
+fn refresh_mail_tray(handle: &AppHandle) {
+    static SHOWN: AtomicU32 = AtomicU32::new(u32::MAX);
+    let Some(tray) = handle.tray_by_id("ondura") else { return };
+    let state = handle.state::<AppState>();
+    let store = state.store();
+    let unread: u32 = store
+        .list_accounts()
+        .unwrap_or_default()
+        .iter()
+        .flat_map(|a| store.list_folders(&a.id).unwrap_or_default())
+        .filter(|f| f.role == ondura_mail_core::model::FolderRole::Inbox)
+        .map(|f| f.unread_count)
+        .sum();
+    if SHOWN.swap(unread, Ordering::Relaxed) == unread {
+        return;
+    }
+    let (bytes, tip): (&[u8], String) = if unread > 0 {
+        (include_bytes!("../icons/tray/mail-unread.png"), ondura_i18n::tr!("Ondura Mail – {0} ungelesen", unread))
+    } else {
+        (include_bytes!("../icons/tray/mail.png"), ondura_i18n::translate("Ondura Mail"))
+    };
+    if let Ok(icon) = tauri::image::Image::from_bytes(bytes) {
+        let _ = tray.set_icon(Some(icon));
+    }
+    let _ = tray.set_tooltip(Some(tip));
 }
 
 /// Calendar/contacts/tasks events to all windows; reminders as notifications.

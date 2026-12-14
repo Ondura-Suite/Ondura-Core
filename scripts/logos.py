@@ -127,6 +127,8 @@ BADGES = {
             '<path d="M43.2 48a6 6 0 0 1 10.3-3.6"/><path d="M54.2 41.4v3.8h-3.8"/><path d="M54.8 50a6 6 0 0 1-10.3 3.6"/><path d="M43.8 56.6v-3.8h3.8"/></g>',
     "paused": '<circle cx="49" cy="49" r="13.5" fill="#4b5563" stroke="#fff" stroke-width="3"/>'
               '<path d="M45.5 44v10M52.5 44v10" stroke="#fff" stroke-width="3.2" stroke-linecap="round"/>',
+    # new mail: a dot in the corner, cut free from the envelope
+    "unread": '<circle cx="51" cy="13" r="10" fill="#d13438"/>',
     "error": '<circle cx="49" cy="49" r="13.5" fill="#d13438" stroke="#fff" stroke-width="3"/>'
              '<path d="M49 42.5v8" stroke="#fff" stroke-width="3.4" stroke-linecap="round"/><circle cx="49" cy="55.6" r="2" fill="#fff"/>',
 }
@@ -137,6 +139,7 @@ def tray_icon(name, color, file, badge=None, grey=False):
     place = f"translate(32 32) scale({k:.4f}) translate({-(x0 + x1) / 2:g} {-(y0 + y1) / 2:g})"
     body = symbol(name, color, place=place, cut=1.15)
     if grey: body = f'<g filter="url(#g)">{body}</g>'
+    if badge == "unread": body = f'<g mask="url(#m)">{body}</g>'
     svg = f'''<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 64 64">
   <defs>
     <linearGradient id="f" x1="0" y1="0" x2="0" y2="1">
@@ -144,6 +147,7 @@ def tray_icon(name, color, file, badge=None, grey=False):
       <stop offset="1" stop-color="{lighten(color, -0.07)}"/>
     </linearGradient>
     <filter id="g"><feColorMatrix type="saturate" values="0"/></filter>
+    <mask id="m"><rect width="64" height="64" fill="#fff"/><circle cx="51" cy="13" r="14" fill="#000"/></mask>
   </defs>
   {body}{BADGES.get(badge, "")}
 </svg>
@@ -174,6 +178,7 @@ for color, name in [('#2b5bd7', 'text'), ('#107c41', 'sheets'), ('#c43e1c', 'sli
     tile(color, name, dark=True)
 
 tray_icon("mail", "#3b5bdb", "mail")
+tray_icon("mail", "#3b5bdb", "mail-unread", "unread")
 tray_icon("drive", "#0f6cbd", "drive")
 tray_icon("drive", "#0f6cbd", "drive-sync", "sync")
 tray_icon("drive", "#0f6cbd", "drive-paused", "paused", grey=True)
