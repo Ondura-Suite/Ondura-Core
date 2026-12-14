@@ -10,6 +10,11 @@
 //!   moved into the Ondura folder. Elsewhere they are synced
 //!   where they are, each with a folder of the same name at the top of the
 //!   drive, and the Ondura folder leaves those out.
+//!   The server is told which folders of the drive these are
+//!   (`/cloud/profile-folder`): the web app marks them and asks before they
+//!   are deleted, renamed or moved there. Should one disappear from the
+//!   drive anyway, it is made again and filled from this computer instead of
+//!   its files being deleted here.
 //!
 //! Every pass compares the files on both sides with what the last pass
 //! saw (`drive/<pair>.json` in the data folder): a change on one side is
@@ -744,7 +749,51 @@ pub fn conflict_name(name: &str, computer: &str) -> String {
 }
 
 pub(crate) fn computer_name() -> String {
-    std::env::var("COMPUTERNAME").or_else(|_| std::env::var("HOSTNAME")).ok().filter(|n| !n.is_empty()).unwrap_or_else(|| "PC".into())
+    std::env::var("COMPUTERNAME")
+        .or_else(|_| std::env::var("HOSTNAME"))
+        .ok()
+        .or_else(|| std::fs::read_to_string("/etc/hostname").ok())
+        .map(|n| n.trim().to_string())
+        .filter(|n| !n.is_empty())
+        .unwrap_or_else(|| "PC".into())
+}
+
+/// Tells the server which folder of the drive a profile folder of this
+/// computer is backed up into (or that the backup ended), so the web app
+/// marks it and asks before it is deleted, renamed or moved there. Once per
+/// folder while the app runs; servers without it answer with an error,
+/// which is left alone.
+async fn report_profile_folder(remote: &Remote<'_>, kind: &str, item: i64, on: bool) {
+    static SENT: Mutex<Option<HashSet<(String, i64)>>> = Mutex::new(None);
+    let key = (kind.to_string(), item);
+    if on && SENT.lock().unwrap().get_or_insert_with(HashSet::new).contains(&key) {
+        return;
+    }
+    let body = json!({ "item": item, "kind": kind, "device": computer_name(), "on": on });
+    if remote.req.json("POST", "/cloud/profile-folder", "", Some(&body)).await.is_ok() {
+        let mut sent = SENT.lock().unwrap();
+        let set = sent.get_or_insert_with(HashSet::new);
+        if on {
+            set.insert(key);
+        } else {
+            set.remove(&key);
+        }
+    }
+}
+
+/// The backup of profile folders ended (or the account was signed out):
+/// the server forgets that this computer backs them up.
+async fn unreport_profile_folders(account: &str, names: Vec<String>) {
+    let Ok((acc, password)) = request(account) else { return };
+    let req = Request { account: &acc, password };
+    let Ok(drive) = personal_drive(&req).await else { return };
+    let remote = Remote { req, drive };
+    let Ok(top) = remote.items(None).await else { return };
+    for (kind, name) in names.iter().filter_map(|n| n.split_once('\t')) {
+        if let Some(id) = top.iter().find(|i| i["name"].as_str() == Some(name) && i["kind"].as_str() == Some("folder")).and_then(|i| i["id"].as_i64()) {
+            report_profile_folder(&remote, kind, id, false).await;
+        }
+    }
 }
 
 /// Runs a blocking Cloud Files call off the async runtime.
@@ -761,10 +810,24 @@ async fn sync_pair(remote: &Remote<'_>, pair: &Pair, skip: &HashSet<String>, dir
         (None, None) => None,
         (Some(name), None) => {
             let top = remote.items(None).await?;
-            match top.iter().find(|i| i["name"].as_str() == Some(name) && i["kind"].as_str() == Some("folder")).and_then(|i| i["id"].as_i64()) {
-                Some(id) => Some(id),
-                None => Some(remote.folder(None, name).await?),
+            let id = match top.iter().find(|i| i["name"].as_str() == Some(name) && i["kind"].as_str() == Some("folder")).and_then(|i| i["id"].as_i64()) {
+                Some(id) => id,
+                None => {
+                    let id = remote.folder(None, name).await?;
+                    // The folder was deleted, renamed or moved online: start
+                    // afresh instead of taking every file for deleted there
+                    // (which would delete them on this computer).
+                    if !load_state(dir, pair).is_empty() {
+                        tracing::warn!(folder = %name, "profile folder gone from the drive, uploading it again");
+                        save_state(dir, pair, &HashMap::new());
+                    }
+                    id
+                }
+            };
+            if profile_names().iter().any(|(k, _)| *k == pair.id) {
+                report_profile_folder(remote, &pair.id, id, true).await;
             }
+            Some(id)
         }
     };
     let mut r = remote.walk(base, skip).await?;
@@ -2323,6 +2386,18 @@ pub async fn drive_configure(mut config: Config) -> CmdResult<()> {
             tokio::task::spawn_blocking(move || cloud::restore_known_folder(&id2)).await.map_err(|e| e.to_string())??;
         }
     }
+    // Profile folders no longer backed up from here (or the account signed
+    // out or changed): no longer marked as this computer's in the web app.
+    if let Some(acc) = old.account.clone() {
+        let gone: Vec<String> = profile_names()
+            .into_iter()
+            .filter(|(id, _)| profile_on(&old, id) && (config.account.as_ref() != Some(&acc) || !profile_on(&config, id)) && !moved_into_root(&old, id))
+            .map(|(id, name)| format!("{id}\t{}", old.names.get(id).cloned().unwrap_or(name)))
+            .collect();
+        if !gone.is_empty() {
+            tauri::async_runtime::spawn(async move { unreport_profile_folders(&acc, gone).await });
+        }
+    }
     if old.autostart != config.autostart || (old.account.is_none() && config.account.is_some()) {
         set_autostart(config.autostart && config.account.is_some())?;
     }
@@ -2682,6 +2757,52 @@ mod live {
 
         let (base, _) = tree(&remote, &name).await;
         remote.delete(base.unwrap()).await.unwrap();
+        let _ = std::fs::remove_dir_all(&tmp);
+    }
+
+    #[tokio::test]
+    #[ignore]
+    async fn profile_folder_deleted_online_is_uploaded_again() {
+        let Ok(spec) = std::env::var("ONDURA_SERVER_TEST") else { return };
+        let (rest, password) = spec.rsplit_once(':').unwrap();
+        let (server, email) = rest.rsplit_once(':').unwrap();
+        let store = Arc::new(Store::open_in_memory().unwrap());
+        let secrets: Arc<dyn ondura_mail_core::SecretStore> = Arc::new(ondura_mail_core::secrets::MemorySecretStore::default());
+        crate::ondura_account::init(store, secrets);
+        let key = crate::ondura_account::test_account(server, email, password);
+        let (account, password) = request(&key).unwrap();
+        let req = Request { account: &account, password };
+        let drive = personal_drive(&req).await.unwrap();
+        let remote = Remote { req, drive };
+        let tmp = std::env::temp_dir().join(format!("ondura-drive-pf-{}", std::process::id()));
+        let local = tmp.join("Bilder");
+        let state = tmp.join("state");
+        std::fs::create_dir_all(&local).unwrap();
+        for f in ["a.jpg", "b.jpg"] {
+            std::fs::write(local.join(f), f.as_bytes()).unwrap();
+            age(&local.join(f));
+        }
+        let name = format!("ProfilTest {}", std::process::id());
+        let pair = Pair { id: "pictures".into(), drive: None, base: None, local: local.clone(), remote: Some(name.clone()), virt: false };
+        let none = HashSet::new();
+        sync_pair(&remote, &pair, &none, &state).await.unwrap();
+        let (base, t0) = tree(&remote, &name).await;
+        assert!(t0.contains_key("a.jpg"));
+        // Marked as this computer's Pictures folder, and guarded.
+        let top = remote.items(None).await.unwrap();
+        let it = top.iter().find(|i| i["id"].as_i64() == base).unwrap();
+        assert_eq!(it["profile"]["kind"], "pictures");
+        assert!(remote.req.json("POST", "/cloud/delete", "", Some(&json!({ "item": base }))).await.is_err());
+
+        // Deleted online anyway: the files stay on the computer and go up again.
+        remote.req.json("POST", "/cloud/delete", "", Some(&json!({ "item": base, "force": true }))).await.unwrap();
+        sync_pair(&remote, &pair, &none, &state).await.unwrap();
+        assert!(local.join("a.jpg").exists() && local.join("b.jpg").exists());
+        let (base2, t1) = tree(&remote, &name).await;
+        assert_ne!(base2, base);
+        assert!(t1.contains_key("a.jpg") && t1.contains_key("b.jpg"));
+
+        remote.req.json("POST", "/cloud/delete", "", Some(&json!({ "item": base2, "force": true }))).await.unwrap();
         let _ = std::fs::remove_dir_all(&tmp);
     }
 
