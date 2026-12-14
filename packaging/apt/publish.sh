@@ -7,7 +7,7 @@
 # The repository directory holds conf/distributions. reprepro signs the index with the key named
 # there (SignWith), taken from the GnuPG keyring of the user running this script. The repository
 # keeps one version of each package per suite: a newer version replaces the older one, and a
-# version that is already published cannot be published again with different contents.
+# version that is already published is kept as it is (publishing it again is skipped).
 #
 # Used by the Release flow to publish the Linux package to the MirraNET APT repository
 # (apt.mirranet.de); see .github/workflows/build.yml.
@@ -28,6 +28,13 @@ grep -qE "^(Codename|Suite):[[:space:]]*$SUITE[[:space:]]*$" "$REPO/conf/distrib
 
 for deb in "$@"; do
     [ -f "$deb" ] || { echo "publish: $deb not found" >&2; exit 1; }
+    # A re-run of the same build (e.g. after a job that never got a runner) brings this
+    # version again, rebuilt with other bytes; the copy from the first run stays.
+    pkg=$(dpkg-deb -f "$deb" Package); ver=$(dpkg-deb -f "$deb" Version); arch=$(dpkg-deb -f "$deb" Architecture)
+    if reprepro -b "$REPO" -A "$arch" list "$SUITE" "$pkg" | awk -v p="$pkg" -v v="$ver" '$2 == p && $3 == v { f = 1 } END { exit !f }'; then
+        echo "publish: $pkg $ver ($arch) is already in $SUITE; keeping that one"
+        continue
+    fi
     reprepro -b "$REPO" includedeb "$SUITE" "$deb"
     echo "publish: $(basename "$deb") -> $SUITE"
 done
