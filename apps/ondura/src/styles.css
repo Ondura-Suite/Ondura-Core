@@ -163,3 +163,21 @@ html.dark { --nx-solid-bg: #1c1d25; --nx-highlight: rgba(255, 255, 255, 0.06); }
 /* Spelling: unknown words (Text, Slides, Notes). Not printed. */
 .nx-misspelled { text-decoration: underline wavy #e81123; text-decoration-skip-ink: none; text-underline-offset: 2px; text-decoration-thickness: 1px; }
 @media print { .nx-misspelled { text-decoration: none; } }
+
+/* App logos in the dark theme: the dark variants (public/dark, made by
+   scripts/logos.py) replace the light ones wherever a logo is shown. */
+html.dark img[src="/ondura.svg"] { content: url("/dark/ondura.svg"); }
+html.dark img[src="/mail.svg"] { content: url("/dark/mail.svg"); }
+html.dark img[src="/text.svg"] { content: url("/dark/text.svg"); }
+html.dark img[src="/sheets.svg"] { content: url("/dark/sheets.svg"); }
+html.dark img[src="/slides.svg"] { content: url("/dark/slides.svg"); }
+html.dark img[src="/pdf.svg"] { content: url("/dark/pdf.svg"); }
+html.dark img[src="/notes.svg"] { content: url("/dark/notes.svg"); }
+html.dark img[src="/planner.svg"] { content: url("/dark/planner.svg"); }
+html.dark img[src="/diagram.svg"] { content: url("/dark/diagram.svg"); }
+html.dark img[src="/meet.svg"] { content: url("/dark/meet.svg"); }
+html.dark img[src="/sites.svg"] { content: url("/dark/sites.svg"); }
+html.dark img[src="/drive.svg"] { content: url("/dark/drive.svg"); }
+html.dark img[src="/forms.svg"] { content: url("/dark/forms.svg"); }
+/* Pale tiles of modules without a logo (AppTile) follow the logos' dark tiles. */
+html.dark { --nx-logo-ground: #1f2128; --nx-logo-tint: 20%; }

@@ -1,27 +1,10 @@
 <svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 64 64">
   <defs>
-    <linearGradient id="t" x1="0" y1="0" x2="0" y2="1">
-      <stop offset="0" stop-color="#cc9135"/>
-      <stop offset="1" stop-color="#9f660b"/>
+    <linearGradient id="f" x1="0" y1="0" x2="0" y2="1">
+      <stop offset="0" stop-color="#ee9a15"/>
+      <stop offset="1" stop-color="#a1670c"/>
     </linearGradient>
-    <linearGradient id="p" x1="0" y1="0" x2="0" y2="1">
-      <stop offset="0" stop-color="#ffffff"/>
-      <stop offset="1" stop-color="#f9f2e7"/>
-    </linearGradient>
-    <filter id="d" x="-20%" y="-20%" width="140%" height="150%">
-      <feDropShadow dx="0" dy="1.2" stdDeviation="1.3" flood-color="#000" flood-opacity="0.22"/>
-    </filter>
   </defs>
-  <rect x="4" y="4" width="56" height="56" rx="14" fill="url(#t)"/>
-  <rect x="4.5" y="4.5" width="55" height="55" rx="13.5" fill="none" stroke="#fff" stroke-opacity="0.22"/>
-  <g filter="url(#d)">
-    <rect x="16" y="13" width="32" height="40" rx="3.5" fill="url(#p)"/>
-    <rect x="25" y="10" width="14" height="6" rx="2" fill="#fff" stroke="#b2720d" stroke-width="1.4"/>
-    <rect x="20.5" y="23" width="5.5" height="5.5" rx="1.2" fill="#b2720d"/>
-    <path d="m21.6 25.8 1.4 1.4 2.2-2.4" fill="none" stroke="#fff" stroke-width="1.3" stroke-linecap="round" stroke-linejoin="round"/>
-    <path d="M29.5 25.8h13" stroke="#b2720d" stroke-opacity="0.55" stroke-width="2.2" stroke-linecap="round"/>
-    <circle cx="23.3" cy="35" r="2.8" fill="none" stroke="#b2720d" stroke-width="1.6"/>
-    <path d="M29.5 35h13" stroke="#b2720d" stroke-opacity="0.55" stroke-width="2.2" stroke-linecap="round"/>
-    <rect x="20.5" y="41.5" width="22" height="6" rx="1.5" fill="none" stroke="#b2720d" stroke-opacity="0.6" stroke-width="1.5"/>
-  </g>
+  <rect x="4" y="4" width="56" height="56" rx="15" fill="#f9f2e7"/>
+  <g transform="translate(32 32) scale(0.8736) translate(-32 -32)"><g fill="url(#f)"><rect x="16" y="15" width="32" height="37" rx="5"/></g><g fill="#e0be86" stroke="#fff" stroke-width="2.5"><rect x="25" y="11" width="14" height="8" rx="3"/></g><g fill="none" stroke="#fff" stroke-width="2.89" stroke-linecap="round" stroke-linejoin="round"><path d="M22.5 30l3 3 5-5.5M22.5 41.5l3 3 5-5.5M35 30.5h7M35 42h7"/></g></g>
 </svg>

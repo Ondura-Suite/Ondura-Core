@@ -88,7 +88,7 @@ export function useModuleActive(module: MailModule): boolean {
   return !ctx || ctx.module === module;
 }
 
-/** App tile: white glyph on a coloured rounded square. */
+/** App tile: the app's logo, or (modules without one) its glyph in the app colour on a pale tile like the logos. */
 export function AppTile({ app, size = 32 }: { app: SuiteApp; size?: number }) {
   if (app.logo) return <img src={app.logo} alt="" width={size} height={size} style={{ flexShrink: 0, display: "block" }} />;
   const Icon = app.icon;
@@ -97,18 +97,19 @@ export function AppTile({ app, size = 32 }: { app: SuiteApp; size?: number }) {
       style={{
         width: size,
         height: size,
-        borderRadius: size * 0.27,
-        // Same glass treatment as the Ondura and mail icons: top sheen over a diagonal gradient.
-        background: `linear-gradient(180deg, rgba(255,255,255,.3), rgba(255,255,255,0) 55%), linear-gradient(135deg, ${app.color}aa, ${app.color})`,
+        // Same tile geometry as the logos: 4/64 inset, 15/64 corner radius.
+        boxSizing: "border-box",
+        padding: size / 16,
+        borderRadius: size * (19 / 64),
+        background: `color-mix(in srgb, ${app.color} var(--nx-logo-tint, 10%), var(--nx-logo-ground, #fff)) content-box`,
         display: "inline-flex",
         alignItems: "center",
         justifyContent: "center",
-        color: "white",
+        color: app.color,
         flexShrink: 0,
-        boxShadow: "inset 0 0 0 1px rgba(255,255,255,.35), 0 4px 12px rgba(30,30,80,.18)",
       }}
     >
-      <Icon style={{ fontSize: size * 0.62 }} />
+      <Icon style={{ fontSize: size * 0.56 }} />
     </span>
   );
 }
