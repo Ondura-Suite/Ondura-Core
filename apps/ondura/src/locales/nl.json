@@ -4933,5 +4933,7 @@
  "„{0}“ wurde nicht gespeichert, bevor Ondura beendet wurde (Stand {1}).": "\"{0}\" is niet opgeslagen voordat Ondura werd gesloten (stand {1}).",
  "… dann": "… dan",
  "⚠ Kompatibilitätshinweise": "⚠ Compatibiliteitsopmerkingen",
- "Jede Adresse @{0} – einfach eintippen": "Elk adres @{0} – typ het gewoon"
+ "Jede Adresse @{0} – einfach eintippen": "Elk adres @{0} – typ het gewoon",
+ "Die Datei wurde nicht gefunden. Sie wurde möglicherweise verschoben oder gelöscht.": "Het bestand is niet gevonden. Het is mogelijk verplaatst of verwijderd.",
+ "Nicht mehr vorhanden: {0}": "Niet meer beschikbaar: {0}"
 }

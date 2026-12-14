@@ -4933,5 +4933,7 @@
  "„{0}“ wurde nicht gespeichert, bevor Ondura beendet wurde (Stand {1}).": "“{0}”, Ondura kapanmadan önce kaydedilmedi (durum: {1}).",
  "… dann": "… sonra",
  "⚠ Kompatibilitätshinweise": "⚠ Uyumluluk notları",
- "Jede Adresse @{0} – einfach eintippen": "Herhangi bir @{0} adresi – yazmanız yeterli"
+ "Jede Adresse @{0} – einfach eintippen": "Herhangi bir @{0} adresi – yazmanız yeterli",
+ "Die Datei wurde nicht gefunden. Sie wurde möglicherweise verschoben oder gelöscht.": "Dosya bulunamadı. Taşınmış veya silinmiş olabilir.",
+ "Nicht mehr vorhanden: {0}": "Artık mevcut değil: {0}"
 }

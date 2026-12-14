@@ -320,5 +320,6 @@
  "„{0}“ ist jetzt im Ondura-Ordner.": "« {0} » est maintenant dans le dossier Ondura.",
  "„{0}“ konnte nicht gesendet werden": "« {0} » n’a pas pu être envoyé",
  "„{0}“ wird jetzt mit diesem Computer synchronisiert.": "« {0} » est maintenant synchronisé avec cet ordinateur.",
- "„{0}“ wurde hier und im Ondura Drive geändert. Beide Fassungen sind erhalten.": "« {0} » a été modifié ici et dans Ondura Drive. Les deux versions sont conservées."
+ "„{0}“ wurde hier und im Ondura Drive geändert. Beide Fassungen sind erhalten.": "« {0} » a été modifié ici et dans Ondura Drive. Les deux versions sont conservées.",
+ "Die Datei wurde nicht gefunden. Sie wurde möglicherweise verschoben oder gelöscht.": "Le fichier est introuvable. Il a peut-être été déplacé ou supprimé."
 }

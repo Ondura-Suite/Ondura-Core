@@ -4933,5 +4933,7 @@
  "„{0}“ wurde nicht gespeichert, bevor Ondura beendet wurde (Stand {1}).": "«{0}» не було збережено до закриття Ondura (стан на {1}).",
  "… dann": "… потім",
  "⚠ Kompatibilitätshinweise": "⚠ Примітки щодо сумісності",
- "Jede Adresse @{0} – einfach eintippen": "Будь-яка адреса @{0} – просто введіть її"
+ "Jede Adresse @{0} – einfach eintippen": "Будь-яка адреса @{0} – просто введіть її",
+ "Die Datei wurde nicht gefunden. Sie wurde möglicherweise verschoben oder gelöscht.": "Файл не знайдено. Можливо, його переміщено або видалено.",
+ "Nicht mehr vorhanden: {0}": "Більше не існує: {0}"
 }

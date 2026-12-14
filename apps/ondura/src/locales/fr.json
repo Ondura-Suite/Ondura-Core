@@ -4933,5 +4933,7 @@
  "„{0}“ wurde nicht gespeichert, bevor Ondura beendet wurde (Stand {1}).": "« {0} » n'a pas été enregistré avant la fermeture d'Ondura (état du {1}).",
  "… dann": "… alors",
  "⚠ Kompatibilitätshinweise": "⚠ Remarques de compatibilité",
- "Jede Adresse @{0} – einfach eintippen": "N’importe quelle adresse @{0} – il suffit de la saisir"
+ "Jede Adresse @{0} – einfach eintippen": "N’importe quelle adresse @{0} – il suffit de la saisir",
+ "Die Datei wurde nicht gefunden. Sie wurde möglicherweise verschoben oder gelöscht.": "Le fichier est introuvable. Il a peut-être été déplacé ou supprimé.",
+ "Nicht mehr vorhanden: {0}": "N'existe plus : {0}"
 }

@@ -4933,5 +4933,7 @@
  "„{0}“ wurde nicht gespeichert, bevor Ondura beendet wurde (Stand {1}).": "„{0}“ nebyl uložen před zavřením Ondura (stav {1}).",
  "… dann": "… potom",
  "⚠ Kompatibilitätshinweise": "⚠ Poznámky ke kompatibilitě",
- "Jede Adresse @{0} – einfach eintippen": "Libovolná adresa @{0} – stačí ji napsat"
+ "Jede Adresse @{0} – einfach eintippen": "Libovolná adresa @{0} – stačí ji napsat",
+ "Die Datei wurde nicht gefunden. Sie wurde möglicherweise verschoben oder gelöscht.": "Soubor nebyl nalezen. Možná byl přesunut nebo odstraněn.",
+ "Nicht mehr vorhanden: {0}": "Již není k dispozici: {0}"
 }

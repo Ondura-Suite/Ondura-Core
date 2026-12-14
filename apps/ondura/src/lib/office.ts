@@ -63,6 +63,21 @@ export function removeRecent(app: OfficeApp, path: string) {
   }
 }
 
+/**
+ * The local files among `paths` that no longer exist (moved or deleted).
+ * Recent lists mark them instead of trying to open them. Outside the app,
+ * and when the check fails, nothing counts as missing.
+ */
+export async function missingFiles(paths: string[]): Promise<Set<string>> {
+  if (!isTauri || paths.length === 0) return new Set();
+  try {
+    const exists = await invoke<boolean[]>("paths_exist", { paths });
+    return new Set(paths.filter((_, i) => exists[i] === false));
+  } catch {
+    return new Set();
+  }
+}
+
 export async function pickOpenPath(app: OfficeApp): Promise<string | null> {
   if (!isTauri) return null;
   const { open } = await import("@tauri-apps/plugin-dialog");
