@@ -11,8 +11,8 @@
 //!   where they are, each with a folder of the same name at the top of the
 //!   drive, and the Ondura folder leaves those out.
 //!   The server is told which folders of the drive these are
-//!   (`/cloud/profile-folder`): the web app marks them and asks before they
-//!   are deleted, renamed or moved there. Should one disappear from the
+//!   (`/cloud/profile-folder`): the web app marks them and keeps them from
+//!   being deleted, renamed or moved there. Should one disappear from the
 //!   drive anyway, it is made again and filled from this computer instead of
 //!   its files being deleted here.
 //!
@@ -767,23 +767,25 @@ pub(crate) fn computer_name() -> String {
 
 /// Tells the server which folder of the drive a profile folder of this
 /// computer is backed up into (or that the backup ended), so the web app
-/// marks it and asks before it is deleted, renamed or moved there. Once per
-/// folder while the app runs; servers without it answer with an error,
-/// which is left alone.
+/// marks it and keeps it from being deleted, renamed or moved there. Again
+/// every 12 hours while the app runs: a computer that stops reporting stops
+/// locking the folder after a while. Servers without it answer with an
+/// error, which is left alone.
 async fn report_profile_folder(remote: &Remote<'_>, kind: &str, item: i64, on: bool) {
-    static SENT: Mutex<Option<HashSet<(String, i64)>>> = Mutex::new(None);
+    static SENT: Mutex<Option<HashMap<(String, i64), i64>>> = Mutex::new(None);
+    const AGAIN: i64 = 12 * 3600;
     let key = (kind.to_string(), item);
-    if on && SENT.lock().unwrap().get_or_insert_with(HashSet::new).contains(&key) {
+    if on && SENT.lock().unwrap().get_or_insert_with(HashMap::new).get(&key).is_some_and(|t| now() - t < AGAIN) {
         return;
     }
     let body = json!({ "item": item, "kind": kind, "device": computer_name(), "on": on });
     if remote.req.json("POST", "/cloud/profile-folder", "", Some(&body)).await.is_ok() {
         let mut sent = SENT.lock().unwrap();
-        let set = sent.get_or_insert_with(HashSet::new);
+        let map = sent.get_or_insert_with(HashMap::new);
         if on {
-            set.insert(key);
+            map.insert(key, now());
         } else {
-            set.remove(&key);
+            map.remove(&key);
         }
     }
 }
@@ -2816,15 +2818,18 @@ mod live {
         assert_eq!(it["profile"]["kind"], "pictures");
         assert!(remote.req.json("POST", "/cloud/delete", "", Some(&json!({ "item": base }))).await.is_err());
 
-        // Deleted online anyway: the files stay on the computer and go up again.
-        remote.req.json("POST", "/cloud/delete", "", Some(&json!({ "item": base, "force": true }))).await.unwrap();
+        // Released and deleted online anyway: the files stay on the computer
+        // and go up again.
+        remote.req.json("POST", "/cloud/profile-folder", "", Some(&json!({ "item": base, "device": computer_name(), "on": false }))).await.unwrap();
+        remote.req.json("POST", "/cloud/delete", "", Some(&json!({ "item": base }))).await.unwrap();
         sync_pair(&remote, &pair, &none, &state).await.unwrap();
         assert!(local.join("a.jpg").exists() && local.join("b.jpg").exists());
         let (base2, t1) = tree(&remote, &name).await;
         assert_ne!(base2, base);
         assert!(t1.contains_key("a.jpg") && t1.contains_key("b.jpg"));
 
-        remote.req.json("POST", "/cloud/delete", "", Some(&json!({ "item": base2, "force": true }))).await.unwrap();
+        remote.req.json("POST", "/cloud/profile-folder", "", Some(&json!({ "item": base2, "device": computer_name(), "on": false }))).await.unwrap();
+        remote.req.json("POST", "/cloud/delete", "", Some(&json!({ "item": base2 }))).await.unwrap();
         let _ = std::fs::remove_dir_all(&tmp);
     }
 
