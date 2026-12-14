@@ -1,7 +1,7 @@
 //! Ondura Drive: keeps folders on this computer in step with the personal
 //! drive of the Ondura account.
 //!
-//! * The **Ondura folder** (`~/Ondura`, can be moved) mirrors the whole
+//! * The **Ondura folder** (`~/OnduraDrive`, can be moved) mirrors the whole
 //!   drive. On Windows it is a cloud sync root (see drive_cloud.rs): files
 //!   are placeholders that are downloaded when opened, the Explorer shows
 //!   their state and offers "Always keep on this device" / "Free up space".
@@ -388,9 +388,30 @@ fn profile_paths(dirs: Option<&directories::UserDirs>) -> [Option<PathBuf>; 5] {
     [p(|d| d.desktop_dir()), p(|d| d.document_dir()), p(|d| d.picture_dir()), p(|d| d.audio_dir()), p(|d| d.video_dir())]
 }
 
+fn home() -> PathBuf {
+    directories::UserDirs::new().map(|d| d.home_dir().to_path_buf()).unwrap_or_else(std::env::temp_dir)
+}
+
+/// Where the Ondura folder goes unless the user picks another place.
 pub fn default_root() -> PathBuf {
-    let home = directories::UserDirs::new().map(|d| d.home_dir().to_path_buf()).unwrap_or_else(std::env::temp_dir);
-    home.join("Ondura")
+    home().join("OnduraDrive")
+}
+
+/// The default up to release 1.0.115, kept by setups made then (see
+/// [`keep_legacy_root`]).
+fn legacy_root() -> PathBuf {
+    home().join("Ondura")
+}
+
+/// Setups that synced into the default folder before it was renamed keep
+/// "~/Ondura": the folder is written into the configuration, so the files
+/// already there stay in sync instead of being taken for deleted.
+fn keep_legacy_root(c: &mut Config) -> bool {
+    if c.root.is_some() || c.account.is_none() {
+        return false;
+    }
+    c.root = Some(legacy_root().to_string_lossy().into_owned());
+    true
 }
 
 fn root_of(c: &Config) -> PathBuf {
@@ -492,7 +513,7 @@ struct Seen {
 /// Files that are not synced: Office lock and temp files, system files.
 pub fn ignored(name: &str) -> bool {
     let lower = name.to_ascii_lowercase();
-    name.starts_with("~$") || name.starts_with(".~lock") || name.starts_with(".ondura") || lower.ends_with(".tmp") || lower.ends_with(".partial") || matches!(lower.as_str(), "desktop.ini" | "thumbs.db" | ".ds_store" | "$recycle.bin")
+    name.starts_with("~$") || name.starts_with(".~lock") || name.starts_with(".ondura") || lower.ends_with(".tmp") || lower.ends_with(".partial") || matches!(lower.as_str(), "desktop.ini" | ".directory" | "thumbs.db" | ".ds_store" | "$recycle.bin")
 }
 
 fn mtime(meta: &std::fs::Metadata) -> i64 {
@@ -1604,10 +1625,12 @@ fn integrate(c: &Config) {
             }
             cloud::context_menu(&[&root, &libs], true);
             cloud::sidebar(&root, true);
+            cloud::folder_icon(&root, true);
         }
         None => {
             cloud::context_menu(&[&root, &libs], false);
             cloud::sidebar(&root, false);
+            cloud::folder_icon(&root, false);
         }
     }
 }
@@ -1804,6 +1827,12 @@ pub fn start(app: AppHandle, store: Arc<Store>, data_dir: PathBuf) {
     let hub = Arc::new(Hub { store, dir: data_dir.join("drive"), status: Mutex::new(status), wake: Notify::new(), app: Mutex::new(Some(app)) });
     if HUB.set(Arc::clone(&hub)).is_err() {
         return;
+    }
+    let mut c = config();
+    if keep_legacy_root(&mut c)
+        && let Err(e) = save_config(&c)
+    {
+        tracing::warn!(error = %e, "could not keep the Ondura folder of an earlier release");
     }
     integrate(&config());
     watch_pins();
@@ -2416,6 +2445,23 @@ mod tests {
     }
 
     #[test]
+    fn earlier_setups_keep_their_folder() {
+        assert!(default_root().ends_with("OnduraDrive"));
+        // Synced into the old default: it is kept.
+        let mut c = Config { account: Some("a".into()), ..Default::default() };
+        assert!(keep_legacy_root(&mut c));
+        assert_eq!(c.root.as_deref().map(Path::new), Some(legacy_root().as_path()));
+        assert!(legacy_root().ends_with("Ondura"));
+        // A folder of one's own, or no sync yet: nothing changes.
+        let mut own = Config { account: Some("a".into()), root: Some("/data/Cloud".into()), ..Default::default() };
+        assert!(!keep_legacy_root(&mut own));
+        assert_eq!(own.root.as_deref(), Some("/data/Cloud"));
+        let mut fresh = Config::default();
+        assert!(!keep_legacy_root(&mut fresh));
+        assert_eq!(fresh.root, None);
+    }
+
+    #[test]
     fn names_and_ignored_files() {
         assert_eq!(conflict_name("Bericht.docx", "LAPTOP"), "Bericht (LAPTOP).docx");
         assert_eq!(conflict_name("Notizen", "LAPTOP"), "Notizen (LAPTOP)");
@@ -2423,6 +2469,7 @@ mod tests {
         assert!(ignored("~$Bericht.docx"));
         assert!(ignored(".~lock.Tabelle.xlsx#"));
         assert!(ignored("desktop.ini"));
+        assert!(ignored(".directory"));
         assert!(ignored("Thumbs.db"));
         assert!(!ignored("Bericht.docx"));
         assert_eq!(parent_of("a/b/c.txt"), Some("a/b"));

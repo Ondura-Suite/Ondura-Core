@@ -208,7 +208,7 @@ let demo: DriveInfo = {
     error: null,
     files: 128,
     used: 1_850_000_000,
-    problems: [["C:\\Users\\Niklas\\Ondura\\Projekte\\Angebot.docx", "Jemand anderes hat die Datei ausgecheckt."]],
+    problems: [["C:\\Users\\Niklas\\OnduraDrive\\Projekte\\Angebot.docx", "Jemand anderes hat die Datei ausgecheckt."]],
     quota: 10_000_000_000,
     folders: [],
     activity: [
@@ -231,7 +231,7 @@ let demo: DriveInfo = {
       },
     ],
   },
-  defaultRoot: "C:\\Users\\Niklas\\Ondura",
+  defaultRoot: "C:\\Users\\Niklas\\OnduraDrive",
   autostartSupported: true,
   onDemandSupported: true,
   meteredSupported: true,

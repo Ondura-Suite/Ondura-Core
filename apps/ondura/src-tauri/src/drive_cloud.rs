@@ -10,6 +10,9 @@
 //! redirection). Files in the Ondura folder
 //! get "Copy Ondura link" and "View online" in their context menu.
 //!
+//! The Ondura folder shows the Ondura Drive icon (Windows: desktop.ini;
+//! Linux: GVfs metadata and a .directory file for Dolphin).
+//!
 //! Linux: the Ondura folder is a bookmark in the sidebar of the file
 //! managers (GTK bookmarks); everything is downloaded.
 
@@ -103,6 +106,47 @@ mod other {
                     let _ = std::fs::create_dir_all(dir);
                 }
                 let _ = std::fs::write(&file, text);
+            }
+        }
+        #[cfg(not(target_os = "linux"))]
+        let _ = (root, on);
+    }
+    /// The Ondura Drive icon on the Ondura folder: GVfs metadata (GNOME
+    /// Files, Nemo, Caja) and a `.directory` file (KDE's Dolphin).
+    pub fn folder_icon(root: &Path, on: bool) {
+        #[cfg(target_os = "linux")]
+        {
+            use std::process::{Command, Stdio};
+            const NAME: &str = "ondura-drive";
+            const PNG: &str = "/usr/share/icons/hicolor/256x256/apps/ondura-drive.png";
+            let gio = |args: &[&std::ffi::OsStr]| {
+                let _ = Command::new("gio").args(args).stdin(Stdio::null()).stdout(Stdio::null()).stderr(Stdio::null()).status();
+            };
+            let dir = root.as_os_str();
+            if on {
+                gio(&["set".as_ref(), dir, "metadata::custom-icon-name".as_ref(), NAME.as_ref()]);
+                if Path::new(PNG).exists() {
+                    gio(&["set".as_ref(), dir, "metadata::custom-icon".as_ref(), format!("file://{PNG}").as_ref()]);
+                }
+            } else {
+                for key in ["metadata::custom-icon-name", "metadata::custom-icon"] {
+                    gio(&["set".as_ref(), "-t".as_ref(), "unset".as_ref(), dir, key.as_ref()]);
+                }
+            }
+            // Dolphin: only a .directory file of our own is written or taken
+            // away (one of the user's keeps their view settings).
+            let file = root.join(".directory");
+            let ours = format!("[Desktop Entry]\nIcon={NAME}\n");
+            match std::fs::read_to_string(&file) {
+                Ok(old) if old == ours => {
+                    if !on {
+                        let _ = std::fs::remove_file(&file);
+                    }
+                }
+                Err(e) if e.kind() == std::io::ErrorKind::NotFound && on => {
+                    let _ = std::fs::write(&file, ours);
+                }
+                _ => {}
             }
         }
         #[cfg(not(target_os = "linux"))]
@@ -564,6 +608,50 @@ mod imp {
     }
 
     pub fn sidebar(_root: &Path, _on: bool) {}
+
+    /// The Ondura Drive icon on the Ondura folder, like OneDrive's: a
+    /// desktop.ini written by the shell (which also marks the folder so the
+    /// Explorer reads it). Written at every start, so it follows the program
+    /// when an update moves it.
+    pub fn folder_icon(root: &Path, on: bool) {
+        use windows::Win32::UI::Shell::*;
+        if on {
+            let Ok(exe) = std::env::current_exe() else { return };
+            let icon_exe = Some(exe.with_file_name("ondura-drive.exe")).filter(|p| p.exists()).unwrap_or(exe);
+            let mut icon = wide(icon_exe.as_os_str());
+            let mut s = SHFOLDERCUSTOMSETTINGS {
+                dwSize: std::mem::size_of::<SHFOLDERCUSTOMSETTINGS>() as u32,
+                dwMask: FCSM_ICONFILE,
+                pszIconFile: windows::core::PWSTR(icon.as_mut_ptr()),
+                cchIconFile: 0,
+                iIconIndex: 0,
+                ..Default::default()
+            };
+            let path = wide(root.as_os_str());
+            if let Err(e) = unsafe { SHGetSetFolderCustomSettings(&mut s, PCWSTR(path.as_ptr()), FCS_FORCEWRITE) } {
+                tracing::warn!(error = %e, "could not set the icon of the Ondura folder");
+            }
+        } else {
+            // Only our own desktop.ini goes (it may be UTF-16).
+            let file = root.join("desktop.ini");
+            let Ok(bytes) = std::fs::read(&file) else { return };
+            let text = match bytes.strip_prefix(&[0xFF, 0xFE]) {
+                Some(rest) => String::from_utf16_lossy(&rest.chunks_exact(2).map(|c| u16::from_le_bytes([c[0], c[1]])).collect::<Vec<_>>()),
+                None => String::from_utf8_lossy(&bytes).into_owned(),
+            };
+            if text.to_lowercase().lines().any(|l| l.trim_start().starts_with("iconresource=") && l.contains("ondura")) {
+                if let Ok(meta) = std::fs::metadata(&file) {
+                    let mut perm = meta.permissions();
+                    #[allow(clippy::permissions_set_readonly_false)]
+                    perm.set_readonly(false);
+                    let _ = std::fs::set_permissions(&file, perm);
+                }
+                let _ = std::fs::remove_file(&file);
+                let path = wide(root.as_os_str());
+                unsafe { SHChangeNotify(SHCNE_UPDATEDIR, SHCNF_PATHW, Some(path.as_ptr() as *const _), None) };
+            }
+        }
+    }
 
     /// A console program started without a console window.
     pub fn hidden(program: &str) -> std::process::Command {
