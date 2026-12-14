@@ -4933,5 +4933,7 @@
  "„{0}“ wurde nicht gespeichert, bevor Ondura beendet wurde (Stand {1}).": "„{0}” nie został zapisany przed zamknięciem Ondura (stan na {1}).",
  "… dann": "… następnie",
  "⚠ Kompatibilitätshinweise": "⚠ Uwagi dotyczące zgodności",
- "Jede Adresse @{0} – einfach eintippen": "Dowolny adres @{0} – wystarczy go wpisać"
+ "Jede Adresse @{0} – einfach eintippen": "Dowolny adres @{0} – wystarczy go wpisać",
+ "Die Datei wurde nicht gefunden. Sie wurde möglicherweise verschoben oder gelöscht.": "Nie znaleziono pliku. Mógł zostać przeniesiony lub usunięty.",
+ "Nicht mehr vorhanden: {0}": "Już niedostępny: {0}"
 }

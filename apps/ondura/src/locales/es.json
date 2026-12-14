@@ -4933,5 +4933,7 @@
  "„{0}“ wurde nicht gespeichert, bevor Ondura beendet wurde (Stand {1}).": "«{0}» no se guardó antes de que Ondura se cerrara (a fecha de {1}).",
  "… dann": "… entonces",
  "⚠ Kompatibilitätshinweise": "⚠ Notas de compatibilidad",
- "Jede Adresse @{0} – einfach eintippen": "Cualquier dirección @{0}: solo escríbala"
+ "Jede Adresse @{0} – einfach eintippen": "Cualquier dirección @{0}: solo escríbala",
+ "Die Datei wurde nicht gefunden. Sie wurde möglicherweise verschoben oder gelöscht.": "No se encontró el archivo. Es posible que se haya movido o eliminado.",
+ "Nicht mehr vorhanden: {0}": "Ya no está disponible: {0}"
 }

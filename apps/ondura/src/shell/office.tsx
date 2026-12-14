@@ -30,6 +30,7 @@ import {
   ArrowLeft24Regular,
   ChevronDown12Regular,
   Document24Regular,
+  DocumentDismiss24Regular,
   DocumentAdd24Regular,
   FolderOpen24Regular,
   Info24Regular,
@@ -44,7 +45,7 @@ import {
   ChevronRight16Regular,
   ArrowRight16Regular,
 } from "@fluentui/react-icons";
-import { type OfficeApp, type RecentFile, recentFiles, removeRecent } from "../lib/office";
+import { type OfficeApp, type RecentFile, missingFiles, recentFiles, removeRecent } from "../lib/office";
 import { isCloudPath } from "../lib/cloud";
 import { AccountPage, CloudPlaces, OpenInBrowser, SharePage, SyncedVersionHistory, VersionHistory } from "./cloud";
 import { ProtectSection } from "./password";
@@ -216,6 +217,8 @@ const useStyles = makeStyles({
     ":hover": { backgroundColor: tokens.colorNeutralBackground1Hover },
   },
   muted: { color: tokens.colorNeutralForeground3 },
+  recentMissing: { color: tokens.colorNeutralForegroundDisabled, cursor: "default" },
+  missingNote: { color: tokens.colorStatusWarningForeground1 },
   bsSection: { fontSize: tokens.fontSizeBase500, fontWeight: tokens.fontWeightSemibold, display: "block", margin: "28px 0 10px" },
   tplRow: { display: "flex", flexWrap: "wrap", gap: "16px" },
   tpl: {
@@ -636,6 +639,24 @@ export function Backstage(p: BackstageProps) {
     if (p.initialPage) setPage(p.initialPage);
   }, [p.initialPage]);
   const [recent, setRecent] = useState<RecentFile[]>(() => recentFiles(p.app));
+  // Recent files that were moved or deleted: marked, not opened.
+  const [missing, setMissing] = useState<Set<string>>(() => new Set());
+  useEffect(() => {
+    let live = true;
+    void missingFiles(recent.map((r) => r.path)).then((m) => live && setMissing(m));
+    return () => {
+      live = false;
+    };
+  }, [recent]);
+  const openRecent = async (path: string) => {
+    if (missing.has(path)) {
+      // It may be back (network drive, USB stick): check again first.
+      const still = await missingFiles([path]);
+      if (still.size) return;
+      setMissing((m) => new Set([...m].filter((x) => x !== path)));
+    }
+    p.onOpen(path);
+  };
   const item = (icon: ReactNode, label: string, onClick: () => void, active = false) => (
     <button className={mergeClasses(s.bsItem, active && s.bsItemActive)} onClick={onClick}>
       {icon}
@@ -668,14 +689,22 @@ export function Backstage(p: BackstageProps) {
     ) : (
       <div className={s.recent}>
         {(limit ? recent.slice(0, limit) : recent).map((r) => (
-          <div key={r.path} className={s.recentItem} onClick={() => p.onOpen(r.path)} role="button" tabIndex={0}>
-            <Document24Regular style={{ color: p.color }} />
+          <div
+            key={r.path}
+            className={mergeClasses(s.recentItem, missing.has(r.path) && s.recentMissing)}
+            onClick={() => void openRecent(r.path)}
+            role="button"
+            tabIndex={0}
+            aria-disabled={missing.has(r.path) || undefined}
+            title={missing.has(r.path) ? tl("Die Datei wurde nicht gefunden. Sie wurde möglicherweise verschoben oder gelöscht.") : undefined}
+          >
+            {missing.has(r.path) ? <DocumentDismiss24Regular /> : <Document24Regular style={{ color: p.color }} />}
             <div style={{ minWidth: 0 }}>
-              <Text block truncate wrap={false} weight="semibold">
+              <Text block truncate wrap={false} weight="semibold" style={missing.has(r.path) ? { textDecoration: "line-through" } : undefined}>
                 {r.name}
               </Text>
-              <Text block truncate wrap={false} size={200} className={s.muted}>
-                {isCloudPath(r.path) ? tl("OneDrive") : r.path}
+              <Text block truncate wrap={false} size={200} className={missing.has(r.path) ? s.missingNote : s.muted}>
+                {missing.has(r.path) ? tl("Nicht mehr vorhanden: {0}", r.path) : isCloudPath(r.path) ? tl("OneDrive") : r.path}
               </Text>
             </div>
             <Text size={200} className={s.muted}>

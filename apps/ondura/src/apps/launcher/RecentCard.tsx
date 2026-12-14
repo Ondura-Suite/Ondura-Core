@@ -5,12 +5,12 @@
 // SharePoint).
 
 import { useEffect, useState } from "react";
-import { Input, Spinner, Text, makeStyles, tokens } from "@fluentui/react-components";
-import { DocumentText20Regular, Search20Regular } from "@fluentui/react-icons";
+import { Button, Input, Spinner, Text, makeStyles, mergeClasses, tokens } from "@fluentui/react-components";
+import { Dismiss12Regular, DocumentDismiss20Regular, DocumentText20Regular, Search20Regular } from "@fluentui/react-icons";
 import { AppTile, suiteApp } from "../../suite";
 import { tl, LOCALE } from "../../lib/i18n";
 import { cloud, isCloudPath, isSharedDoc, openSharedDoc, OPEN_DOC_KEY } from "../../lib/cloud";
-import { openDocumentWindow, recentFiles, type OfficeApp } from "../../lib/office";
+import { missingFiles, openDocumentWindow, recentFiles, removeRecent, type OfficeApp } from "../../lib/office";
 import { onduraApi, primaryOndura } from "../../lib/ondura";
 import { cloudPath, officeAppFor } from "../sites/api";
 
@@ -21,7 +21,7 @@ const useStyles = makeStyles({
   list: { background: tokens.colorNeutralBackground1, borderRadius: tokens.borderRadiusLarge, border: `1px solid ${tokens.colorNeutralStroke2}`, overflow: "hidden" },
   row: {
     display: "grid",
-    gridTemplateColumns: "28px minmax(0, 1fr) minmax(0, 0.8fr) 140px",
+    gridTemplateColumns: "28px minmax(0, 1fr) minmax(0, 0.8fr) 140px 24px",
     alignItems: "center",
     gap: "12px",
     padding: "8px 14px",
@@ -38,6 +38,10 @@ const useStyles = makeStyles({
   },
   ellipsis: { overflow: "hidden", textOverflow: "ellipsis", whiteSpace: "nowrap" },
   muted: { color: tokens.colorNeutralForeground3, fontSize: tokens.fontSizeBase200 },
+  // A recent file that was moved or deleted.
+  missing: { color: tokens.colorNeutralForegroundDisabled, cursor: "default" },
+  missingName: { textDecoration: "line-through" },
+  missingNote: { color: tokens.colorStatusWarningForeground1, fontSize: tokens.fontSizeBase200 },
 });
 
 interface Recent {
@@ -47,6 +51,8 @@ interface Recent {
   at: number;
   app: OfficeApp | "doc";
   open: () => void;
+  /** Local path in this computer's recent list (only those can go missing or be removed). */
+  local?: string;
 }
 
 const APPS: OfficeApp[] = ["text", "sheets", "slides", "pdf"];
@@ -54,7 +60,7 @@ const APPS: OfficeApp[] = ["text", "sheets", "slides", "pdf"];
 const folderOf = (path: string) => path.replace(/[\\/][^\\/]*$/, "");
 
 function local(): Recent[] {
-  return APPS.flatMap((app) => recentFiles(app).map((r) => ({ key: r.path, name: r.name, where: isCloudPath(r.path) ? tl("Cloud") : folderOf(r.path), at: r.opened, app, open: () => void openDocumentWindow(app, r.path) })));
+  return APPS.flatMap((app) => recentFiles(app).map((r) => ({ key: r.path, name: r.name, where: isCloudPath(r.path) ? tl("Cloud") : folderOf(r.path), at: r.opened, app, local: isCloudPath(r.path) ? undefined : r.path, open: () => void openDocumentWindow(app, r.path) })));
 }
 
 async function server(): Promise<Recent[]> {
@@ -150,6 +156,29 @@ export function RecentCard() {
       live = false;
     };
   }, []);
+  // Local recent files that no longer exist are marked instead of opened.
+  const [missing, setMissing] = useState<Set<string>>(() => new Set());
+  useEffect(() => {
+    let live = true;
+    void missingFiles(items.flatMap((r) => (r.local ? [r.local] : []))).then((m) => live && setMissing(m));
+    return () => {
+      live = false;
+    };
+  }, [items]);
+  const open = async (r: Recent) => {
+    if (r.local && missing.has(r.local)) {
+      // It may be back (network drive, USB stick): check again first.
+      if ((await missingFiles([r.local])).size) return;
+      setMissing((m) => new Set([...m].filter((x) => x !== r.local)));
+    }
+    r.open();
+  };
+  const forget = (r: Recent) => {
+    if (!r.local) return;
+    for (const app of APPS) removeRecent(app, r.local);
+    setItems((list) => list.filter((x) => x.key !== r.key));
+    setFound((list) => list && list.filter((x) => x.key !== r.key));
+  };
   const shown = q.length >= 2 ? found : items;
   const when = (t: number) => {
     const d = new Date(t);
@@ -170,13 +199,43 @@ export function RecentCard() {
       <div className={s.list} style={shown?.length ? undefined : { display: "none" }}>
         {(shown ?? []).slice(0, q.length >= 2 ? 30 : 12).map((r) => {
           const app = r.app === "doc" ? null : suiteApp(r.app);
+          const gone = !!r.local && missing.has(r.local);
           return (
-            <button key={r.key} className={s.row} onClick={r.open} title={r.where}>
-              {app ? <AppTile app={app} size={24} /> : <DocumentText20Regular style={{ color: tokens.colorBrandForeground1 }} />}
-              <span className={s.ellipsis}>{r.name}</span>
-              <span className={`${s.ellipsis} ${s.muted}`}>{r.where}</span>
+            <div
+              key={r.key}
+              className={mergeClasses(s.row, gone && s.missing)}
+              onClick={() => void open(r)}
+              onKeyDown={(e) => {
+                if (e.target === e.currentTarget && (e.key === "Enter" || e.key === " ")) {
+                  e.preventDefault();
+                  void open(r);
+                }
+              }}
+              role="button"
+              tabIndex={0}
+              aria-disabled={gone || undefined}
+              title={gone ? tl("Die Datei wurde nicht gefunden. Sie wurde möglicherweise verschoben oder gelöscht.") : r.where}
+            >
+              {gone ? <DocumentDismiss20Regular /> : app ? <AppTile app={app} size={24} /> : <DocumentText20Regular style={{ color: tokens.colorBrandForeground1 }} />}
+              <span className={mergeClasses(s.ellipsis, gone && s.missingName)}>{r.name}</span>
+              <span className={mergeClasses(s.ellipsis, gone ? s.missingNote : s.muted)}>{gone ? tl("Nicht mehr vorhanden: {0}", r.where) : r.where}</span>
               <span className={s.muted}>{r.at ? when(r.at) : ""}</span>
-            </button>
+              {r.local ? (
+                <Button
+                  size="small"
+                  appearance="subtle"
+                  icon={<Dismiss12Regular />}
+                  aria-label={tl("Aus der Liste entfernen")}
+                  title={tl("Aus der Liste entfernen")}
+                  onClick={(e) => {
+                    e.stopPropagation();
+                    forget(r);
+                  }}
+                />
+              ) : (
+                <span />
+              )}
+            </div>
           );
         })}
       </div>

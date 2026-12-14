@@ -4933,5 +4933,7 @@
  "„{0}“ wurde nicht gespeichert, bevor Ondura beendet wurde (Stand {1}).": "«{0}» ble ikke lagret før Ondura ble lukket (status {1}).",
  "… dann": "… deretter",
  "⚠ Kompatibilitätshinweise": "⚠ Kompatibilitetsmerknader",
- "Jede Adresse @{0} – einfach eintippen": "Hvilken som helst adresse @{0} – bare skriv den"
+ "Jede Adresse @{0} – einfach eintippen": "Hvilken som helst adresse @{0} – bare skriv den",
+ "Die Datei wurde nicht gefunden. Sie wurde möglicherweise verschoben oder gelöscht.": "Finner ikke filen. Den kan ha blitt flyttet eller slettet.",
+ "Nicht mehr vorhanden: {0}": "Finnes ikke lenger: {0}"
 }

@@ -18,11 +18,25 @@ pub async fn open_document(app: AppHandle, app_id: String, path: Option<String>)
     windows::open_document_window(&app, &app_id, path.as_deref()).map_err(err)
 }
 
+/// Which of the given files still exist (recent lists mark the others).
+/// Cloud paths count as present: checking them needs the network.
+#[tauri::command]
+pub async fn paths_exist(paths: Vec<String>) -> Vec<bool> {
+    let mut out = Vec::with_capacity(paths.len());
+    for p in &paths {
+        out.push(crate::cloud::is_cloud(p) || tokio::fs::try_exists(p).await.unwrap_or(true));
+    }
+    out
+}
+
 async fn read_file(path: &str) -> CmdResult<Vec<u8>> {
     if crate::cloud::is_cloud(path) {
         return crate::cloud::read(path).await;
     }
-    tokio::fs::read(path).await.map_err(|e| ondura_i18n::tr!("Die Datei konnte nicht gelesen werden: {0}", e))
+    tokio::fs::read(path).await.map_err(|e| match e.kind() {
+        std::io::ErrorKind::NotFound => ondura_i18n::tr!("Die Datei wurde nicht gefunden. Sie wurde möglicherweise verschoben oder gelöscht."),
+        _ => ondura_i18n::tr!("Die Datei konnte nicht gelesen werden: {0}", e),
+    })
 }
 
 /// Write via a temporary file, so a failed save never destroys the original.

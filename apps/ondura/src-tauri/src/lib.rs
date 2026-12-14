@@ -365,6 +365,7 @@ pub fn run() -> i32 {
             commands::open_message_window,
             commands::installed_apps,
             office::open_document,
+            office::paths_exist,
             office::read_text_file,
             office::save_bytes,
             office::read_bytes,

@@ -320,5 +320,6 @@
  "„{0}“ ist jetzt im Ondura-Ordner.": "„{0}“ je teď ve složce Ondura.",
  "„{0}“ konnte nicht gesendet werden": "„{0}“ nelze odeslat",
  "„{0}“ wird jetzt mit diesem Computer synchronisiert.": "„{0}“ se teď synchronizuje s tímto počítačem.",
- "„{0}“ wurde hier und im Ondura Drive geändert. Beide Fassungen sind erhalten.": "„{0}“ bylo změněno zde i v Ondura Drive. Obě verze zůstanou zachovány."
+ "„{0}“ wurde hier und im Ondura Drive geändert. Beide Fassungen sind erhalten.": "„{0}“ bylo změněno zde i v Ondura Drive. Obě verze zůstanou zachovány.",
+ "Die Datei wurde nicht gefunden. Sie wurde möglicherweise verschoben oder gelöscht.": "Soubor nebyl nalezen. Možná byl přesunut nebo odstraněn."
 }

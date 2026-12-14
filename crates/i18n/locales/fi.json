@@ -320,5 +320,6 @@
  "„{0}“ ist jetzt im Ondura-Ordner.": "”{0}” on nyt Ondura-kansiossa.",
  "„{0}“ konnte nicht gesendet werden": "Kohdetta ”{0}” ei voitu lähettää",
  "„{0}“ wird jetzt mit diesem Computer synchronisiert.": "”{0}” synkronoidaan nyt tämän tietokoneen kanssa.",
- "„{0}“ wurde hier und im Ondura Drive geändert. Beide Fassungen sind erhalten.": "”{0}” muuttui täällä ja Ondura Drivessa. Molemmat versiot säilytetään."
+ "„{0}“ wurde hier und im Ondura Drive geändert. Beide Fassungen sind erhalten.": "”{0}” muuttui täällä ja Ondura Drivessa. Molemmat versiot säilytetään.",
+ "Die Datei wurde nicht gefunden. Sie wurde möglicherweise verschoben oder gelöscht.": "Tiedostoa ei löytynyt. Se on ehkä siirretty tai poistettu."
 }
