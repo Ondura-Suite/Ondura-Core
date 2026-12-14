@@ -85,6 +85,7 @@ const photoCache = new Map<string, Promise<string | null>>();
 
 /** Tell every window that accounts were added or removed. */
 export function accountsChanged() {
+  photoCache.clear();
   try {
     localStorage.setItem("ondura.accounts.changed", String(Date.now()));
   } catch {
@@ -143,8 +144,16 @@ export const cloud = {
   /** Profile picture (data URL), cached for the session. */
   async photo(key: string): Promise<string | null> {
     if (!isTauri) return null;
-    if (!photoCache.has(key)) photoCache.set(key, invoke<string | null>("cloud_photo", { key }).catch(() => null));
-    return photoCache.get(key)!;
+    const hit = photoCache.get(key);
+    if (hit) return hit;
+    const p = invoke<string | null>("cloud_photo", { key }).catch(() => null);
+    photoCache.set(key, p);
+    // No picture (or the server was not reachable yet): ask again in a
+    // minute rather than showing initials for the rest of the session.
+    void p.then((src) => {
+      if (!src) setTimeout(() => photoCache.get(key) === p && photoCache.delete(key), 60_000);
+    });
+    return p;
   },
   async locations(key: string): Promise<DriveInfo[]> {
     if (!isTauri) return [{ id: "d1", name: tl("OneDrive") }, { id: "d2", name: tl("Dokumente"), site: tl("Team MirraNET") }];

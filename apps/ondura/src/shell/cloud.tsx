@@ -46,7 +46,6 @@ import {
   Globe24Regular,
   Link20Regular,
   PeopleTeam24Regular,
-  Person24Regular,
   Search20Regular,
   SignOut20Regular,
   Globe20Regular,
@@ -57,6 +56,7 @@ import { api, errorMessage, isTauri } from "../lib/api";
 import { invoke } from "@tauri-apps/api/core";
 import { tl, LOCALE } from "../lib/i18n";
 import { writeClipboardText } from "./contextMenu";
+import { AccountAvatar } from "./accountAvatar";
 
 const useStyles = makeStyles({
   root: { display: "grid", gridTemplateColumns: "260px 1fr", gap: "20px", minHeight: 0, flex: 1 },
@@ -101,7 +101,6 @@ const useStyles = makeStyles({
   toolbar: { display: "flex", gap: "8px", alignItems: "center" },
   empty: { padding: "40px 16px", textAlign: "center", color: tokens.colorNeutralForeground3 },
   card: { display: "grid", gridTemplateColumns: "40px 1fr auto", gap: "12px", alignItems: "center", padding: "12px 14px", border: `1px solid ${tokens.colorNeutralStroke2}`, borderRadius: tokens.borderRadiusLarge, maxWidth: "560px" },
-  avatar: { width: "40px", height: "40px", borderRadius: "50%", display: "grid", placeItems: "center", color: "#fff", fontWeight: tokens.fontWeightSemibold },
   titleBox: { display: "inline-flex", alignItems: "center", gap: "10px" },
   titleState: { display: "inline-flex", alignItems: "center", gap: "4px", color: tokens.colorNeutralForeground3, fontSize: tokens.fontSizeBase200 },
 });
@@ -574,8 +573,6 @@ export function CloudPlaces(p: CloudPlacesProps) {
   );
 }
 
-const AVATAR_COLORS = ["#4f52b2", "#0f6cbd", "#038387", "#8764b8", "#ca5010"];
-
 /** Backstage page "Konto": connected Microsoft accounts. */
 export function AccountPage() {
   const s = useStyles();
@@ -590,11 +587,9 @@ export function AccountPage() {
       ) : accounts.length === 0 ? (
         <Text className={s.muted}>{tl("Noch kein Konto verbunden.")}</Text>
       ) : (
-        accounts.map((a, i) => (
+        accounts.map((a) => (
           <div key={a.key} className={s.card}>
-            <span className={s.avatar} style={{ backgroundColor: AVATAR_COLORS[i % AVATAR_COLORS.length] }}>
-              {a.name.split(/\s+/).map((w) => w[0]).join("").slice(0, 2).toUpperCase() || <Person24Regular />}
-            </span>
+            <AccountAvatar a={a} size={40} />
             <span style={{ minWidth: 0 }}>
               <Text block weight="semibold" truncate wrap={false}>
                 {a.name}

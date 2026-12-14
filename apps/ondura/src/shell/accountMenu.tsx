@@ -4,6 +4,7 @@
 // adding and signing out.
 
 import { useCallback, useEffect, useState } from "react";
+import { AccountAvatar } from "./accountAvatar";
 import { Avatar, Button, Divider, Popover, PopoverSurface, PopoverTrigger, Text, Tooltip, makeStyles, tokens } from "@fluentui/react-components";
 import { Add20Regular, Cloud20Regular, Open16Regular, PersonCircle20Regular, ShieldLock16Regular } from "@fluentui/react-icons";
 import { accountsChanged, cloud, signOutLabel, type CloudAccount } from "../lib/cloud";
@@ -28,25 +29,6 @@ const useStyles = makeStyles({
   other: { display: "flex", gap: "10px", alignItems: "center", width: "100%", padding: "8px 14px", border: "none", background: "transparent", cursor: "pointer", textAlign: "left", color: tokens.colorNeutralForeground1, ":hover": { backgroundColor: tokens.colorSubtleBackgroundHover } },
   section: { padding: "6px 14px 2px", fontSize: tokens.fontSizeBase200, color: tokens.colorNeutralForeground3 },
 });
-
-function usePhoto(key: string | undefined) {
-  const [src, setSrc] = useState<string | null>(null);
-  useEffect(() => {
-    setSrc(null);
-    if (!key) return;
-    let live = true;
-    void cloud.photo(key).then((p) => live && setSrc(p));
-    return () => {
-      live = false;
-    };
-  }, [key]);
-  return src;
-}
-
-function AccountAvatar({ a, size }: { a: CloudAccount; size: 28 | 32 | 48 | 64 }) {
-  const photo = usePhoto(a.key);
-  return <Avatar name={a.name || a.email} image={photo ? { src: photo } : undefined} size={size} color="colorful" />;
-}
 
 /** Accounts of the office apps and Ondura Mail; the active one first. */
 function useAccounts() {

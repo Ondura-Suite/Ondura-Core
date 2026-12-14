@@ -239,7 +239,9 @@ pub async fn share_link(key: &str, item_id: &str, edit: bool) -> CmdResult<Strin
 /// The account's own picture as `(content type, bytes)`, if it has one.
 pub async fn photo(key: &str) -> CmdResult<Option<(String, Vec<u8>)>> {
     let (a, pw) = req(key)?;
-    match (Request { account: &a, password: pw }).bytes(&format!("/avatar/{}", a.user_id), "").await {
+    // Accounts saved without their id (older sign-ins) are found by address.
+    let who = if a.user_id > 0 { a.user_id.to_string() } else { a.email.replace('/', "") };
+    match (Request { account: &a, password: pw }).bytes(&format!("/avatar/{who}"), "").await {
         Ok((ct, data)) if !data.is_empty() && ct.starts_with("image/") => Ok(Some((ct, data))),
         _ => Ok(None),
     }
