@@ -79,10 +79,12 @@ export function parseAddresses(input: string): Address[] {
     });
 }
 
+/** File size in the UI language's number format (one formatter for every view). */
 export function formatSize(bytes: number): string {
   if (bytes < 1024) return `${bytes} B`;
-  if (bytes < 1024 * 1024) return `${(bytes / 1024).toFixed(0)} KB`;
-  return `${(bytes / 1024 / 1024).toFixed(1).replace(".", ",")} MB`;
+  if (bytes < 1024 * 1024) return `${Math.round(bytes / 1024).toLocaleString(LOCALE)} KB`;
+  if (bytes < 1024 * 1024 * 1024) return `${(bytes / 1024 / 1024).toLocaleString(LOCALE, { maximumFractionDigits: 1 })} MB`;
+  return `${(bytes / 1024 / 1024 / 1024).toLocaleString(LOCALE, { maximumFractionDigits: 1 })} GB`;
 }
 
 export function escapeHtml(s: string): string {

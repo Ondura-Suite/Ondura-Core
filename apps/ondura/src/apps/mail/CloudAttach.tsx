@@ -4,10 +4,11 @@
 
 import { useEffect, useState } from "react";
 import { Breadcrumb, BreadcrumbButton, BreadcrumbDivider, BreadcrumbItem, Button, Dialog, DialogActions, DialogBody, DialogContent, DialogSurface, DialogTitle, Dropdown, Input, MessageBar, MessageBarBody, Option, Spinner, Text, makeStyles, mergeClasses, tokens } from "@fluentui/react-components";
-import { Document20Regular, Folder20Filled, Search20Regular } from "@fluentui/react-icons";
+import { Search20Regular } from "@fluentui/react-icons";
 import { cloud, formatSize, type CloudAccount, type CloudEntry, type DriveInfo } from "../../lib/cloud";
 import { errorMessage } from "../../lib/api";
 import { LOCALE, tl } from "../../lib/i18n";
+import { FileIcon } from "../../shell/fileIcon";
 
 const useStyles = makeStyles({
   surface: { width: "680px", maxWidth: "95vw" },
@@ -156,7 +157,7 @@ export function CloudAttachDialog({ onClose, onAttach, onLink }: { onClose: () =
                       onClick={() => (e.folder ? (setQuery(""), setTrail(search ? [{ id: e.id, name: e.name }] : [...trail, { id: e.id, name: e.name }])) : setPicked(e))}
                       onDoubleClick={() => !e.folder && e.path && void run(async (f) => onAttach(f.name, await cloud.copy(f.path)))}
                     >
-                      {e.folder ? <Folder20Filled color="#dcb35c" /> : <Document20Regular />}
+                      <FileIcon name={e.name} folder={e.folder} />
                       <span className={s.name}>{e.name}</span>
                       {!e.folder && <span className={s.muted}>{formatSize(e.size)}</span>}
                       {e.modified && <span className={s.muted}>{new Date(e.modified).toLocaleDateString(LOCALE)}</span>}

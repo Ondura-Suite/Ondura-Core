@@ -3,7 +3,7 @@
 
 import { useCallback, useEffect, useState } from "react";
 import { Button, Checkbox, Dialog, DialogActions, DialogBody, DialogContent, DialogSurface, DialogTitle, Dropdown, Field, Input, Menu, MenuDivider, MenuItem, MenuList, MenuPopover, MenuTrigger, MessageBar, MessageBarBody, Option, Spinner, Text, Textarea } from "@fluentui/react-components";
-import { ArrowDownload16Regular, ArrowUndo16Regular, Copy16Regular, Delete16Regular, Edit16Regular, DocumentText20Regular, Document20Regular, Folder20Filled } from "@fluentui/react-icons";
+import { ArrowDownload16Regular, ArrowUndo16Regular, Copy16Regular, Delete16Regular, Edit16Regular } from "@fluentui/react-icons";
 import { errorMessage, isTauri } from "../../lib/api";
 import { LOCALE, tl } from "../../lib/i18n";
 import { formatSize } from "../../lib/cloud";
@@ -12,6 +12,7 @@ import type { DriveEntry, FileLabel, FolderPermissions, LibraryColumn, Role, Sit
 import type { LibraryView } from "./libraryView";
 import { Confirm, fmtDateTime, useSiteStyles } from "./ui";
 import { RecipientInput } from "../mail/RecipientInput";
+import { FileIcon } from "../../shell/fileIcon";
 
 function Shell({ title, onClose, children, actions, wide }: { title: string; onClose: () => void; children: React.ReactNode; actions?: React.ReactNode; wide?: boolean }) {
   return (
@@ -30,7 +31,7 @@ function Shell({ title, onClose, children, actions, wide }: { title: string; onC
   );
 }
 
-const icon = (e: DriveEntry) => (e.kind === "folder" ? <Folder20Filled style={{ color: "#c19c00" }} /> : e.kind === "doc" ? <DocumentText20Regular style={{ color: "#0f6cbd" }} /> : <Document20Regular />);
+const icon = (e: DriveEntry) => <FileIcon name={e.name} folder={e.kind === "folder"} doc={e.kind === "doc"} />;
 
 /** The library's recycle bin: restore or delete for good. */
 export function TrashDialog({ api, drive, writable, onClose, onChanged }: { api: SitesApi; drive: number; writable: boolean; onClose: () => void; onChanged: () => void }) {

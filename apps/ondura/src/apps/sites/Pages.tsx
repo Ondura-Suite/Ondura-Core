@@ -4,7 +4,7 @@
 
 import { useEffect, useState, type ReactNode } from "react";
 import { Button, Checkbox, Dropdown, Field, Input, Menu, MenuItem, MenuList, MenuPopover, MenuTrigger, MessageBar, MessageBarBody, Option, Spinner, Switch, Text, Textarea } from "@fluentui/react-components";
-import { Add20Regular, ArrowDown16Regular, ArrowUp16Regular, Delete16Regular, Delete20Regular, DocumentText20Regular, Document20Regular, Edit20Regular, Folder20Filled, Link20Regular, Notebook20Regular, Save20Regular } from "@fluentui/react-icons";
+import { Add20Regular, ArrowDown16Regular, ArrowUp16Regular, Delete16Regular, Delete20Regular, Edit20Regular, Link20Regular, Notebook20Regular, Save20Regular } from "@fluentui/react-icons";
 import { api as host, errorMessage } from "../../lib/api";
 import { LOCALE, tl } from "../../lib/i18n";
 import { onduraApi, onduraImageUrl, type OnduraAccount } from "../../lib/ondura";
@@ -14,6 +14,7 @@ import { showValue } from "./Lists";
 import { Confirm, fmtDate, fmtDateTime, fmtTime, Markdown, openExternal, Person, useSiteStyles } from "./ui";
 import { RecipientInput } from "../mail/RecipientInput";
 import { addressesIn } from "../../lib/onduraPeople";
+import { FileIcon } from "../../shell/fileIcon";
 
 const GRID: Record<PageSection["kind"], string> = { one: "1fr", two: "1fr 1fr", three: "1fr 1fr 1fr", left: "2fr 1fr", right: "1fr 2fr" };
 const COLUMNS: Record<PageSection["kind"], number> = { one: 1, two: 2, three: 3, left: 2, right: 2 };
@@ -321,7 +322,7 @@ function FilesPart({ ctx, part, limit }: { ctx: Ctx; part: WebPart; limit: numbe
       {items?.length === 0 && <Text className={s.muted}>{tl("Dieser Ordner ist leer.")}</Text>}
       {items?.slice(0, limit).map((e) => (
         <div key={e.id} className={`${s.row} ${s.rowLink}`} style={{ flexWrap: "nowrap", padding: "3px 0" }} onClick={() => (e.kind === "doc" ? ctx.onOpenDoc(e) : e.kind === "file" ? void openEntry(ctx.api, e) : undefined)}>
-          {e.kind === "folder" ? <Folder20Filled style={{ color: "#c19c00" }} /> : e.kind === "doc" ? <DocumentText20Regular style={{ color: "#0f6cbd" }} /> : <Document20Regular />}
+          <FileIcon name={e.name} folder={e.kind === "folder"} doc={e.kind === "doc"} />
           <span className={`${s.grow} ${s.ellipsis}`}>{e.name}</span>
           <Text size={200} className={s.muted}>
             {fmtDateTime(e.updated)}
@@ -385,7 +386,7 @@ function DocumentPart({ ctx, part }: { ctx: Ctx; part: WebPart }) {
       {doc?.kind === "doc" && (doc.content?.trim() ? <Markdown text={doc.content} account={ctx.account.key} server={ctx.account.server} /> : <Text className={s.muted}>{tl("Dieses Dokument ist leer.")}</Text>)}
       {doc && doc.kind !== "doc" && (
         <div className={s.row}>
-          <Document20Regular /> {doc.name}
+          <FileIcon name={doc.name} /> {doc.name}
         </div>
       )}
     </Card>

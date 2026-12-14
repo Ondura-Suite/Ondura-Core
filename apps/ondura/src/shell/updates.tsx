@@ -10,6 +10,7 @@ import { listen } from "@tauri-apps/api/event";
 import { Button, Dialog, DialogActions, DialogBody, DialogContent, DialogSurface, DialogTitle, MessageBar, MessageBarBody, ProgressBar, Text } from "@fluentui/react-components";
 import { api, isTauri } from "../lib/api";
 import { tl, LOCALE } from "../lib/i18n";
+import { formatSize } from "../lib/format";
 
 export interface UpdateAsset {
   name: string;
@@ -191,7 +192,7 @@ function newer(a: string, b: string) {
   return false;
 }
 
-const mb = (n: number) => `${(n / 1024 / 1024).toLocaleString(LOCALE, { maximumFractionDigits: 1 })} MB`;
+const mb = formatSize;
 
 export function UpdateDialog() {
   const u = useUpdates();

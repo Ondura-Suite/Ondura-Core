@@ -132,14 +132,6 @@ const useStyles = makeStyles({
   bar: { margin: "8px 16px 0" },
 });
 
-/** Initials avatar colour per person. */
-const personColor = (name: string) => {
-  const colors = ["#0b7a75", "#7719aa", "#2b5bd7", "#c43e1c", "#107c41", "#c27c0e", "#4f52b2", "#b4009e"];
-  let h = 0;
-  for (const c of name) h = (h * 31 + c.charCodeAt(0)) >>> 0;
-  return colors[h % colors.length];
-};
-
 const fmtDay = (d: string) => new Date(`${d}T12:00:00`).toLocaleDateString(LOCALE, { day: "2-digit", month: "2-digit" });
 
 export function ProgressIcon({ value, onClick }: { value: Progress; onClick?: (e: React.MouseEvent) => void }) {
@@ -577,7 +569,7 @@ export function PlannerApp() {
     <div className={s.people}>
       {ids.slice(0, 3).map((id) => (
         <Tooltip key={id} content={nameOf(id)} relationship="label">
-          <Avatar size={24} name={nameOf(id)} color="colorful" idForColor={id} style={{ backgroundColor: personColor(nameOf(id)) }} />
+          <Avatar size={24} name={nameOf(id)} color="colorful" idForColor={id} />
         </Tooltip>
       ))}
       {ids.length > 3 && <Avatar size={24} name={`+${ids.length - 3}`} initials={`+${ids.length - 3}`} />}

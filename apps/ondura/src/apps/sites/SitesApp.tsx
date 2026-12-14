@@ -50,7 +50,6 @@ import {
   Globe20Regular,
   Folder20Regular,
   ArrowLeft20Regular,
-  Document20Regular,
   Save20Regular,
   FolderAdd20Regular,
 } from "@fluentui/react-icons";
@@ -72,6 +71,7 @@ import { ListEditor, ListPage } from "./Lists";
 import { EventList, PageBody, PageEditor, PageView } from "./Pages";
 import { Confirm, fmtDate, fmtTime, openExternal, Person, SiteLogo, useSiteStyles } from "./ui";
 import { RecipientInput } from "../mail/RecipientInput";
+import { FileIcon } from "../../shell/fileIcon";
 
 type View =
   | { kind: "home" }
@@ -670,7 +670,7 @@ function MyFiles({ api, account }: { api: SitesApi; account: OnduraAccount }) {
                   <tr key={`${f.kind}-${f.id}`} className={s.rowLink} onClick={() => open(f)}>
                     <td>
                       <span className={s.row} style={{ flexWrap: "nowrap" }}>
-                        {f.kind === "folder" ? <Folder20Regular /> : <Document20Regular />}
+                        <FileIcon name={f.name} folder={f.kind === "folder"} doc={f.kind === "doc"} />
                         <span className={s.railText}>
                           <span className={s.ellipsis}>{f.name}</span>
                           {f.snippet && (

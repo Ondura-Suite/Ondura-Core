@@ -45,24 +45,17 @@ import {
   CloudArrowUp16Regular,
   CloudArrowUp20Regular,
   CloudCheckmark48Regular,
-  Code24Regular,
   Delete16Regular,
   Delete20Regular,
   Delete24Regular,
   Desktop20Regular,
   Dismiss16Regular,
-  Document24Regular,
   DocumentMultiple20Regular,
-  DocumentPdf24Regular,
-  DocumentTable24Regular,
-  DocumentText24Regular,
   ErrorCircle16Filled,
-  Folder24Regular,
   FolderLink20Regular,
   FolderOpen20Regular,
   FolderOpen24Regular,
   FolderSync20Regular,
-  FolderZip24Regular,
   Globe20Regular,
   Globe24Regular,
   Home20Regular,
@@ -72,7 +65,6 @@ import {
   Image24Regular,
   Info20Regular,
   Library20Regular,
-  MusicNote224Regular,
   Pause20Regular,
   PauseCircle16Regular,
   Person20Regular,
@@ -82,8 +74,6 @@ import {
   Rocket20Regular,
   Settings20Regular,
   Share20Regular,
-  SlideText24Regular,
-  Video24Regular,
   Warning16Regular,
   Wifi120Regular,
 } from "@fluentui/react-icons";
@@ -96,6 +86,7 @@ import { errorMessage, isTauri } from "../../lib/api";
 import { LOCALE, tl } from "../../lib/i18n";
 import { onduraAccounts, type OnduraAccount } from "../../lib/ondura";
 import { formatSize } from "../../lib/cloud";
+import { FileIcon } from "../../shell/fileIcon";
 
 export interface DriveConfig {
   account: string | null;
@@ -615,26 +606,8 @@ const ACTIVITY: Record<DriveActivity["kind"], (folder: string) => string> = {
   error: () => tl("Konnte nicht synchronisiert werden"),
 };
 
-/** File type icon by extension, in the colours of the suite's apps. */
-function fileIcon(name: string): [typeof Document24Regular, string] {
-  const ext = name.includes(".") ? name.split(".").pop()!.toLowerCase() : "";
-  if (["pdf"].includes(ext)) return [DocumentPdf24Regular, "#c4314b"];
-  if (["png", "jpg", "jpeg", "gif", "webp", "svg", "bmp", "heic", "tif", "tiff"].includes(ext)) return [Image24Regular, "#8764b8"];
-  if (["mp4", "mov", "mkv", "avi", "webm"].includes(ext)) return [Video24Regular, "#ca5010"];
-  if (["mp3", "wav", "flac", "ogg", "m4a"].includes(ext)) return [MusicNote224Regular, "#ca5010"];
-  if (["zip", "7z", "rar", "gz", "tar"].includes(ext)) return [FolderZip24Regular, "#986f0b"];
-  if (["xlsx", "xls", "ods", "csv", "osh"].includes(ext)) return [DocumentTable24Regular, "#107c41"];
-  if (["pptx", "ppt", "odp", "osl"].includes(ext)) return [SlideText24Regular, "#c43e1c"];
-  if (["docx", "doc", "odt", "rtf", "otx"].includes(ext)) return [DocumentText24Regular, "#185abd"];
-  if (["txt", "md", "log"].includes(ext)) return [DocumentText24Regular, tokens.colorNeutralForeground2];
-  if (["js", "ts", "tsx", "rs", "java", "py", "json", "html", "css", "xml", "sh"].includes(ext)) return [Code24Regular, tokens.colorNeutralForeground2];
-  if (!ext) return [Folder24Regular, "#c19c00"];
-  return [Document24Regular, tokens.colorNeutralForeground2];
-}
-
 function FileThumb({ name, kind }: { name: string; kind?: DriveActivity["kind"] }) {
   const s = useStyles();
-  const [Icon, color] = fileIcon(name);
   const Badge =
     kind &&
     {
@@ -648,7 +621,8 @@ function FileThumb({ name, kind }: { name: string; kind?: DriveActivity["kind"] 
     }[kind];
   return (
     <span className={s.thumb}>
-      <Icon className={s.thumbIcon} style={{ color }} />
+      {/* Activity entries name folders without an extension. */}
+      <FileIcon name={name} folder={!name.includes(".")} size={24} className={s.thumbIcon} />
       {Badge && (
         <span className={mergeClasses(s.badge, (kind === "error" || kind === "skipped") && s.bad)}>
           <Badge />

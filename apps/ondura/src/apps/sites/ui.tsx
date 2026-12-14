@@ -1,7 +1,8 @@
 // Shared pieces of Ondura Sites: styles, Markdown display, dates, people.
 
 import { useEffect, useRef, type ReactNode } from "react";
-import { Avatar, Button, Dialog, DialogActions, DialogBody, DialogContent, DialogSurface, DialogTitle, makeStyles, tokens } from "@fluentui/react-components";
+import { Button, Dialog, DialogActions, DialogBody, DialogContent, DialogSurface, DialogTitle, makeStyles, tokens } from "@fluentui/react-components";
+import { PersonAvatar } from "../mail/personPhoto";
 import { isTauri } from "../../lib/api";
 import { LOCALE, tl } from "../../lib/i18n";
 import { onduraImageUrl } from "../../lib/ondura";
@@ -145,7 +146,7 @@ export function Person({ name, email, size = 28, extra }: { name: string; email?
   const s = useSiteStyles();
   return (
     <div className={s.row} style={{ flexWrap: "nowrap", minWidth: 0 }}>
-      <Avatar name={name || email} size={size} />
+      <PersonAvatar email={email} name={name || email} size={size} />
       <div className={s.railText}>
         <span className={s.ellipsis}>{name || email}</span>
         {email && name && <span className={`${s.ellipsis} ${s.muted} ${s.small}`}>{email}</span>}

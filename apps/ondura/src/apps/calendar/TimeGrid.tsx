@@ -4,7 +4,7 @@ import { makeStyles, mergeClasses, tokens } from "@fluentui/react-components";
 import { ArrowRepeatAll16Regular } from "@fluentui/react-icons";
 import type { CalEvent } from "../../lib/pim";
 import { DAY_MS, WEEKDAYS_SHORT, addDays, fmtTime, isAllDayRow, isoWeek, localRange, sameDay } from "./dates";
-import { tl } from "../../lib/i18n";
+import { tl, LOCALE } from "../../lib/i18n";
 
 const HOUR = 48;
 
@@ -155,7 +155,7 @@ function zoneShift(zone: string, at: Date): number {
 /** Short label of a time zone ("CET", "GMT-5", city name as fallback). */
 export function zoneLabel(zone: string, at = new Date()): string {
   try {
-    return new Intl.DateTimeFormat(undefined, { timeZone: zone, timeZoneName: "short" }).formatToParts(at).find((p) => p.type === "timeZoneName")?.value ?? zone;
+    return new Intl.DateTimeFormat(LOCALE, { timeZone: zone, timeZoneName: "short" }).formatToParts(at).find((p) => p.type === "timeZoneName")?.value ?? zone;
   } catch {
     return zone;
   }

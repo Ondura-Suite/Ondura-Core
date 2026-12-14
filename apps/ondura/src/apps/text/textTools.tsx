@@ -28,7 +28,7 @@ import type { Block, Comment, Inline, Marks, Paragraph, Revision, TextDocument }
 import { emptyDocument } from "./model";
 import { errorMessage, isTauri } from "../../lib/api";
 import { officeInvoke, openDocumentWindow } from "../../lib/office";
-import { tl } from "../../lib/i18n";
+import { tl, LOCALE } from "../../lib/i18n";
 
 const useStyles = makeStyles({
   col: { display: "flex", flexDirection: "column", gap: "12px" },
@@ -895,7 +895,7 @@ export const TEMPLATES: { id: string; label: string; build: () => TextDocument }
       const d = emptyDocument();
       d.title = tl("Brief");
       d.page = { ...d.page, marginTopMm: 27, marginLeftMm: 25, marginRightMm: 20, marginBottomMm: 20 };
-      const date = new Date().toLocaleDateString();
+      const date = new Date().toLocaleDateString(LOCALE);
       d.blocks = [
         p(tl("Absender · Straße Nr. · PLZ Ort"), { content: [{ type: "text", text: tl("Absender · Straße Nr. · PLZ Ort"), marks: { size: 8, underline: true } }], spaceAfterPt: 0 }),
         p(tl("Empfänger"), { spaceAfterPt: 0 }),
@@ -952,7 +952,7 @@ export const TEMPLATES: { id: string; label: string; build: () => TextDocument }
           type: "table",
           columnsMm: [45, 120],
           rows: [
-            { cells: [cell(tl("Datum"), true), cell(new Date().toLocaleDateString())] },
+            { cells: [cell(tl("Datum"), true), cell(new Date().toLocaleDateString(LOCALE))] },
             { cells: [cell(tl("Ort"), true), cell("")] },
             { cells: [cell(tl("Teilnehmende"), true), cell("")] },
             { cells: [cell(tl("Protokoll"), true), cell("")] },

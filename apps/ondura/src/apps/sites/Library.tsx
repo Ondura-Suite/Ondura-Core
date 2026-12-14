@@ -43,9 +43,7 @@ import {
   ArrowLeft20Regular,
   ArrowUpload20Regular,
   Delete20Regular,
-  Document20Regular,
   DocumentText20Regular,
-  Folder20Filled,
   FolderAdd20Regular,
   MoreHorizontal20Regular,
   Rename20Regular,
@@ -90,6 +88,7 @@ import { openDocumentWindow } from "../../lib/office";
 import type { OnduraAccount } from "../../lib/ondura";
 import { canWrite, cloudPath, officeAppFor, type DriveEntry, type LibraryColumn, type Role, type SitesApi } from "./api";
 import { Confirm, fmtDateTime, Markdown, useSiteStyles } from "./ui";
+import { FileIcon } from "../../shell/fileIcon";
 
 /** Opens a library entry: an office file in its app, other files are saved. */
 export async function openEntry(api: SitesApi, e: DriveEntry) {
@@ -393,7 +392,7 @@ export function LibraryPage({ api, account, drive, name, role, onOpenDoc, syncNa
                 <tr key={e.id} className={s.rowLink} onDoubleClick={() => open(e)}>
                   <td onClick={() => open(e)}>
                     <span className={s.row} style={{ flexWrap: "nowrap" }}>
-                      {e.kind === "folder" ? <Folder20Filled style={{ color: "#c19c00" }} /> : e.kind === "doc" ? <DocumentText20Regular style={{ color: "#0f6cbd" }} /> : <Document20Regular />}
+                      <FileIcon name={e.name} folder={e.kind === "folder"} doc={e.kind === "doc"} />
                       <span className={s.ellipsis}>{e.name}</span>
                       {e.favorite && <Star16Filled style={{ color: "#c19c00", flexShrink: 0 }} />}
                       {e.label && (
@@ -694,7 +693,7 @@ export function DocEditor({ api, account, entry, onClose }: { api: SitesApi; acc
     <div className={s.narrow} style={{ maxWidth: 1300, height: "100%" }}>
       <div className={s.row}>
         <Button appearance="subtle" icon={<ArrowLeft20Regular />} onClick={() => (void flush(), onClose())} aria-label={tl("Zurück")} />
-        <DocumentText20Regular style={{ color: "#0f6cbd" }} />
+        <FileIcon name={entry.name} doc />
         <Text size={500} weight="semibold" className={mergeClasses(s.grow, s.ellipsis)}>
           {entry.name}
         </Text>

@@ -130,6 +130,8 @@ export class CallSession {
   answered: boolean;
   readonly started = Date.now();
   names: Record<number, string> = {};
+  /** Addresses of the people in the call (for their pictures). */
+  emails: Record<number, string> = {};
   states: Record<number, PeerState> = {};
   lobby: Record<number, string> = {};
   talk: TalkLine[] = [];
@@ -171,7 +173,7 @@ export class CallSession {
     this.title = title;
     this.room = room;
     this.answered = call.members.length > 1;
-    for (const p of [...call.members, ...call.ringing]) this.names[p.id] = p.name;
+    for (const p of [...call.members, ...call.ringing]) (this.names[p.id] = p.name), p.email && (this.emails[p.id] = p.email);
     for (const p of call.lobby ?? []) this.lobby[p.id] = p.name;
   }
 
@@ -477,7 +479,7 @@ export class CallSession {
   }
 
   /** Moved by the server into another call of the family (a breakout room, or back): the people there connect anew. */
-  async moved(call: number, members: { id: number; name: string }[], name: string, main: number, until: number) {
+  async moved(call: number, members: { id: number; name: string; email?: string }[], name: string, main: number, until: number) {
     for (const [uid, p] of Object.entries(this.peers)) {
       if (p.retry) clearTimeout(p.retry);
       p.pc.close();
@@ -490,7 +492,7 @@ export class CallSession {
     this.polls = [];
     this.caps = {};
     this.answered = true;
-    for (const m of members) this.names[m.id] = m.name;
+    for (const m of members) (this.names[m.id] = m.name), m.email && (this.emails[m.id] = m.email);
     this.breakout = name ? { name, main, until } : null;
     this.roomsLive = !!name || this.roomsLive;
     this.changed();

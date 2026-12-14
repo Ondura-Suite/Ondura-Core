@@ -3,7 +3,6 @@
 
 import { useEffect, useMemo, useState } from "react";
 import {
-  Avatar,
   Button,
   Checkbox,
   Dialog,
@@ -17,6 +16,7 @@ import {
   makeStyles,
   tokens,
 } from "@fluentui/react-components";
+import { PersonAvatar } from "../mail/personPhoto";
 import type { Contact } from "../../lib/pim";
 import type { DirectoryEntry, OrgInfo } from "../../lib/types";
 import { tl } from "../../lib/i18n";
@@ -174,7 +174,7 @@ export function OrgChartView({ info, onPick }: { info: OrgInfo; onPick?: (p: Dir
   const s = useOrgStyles();
   const card = (p: DirectoryEntry, me = false) => (
     <span key={p.email} className={`${s.person} ${me ? s.me : ""}`} style={{ cursor: onPick && !me ? "pointer" : undefined }} onClick={() => !me && onPick?.(p)}>
-      <Avatar name={p.name} size={28} color="colorful" />
+      <PersonAvatar email={p.email} name={p.name} size={28} />
       <span>
         {p.name}
         <br />

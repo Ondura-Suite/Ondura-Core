@@ -39,9 +39,6 @@ import {
   CloudArrowUp20Regular,
   CloudDismiss20Regular,
   Desktop24Regular,
-  Document24Regular,
-  DocumentText24Regular,
-  Folder24Regular,
   FolderAdd20Regular,
   Globe24Regular,
   Link20Regular,
@@ -57,6 +54,7 @@ import { invoke } from "@tauri-apps/api/core";
 import { tl, LOCALE } from "../lib/i18n";
 import { writeClipboardText } from "./contextMenu";
 import { AccountAvatar } from "./accountAvatar";
+import { FileIcon } from "./fileIcon";
 
 const useStyles = makeStyles({
   root: { display: "grid", gridTemplateColumns: "260px 1fr", gap: "20px", minHeight: 0, flex: 1 },
@@ -486,7 +484,7 @@ export function CloudPlaces(p: CloudPlacesProps) {
                       }}
                       onKeyDown={(ev) => ev.key === "Enter" && (ev.currentTarget as HTMLElement).click()}
                     >
-                      {e.folder ? <Folder24Regular style={{ color: "#dcb04a" }} /> : isSharedDoc(e) ? <DocumentText24Regular style={{ color: "#038387" }} /> : <Document24Regular style={{ color: p.color }} />}
+                      <FileIcon name={e.name} folder={e.folder} doc={isSharedDoc(e)} size={24} />
                       <span style={{ minWidth: 0 }}>
                         <Text block truncate wrap={false} weight={e.folder ? "regular" : "semibold"}>
                           {e.name}

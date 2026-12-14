@@ -19,7 +19,6 @@ import {
   ChevronDown16Regular,
   ChevronRight16Regular,
   Delete20Regular,
-  Document20Regular,
   DocumentArrowRight20Regular,
   Flag20Filled,
   Image20Regular,
@@ -41,6 +40,7 @@ import { Checkmark16Regular, Flag16Regular, Print20Regular } from "@fluentui/rea
 import { tallyVotes, voteOptions } from "./MailExtras";
 import { PersonAvatar } from "./personPhoto";
 import { PeopleNames, PersonName } from "./PersonCard";
+import { FileIcon } from "../../shell/fileIcon";
 
 const useStyles = makeStyles({
   root: {
@@ -181,7 +181,7 @@ function Attachments({ detail, onNotify }: { detail: MessageDetail; onNotify: No
           title={tl("{0} – zum Öffnen klicken, zum Speichern auf den Desktop ziehen", a.name)}
           {...dragOutProps(`att:${detail.summary.id}:${a.id}`, () => api.dragPrepareAttachment(detail.summary.id, a.id, a.name))}
         >
-          <Document20Regular style={{ color: tokens.colorBrandForeground1, flexShrink: 0 }} />
+          <FileIcon name={a.name} />
           <span style={{ minWidth: 0 }}>
             <span className={s.attName}>{a.name}</span>
             <Text size={100} style={{ color: tokens.colorNeutralForeground3 }}>{formatSize(a.size)}</Text>

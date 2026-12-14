@@ -50,7 +50,6 @@ import {
   Delete16Regular,
   Dismiss16Regular,
   DoorArrowLeft16Regular,
-  Document20Regular,
   Edit16Regular,
   Emoji16Regular,
   MoreHorizontal20Regular,
@@ -82,6 +81,7 @@ import { CallView } from "./CallView";
 import { installDemo } from "./demo";
 import { RecipientInput } from "../mail/RecipientInput";
 import { addressesIn, suggestOnduraPeople } from "../../lib/onduraPeople";
+import { FileIcon } from "../../shell/fileIcon";
 
 const useStyles = makeStyles({
   // A name or picture that opens the person's profile.
@@ -789,7 +789,11 @@ function Meet({ account, notify }: { account: OnduraAccount; notify: ReturnType<
               const preview = c.last ? `${c.last.userId === me ? tl("Sie: ") : c.kind !== "direct" ? `${c.last.author.split(" ")[0]}: ` : ""}${c.last.deleted ? tl("Nachricht gelöscht") : c.last.body || c.last.file?.name || ""}` : "";
               return (
                 <button key={c.id} className={mergeClasses(s.item, c.id === current && s.active)} onClick={() => setCurrent(c.id)}>
-                  <Avatar name={c.kind === "channel" ? `# ${title}` : title} size={36} color="colorful" shape={c.kind === "direct" ? "circular" : "square"} />
+                  {c.kind === "direct" ? (
+                    <PersonAvatar email={c.members.find((m) => m.userId !== me)?.email} name={title} size={36} />
+                  ) : (
+                    <Avatar name={c.kind === "channel" ? `# ${title}` : title} size={36} color="colorful" shape="square" />
+                  )}
                   <span className={s.itemText}>
                     <span className={s.itemTop}>
                       <Text className={mergeClasses(s.ellipsis, c.unread > 0 && s.unread)} style={{ flex: 1 }}>
@@ -843,7 +847,7 @@ function Meet({ account, notify }: { account: OnduraAccount; notify: ReturnType<
       </div>
       {ringing && (
         <div className={s.ring} role="alertdialog" aria-label={tl("Eingehender Anruf")}>
-          <Avatar name={ringing.name} size={48} color="colorful" />
+          <PersonAvatar email={chats?.find((c) => c.id === ringing.chat)?.members.find((m) => m.userId !== me && m.name === ringing.name)?.email} name={ringing.name} size={48} />
           <span style={{ flex: 1, minWidth: 0 }}>
             <Text block weight="semibold" truncate wrap={false}>
               {ringing.name}
@@ -1101,7 +1105,7 @@ function Conversation(p: {
                     <Picture api={api} file={m.file} onOpen={p.onPicture} />
                   ) : (
                     <div className={s.fileCard}>
-                      <Document20Regular />
+                      <FileIcon name={m.file.name} />
                       <span style={{ flex: 1, minWidth: 0 }}>
                         <Text block truncate wrap={false}>
                           {m.file.name}

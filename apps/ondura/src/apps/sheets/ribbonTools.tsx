@@ -8,7 +8,7 @@ import { Button, Checkbox, Dialog, DialogActions, DialogBody, DialogContent, Dia
 import { Delete16Regular, Dismiss16Regular } from "@fluentui/react-icons";
 import { type Book, type CalcResult, type CellStyle, type ClipBlock, type Rect, type SCell, type SheetState, internStyle, key, parseRange, setCells, shiftAxis, unkey, usedRange, withSheet } from "./model";
 import { type Scalar, colName, isError, mapTokens, shiftFormula } from "./formula";
-import { tl } from "../../lib/i18n";
+import { tl, LOCALE } from "../../lib/i18n";
 
 // ------------------------------------------------------------ cell styles --
 
@@ -872,7 +872,7 @@ export function StatsDialog({ open, stats, onClose }: { open: boolean; stats: [s
           {stats.map(([l, n], i) => (
             <tr key={i}>
               <td style={{ padding: "3px 12px 3px 0" }}>{l}</td>
-              <td style={{ textAlign: "right" }}>{i === 0 && n ? `${colName((n % 1000) - 1)}${Math.floor(n / 1000)}` : n.toLocaleString()}</td>
+              <td style={{ textAlign: "right" }}>{i === 0 && n ? `${colName((n % 1000) - 1)}${Math.floor(n / 1000)}` : n.toLocaleString(LOCALE)}</td>
             </tr>
           ))}
         </tbody>

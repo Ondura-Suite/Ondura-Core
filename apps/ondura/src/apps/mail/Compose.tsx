@@ -26,10 +26,10 @@ import {
   MenuList,
   MenuPopover,
   MenuTrigger,
-  Avatar,
   makeStyles,
   tokens,
 } from "@fluentui/react-components";
+import { PersonAvatar } from "./personPhoto";
 import {
   Attach20Regular,
   Delete20Regular,
@@ -63,6 +63,7 @@ import { escapeHtml, formatAddress, longDate, parseAddresses } from "../../lib/f
 import { sanitizeHtml } from "../../lib/html";
 import { api } from "../../lib/api";
 import { LOCALE, tl } from "../../lib/i18n";
+import { FileIcon } from "../../shell/fileIcon";
 
 const useStyles = makeStyles({
   root: {
@@ -837,7 +838,7 @@ export function Compose({ state, accounts, onSend, onSaveDraft, onClose }: Compo
         <div className={s.attachments}>
           {attachments.map((a) => (
             <span key={a.key} className={s.chip} title={a.name}>
-              <Document20Regular style={{ color: tokens.colorBrandForeground1, flexShrink: 0 }} />
+              <FileIcon name={a.name} />
               <span className={s.chipName}>{a.name}</span>
               <Button
                 size="small"
@@ -923,7 +924,7 @@ export function Compose({ state, accounts, onSend, onSaveDraft, onClose }: Compo
               className={`${s.mention} ${i === mention.active ? s.mentionActive : ""}`}
               onMouseDown={(e) => (e.preventDefault(), pickMention(it))}
             >
-              <Avatar name={it.name} size={24} color="colorful" />
+              <PersonAvatar email={it.email} name={it.name} size={24} />
               <span style={{ display: "flex", flexDirection: "column" }}>
                 <span>{it.name}</span>
                 <span className={s.mentionMail}>{it.email}</span>

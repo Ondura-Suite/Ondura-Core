@@ -88,7 +88,7 @@ export function ComingSoon({ appId }: { appId: string }) {
   useEffect(splashDone, []);
   return (
     <div className={s.root}>
-      <SuiteHeader appName={app.name} logo="/ondura.svg" />
+      <SuiteHeader appName={app.name} logo={app.logo ?? "/ondura.svg"} />
       <div className={s.center}>
         <AppTile app={app} size={72} />
         <Text size={600} weight="semibold">{app.name}</Text>

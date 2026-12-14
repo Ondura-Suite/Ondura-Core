@@ -40,6 +40,7 @@ import { boardUrl, callBoard } from "./board";
 import { api } from "../../lib/api";
 import { saveFile } from "../../lib/files";
 import { CallRecorder } from "./record";
+import { PersonAvatar } from "../mail/personPhoto";
 import { canChooseSpeaker, devices, listDevices } from "./devices";
 import { LANG, tl } from "../../lib/i18n";
 
@@ -250,7 +251,7 @@ export function CallView({ call, myName, meetingUrl, onLeave, onAdmit, onError, 
     return (
       <div className={s.mini} role="dialog" aria-label={call.title}>
         {audio}
-        <div className={s.miniVideo}>{first ? <Video stream={first.stream} className={s.video} muted /> : <Avatar name={peers[0]?.name || call.title} size={56} color="colorful" />}</div>
+        <div className={s.miniVideo}>{first ? <Video stream={first.stream} className={s.video} muted /> : <PersonAvatar email={peers[0] && call.emails[peers[0].id]} name={peers[0]?.name || call.title} size={56} />}</div>
         <div className={s.miniBar}>
           <span style={{ flex: 1, minWidth: 0 }}>
             <Text block truncate wrap={false} weight="semibold" style={{ color: "#fff" }}>
@@ -319,7 +320,7 @@ export function CallView({ call, myName, meetingUrl, onLeave, onAdmit, onError, 
         {(() => {
           const mine = (
             <div key="me" className={mergeClasses(s.tile, call.meSpeaking && s.speaking)}>
-              {me.cam || me.screen ? <Video stream={me.screen ? call.local : (call.selfView ?? call.local)} muted mirror={!me.screen} className={s.video} /> : <Avatar name={myName} size={96} color="colorful" />}
+              {me.cam || me.screen ? <Video stream={me.screen ? call.local : (call.selfView ?? call.local)} muted mirror={!me.screen} className={s.video} /> : <PersonAvatar email={call.emails[call.me]} name={myName} size={96} />}
               {me.hand && <span className={s.hand}>✋</span>}
               <span className={s.label}>
                 {!me.mic && <MicOff16Filled />}
@@ -329,7 +330,7 @@ export function CallView({ call, myName, meetingUrl, onLeave, onAdmit, onError, 
           );
           const tile = (p: (typeof peers)[number], big: boolean) => (
             <div key={p.id} className={mergeClasses(s.tile, p.speaking && s.speaking, big && s.bigTile)} onDoubleClick={() => setPinned(focus === p.id ? null : p.id)}>
-              {hasVideo(p.stream) && p.state?.cam !== false ? <Video stream={p.stream} muted className={mergeClasses(s.video, p.state?.screen && s.contain)} /> : <Avatar name={p.name} size={96} color="colorful" />}
+              {hasVideo(p.stream) && p.state?.cam !== false ? <Video stream={p.stream} muted className={mergeClasses(s.video, p.state?.screen && s.contain)} /> : <PersonAvatar email={call.emails[p.id]} name={p.name} size={96} />}
               {p.state?.hand && (
                 <span className={s.hand}>
                   <HandRight16Filled />

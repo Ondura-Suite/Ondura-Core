@@ -35,7 +35,7 @@ import { openSharedDoc } from "../../lib/cloud";
 import { openDocumentWindow } from "../../lib/office";
 import { primaryOndura } from "../../lib/ondura";
 import * as ond from "./ondplanner";
-import { tl } from "../../lib/i18n";
+import { tl, LOCALE } from "../../lib/i18n";
 import { newId } from "../../lib/graphApps";
 import { useNotify } from "../../shell/notify";
 import { LABEL_COLORS, LABEL_IDS, PRIORITIES, PROGRESS, byOrder, type Plan, type Priority, type Progress, type Task } from "./model";
@@ -376,8 +376,8 @@ export function TaskDialog(p: {
 
             <div style={{ display: "flex", justifyContent: "space-between", alignItems: "center" }}>
               <Text size={200} className={s.muted}>
-                {tl("Erstellt am {0}", new Date(t.created).toLocaleDateString())}
-                {t.completed ? ` · ${tl("Erledigt am {0}", new Date(t.completed).toLocaleDateString())}` : ""}
+                {tl("Erstellt am {0}", new Date(t.created).toLocaleDateString(LOCALE))}
+                {t.completed ? ` · ${tl("Erledigt am {0}", new Date(t.completed).toLocaleDateString(LOCALE))}` : ""}
               </Text>
               <Button appearance="subtle" icon={<Delete20Regular />} onClick={() => confirm(tl("Aufgabe „{0}“ löschen?", t.title)) && p.onDelete()}>
                 {tl("Aufgabe löschen")}
@@ -477,7 +477,7 @@ function CardExtras({ account, plan, task }: { account: string; plan: Plan; task
               {c.author}
             </Text>{" "}
             <Text size={200} className={s.muted}>
-              {new Date(c.created * 1000).toLocaleString()}
+              {new Date(c.created * 1000).toLocaleString(LOCALE)}
             </Text>
             <Button size="small" appearance="subtle" icon={<Delete20Regular />} aria-label={tl("Löschen")} onClick={() => void run(() => ond.deleteComment(account, c.id))} />
             <Text block style={{ whiteSpace: "pre-wrap" }}>

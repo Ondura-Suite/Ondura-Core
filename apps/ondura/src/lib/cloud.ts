@@ -4,7 +4,7 @@
 
 import { invoke } from "@tauri-apps/api/core";
 import { isTauri } from "./api";
-import { tl, LOCALE } from "./i18n";
+import { tl } from "./i18n";
 
 export interface CloudAccount {
   key: string;
@@ -240,9 +240,4 @@ export async function openSharedDoc(e: CloudEntry) {
   await api.openApp("sites");
 }
 
-export function formatSize(bytes: number): string {
-  if (bytes < 1024) return `${bytes} B`;
-  if (bytes < 1024 * 1024) return `${Math.round(bytes / 1024)} KB`;
-  if (bytes < 1024 * 1024 * 1024) return `${(bytes / 1024 / 1024).toLocaleString(LOCALE, { maximumFractionDigits: 1 })} MB`;
-  return `${(bytes / 1024 / 1024 / 1024).toLocaleString(LOCALE, { maximumFractionDigits: 1 })} GB`;
-}
+export { formatSize } from "./format";

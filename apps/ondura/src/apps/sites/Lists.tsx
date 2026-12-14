@@ -33,7 +33,7 @@ import {
 } from "@fluentui/react-components";
 import { Add20Regular, ArrowDown12Regular, ArrowUp12Regular, Attach16Regular, Comment16Regular, Delete16Regular, Delete20Regular, Edit20Regular, MoreHorizontal20Regular, Save20Regular, Dismiss16Regular, ArrowDownload16Regular } from "@fluentui/react-icons";
 import { errorMessage, isTauri } from "../../lib/api";
-import { tl } from "../../lib/i18n";
+import { tl, LOCALE } from "../../lib/i18n";
 import { formatSize } from "../../lib/cloud";
 import { applyView, canWrite, fieldShown, newColumnId, valueText, type ColumnKind, type ItemComment, type ItemFile, type ItemHistory, type ListColumn, type ListItem, type ListViewDef, type Role, type SiteList, type SitesApi, type ViewSpec } from "./api";
 import { Confirm, fmtDate, fmtDateTime, useSiteStyles } from "./ui";
@@ -58,7 +58,7 @@ export function showValue(c: ListColumn, v: unknown): string {
     const d = new Date(`${v}T00:00:00`);
     return Number.isNaN(d.getTime()) ? v : fmtDate(d.getTime() / 1000);
   }
-  if (c.kind === "number" && typeof v === "number") return v.toLocaleString();
+  if (c.kind === "number" && typeof v === "number") return v.toLocaleString(LOCALE);
   return String(v);
 }
 

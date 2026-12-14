@@ -1,5 +1,4 @@
 import {
-  Avatar,
   Button,
   Divider,
   Menu,
@@ -12,6 +11,7 @@ import {
   makeStyles,
   tokens,
 } from "@fluentui/react-components";
+import { PersonAvatar } from "../mail/personPhoto";
 import { joinInMeet, meetingLink } from "../../lib/ondura";
 import {
   ArrowRepeatAll16Regular,
@@ -160,13 +160,13 @@ export function EventDetails({ event, anchor, calendar, onClose, onEdit, onDelet
               <div className={s.people}>
                 {event.organizer && (
                   <span className={s.person}>
-                    <Avatar size={20} name={event.organizer.name ?? event.organizer.email} color="colorful" />
+                    <PersonAvatar size={20} email={event.organizer.email} name={event.organizer.name ?? event.organizer.email} />
                     {event.organizer.name ?? event.organizer.email} <span className={s.muted}>{tl("· Organisator")}</span>
                   </span>
                 )}
                 {event.attendees.slice(0, 8).map((a) => (
                   <span key={a.address.email} className={s.person}>
-                    <Avatar size={20} name={a.address.name ?? a.address.email} color="colorful" />
+                    <PersonAvatar size={20} email={a.address.email} name={a.address.name ?? a.address.email} />
                     {a.address.name ?? a.address.email} <span className={s.muted}>· {RESPONSE[a.response] ?? a.response}</span>
                   </span>
                 ))}
