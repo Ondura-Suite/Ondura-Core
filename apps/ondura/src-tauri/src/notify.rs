@@ -56,9 +56,7 @@ fn open(app: &AppHandle, target: &Target) {
 #[cfg(windows)]
 pub fn show(app: &AppHandle, title: &str, body: &str, target: Target) {
     use tauri_winrt_notification::Toast;
-    // The same AUMID as the notification plugin (installed with the shortcuts),
-    // or the Start entry of this app when installed from the Microsoft Store.
-    let id = crate::package::aumid(crate::windows::process_app()).unwrap_or_else(|| app.config().identifier.clone());
+    let id = sender_id(&target);
     let handle = app.clone();
     let result = Toast::new(&id)
         .title(title)
@@ -74,6 +72,33 @@ pub fn show(app: &AppHandle, title: &str, body: &str, target: Target) {
     if let Err(e) = result {
         tracing::warn!(error = %e, "toast notification failed");
     }
+}
+
+/// App a notification comes from: Windows shows that app's name and icon
+/// on the toast (a new mail is from Ondura Mail, a sync notice from Ondura
+/// Drive), not the process that happens to show it.
+#[cfg_attr(not(windows), allow(dead_code))]
+fn sender_app(target: &Target) -> &'static str {
+    match target {
+        Target::Message { .. } => "mail",
+        Target::App(id) | Target::Document { app: id, .. } => crate::windows::owner_of(id),
+    }
+}
+
+/// AppUserModelID the toast is sent as. Installed with the setup program:
+/// the id of the app's shortcut (`windows::app_user_model_id`, set on the
+/// Start menu entries by the installer), which gives the toast its name and
+/// icon. From the Microsoft Store: the app's Start entry, else this
+/// process's one (a packaged process may only use ids of its package).
+#[cfg(windows)]
+fn sender_id(target: &Target) -> String {
+    let app = sender_app(target);
+    if crate::package::is_packaged() {
+        return crate::package::aumid(app)
+            .or_else(|| crate::package::aumid(crate::windows::process_app()))
+            .unwrap_or_else(|| crate::windows::app_user_model_id(app));
+    }
+    crate::windows::app_user_model_id(app)
 }
 
 #[cfg(not(windows))]
