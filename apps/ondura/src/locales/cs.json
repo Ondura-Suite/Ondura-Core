@@ -4935,5 +4935,17 @@
  "⚠ Kompatibilitätshinweise": "⚠ Poznámky ke kompatibilitě",
  "Jede Adresse @{0} – einfach eintippen": "Libovolná adresa @{0} – stačí ji napsat",
  "Die Datei wurde nicht gefunden. Sie wurde möglicherweise verschoben oder gelöscht.": "Soubor nebyl nalezen. Možná byl přesunut nebo odstraněn.",
- "Nicht mehr vorhanden: {0}": "Již není k dispozici: {0}"
+ "Nicht mehr vorhanden: {0}": "Již není k dispozici: {0}",
+ "Postfach exportieren…": "Exportovat poštovní schránku…",
+ "Postfach importieren…": "Importovat do poštovní schránky…",
+ "Postfach exportieren": "Exportovat poštovní schránku",
+ "Postfach importieren": "Importovat do poštovní schránky",
+ "Postfach-Archiv": "Archiv schránky",
+ "Postfach-Archiv, mbox oder E-Mail": "Archiv schránky, mbox nebo e-mail",
+ "Alle Ordner und Nachrichten werden als ZIP-Archiv gespeichert: pro Ordner die Nachrichten als .eml-Dateien, dazu Eingangsdatum, Gelesen- und Markiert-Status. Das Archiv lässt sich in jedes Konto in Ondura (Desktop oder Web-App) wieder importieren, die .eml-Dateien öffnen auch andere Programme.": "Všechny složky a zprávy se uloží do archivu ZIP: zprávy každé složky jako soubory .eml, k tomu datum přijetí a stav přečtení a označení. Archiv lze importovat do libovolného účtu v Ondura (desktop nebo webová aplikace); soubory .eml otevřou i jiné programy.",
+ "Wählen Sie ein Postfach-Archiv (ZIP aus „Postfach exportieren“), .mbox-Dateien (Thunderbird, Apple Mail und andere) oder .eml-Dateien. Ordner werden angelegt, Posteingang, Gesendet usw. landen in den passenden Ordnern, Datum und Status bleiben erhalten. Nachrichten, die schon im Ordner liegen, werden übersprungen.": "Vyberte archiv schránky (ZIP z „Exportovat poštovní schránku“), soubory .mbox (Thunderbird, Apple Mail a další) nebo soubory .eml. Složky se vytvoří, Doručená pošta, Odeslaná pošta atd. skončí v odpovídajících složkách a data i stav zůstanou zachovány. Zprávy, které už ve složce jsou, se přeskočí.",
+ "{0} Nachricht(en) exportiert": "Exportováno zpráv: {0}",
+ "{0} importiert, {1} schon vorhanden": "Importováno: {0}, již existuje: {1}",
+ "{0} Nachricht(en) fehlgeschlagen": "Neúspěšné zprávy: {0}",
+ "Dateien auswählen…": "Vybrat soubory…"
 }

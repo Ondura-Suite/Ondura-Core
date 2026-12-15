@@ -187,6 +187,8 @@ export interface FolderPaneProps {
   onSyncAccount: (account: Account) => void;
   /** An account dragged above another (`before`) or to the end (null). */
   onMoveAccount?: (account: Account, to: { before: Account | null }) => void;
+  /** Export the account to a mailbox archive, or import one into it. */
+  onTransfer?: (account: Account, mode: "export" | "import") => void;
   /** Right-click on an account. */
   onAccountMenu?: (account: Account, e: React.MouseEvent) => void;
   /** Right-click on a folder. */
@@ -300,6 +302,12 @@ export function FolderPane(p: FolderPaneProps) {
                       <>
                         <MenuItem disabled={index === 0} onClick={() => p.onMoveAccount?.(account, { before: p.accounts[index - 1] })}>{tl("Nach oben")}</MenuItem>
                         <MenuItem disabled={index === p.accounts.length - 1} onClick={() => p.onMoveAccount?.(account, { before: p.accounts[index + 2] ?? null })}>{tl("Nach unten")}</MenuItem>
+                      </>
+                    )}
+                    {p.onTransfer && (
+                      <>
+                        <MenuItem onClick={() => p.onTransfer?.(account, "export")}>{tl("Postfach exportieren…")}</MenuItem>
+                        <MenuItem onClick={() => p.onTransfer?.(account, "import")}>{tl("Postfach importieren…")}</MenuItem>
                       </>
                     )}
                     <MenuItem onClick={() => p.onAccountSettings(account)}>{tl("Kontoeinstellungen…")}</MenuItem>

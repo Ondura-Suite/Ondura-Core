@@ -4935,5 +4935,17 @@
  "⚠ Kompatibilitätshinweise": "⚠ Notas de compatibilidade",
  "Jede Adresse @{0} – einfach eintippen": "Qualquer endereço @{0} – basta digitá-lo",
  "Die Datei wurde nicht gefunden. Sie wurde möglicherweise verschoben oder gelöscht.": "O ficheiro não foi encontrado. Pode ter sido movido ou eliminado.",
- "Nicht mehr vorhanden: {0}": "Já não está disponível: {0}"
+ "Nicht mehr vorhanden: {0}": "Já não está disponível: {0}",
+ "Postfach exportieren…": "Exportar caixa de correio…",
+ "Postfach importieren…": "Importar para a caixa de correio…",
+ "Postfach exportieren": "Exportar caixa de correio",
+ "Postfach importieren": "Importar para a caixa de correio",
+ "Postfach-Archiv": "Arquivo da caixa de correio",
+ "Postfach-Archiv, mbox oder E-Mail": "Arquivo da caixa de correio, mbox ou e-mail",
+ "Alle Ordner und Nachrichten werden als ZIP-Archiv gespeichert: pro Ordner die Nachrichten als .eml-Dateien, dazu Eingangsdatum, Gelesen- und Markiert-Status. Das Archiv lässt sich in jedes Konto in Ondura (Desktop oder Web-App) wieder importieren, die .eml-Dateien öffnen auch andere Programme.": "Todas as pastas e mensagens são salvas num arquivo ZIP: as mensagens de cada pasta como arquivos .eml, com a data de recebimento e o estado de lido e sinalizado. O arquivo pode ser importado em qualquer conta do Ondura (desktop ou aplicativo web); outros programas também abrem os arquivos .eml.",
+ "Wählen Sie ein Postfach-Archiv (ZIP aus „Postfach exportieren“), .mbox-Dateien (Thunderbird, Apple Mail und andere) oder .eml-Dateien. Ordner werden angelegt, Posteingang, Gesendet usw. landen in den passenden Ordnern, Datum und Status bleiben erhalten. Nachrichten, die schon im Ordner liegen, werden übersprungen.": "Escolha um arquivo da caixa de correio (ZIP de “Exportar caixa de correio”), arquivos .mbox (Thunderbird, Apple Mail e outros) ou arquivos .eml. As pastas são criadas, Caixa de entrada, Enviados etc. vão para as pastas correspondentes e as datas e o estado são mantidos. Mensagens que já estão numa pasta são ignoradas.",
+ "{0} Nachricht(en) exportiert": "{0} mensagem(ns) exportada(s)",
+ "{0} importiert, {1} schon vorhanden": "{0} importada(s), {1} já existente(s)",
+ "{0} Nachricht(en) fehlgeschlagen": "{0} mensagem(ns) com falha",
+ "Dateien auswählen…": "Escolher arquivos…"
 }

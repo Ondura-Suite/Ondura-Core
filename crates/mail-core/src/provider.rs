@@ -21,6 +21,18 @@ pub struct ServerScheduled {
     pub to: String,
 }
 
+/// What a mailbox import knows about a message besides its source.
+#[derive(Debug, Clone, Default)]
+pub struct ImportMeta {
+    pub read: bool,
+    pub flagged: bool,
+    pub answered: bool,
+    pub draft: bool,
+    /// Arrival time in the old mailbox; `None`: the message's `Date:`.
+    pub received: Option<DateTime<Utc>>,
+    pub categories: Vec<String>,
+}
+
 /// A folder as reported by the server.
 #[derive(Debug, Clone)]
 pub struct RemoteFolder {
@@ -204,6 +216,13 @@ pub trait MailProvider: Send + Sync {
     /// draft): `.eml` import and copies from another account.
     async fn import_message(&self, _folder_remote_id: &str, _raw: &[u8], _read: bool) -> Result<()> {
         Err(Error::Unsupported(ondura_i18n::tr!("Dieses Konto kann keine Nachrichten importieren")))
+    }
+
+    /// Like [`import_message`](Self::import_message), keeping what the source
+    /// knew: arrival time, flags and categories (mailbox import). Adapters
+    /// that can't set more than the read state use the default.
+    async fn import_message_with(&self, folder_remote_id: &str, raw: &[u8], meta: &ImportMeta) -> Result<()> {
+        self.import_message(folder_remote_id, raw, meta.read).await
     }
 
     /// Block until the server reports a change in the folder (IMAP IDLE) or

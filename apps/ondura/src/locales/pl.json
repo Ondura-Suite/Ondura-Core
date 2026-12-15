@@ -4935,5 +4935,17 @@
  "⚠ Kompatibilitätshinweise": "⚠ Uwagi dotyczące zgodności",
  "Jede Adresse @{0} – einfach eintippen": "Dowolny adres @{0} – wystarczy go wpisać",
  "Die Datei wurde nicht gefunden. Sie wurde möglicherweise verschoben oder gelöscht.": "Nie znaleziono pliku. Mógł zostać przeniesiony lub usunięty.",
- "Nicht mehr vorhanden: {0}": "Już niedostępny: {0}"
+ "Nicht mehr vorhanden: {0}": "Już niedostępny: {0}",
+ "Postfach exportieren…": "Eksportuj skrzynkę…",
+ "Postfach importieren…": "Importuj do skrzynki…",
+ "Postfach exportieren": "Eksportuj skrzynkę",
+ "Postfach importieren": "Importuj do skrzynki",
+ "Postfach-Archiv": "Archiwum skrzynki",
+ "Postfach-Archiv, mbox oder E-Mail": "Archiwum skrzynki, mbox lub e-mail",
+ "Alle Ordner und Nachrichten werden als ZIP-Archiv gespeichert: pro Ordner die Nachrichten als .eml-Dateien, dazu Eingangsdatum, Gelesen- und Markiert-Status. Das Archiv lässt sich in jedes Konto in Ondura (Desktop oder Web-App) wieder importieren, die .eml-Dateien öffnen auch andere Programme.": "Wszystkie foldery i wiadomości są zapisywane w archiwum ZIP: wiadomości każdego folderu jako pliki .eml, wraz z datą odbioru oraz stanem przeczytania i oflagowania. Archiwum można zaimportować do dowolnego konta w Ondura (desktop lub aplikacja webowa); pliki .eml otwierają też inne programy.",
+ "Wählen Sie ein Postfach-Archiv (ZIP aus „Postfach exportieren“), .mbox-Dateien (Thunderbird, Apple Mail und andere) oder .eml-Dateien. Ordner werden angelegt, Posteingang, Gesendet usw. landen in den passenden Ordnern, Datum und Status bleiben erhalten. Nachrichten, die schon im Ordner liegen, werden übersprungen.": "Wybierz archiwum skrzynki (ZIP z „Eksportuj skrzynkę”), pliki .mbox (Thunderbird, Apple Mail i inne) lub pliki .eml. Foldery zostaną utworzone, Odebrane, Wysłane itd. trafią do odpowiednich folderów, a daty i stan zostaną zachowane. Wiadomości, które już są w folderze, są pomijane.",
+ "{0} Nachricht(en) exportiert": "Wyeksportowano wiadomości: {0}",
+ "{0} importiert, {1} schon vorhanden": "Zaimportowano: {0}, już istniało: {1}",
+ "{0} Nachricht(en) fehlgeschlagen": "Nieudane wiadomości: {0}",
+ "Dateien auswählen…": "Wybierz pliki…"
 }

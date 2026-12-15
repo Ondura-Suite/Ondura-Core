@@ -322,5 +322,6 @@
  "„{0}“ konnte nicht gesendet werden": "Не вдалося надіслати «{0}»",
  "„{0}“ wird jetzt mit diesem Computer synchronisiert.": "«{0}» тепер синхронізується з цим комп’ютером.",
  "„{0}“ wurde hier und im Ondura Drive geändert. Beide Fassungen sind erhalten.": "«{0}» змінено тут і в Ondura Drive. Обидві версії збережено.",
- "Die Datei wurde nicht gefunden. Sie wurde möglicherweise verschoben oder gelöscht.": "Файл не знайдено. Можливо, його переміщено або видалено."
+ "Die Datei wurde nicht gefunden. Sie wurde möglicherweise verschoben oder gelöscht.": "Файл не знайдено. Можливо, його переміщено або видалено.",
+ "Abgebrochen": "Скасовано"
 }

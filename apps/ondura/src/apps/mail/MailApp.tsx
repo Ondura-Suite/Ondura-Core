@@ -22,6 +22,7 @@ import { AccountDialog } from "./AccountDialog";
 import { SettingsDialog } from "./SettingsDialog";
 import { OutboxDialog, ReauthDialog } from "./AccountDialogs";
 import { AutoReplyDialog } from "./AutoReplyDialog";
+import { MailboxTransferDialog, type TransferMode } from "./MailboxTransferDialog";
 import { SharedMailboxDialog } from "./SharedMailboxDialog";
 import { tl, LOCALE } from "../../lib/i18n";
 import { folderLabel } from "../../lib/format";
@@ -111,6 +112,7 @@ export function MailApp() {
   const [knownCategories, setKnownCategories] = useState<string[]>([]);
   const [serverSearch, setServerSearch] = useState<"idle" | "loading" | "done">("idle");
   const [autoReplyFor, setAutoReplyFor] = useState<{ accountId: string | null } | null>(null);
+  const [transfer, setTransfer] = useState<{ account: Account; mode: TransferMode } | null>(null);
   const [sharedOpen, setSharedOpen] = useState(false);
   /** Accounts whose automatic replies are on (checked once per load). */
   const [autoReplyOn, setAutoReplyOn] = useState<Record<string, boolean>>({});
@@ -1360,6 +1362,7 @@ export function MailApp() {
                     onFixAccount={setReauth}
                     onOpenOutbox={setOutboxFor}
                     onAccountSettings={(a) => setSettingsFor({ accountId: a.id })}
+                    onTransfer={(a, mode) => setTransfer({ account: a, mode })}
                     onFolderMenu={(f, a, e) =>
                       openContextMenu(e, [
                         { label: tl("Öffnen"), onClick: () => (setQuery(""), setCompose(null), setFolderId(f.id)) },
@@ -1381,6 +1384,9 @@ export function MailApp() {
                         { label: tl("Jetzt synchronisieren"), onClick: () => syncAccount(a) },
                         { label: tl("Postausgang"), onClick: () => setOutboxFor(a) },
                         { label: tl("Automatische Antworten"), onClick: () => setAutoReplyFor({ accountId: a.id }) },
+                        "divider",
+                        { label: tl("Postfach exportieren…"), onClick: () => setTransfer({ account: a, mode: "export" }) },
+                        { label: tl("Postfach importieren…"), onClick: () => setTransfer({ account: a, mode: "import" }) },
                         "divider",
                         { label: tl("Nach oben"), disabled: accounts?.[0]?.id === a.id, onClick: () => moveAccount(a, { by: -1 }) },
                         { label: tl("Nach unten"), disabled: accounts?.[accounts.length - 1]?.id === a.id, onClick: () => moveAccount(a, { by: 1 }) },
@@ -1463,6 +1469,15 @@ export function MailApp() {
         onMoveAccount={(a, by) => moveAccount(a, { by })}
         onReauth={(a) => (setSettingsFor(null), setReauth(a))}
         onSettingsChanged={setSettings}
+      />
+      <MailboxTransferDialog
+        account={transfer?.account ?? null}
+        mode={transfer?.mode ?? "export"}
+        onClose={() => setTransfer(null)}
+        onImported={(a) => {
+          refreshCounts(a.id);
+          loadMessages();
+        }}
       />
       <AutoReplyDialog
         open={!!autoReplyFor}

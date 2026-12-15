@@ -322,5 +322,6 @@
  "„{0}“ konnte nicht gesendet werden": "No se pudo enviar «{0}»",
  "„{0}“ wird jetzt mit diesem Computer synchronisiert.": "«{0}» ya se sincroniza con este equipo.",
  "„{0}“ wurde hier und im Ondura Drive geändert. Beide Fassungen sind erhalten.": "«{0}» se modificó aquí y en Ondura Drive. Se conservan ambas versiones.",
- "Die Datei wurde nicht gefunden. Sie wurde möglicherweise verschoben oder gelöscht.": "No se encontró el archivo. Es posible que se haya movido o eliminado."
+ "Die Datei wurde nicht gefunden. Sie wurde möglicherweise verschoben oder gelöscht.": "No se encontró el archivo. Es posible que se haya movido o eliminado.",
+ "Abgebrochen": "Cancelado"
 }

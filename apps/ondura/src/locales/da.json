@@ -4935,5 +4935,17 @@
  "⚠ Kompatibilitätshinweise": "⚠ Kompatibilitetsnoter",
  "Jede Adresse @{0} – einfach eintippen": "En vilkårlig adresse @{0} – skriv den bare",
  "Die Datei wurde nicht gefunden. Sie wurde möglicherweise verschoben oder gelöscht.": "Filen blev ikke fundet. Den er muligvis flyttet eller slettet.",
- "Nicht mehr vorhanden: {0}": "Findes ikke længere: {0}"
+ "Nicht mehr vorhanden: {0}": "Findes ikke længere: {0}",
+ "Postfach exportieren…": "Eksportér postkasse…",
+ "Postfach importieren…": "Importér til postkasse…",
+ "Postfach exportieren": "Eksportér postkasse",
+ "Postfach importieren": "Importér til postkasse",
+ "Postfach-Archiv": "Postkassearkiv",
+ "Postfach-Archiv, mbox oder E-Mail": "Postkassearkiv, mbox eller e-mail",
+ "Alle Ordner und Nachrichten werden als ZIP-Archiv gespeichert: pro Ordner die Nachrichten als .eml-Dateien, dazu Eingangsdatum, Gelesen- und Markiert-Status. Das Archiv lässt sich in jedes Konto in Ondura (Desktop oder Web-App) wieder importieren, die .eml-Dateien öffnen auch andere Programme.": "Alle mapper og beskeder gemmes som et ZIP-arkiv: beskederne i hver mappe som .eml-filer samt modtagelsesdato og læst- og flagstatus. Arkivet kan importeres til enhver konto i Ondura (skrivebord eller webapp); andre programmer kan også åbne .eml-filerne.",
+ "Wählen Sie ein Postfach-Archiv (ZIP aus „Postfach exportieren“), .mbox-Dateien (Thunderbird, Apple Mail und andere) oder .eml-Dateien. Ordner werden angelegt, Posteingang, Gesendet usw. landen in den passenden Ordnern, Datum und Status bleiben erhalten. Nachrichten, die schon im Ordner liegen, werden übersprungen.": "Vælg et postkassearkiv (ZIP fra “Eksportér postkasse”), .mbox-filer (Thunderbird, Apple Mail og andre) eller .eml-filer. Mapper oprettes, Indbakke, Sendt osv. havner i de tilsvarende mapper, og datoer og status bevares. Beskeder, der allerede ligger i en mappe, springes over.",
+ "{0} Nachricht(en) exportiert": "{0} besked(er) eksporteret",
+ "{0} importiert, {1} schon vorhanden": "{0} importeret, {1} findes allerede",
+ "{0} Nachricht(en) fehlgeschlagen": "{0} besked(er) mislykkedes",
+ "Dateien auswählen…": "Vælg filer…"
 }

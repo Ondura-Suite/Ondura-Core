@@ -3589,6 +3589,7 @@ dependencies = [
  "tracing",
  "uuid",
  "webpki-roots",
+ "zip",
 ]
 
 [[package]]

@@ -253,4 +253,13 @@ export type SyncEvent =
   | { type: "status"; status: AccountStatus }
   | { type: "newMail"; accountId: string; folderId: string; messageId: string; count: number; from: string; subject: string }
   | { type: "messageSent"; accountId: string; subject: string }
-  | { type: "sendFailed"; accountId: string; subject: string; message: string };
+  | { type: "sendFailed"; accountId: string; subject: string; message: string }
+  /** Progress of a mailbox export or import (`total` 0: not known). */
+  | { type: "transfer"; accountId: string; done: number; skipped: number; total: number; folder: string };
+
+/** What a mailbox export or import did. */
+export interface TransferSummary {
+  done: number;
+  skipped: number;
+  failed: number;
+}

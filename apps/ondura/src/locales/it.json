@@ -4935,5 +4935,17 @@
  "⚠ Kompatibilitätshinweise": "⚠ Note di compatibilità",
  "Jede Adresse @{0} – einfach eintippen": "Qualsiasi indirizzo @{0} – basta digitarlo",
  "Die Datei wurde nicht gefunden. Sie wurde möglicherweise verschoben oder gelöscht.": "Il file non è stato trovato. Potrebbe essere stato spostato o eliminato.",
- "Nicht mehr vorhanden: {0}": "Non più disponibile: {0}"
+ "Nicht mehr vorhanden: {0}": "Non più disponibile: {0}",
+ "Postfach exportieren…": "Esporta casella di posta…",
+ "Postfach importieren…": "Importa nella casella di posta…",
+ "Postfach exportieren": "Esporta casella di posta",
+ "Postfach importieren": "Importa nella casella di posta",
+ "Postfach-Archiv": "Archivio della casella di posta",
+ "Postfach-Archiv, mbox oder E-Mail": "Archivio della casella, mbox o e-mail",
+ "Alle Ordner und Nachrichten werden als ZIP-Archiv gespeichert: pro Ordner die Nachrichten als .eml-Dateien, dazu Eingangsdatum, Gelesen- und Markiert-Status. Das Archiv lässt sich in jedes Konto in Ondura (Desktop oder Web-App) wieder importieren, die .eml-Dateien öffnen auch andere Programme.": "Tutte le cartelle e i messaggi vengono salvati in un archivio ZIP: i messaggi di ogni cartella come file .eml, con data di arrivo e stato letto e contrassegnato. L'archivio può essere importato in qualsiasi account di Ondura (desktop o app web); anche altri programmi aprono i file .eml.",
+ "Wählen Sie ein Postfach-Archiv (ZIP aus „Postfach exportieren“), .mbox-Dateien (Thunderbird, Apple Mail und andere) oder .eml-Dateien. Ordner werden angelegt, Posteingang, Gesendet usw. landen in den passenden Ordnern, Datum und Status bleiben erhalten. Nachrichten, die schon im Ordner liegen, werden übersprungen.": "Scegli un archivio della casella di posta (ZIP da «Esporta casella di posta»), file .mbox (Thunderbird, Apple Mail e altri) o file .eml. Le cartelle vengono create, Posta in arrivo, Inviata ecc. finiscono nelle cartelle corrispondenti e date e stato vengono mantenuti. I messaggi già presenti in una cartella vengono saltati.",
+ "{0} Nachricht(en) exportiert": "{0} messaggio/i esportato/i",
+ "{0} importiert, {1} schon vorhanden": "{0} importati, {1} già presenti",
+ "{0} Nachricht(en) fehlgeschlagen": "{0} messaggio/i non riuscito/i",
+ "Dateien auswählen…": "Scegli file…"
 }

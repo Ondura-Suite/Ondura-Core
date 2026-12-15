@@ -4935,5 +4935,17 @@
  "⚠ Kompatibilitätshinweise": "⚠ Remarques de compatibilité",
  "Jede Adresse @{0} – einfach eintippen": "N’importe quelle adresse @{0} – il suffit de la saisir",
  "Die Datei wurde nicht gefunden. Sie wurde möglicherweise verschoben oder gelöscht.": "Le fichier est introuvable. Il a peut-être été déplacé ou supprimé.",
- "Nicht mehr vorhanden: {0}": "N'existe plus : {0}"
+ "Nicht mehr vorhanden: {0}": "N'existe plus : {0}",
+ "Postfach exportieren…": "Exporter la boîte aux lettres…",
+ "Postfach importieren…": "Importer dans la boîte aux lettres…",
+ "Postfach exportieren": "Exporter la boîte aux lettres",
+ "Postfach importieren": "Importer dans la boîte aux lettres",
+ "Postfach-Archiv": "Archive de boîte aux lettres",
+ "Postfach-Archiv, mbox oder E-Mail": "Archive de boîte aux lettres, mbox ou e-mail",
+ "Alle Ordner und Nachrichten werden als ZIP-Archiv gespeichert: pro Ordner die Nachrichten als .eml-Dateien, dazu Eingangsdatum, Gelesen- und Markiert-Status. Das Archiv lässt sich in jedes Konto in Ondura (Desktop oder Web-App) wieder importieren, die .eml-Dateien öffnen auch andere Programme.": "Tous les dossiers et messages sont enregistrés dans une archive ZIP : les messages de chaque dossier en fichiers .eml, avec la date de réception et l'état lu et indicateur. L'archive peut être importée dans n'importe quel compte d'Ondura (bureau ou application web) ; d'autres programmes ouvrent aussi les fichiers .eml.",
+ "Wählen Sie ein Postfach-Archiv (ZIP aus „Postfach exportieren“), .mbox-Dateien (Thunderbird, Apple Mail und andere) oder .eml-Dateien. Ordner werden angelegt, Posteingang, Gesendet usw. landen in den passenden Ordnern, Datum und Status bleiben erhalten. Nachrichten, die schon im Ordner liegen, werden übersprungen.": "Choisissez une archive de boîte aux lettres (ZIP issue de « Exporter la boîte aux lettres »), des fichiers .mbox (Thunderbird, Apple Mail et autres) ou des fichiers .eml. Les dossiers sont créés, Boîte de réception, Envoyés, etc. vont dans les dossiers correspondants, et les dates et états sont conservés. Les messages déjà présents dans un dossier sont ignorés.",
+ "{0} Nachricht(en) exportiert": "{0} message(s) exporté(s)",
+ "{0} importiert, {1} schon vorhanden": "{0} importé(s), {1} déjà présent(s)",
+ "{0} Nachricht(en) fehlgeschlagen": "{0} message(s) en échec",
+ "Dateien auswählen…": "Choisir des fichiers…"
 }

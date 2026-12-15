@@ -793,6 +793,22 @@ impl MailProvider for OnduraProvider {
         either!(self, self.import(folder_remote_id, raw, read, false).await.map(|_| ()), self.fallback.import_message(folder_remote_id, raw, read).await)
     }
 
+    async fn import_message_with(&self, folder_remote_id: &str, raw: &[u8], meta: &ondura_mail_core::ImportMeta) -> Result<()> {
+        if !self.native().await? {
+            return self.fallback.import_message_with(folder_remote_id, raw, meta).await;
+        }
+        let received = meta.received.or_else(|| parse_headers(raw).date).map(|d| d.timestamp());
+        let v = self
+            .post("/import", json!({ "folder": id_of(folder_remote_id)?, "mime": B64.encode(raw), "read": meta.read, "flagged": meta.flagged, "draft": meta.draft, "received": received }))
+            .await?;
+        if !meta.categories.is_empty()
+            && let Some(id) = v["id"].as_i64()
+        {
+            self.post("/categories", json!({ "id": id, "categories": meta.categories })).await?;
+        }
+        Ok(())
+    }
+
     async fn wait_for_change(&self, folder_remote_id: &str, timeout: Duration) -> Result<bool> {
         either!(self, self.push.wait(timeout).await, self.fallback.wait_for_change(folder_remote_id, timeout).await)
     }

@@ -4935,5 +4935,17 @@
  "⚠ Kompatibilitätshinweise": "⚠ Yhteensopivuushuomautukset",
  "Jede Adresse @{0} – einfach eintippen": "Mikä tahansa osoite @{0} – kirjoita se vain",
  "Die Datei wurde nicht gefunden. Sie wurde möglicherweise verschoben oder gelöscht.": "Tiedostoa ei löytynyt. Se on ehkä siirretty tai poistettu.",
- "Nicht mehr vorhanden: {0}": "Ei enää saatavilla: {0}"
+ "Nicht mehr vorhanden: {0}": "Ei enää saatavilla: {0}",
+ "Postfach exportieren…": "Vie postilaatikko…",
+ "Postfach importieren…": "Tuo postilaatikkoon…",
+ "Postfach exportieren": "Vie postilaatikko",
+ "Postfach importieren": "Tuo postilaatikkoon",
+ "Postfach-Archiv": "Postilaatikkoarkisto",
+ "Postfach-Archiv, mbox oder E-Mail": "Postilaatikkoarkisto, mbox tai sähköposti",
+ "Alle Ordner und Nachrichten werden als ZIP-Archiv gespeichert: pro Ordner die Nachrichten als .eml-Dateien, dazu Eingangsdatum, Gelesen- und Markiert-Status. Das Archiv lässt sich in jedes Konto in Ondura (Desktop oder Web-App) wieder importieren, die .eml-Dateien öffnen auch andere Programme.": "Kaikki kansiot ja viestit tallennetaan ZIP-arkistoon: kunkin kansion viestit .eml-tiedostoina sekä saapumispäivä ja luettu- ja merkintätila. Arkiston voi tuoda mihin tahansa Ondura-tiliin (työpöytä tai verkkosovellus); myös muut ohjelmat avaavat .eml-tiedostot.",
+ "Wählen Sie ein Postfach-Archiv (ZIP aus „Postfach exportieren“), .mbox-Dateien (Thunderbird, Apple Mail und andere) oder .eml-Dateien. Ordner werden angelegt, Posteingang, Gesendet usw. landen in den passenden Ordnern, Datum und Status bleiben erhalten. Nachrichten, die schon im Ordner liegen, werden übersprungen.": "Valitse postilaatikkoarkisto (ZIP toiminnosta ”Vie postilaatikko”), .mbox-tiedostoja (Thunderbird, Apple Mail ym.) tai .eml-tiedostoja. Kansiot luodaan, Saapuneet, Lähetetyt jne. menevät vastaaviin kansioihin, ja päivämäärät ja tila säilyvät. Viestit, jotka ovat jo kansiossa, ohitetaan.",
+ "{0} Nachricht(en) exportiert": "{0} viesti(ä) viety",
+ "{0} importiert, {1} schon vorhanden": "{0} tuotu, {1} oli jo olemassa",
+ "{0} Nachricht(en) fehlgeschlagen": "{0} viesti(ä) epäonnistui",
+ "Dateien auswählen…": "Valitse tiedostot…"
 }

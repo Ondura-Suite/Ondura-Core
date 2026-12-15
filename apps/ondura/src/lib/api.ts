@@ -24,6 +24,7 @@ import type {
   OutgoingMessage,
   Security,
   SyncEvent,
+  TransferSummary,
 } from "./types";
 import { mockAccounts, mockFolders, mockMessages, mockSend } from "./mock";
 import { threadKeyOf } from "./format";
@@ -699,6 +700,23 @@ export const api = {
   async importMessages(folderId: string, messages: Uint8Array[]): Promise<void> {
     if (!isTauri) return;
     return invoke("import_messages", { folderId, messages: messages.map((m) => Array.from(m)) });
+  },
+
+  /** Save every message of an account as a mailbox archive (ZIP). */
+  async exportMailbox(accountId: string, path: string): Promise<TransferSummary> {
+    if (!isTauri) return { done: 0, skipped: 0, failed: 0 };
+    return invoke("export_mailbox", { accountId, path });
+  },
+
+  /** Import mailbox archives, `.mbox` and `.eml` files into an account. */
+  async importMailbox(accountId: string, paths: string[]): Promise<TransferSummary> {
+    if (!isTauri) return { done: 0, skipped: 0, failed: 0 };
+    return invoke("import_mailbox", { accountId, paths });
+  },
+
+  async cancelMailboxTransfer(): Promise<void> {
+    if (!isTauri) return;
+    return invoke("cancel_mailbox_transfer");
   },
 
   async deleteMessage(messageId: string): Promise<void> {

@@ -783,6 +783,26 @@ pub async fn import_messages(state: State<'_, AppState>, folder_id: String, mess
     state.engine.import_messages(&folder_id, &messages).await.map_err(err)
 }
 
+/// Write every message of an account to a mailbox archive (ZIP) at `path`;
+/// progress arrives as `mail-sync` events of type `transfer`.
+#[tauri::command]
+pub async fn export_mailbox(state: State<'_, AppState>, account_id: String, path: String) -> CmdResult<ondura_mail_core::TransferSummary> {
+    state.engine.export_mailbox(&account_id, std::path::Path::new(&path)).await.map_err(err)
+}
+
+/// Import mailbox archives, `.mbox` and `.eml` files into an account.
+#[tauri::command]
+pub async fn import_mailbox(state: State<'_, AppState>, account_id: String, paths: Vec<String>) -> CmdResult<ondura_mail_core::TransferSummary> {
+    let paths: Vec<std::path::PathBuf> = paths.into_iter().map(Into::into).collect();
+    state.engine.import_mailbox(&account_id, &paths).await.map_err(err)
+}
+
+/// Stop a running mailbox export or import.
+#[tauri::command]
+pub fn cancel_mailbox_transfer(state: State<'_, AppState>) {
+    state.engine.cancel_transfer();
+}
+
 #[tauri::command]
 pub async fn delete_message(state: State<'_, AppState>, message_id: String) -> CmdResult<()> {
     state.engine.delete_message(&message_id).await.map_err(err)

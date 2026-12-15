@@ -60,6 +60,9 @@ pub enum SyncEvent {
     MessageSent { account_id: AccountId, subject: String },
     #[serde(rename_all = "camelCase")]
     SendFailed { account_id: AccountId, subject: String, message: String },
+    /// Progress of a mailbox export or import (`total` 0: not known).
+    #[serde(rename_all = "camelCase")]
+    Transfer { account_id: AccountId, done: u64, skipped: u64, total: u64, folder: String },
 }
 
 /// What "Sweep" does with the messages of a sender.
@@ -195,7 +198,7 @@ impl SyncEngine {
         self.events.subscribe()
     }
 
-    fn emit(&self, event: SyncEvent) {
+    pub(crate) fn emit(&self, event: SyncEvent) {
         // No receivers is fine (e.g. in tests).
         let _ = self.events.send(event);
     }
@@ -231,7 +234,7 @@ impl SyncEngine {
         self.providers.read().unwrap().keys().cloned().collect()
     }
 
-    fn provider(&self, account_id: &str) -> Result<Arc<dyn MailProvider>> {
+    pub(crate) fn provider(&self, account_id: &str) -> Result<Arc<dyn MailProvider>> {
         self.providers
             .read()
             .unwrap()
@@ -596,7 +599,7 @@ impl SyncEngine {
     }
 
     /// Folder list of an account fetched again (after folder changes).
-    async fn refresh_folders(&self, account_id: &str) -> Result<()> {
+    pub(crate) async fn refresh_folders(&self, account_id: &str) -> Result<()> {
         let remote = self.provider(account_id)?.list_folders().await?;
         self.store.sync_folders(account_id, &remote)?;
         self.emit(SyncEvent::FoldersChanged { account_id: account_id.into() });

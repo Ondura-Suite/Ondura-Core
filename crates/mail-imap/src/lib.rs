@@ -913,8 +913,9 @@ impl MailProvider for ImapProvider {
     }
 
     async fn import_message(&self, folder_remote_id: &str, raw: &[u8], read: bool) -> Result<()> {
-        // The message keeps its date as the arrival date in the folder.
-        let date = ondura_mail_core::preview::parse_headers(raw).date.map(|d| d.format("%d-%b-%Y %H:%M:%S +0000").to_string());
+        // The message keeps its date as the arrival date in the folder
+        // (an IMAP date-time is a quoted string; async-imap adds no quotes).
+        let date = ondura_mail_core::preview::parse_headers(raw).date.map(|d| d.format("\"%d-%b-%Y %H:%M:%S +0000\"").to_string());
         let (folder, raw) = (folder_remote_id.to_string(), raw.to_vec());
         self.with_session(Lane::Interactive, move |s| {
             Box::pin(async move {
@@ -923,6 +924,20 @@ impl MailProvider for ImapProvider {
             })
         })
         .await
+    }
+
+    async fn import_message_with(&self, folder_remote_id: &str, raw: &[u8], meta: &ondura_mail_core::ImportMeta) -> Result<()> {
+        let date = meta.received.or_else(|| ondura_mail_core::preview::parse_headers(raw).date).map(|d| d.format("\"%d-%b-%Y %H:%M:%S +0000\"").to_string());
+        let mut flags = Vec::new();
+        for (on, f) in [(meta.read, "\\Seen"), (meta.flagged, "\\Flagged"), (meta.answered, "\\Answered"), (meta.draft, "\\Draft")] {
+            if on {
+                flags.push(f);
+            }
+        }
+        let flags = (!flags.is_empty()).then(|| format!("({})", flags.join(" ")));
+        let (folder, raw) = (folder_remote_id.to_string(), raw.to_vec());
+        self.with_session(Lane::Interactive, move |s| Box::pin(async move { s.append(&folder, flags.as_deref(), date.as_deref(), &raw).await.map_err(imap_err) }))
+            .await
     }
 
     async fn quota(&self) -> Result<Quota> {

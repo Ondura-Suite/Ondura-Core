@@ -4935,5 +4935,17 @@
  "⚠ Kompatibilitätshinweise": "⚠ Notas de compatibilidad",
  "Jede Adresse @{0} – einfach eintippen": "Cualquier dirección @{0}: solo escríbala",
  "Die Datei wurde nicht gefunden. Sie wurde möglicherweise verschoben oder gelöscht.": "No se encontró el archivo. Es posible que se haya movido o eliminado.",
- "Nicht mehr vorhanden: {0}": "Ya no está disponible: {0}"
+ "Nicht mehr vorhanden: {0}": "Ya no está disponible: {0}",
+ "Postfach exportieren…": "Exportar buzón…",
+ "Postfach importieren…": "Importar al buzón…",
+ "Postfach exportieren": "Exportar buzón",
+ "Postfach importieren": "Importar al buzón",
+ "Postfach-Archiv": "Archivo de buzón",
+ "Postfach-Archiv, mbox oder E-Mail": "Archivo de buzón, mbox o correo",
+ "Alle Ordner und Nachrichten werden als ZIP-Archiv gespeichert: pro Ordner die Nachrichten als .eml-Dateien, dazu Eingangsdatum, Gelesen- und Markiert-Status. Das Archiv lässt sich in jedes Konto in Ondura (Desktop oder Web-App) wieder importieren, die .eml-Dateien öffnen auch andere Programme.": "Todas las carpetas y mensajes se guardan en un archivo ZIP: los mensajes de cada carpeta como archivos .eml, junto con la fecha de recepción y el estado de leído y marcado. El archivo puede importarse en cualquier cuenta de Ondura (escritorio o aplicación web); otros programas también abren los archivos .eml.",
+ "Wählen Sie ein Postfach-Archiv (ZIP aus „Postfach exportieren“), .mbox-Dateien (Thunderbird, Apple Mail und andere) oder .eml-Dateien. Ordner werden angelegt, Posteingang, Gesendet usw. landen in den passenden Ordnern, Datum und Status bleiben erhalten. Nachrichten, die schon im Ordner liegen, werden übersprungen.": "Elige un archivo de buzón (ZIP de «Exportar buzón»), archivos .mbox (Thunderbird, Apple Mail y otros) o archivos .eml. Se crean las carpetas, Bandeja de entrada, Enviados, etc. van a las carpetas correspondientes y se conservan las fechas y el estado. Los mensajes que ya están en una carpeta se omiten.",
+ "{0} Nachricht(en) exportiert": "{0} mensaje(s) exportado(s)",
+ "{0} importiert, {1} schon vorhanden": "{0} importado(s), {1} ya existente(s)",
+ "{0} Nachricht(en) fehlgeschlagen": "{0} mensaje(s) con error",
+ "Dateien auswählen…": "Elegir archivos…"
 }

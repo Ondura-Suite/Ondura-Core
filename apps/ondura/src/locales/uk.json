@@ -4935,5 +4935,17 @@
  "⚠ Kompatibilitätshinweise": "⚠ Примітки щодо сумісності",
  "Jede Adresse @{0} – einfach eintippen": "Будь-яка адреса @{0} – просто введіть її",
  "Die Datei wurde nicht gefunden. Sie wurde möglicherweise verschoben oder gelöscht.": "Файл не знайдено. Можливо, його переміщено або видалено.",
- "Nicht mehr vorhanden: {0}": "Більше не існує: {0}"
+ "Nicht mehr vorhanden: {0}": "Більше не існує: {0}",
+ "Postfach exportieren…": "Експорт поштової скриньки…",
+ "Postfach importieren…": "Імпорт до поштової скриньки…",
+ "Postfach exportieren": "Експорт поштової скриньки",
+ "Postfach importieren": "Імпорт до поштової скриньки",
+ "Postfach-Archiv": "Архів поштової скриньки",
+ "Postfach-Archiv, mbox oder E-Mail": "Архів поштової скриньки, mbox або лист",
+ "Alle Ordner und Nachrichten werden als ZIP-Archiv gespeichert: pro Ordner die Nachrichten als .eml-Dateien, dazu Eingangsdatum, Gelesen- und Markiert-Status. Das Archiv lässt sich in jedes Konto in Ondura (Desktop oder Web-App) wieder importieren, die .eml-Dateien öffnen auch andere Programme.": "Усі папки й повідомлення зберігаються в ZIP-архів: повідомлення кожної папки як файли .eml, а також дата отримання й позначки прочитання та прапорці. Архів можна імпортувати до будь-якого облікового запису в Ondura (настільна або веб-програма); файли .eml відкривають і інші програми.",
+ "Wählen Sie ein Postfach-Archiv (ZIP aus „Postfach exportieren“), .mbox-Dateien (Thunderbird, Apple Mail und andere) oder .eml-Dateien. Ordner werden angelegt, Posteingang, Gesendet usw. landen in den passenden Ordnern, Datum und Status bleiben erhalten. Nachrichten, die schon im Ordner liegen, werden übersprungen.": "Виберіть архів поштової скриньки (ZIP з «Експорт поштової скриньки»), файли .mbox (Thunderbird, Apple Mail та інші) або файли .eml. Папки створюються, «Вхідні», «Надіслані» тощо потрапляють до відповідних папок, дати й позначки зберігаються. Повідомлення, які вже є в папці, пропускаються.",
+ "{0} Nachricht(en) exportiert": "Експортовано повідомлень: {0}",
+ "{0} importiert, {1} schon vorhanden": "Імпортовано: {0}, уже було: {1}",
+ "{0} Nachricht(en) fehlgeschlagen": "Не вдалося: {0}",
+ "Dateien auswählen…": "Вибрати файли…"
 }

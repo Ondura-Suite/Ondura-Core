@@ -7,6 +7,7 @@
 
 pub mod categories;
 pub mod error;
+pub mod archive;
 pub mod model;
 pub mod net;
 pub mod preview;
@@ -15,11 +16,13 @@ pub mod secrets;
 pub mod smime;
 pub mod store;
 pub mod sync;
+mod transfer;
 pub mod xml;
 
 pub use error::{Error, Result};
 pub use model::*;
-pub use provider::{FetchedBody, FolderChanges, MailProvider, Recipients, RemoteFolder, RemoteMessage, ServerScheduled};
+pub use provider::{FetchedBody, FolderChanges, ImportMeta, MailProvider, Recipients, RemoteFolder, RemoteMessage, ServerScheduled};
 pub use secrets::{MemorySecretStore, SecretStore};
 pub use store::Store;
 pub use sync::{OutboxItem, SyncEngine, SyncEvent};
+pub use transfer::TransferSummary;

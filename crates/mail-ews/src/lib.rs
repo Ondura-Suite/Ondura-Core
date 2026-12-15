@@ -1033,6 +1033,26 @@ impl MailProvider for EwsProvider {
             .ok_or_else(|| Error::NotFound(format!("message {message_remote_id}")))
     }
 
+    async fn import_message_with(&self, folder_remote_id: &str, raw: &[u8], meta: &ondura_mail_core::ImportMeta) -> Result<()> {
+        // As `import_message`, plus the delivery time (PR_MESSAGE_DELIVERY_TIME)
+        // and the follow-up flag (PR_FLAG_STATUS 2).
+        let flags = if meta.read { 1 } else { 0 };
+        let mut props = format!(r#"<t:ExtendedProperty><t:ExtendedFieldURI PropertyTag="3591" PropertyType="Integer"/><t:Value>{flags}</t:Value></t:ExtendedProperty>"#);
+        if let Some(d) = meta.received.or_else(|| ondura_mail_core::preview::parse_headers(raw).date) {
+            props.push_str(&format!(r#"<t:ExtendedProperty><t:ExtendedFieldURI PropertyTag="3590" PropertyType="SystemTime"/><t:Value>{}</t:Value></t:ExtendedProperty>"#, d.format("%Y-%m-%dT%H:%M:%SZ")));
+        }
+        if meta.flagged {
+            props.push_str(r#"<t:ExtendedProperty><t:ExtendedFieldURI PropertyTag="4240" PropertyType="Integer"/><t:Value>2</t:Value></t:ExtendedProperty>"#);
+        }
+        self.call(&format!(
+            r#"<m:CreateItem MessageDisposition="SaveOnly"><m:SavedItemFolderId><t:FolderId Id="{}"/></m:SavedItemFolderId><m:Items><t:Message><t:MimeContent CharacterSet="UTF-8">{}</t:MimeContent>{props}</t:Message></m:Items></m:CreateItem>"#,
+            escape(folder_remote_id),
+            B64.encode(raw)
+        ))
+        .await
+        .map(|_| ())
+    }
+
     async fn import_message(&self, folder_remote_id: &str, raw: &[u8], read: bool) -> Result<()> {
         // PR_MESSAGE_FLAGS: read (1) or unread (0), and without MSGFLAG_UNSENT
         // a received message, not a draft.

@@ -322,5 +322,6 @@
  "„{0}“ konnte nicht gesendet werden": "Impossibile inviare \"{0}\"",
  "„{0}“ wird jetzt mit diesem Computer synchronisiert.": "\"{0}\" ora è sincronizzato con questo computer.",
  "„{0}“ wurde hier und im Ondura Drive geändert. Beide Fassungen sind erhalten.": "\"{0}\" è stato modificato qui e in Ondura Drive. Vengono mantenute entrambe le versioni.",
- "Die Datei wurde nicht gefunden. Sie wurde möglicherweise verschoben oder gelöscht.": "Il file non è stato trovato. Potrebbe essere stato spostato o eliminato."
+ "Die Datei wurde nicht gefunden. Sie wurde möglicherweise verschoben oder gelöscht.": "Il file non è stato trovato. Potrebbe essere stato spostato o eliminato.",
+ "Abgebrochen": "Annullato"
 }

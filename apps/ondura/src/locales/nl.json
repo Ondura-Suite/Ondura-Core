@@ -4935,5 +4935,17 @@
  "⚠ Kompatibilitätshinweise": "⚠ Compatibiliteitsopmerkingen",
  "Jede Adresse @{0} – einfach eintippen": "Elk adres @{0} – typ het gewoon",
  "Die Datei wurde nicht gefunden. Sie wurde möglicherweise verschoben oder gelöscht.": "Het bestand is niet gevonden. Het is mogelijk verplaatst of verwijderd.",
- "Nicht mehr vorhanden: {0}": "Niet meer beschikbaar: {0}"
+ "Nicht mehr vorhanden: {0}": "Niet meer beschikbaar: {0}",
+ "Postfach exportieren…": "Postvak exporteren…",
+ "Postfach importieren…": "Importeren in postvak…",
+ "Postfach exportieren": "Postvak exporteren",
+ "Postfach importieren": "Importeren in postvak",
+ "Postfach-Archiv": "Postvakarchief",
+ "Postfach-Archiv, mbox oder E-Mail": "Postvakarchief, mbox of e-mail",
+ "Alle Ordner und Nachrichten werden als ZIP-Archiv gespeichert: pro Ordner die Nachrichten als .eml-Dateien, dazu Eingangsdatum, Gelesen- und Markiert-Status. Das Archiv lässt sich in jedes Konto in Ondura (Desktop oder Web-App) wieder importieren, die .eml-Dateien öffnen auch andere Programme.": "Alle mappen en berichten worden als ZIP-archief opgeslagen: de berichten van elke map als .eml-bestanden, met ontvangstdatum en gelezen- en vlagstatus. Het archief kan in elk account in Ondura (desktop of web-app) worden geïmporteerd; andere programma's openen de .eml-bestanden ook.",
+ "Wählen Sie ein Postfach-Archiv (ZIP aus „Postfach exportieren“), .mbox-Dateien (Thunderbird, Apple Mail und andere) oder .eml-Dateien. Ordner werden angelegt, Posteingang, Gesendet usw. landen in den passenden Ordnern, Datum und Status bleiben erhalten. Nachrichten, die schon im Ordner liegen, werden übersprungen.": "Kies een postvakarchief (ZIP van ‘Postvak exporteren’), .mbox-bestanden (Thunderbird, Apple Mail en andere) of .eml-bestanden. Mappen worden aangemaakt, Postvak IN, Verzonden enz. komen in de passende mappen en datum en status blijven behouden. Berichten die al in een map staan, worden overgeslagen.",
+ "{0} Nachricht(en) exportiert": "{0} bericht(en) geëxporteerd",
+ "{0} importiert, {1} schon vorhanden": "{0} geïmporteerd, {1} al aanwezig",
+ "{0} Nachricht(en) fehlgeschlagen": "{0} bericht(en) mislukt",
+ "Dateien auswählen…": "Bestanden kiezen…"
 }

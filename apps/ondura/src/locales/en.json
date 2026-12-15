@@ -4935,5 +4935,17 @@
  "⚠ Kompatibilitätshinweise": "⚠ Compatibility notes",
  "Jede Adresse @{0} – einfach eintippen": "Any address @{0} – just type it",
  "Die Datei wurde nicht gefunden. Sie wurde möglicherweise verschoben oder gelöscht.": "The file wasn't found. It may have been moved or deleted.",
- "Nicht mehr vorhanden: {0}": "No longer available: {0}"
+ "Nicht mehr vorhanden: {0}": "No longer available: {0}",
+ "Postfach exportieren…": "Export mailbox…",
+ "Postfach importieren…": "Import into mailbox…",
+ "Postfach exportieren": "Export mailbox",
+ "Postfach importieren": "Import into mailbox",
+ "Postfach-Archiv": "Mailbox archive",
+ "Postfach-Archiv, mbox oder E-Mail": "Mailbox archive, mbox or e-mail",
+ "Alle Ordner und Nachrichten werden als ZIP-Archiv gespeichert: pro Ordner die Nachrichten als .eml-Dateien, dazu Eingangsdatum, Gelesen- und Markiert-Status. Das Archiv lässt sich in jedes Konto in Ondura (Desktop oder Web-App) wieder importieren, die .eml-Dateien öffnen auch andere Programme.": "All folders and messages are saved as a ZIP archive: the messages of each folder as .eml files, plus arrival date, read and flag status. The archive can be imported into any account in Ondura (desktop or web app); other programs open the .eml files too.",
+ "Wählen Sie ein Postfach-Archiv (ZIP aus „Postfach exportieren“), .mbox-Dateien (Thunderbird, Apple Mail und andere) oder .eml-Dateien. Ordner werden angelegt, Posteingang, Gesendet usw. landen in den passenden Ordnern, Datum und Status bleiben erhalten. Nachrichten, die schon im Ordner liegen, werden übersprungen.": "Choose a mailbox archive (ZIP from “Export mailbox”), .mbox files (Thunderbird, Apple Mail and others) or .eml files. Folders are created, Inbox, Sent and so on go to the matching folders, and dates and status are kept. Messages already in a folder are skipped.",
+ "{0} Nachricht(en) exportiert": "{0} message(s) exported",
+ "{0} importiert, {1} schon vorhanden": "{0} imported, {1} already there",
+ "{0} Nachricht(en) fehlgeschlagen": "{0} message(s) failed",
+ "Dateien auswählen…": "Choose files…"
 }
