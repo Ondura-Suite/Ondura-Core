@@ -542,7 +542,17 @@ pub fn open_drive_panel(app: &AppHandle, near: Option<tauri::Rect>) -> tauri::Re
                 let hide = win.clone();
                 win.on_window_event(move |e| {
                     if let tauri::WindowEvent::Focused(false) = e {
-                        let _ = hide.hide();
+                        // Right after the first show, the new WebView2 and the
+                        // taskbar (still handling the tray click) take the
+                        // focus once, so the panel lost it at once and closed
+                        // again: a blur that soon after showing takes the
+                        // focus back instead of hiding.
+                        let fresh = PANEL_SHOWN.lock().ok().and_then(|t| *t).is_some_and(|t| t.elapsed() < PANEL_BLUR_GRACE);
+                        if fresh {
+                            let _ = hide.set_focus();
+                        } else {
+                            let _ = hide.hide();
+                        }
                     }
                 });
             }
@@ -575,10 +585,18 @@ pub fn open_drive_panel(app: &AppHandle, near: Option<tauri::Rect>) -> tauri::Re
         };
         let _ = window.set_position(Position::Physical(PhysicalPosition::new(x as i32, y as i32)));
     }
+    if let Ok(mut t) = PANEL_SHOWN.lock() {
+        *t = Some(std::time::Instant::now());
+    }
     window.show()?;
     window.unminimize()?;
     window.set_focus()
 }
+
+/// When the Drive panel was last shown (Windows hides it when it loses focus).
+static PANEL_SHOWN: std::sync::Mutex<Option<std::time::Instant>> = std::sync::Mutex::new(None);
+/// Blurs this soon after showing are not the user clicking elsewhere.
+const PANEL_BLUR_GRACE: std::time::Duration = std::time::Duration::from_millis(700);
 
 /// Window size (logical pixels) that fits the screen the pointer is on. A
 /// window larger than the work area (a laptop with 150 % scaling has about
