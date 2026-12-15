@@ -4947,5 +4947,6 @@
  "{0} Nachricht(en) exportiert": "Wyeksportowano wiadomości: {0}",
  "{0} importiert, {1} schon vorhanden": "Zaimportowano: {0}, już istniało: {1}",
  "{0} Nachricht(en) fehlgeschlagen": "Nieudane wiadomości: {0}",
- "Dateien auswählen…": "Wybierz pliki…"
+ "Dateien auswählen…": "Wybierz pliki…",
+ "{0} von {1} Nachrichten: {2}": "{0} z {1} wiadomości: {2}"
 }

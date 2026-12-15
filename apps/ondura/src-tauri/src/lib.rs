@@ -353,6 +353,7 @@ pub fn run() -> i32 {
             commands::cancel_mailbox_transfer,
             commands::delete_message,
             commands::archive_message,
+            commands::bulk_messages,
             commands::send_message,
             commands::save_draft,
             commands::outbox,

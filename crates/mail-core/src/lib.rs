@@ -24,5 +24,5 @@ pub use model::*;
 pub use provider::{FetchedBody, FolderChanges, ImportMeta, MailProvider, Recipients, RemoteFolder, RemoteMessage, ServerScheduled};
 pub use secrets::{MemorySecretStore, SecretStore};
 pub use store::Store;
-pub use sync::{OutboxItem, SyncEngine, SyncEvent};
+pub use sync::{BulkAction, BulkOutcome, OutboxItem, SyncEngine, SyncEvent};
 pub use transfer::TransferSummary;

@@ -181,6 +181,11 @@ export function MailApp() {
   limitRef.current = limit;
   const accountsRef = useRef(accounts);
   accountsRef.current = accounts;
+  /** Messages being deleted / moved right now: a list load that raced the
+   * action must not bring them back (and select them). */
+  const goneRef = useRef(new Set<string>());
+  /** Only the newest list load applies. */
+  const loadSeq = useRef(0);
 
   // ------------------------------------------------------------- loading
 
@@ -191,8 +196,14 @@ export function MailApp() {
   }, []);
 
   const loadMessages = useCallback(async (fid: string | null = folderRef.current) => {
+    const seq = ++loadSeq.current;
+    const apply = (list: MessageSummary[]) => {
+      if (seq !== loadSeq.current) return;
+      const gone = goneRef.current;
+      setMessages(gone.size ? list.filter((m) => !gone.has(m.id)) : list);
+    };
     if (queryRef.current.trim()) {
-      setMessages(await api.search(queryRef.current.trim()));
+      apply(await api.search(queryRef.current.trim()));
       return;
     }
     api.snoozed().then((l) => setSnoozedCount(l.length), () => {});
@@ -200,13 +211,13 @@ export function MailApp() {
     setListLoading(true);
     try {
       if (fid === SNOOZED) {
-        setMessages(await api.snoozed());
+        apply(await api.snoozed());
         return;
       }
       const focused = focusRef.current;
       const list = await api.listMessages(fid, 0, limitRef.current, focused);
       if (focused !== null) api.focusUnread(fid).then(setFocusUnread, () => {});
-      if (fid === folderRef.current && focused === focusRef.current) setMessages(list);
+      if (fid === folderRef.current && focused === focusRef.current) apply(list);
     } finally {
       setListLoading(false);
       splashDone();
@@ -459,7 +470,17 @@ export function MailApp() {
       // The body download may have filled in the preview.
       patchMessage(m.id, { preview: d.summary.preview, hasAttachments: d.summary.hasAttachments });
     } catch (e) {
-      notify(tl("Nachricht konnte nicht geladen werden"), errorMessage(e), "error");
+      // Deleted or moved meanwhile (e.g. while many messages are being
+      // deleted): drop it from the list quietly instead of an error.
+      if (goneRef.current.has(m.id) || /not found|nicht gefunden/i.test(errorMessage(e))) {
+        if (selectedRef.current === m.id) {
+          setSelectedId(null);
+          setDetail(null);
+        }
+        setMessages((list) => list.filter((x) => x.id !== m.id));
+        return;
+      }
+      if (selectedRef.current === m.id) notify(tl("Nachricht konnte nicht geladen werden"), errorMessage(e), "error");
     } finally {
       setDetailLoading(false);
     }
@@ -476,21 +497,49 @@ export function MailApp() {
     }
   };
 
-  const removeFromList = (m: MessageSummary) => {
-    setPicked((p) => p.filter((x) => x !== m.id));
-    setMessages((list) => {
-      const idx = list.findIndex((x) => x.id === m.id);
-      const next = list.filter((x) => x.id !== m.id);
-      if (selectedId === m.id) {
-        const neighbour = next[idx] ?? next[idx - 1];
-        if (neighbour) setTimeout(() => select(neighbour), 0);
-        else {
-          setSelectedId(null);
-          setDetail(null);
+  const removeFromList = (m: MessageSummary) => removeManyFromList([m.id]);
+
+  /** Takes messages out of the list at once; when the open one is among
+   * them, the next message that is NOT among them opens. */
+  const removeManyFromList = (ids: string[]) => {
+    const gone = new Set(ids);
+    setPicked((p) => p.filter((x) => !gone.has(x)));
+    const current = selectedRef.current;
+    if (current && gone.has(current)) {
+      const idx = messages.findIndex((x) => x.id === current);
+      // The first remaining message after the open one, else before it.
+      const after = idx < 0 ? undefined : messages.slice(idx + 1).find((x) => !gone.has(x.id));
+      const before = idx < 0 ? undefined : messages.slice(0, idx).reverse().find((x) => !gone.has(x.id));
+      const neighbour = after ?? before;
+      setSelectedId(null);
+      setDetail(null);
+      if (neighbour) setTimeout(() => selectRef.current(neighbour), 0);
+    }
+    setMessages((list) => list.filter((x) => !gone.has(x.id)));
+  };
+
+  /** Delete / archive / move many messages in one call to the engine. */
+  const runBulk = (label: string, ms: MessageSummary[], action: "delete" | "archive" | "move", target?: string) => {
+    if (!ms.length) return;
+    const ids = ms.map((m) => m.id);
+    ids.forEach((id) => goneRef.current.add(id));
+    removeManyFromList(ids);
+    void (async () => {
+      try {
+        const out = await api.bulkMessages(ids, action, target);
+        if (out.failed) notify(label, tl("{0} von {1} Nachrichten: {2}", out.failed, ids.length, out.error ?? ""), "error");
+      } catch (e) {
+        notify(label, errorMessage(e), "error");
+      } finally {
+        ids.forEach((id) => goneRef.current.delete(id));
+        new Set(ms.map((m) => m.accountId)).forEach((a) => refreshCounts(a));
+        if (target) {
+          const f = allFolders.find((x) => x.id === target);
+          if (f) refreshCounts(f.accountId);
         }
+        loadMessages();
       }
-      return next;
-    });
+    })();
   };
 
   const toggleRead = (m: MessageSummary) =>
@@ -569,7 +618,21 @@ export function MailApp() {
   const dropOn = (f: Folder, copy: boolean) => {
     const list = dragged.current;
     dragged.current = [];
-    list.filter((m) => copy || m.folderId !== f.id).forEach((m) => move(m, f.id, copy));
+    moveMany(list, f.id, copy);
+  };
+
+  /** Moves within an account go in one bulk call; copies and moves to
+   * another account (fetch + upload each) run one after the other. */
+  const moveMany = (ms: MessageSummary[], target: string, copy: boolean) => {
+    const f = allFolders.find((x) => x.id === target);
+    const list = ms.filter((m) => copy || m.folderId !== target);
+    const local = copy || !f ? [] : list.filter((m) => m.accountId === f.accountId);
+    const other = list.filter((m) => !local.includes(m));
+    if (local.length > 1) runBulk(tl("Verschieben fehlgeschlagen"), local, "move", target);
+    else local.forEach((m) => void move(m, target, copy));
+    void (async () => {
+      for (const m of other) await move(m, target, copy);
+    })();
   };
   const dropFiles = (f: Folder, files: File[]) => {
     const eml = files.filter((x) => /\.eml$/i.test(x.name));
@@ -622,9 +685,9 @@ export function MailApp() {
 
   // Actions on the selection (one or several messages).
   const bulk = {
-    del: () => pickedMessages.forEach((m) => del(m)),
-    archive: () => pickedMessages.forEach((m) => archive(m)),
-    move: (target: string, copy = false) => pickedMessages.filter((m) => copy || m.folderId !== target).forEach((m) => move(m, target, copy)),
+    del: () => (pickedMessages.length > 1 ? runBulk(tl("Löschen fehlgeschlagen"), pickedMessages, "delete") : pickedMessages.forEach((m) => del(m))),
+    archive: () => (pickedMessages.length > 1 ? runBulk(tl("Archivieren fehlgeschlagen"), pickedMessages, "archive") : pickedMessages.forEach((m) => archive(m))),
+    move: (target: string, copy = false) => moveMany(pickedMessages, target, copy),
     read: () => {
       const read = pickedMessages.some((m) => !m.isRead);
       pickedMessages.filter((m) => m.isRead !== read).forEach((m) => toggleRead(m));

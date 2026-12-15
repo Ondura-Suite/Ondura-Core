@@ -258,6 +258,14 @@ export type SyncEvent =
   | { type: "transfer"; accountId: string; done: number; skipped: number; total: number; folder: string };
 
 /** What a mailbox export or import did. */
+/** Outcome of deleting / archiving / moving many messages at once. */
+export interface BulkOutcome {
+  done: number;
+  failed: number;
+  /** The first failure, if any. */
+  error: string | null;
+}
+
 export interface TransferSummary {
   done: number;
   skipped: number;

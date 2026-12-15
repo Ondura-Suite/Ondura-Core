@@ -4947,5 +4947,6 @@
  "{0} Nachricht(en) exportiert": "Експортовано повідомлень: {0}",
  "{0} importiert, {1} schon vorhanden": "Імпортовано: {0}, уже було: {1}",
  "{0} Nachricht(en) fehlgeschlagen": "Не вдалося: {0}",
- "Dateien auswählen…": "Вибрати файли…"
+ "Dateien auswählen…": "Вибрати файли…",
+ "{0} von {1} Nachrichten: {2}": "{0} з {1} повідомлень: {2}"
 }

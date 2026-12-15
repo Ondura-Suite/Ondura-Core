@@ -4947,5 +4947,6 @@
  "{0} Nachricht(en) exportiert": "{0} ileti dışa aktarıldı",
  "{0} importiert, {1} schon vorhanden": "{0} içe aktarıldı, {1} zaten vardı",
  "{0} Nachricht(en) fehlgeschlagen": "{0} ileti başarısız oldu",
- "Dateien auswählen…": "Dosya seç…"
+ "Dateien auswählen…": "Dosya seç…",
+ "{0} von {1} Nachrichten: {2}": "{1} iletiden {0} tanesi: {2}"
 }

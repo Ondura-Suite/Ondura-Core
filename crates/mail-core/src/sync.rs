@@ -102,6 +102,25 @@ pub struct OutboxItem {
     pub server_id: Option<String>,
 }
 
+/// What [`SyncEngine::bulk_messages`] does with every message.
+#[derive(Debug, Clone, Copy)]
+pub enum BulkAction<'a> {
+    /// Into "Deleted items"; permanently when already there (or a draft).
+    Delete,
+    Archive,
+    /// Into this folder of the same account.
+    Move(&'a str),
+}
+
+/// Outcome of a bulk action: `error` is the first failure, if any.
+#[derive(Debug, Clone, Default, Serialize)]
+#[serde(rename_all = "camelCase")]
+pub struct BulkOutcome {
+    pub done: u64,
+    pub failed: u64,
+    pub error: Option<String>,
+}
+
 /// Setting with the certificates of other people (JSON list of base64 DER).
 pub const KNOWN_CERTS_KEY: &str = "smime.knownCertificates";
 
@@ -587,15 +606,25 @@ impl SyncEngine {
     // All actions change the store immediately and queue the server side.
 
     fn enqueue(&self, summary: Option<&MessageSummary>, account_id: &str, op: PendingOp) -> Result<()> {
+        self.enqueue_quiet(summary, account_id, op)?;
+        self.queued(account_id);
+        Ok(())
+    }
+
+    /// Stores the op only; [`Self::queued`] tells the UI and the flusher.
+    fn enqueue_quiet(&self, summary: Option<&MessageSummary>, account_id: &str, op: PendingOp) -> Result<()> {
         self.store.enqueue_op(
             account_id,
             summary.map(|s| s.folder_id.as_str()),
             summary.map(|s| s.remote_id.as_str()),
             &op,
         )?;
+        Ok(())
+    }
+
+    fn queued(&self, account_id: &str) {
         self.update_status(account_id, |_| {});
         self.flush.notify_one();
-        Ok(())
     }
 
     /// Folder list of an account fetched again (after folder changes).
@@ -706,24 +735,107 @@ impl SyncEngine {
         let summary = self.store.get_message(message_id)?;
         let source = self.store.get_folder(&summary.folder_id)?;
         let target = self.store.get_folder(target_folder_id)?;
+        if self.move_quiet(&summary, &source, &target)? {
+            self.queued(&summary.account_id);
+            self.emit(SyncEvent::FolderUpdated { account_id: source.account_id.clone(), folder_id: source.id.clone() });
+        }
+        Ok(())
+    }
+
+    /// Moves in the store and queues the server side, without an event.
+    /// `false` when there was nothing to do (same folder).
+    fn move_quiet(&self, summary: &MessageSummary, source: &Folder, target: &Folder) -> Result<bool> {
         if source.account_id != target.account_id {
             return Err(Error::Unsupported(ondura_i18n::tr!("Nachrichten können nicht zwischen Konten verschoben werden")));
         }
         if source.id == target.id {
-            return Ok(());
+            return Ok(false);
         }
-        self.store.delete_message(message_id)?;
+        self.store.delete_message(&summary.id)?;
         if !summary.is_read {
             self.store.adjust_unread(&source.id, -1)?;
         }
         let op = PendingOp::Move {
             folder_remote_id: source.remote_id.clone(),
             message_remote_id: summary.remote_id.clone(),
-            target_folder_remote_id: target.remote_id,
+            target_folder_remote_id: target.remote_id.clone(),
         };
-        self.enqueue(Some(&summary), &summary.account_id, op)?;
-        self.emit(SyncEvent::FolderUpdated { account_id: source.account_id.clone(), folder_id: source.id.clone() });
-        Ok(())
+        self.enqueue_quiet(Some(summary), &summary.account_id, op)?;
+        Ok(true)
+    }
+
+    /// Bulk move / archive / delete (thousands at once): every message is
+    /// handled in the store and queued, and each touched folder gets one
+    /// event at the end instead of one per message. Messages that are
+    /// already gone (deleted meanwhile) count as done.
+    pub async fn bulk_messages(&self, message_ids: &[String], action: BulkAction<'_>) -> Result<BulkOutcome> {
+        let mut out = BulkOutcome::default();
+        let mut touched: Vec<(String, String)> = Vec::new();
+        let mut first_error: Option<Error> = None;
+        for id in message_ids {
+            let summary = match self.store.get_message(id) {
+                Ok(s) => s,
+                Err(Error::NotFound(_)) => {
+                    out.done += 1;
+                    continue;
+                }
+                Err(e) => {
+                    out.failed += 1;
+                    first_error.get_or_insert(e);
+                    continue;
+                }
+            };
+            let res = (|| -> Result<()> {
+                let source = self.store.get_folder(&summary.folder_id)?;
+                let target = match action {
+                    BulkAction::Move(t) => Some(self.store.get_folder(t)?),
+                    BulkAction::Archive => Some(
+                        self.store
+                            .folder_by_role(&summary.account_id, FolderRole::Archive)?
+                            .ok_or_else(|| Error::NotFound("Archivordner".into()))?,
+                    ),
+                    BulkAction::Delete if !matches!(source.role, FolderRole::Trash | FolderRole::Drafts) => {
+                        self.store.folder_by_role(&summary.account_id, FolderRole::Trash)?
+                    }
+                    BulkAction::Delete => None,
+                };
+                match target {
+                    Some(t) => {
+                        self.move_quiet(&summary, &source, &t)?;
+                    }
+                    None => self.delete_quiet(&summary, &source)?,
+                }
+                let key = (source.account_id.clone(), source.id.clone());
+                if !touched.contains(&key) {
+                    touched.push(key);
+                }
+                Ok(())
+            })();
+            match res {
+                Ok(()) => out.done += 1,
+                Err(e) => {
+                    out.failed += 1;
+                    first_error.get_or_insert(e);
+                }
+            }
+        }
+        let mut accounts: Vec<&str> = touched.iter().map(|(a, _)| a.as_str()).collect();
+        accounts.sort_unstable();
+        accounts.dedup();
+        for account_id in accounts {
+            self.queued(account_id);
+        }
+        for (account_id, folder_id) in touched {
+            self.emit(SyncEvent::FolderUpdated { account_id, folder_id });
+        }
+        match first_error {
+            Some(e) if out.done == 0 => Err(e),
+            Some(e) => {
+                out.error = Some(e.to_string());
+                Ok(out)
+            }
+            None => Ok(out),
+        }
     }
 
     /// Copies a message into a folder of any account; without `keep_source`
@@ -792,14 +904,19 @@ impl SyncEngine {
     }
 
     fn delete_permanently(&self, summary: &MessageSummary, folder: &Folder) -> Result<()> {
+        self.delete_quiet(summary, folder)?;
+        self.queued(&summary.account_id);
+        self.emit(SyncEvent::FolderUpdated { account_id: folder.account_id.clone(), folder_id: folder.id.clone() });
+        Ok(())
+    }
+
+    fn delete_quiet(&self, summary: &MessageSummary, folder: &Folder) -> Result<()> {
         self.store.delete_message(&summary.id)?;
         if !summary.is_read {
             self.store.adjust_unread(&folder.id, -1)?;
         }
         let op = PendingOp::Delete { folder_remote_id: folder.remote_id.clone(), message_remote_id: summary.remote_id.clone() };
-        self.enqueue(Some(summary), &summary.account_id, op)?;
-        self.emit(SyncEvent::FolderUpdated { account_id: folder.account_id.clone(), folder_id: folder.id.clone() });
-        Ok(())
+        self.enqueue_quiet(Some(summary), &summary.account_id, op)
     }
 
     pub async fn set_categories(&self, message_id: &str, categories: &[String]) -> Result<()> {
@@ -1163,6 +1280,12 @@ impl SyncEngine {
             } else {
                 self.set_categories(&id, &next).await?;
             }
+        }
+        let mut accounts: Vec<&str> = touched.iter().map(|(a, _)| a.as_str()).collect();
+        accounts.sort_unstable();
+        accounts.dedup();
+        for account_id in accounts {
+            self.queued(account_id);
         }
         for (account_id, folder_id) in touched {
             self.emit(SyncEvent::FolderUpdated { account_id, folder_id });
@@ -1626,6 +1749,7 @@ impl SyncEngine {
             return Ok(());
         }
         let mut resync = Vec::new();
+        let mut targets: Vec<String> = Vec::new();
         for (id, attempts, op) in ops {
             match self.execute(account_id, &*provider, &op).await {
                 Ok(()) => {
@@ -1639,9 +1763,12 @@ impl SyncEngine {
                             resync.push(FolderRole::Sent);
                         }
                         PendingOp::SaveDraft { .. } => resync.push(FolderRole::Drafts),
+                        // Synced once after the batch: thousands of moves
+                        // into "Deleted items" must not sync it thousands of times.
                         PendingOp::Move { target_folder_remote_id, .. } | PendingOp::EmptyFolder { trash_remote_id: Some(target_folder_remote_id), .. } => {
-                            if let Ok(f) = self.store.get_folder(&folder_id(account_id, target_folder_remote_id)) {
-                                let _ = self.sync_folder(&f.id).await;
+                            let fid = folder_id(account_id, target_folder_remote_id);
+                            if !targets.contains(&fid) {
+                                targets.push(fid);
                             }
                         }
                         _ => {}
@@ -1652,6 +1779,11 @@ impl SyncEngine {
                     self.store.retry_op_later(id, &e.to_string(), now() + backoff(attempts))?;
                     self.set_account_error(account_id, &e);
                     break;
+                }
+                // Deleting or moving a message the server no longer has
+                // (deleted elsewhere meanwhile): nothing left to do.
+                Err(Error::NotFound(_)) if matches!(op, PendingOp::Delete { .. } | PendingOp::Move { .. }) => {
+                    self.store.complete_op(id)?;
                 }
                 Err(e) => match &op {
                     PendingOp::Send { message } | PendingOp::SaveDraft { message } => {
@@ -1670,6 +1802,11 @@ impl SyncEngine {
             }
         }
         self.update_status(account_id, |_| {});
+        for fid in targets {
+            if self.store.get_folder(&fid).is_ok() {
+                let _ = self.sync_folder(&fid).await;
+            }
+        }
         for role in resync {
             if let Ok(Some(f)) = self.store.folder_by_role(account_id, role) {
                 let _ = self.sync_folder(&f.id).await;
@@ -1814,6 +1951,25 @@ mod tests {
         engine.flush_account("a").await.unwrap();
         assert_eq!(store.op_counts("a").unwrap().pending, 0);
         assert_eq!(provider.calls.load(Ordering::SeqCst), 2);
+    }
+
+    #[tokio::test]
+    async fn bulk_delete_skips_messages_already_gone() {
+        let provider = Arc::new(Flaky { failures: AtomicU32::new(0), calls: AtomicU32::new(0), reject_send: false });
+        let (engine, store, id) = setup(provider).await;
+        let mut events = engine.subscribe();
+        let ids = vec![id.clone(), "gone-meanwhile".to_string(), id.clone()];
+        let out = engine.bulk_messages(&ids, BulkAction::Delete).await.unwrap();
+        assert_eq!((out.done, out.failed), (3, 0));
+        assert!(!store.message_exists(&id).unwrap());
+        assert_eq!(store.op_counts("a").unwrap().pending, 1, "one queued action per message");
+        let mut folder_events = 0;
+        while let Ok(e) = events.try_recv() {
+            if matches!(e, SyncEvent::FolderUpdated { .. }) {
+                folder_events += 1;
+            }
+        }
+        assert_eq!(folder_events, 1, "one refresh for the whole batch");
     }
 
     #[tokio::test]

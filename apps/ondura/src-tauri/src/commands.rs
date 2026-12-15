@@ -813,6 +813,25 @@ pub async fn archive_message(state: State<'_, AppState>, message_id: String) -> 
     state.engine.archive_message(&message_id).await.map_err(err)
 }
 
+/// Delete, archive or move many messages at once (`action`: "delete",
+/// "archive" or "move" with `target_folder_id`).
+#[tauri::command]
+pub async fn bulk_messages(
+    state: State<'_, AppState>,
+    message_ids: Vec<String>,
+    action: String,
+    target_folder_id: Option<String>,
+) -> CmdResult<ondura_mail_core::BulkOutcome> {
+    use ondura_mail_core::BulkAction;
+    let action = match (action.as_str(), target_folder_id.as_deref()) {
+        ("delete", _) => BulkAction::Delete,
+        ("archive", _) => BulkAction::Archive,
+        ("move", Some(t)) => BulkAction::Move(t),
+        _ => return Err(format!("unknown bulk action {action}")),
+    };
+    state.engine.bulk_messages(&message_ids, action).await.map_err(err)
+}
+
 /// Queues the message; the result arrives as `messageSent` / `sendFailed`.
 /// The id of the queued action (for "Undo send").
 #[tauri::command]

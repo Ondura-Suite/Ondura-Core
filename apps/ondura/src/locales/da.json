@@ -4947,5 +4947,6 @@
  "{0} Nachricht(en) exportiert": "{0} besked(er) eksporteret",
  "{0} importiert, {1} schon vorhanden": "{0} importeret, {1} findes allerede",
  "{0} Nachricht(en) fehlgeschlagen": "{0} besked(er) mislykkedes",
- "Dateien auswählen…": "Vælg filer…"
+ "Dateien auswählen…": "Vælg filer…",
+ "{0} von {1} Nachrichten: {2}": "{0} af {1} meddelelser: {2}"
 }

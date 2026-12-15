@@ -4947,5 +4947,6 @@
  "{0} Nachricht(en) exportiert": "{0} message(s) exported",
  "{0} importiert, {1} schon vorhanden": "{0} imported, {1} already there",
  "{0} Nachricht(en) fehlgeschlagen": "{0} message(s) failed",
- "Dateien auswählen…": "Choose files…"
+ "Dateien auswählen…": "Choose files…",
+ "{0} von {1} Nachrichten: {2}": "{0} of {1} messages: {2}"
 }

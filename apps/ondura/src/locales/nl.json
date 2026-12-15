@@ -4947,5 +4947,6 @@
  "{0} Nachricht(en) exportiert": "{0} bericht(en) geëxporteerd",
  "{0} importiert, {1} schon vorhanden": "{0} geïmporteerd, {1} al aanwezig",
  "{0} Nachricht(en) fehlgeschlagen": "{0} bericht(en) mislukt",
- "Dateien auswählen…": "Bestanden kiezen…"
+ "Dateien auswählen…": "Bestanden kiezen…",
+ "{0} von {1} Nachrichten: {2}": "{0} van {1} berichten: {2}"
 }

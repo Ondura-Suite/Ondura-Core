@@ -4947,5 +4947,6 @@
  "{0} Nachricht(en) exportiert": "{0} viesti(ä) viety",
  "{0} importiert, {1} schon vorhanden": "{0} tuotu, {1} oli jo olemassa",
  "{0} Nachricht(en) fehlgeschlagen": "{0} viesti(ä) epäonnistui",
- "Dateien auswählen…": "Valitse tiedostot…"
+ "Dateien auswählen…": "Valitse tiedostot…",
+ "{0} von {1} Nachrichten: {2}": "{0}/{1} viestiä: {2}"
 }

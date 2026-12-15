@@ -4947,5 +4947,6 @@
  "{0} Nachricht(en) exportiert": "{0} messaggio/i esportato/i",
  "{0} importiert, {1} schon vorhanden": "{0} importati, {1} già presenti",
  "{0} Nachricht(en) fehlgeschlagen": "{0} messaggio/i non riuscito/i",
- "Dateien auswählen…": "Scegli file…"
+ "Dateien auswählen…": "Scegli file…",
+ "{0} von {1} Nachrichten: {2}": "{0} di {1} messaggi: {2}"
 }

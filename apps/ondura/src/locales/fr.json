@@ -4947,5 +4947,6 @@
  "{0} Nachricht(en) exportiert": "{0} message(s) exporté(s)",
  "{0} importiert, {1} schon vorhanden": "{0} importé(s), {1} déjà présent(s)",
  "{0} Nachricht(en) fehlgeschlagen": "{0} message(s) en échec",
- "Dateien auswählen…": "Choisir des fichiers…"
+ "Dateien auswählen…": "Choisir des fichiers…",
+ "{0} von {1} Nachrichten: {2}": "{0} messages sur {1} : {2}"
 }

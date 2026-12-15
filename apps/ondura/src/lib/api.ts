@@ -25,6 +25,7 @@ import type {
   Security,
   SyncEvent,
   TransferSummary,
+  BulkOutcome,
 } from "./types";
 import { mockAccounts, mockFolders, mockMessages, mockSend } from "./mock";
 import { threadKeyOf } from "./format";
@@ -729,6 +730,26 @@ export const api = {
       return;
     }
     return invoke("delete_message", { messageId });
+  },
+
+  /** Delete, archive or move many messages in one go (one refresh at the end). */
+  async bulkMessages(messageIds: string[], action: "delete" | "archive" | "move", targetFolderId?: string): Promise<BulkOutcome> {
+    if (!isTauri) {
+      const out: BulkOutcome = { done: 0, failed: 0, error: null };
+      for (const id of messageIds) {
+        try {
+          if (action === "delete") await api.deleteMessage(id);
+          else if (action === "archive") await api.archiveMessage(id);
+          else await api.moveMessage(id, targetFolderId!);
+          out.done++;
+        } catch (e) {
+          out.failed++;
+          out.error ??= String(e);
+        }
+      }
+      return out;
+    }
+    return invoke("bulk_messages", { messageIds, action, targetFolderId: targetFolderId ?? null });
   },
 
   async archiveMessage(messageId: string): Promise<void> {

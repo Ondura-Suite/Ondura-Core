@@ -4947,5 +4947,6 @@
  "{0} Nachricht(en) exportiert": "{0} mensagem(ns) exportada(s)",
  "{0} importiert, {1} schon vorhanden": "{0} importada(s), {1} já existente(s)",
  "{0} Nachricht(en) fehlgeschlagen": "{0} mensagem(ns) com falha",
- "Dateien auswählen…": "Escolher arquivos…"
+ "Dateien auswählen…": "Escolher arquivos…",
+ "{0} von {1} Nachrichten: {2}": "{0} de {1} mensagens: {2}"
 }

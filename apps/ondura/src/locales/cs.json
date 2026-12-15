@@ -4947,5 +4947,6 @@
  "{0} Nachricht(en) exportiert": "Exportováno zpráv: {0}",
  "{0} importiert, {1} schon vorhanden": "Importováno: {0}, již existuje: {1}",
  "{0} Nachricht(en) fehlgeschlagen": "Neúspěšné zprávy: {0}",
- "Dateien auswählen…": "Vybrat soubory…"
+ "Dateien auswählen…": "Vybrat soubory…",
+ "{0} von {1} Nachrichten: {2}": "{0} z {1} zpráv: {2}"
 }

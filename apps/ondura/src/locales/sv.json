@@ -4947,5 +4947,6 @@
  "{0} Nachricht(en) exportiert": "{0} meddelande(n) exporterade",
  "{0} importiert, {1} schon vorhanden": "{0} importerade, {1} fanns redan",
  "{0} Nachricht(en) fehlgeschlagen": "{0} meddelande(n) misslyckades",
- "Dateien auswählen…": "Välj filer…"
+ "Dateien auswählen…": "Välj filer…",
+ "{0} von {1} Nachrichten: {2}": "{0} av {1} meddelanden: {2}"
 }
