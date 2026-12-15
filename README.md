@@ -9,15 +9,15 @@
 <p align="center"><a href="https://ondura.mirranet.de">ondura.mirranet.de</a></p>
 
 <p align="center">
-  <img src="apps/ondura/public/mail.svg" alt="Ondura Mail" width="56">&nbsp;&nbsp;
-  <img src="apps/ondura/public/text.svg" alt="Ondura Text" width="56">&nbsp;&nbsp;
-  <img src="apps/ondura/public/sheets.svg" alt="Ondura Sheets" width="56">&nbsp;&nbsp;
-  <img src="apps/ondura/public/slides.svg" alt="Ondura Slides" width="56">&nbsp;&nbsp;
-  <img src="apps/ondura/public/pdf.svg" alt="Ondura PDF" width="56">&nbsp;&nbsp;
-  <img src="apps/ondura/public/notes.svg" alt="Ondura Notes" width="56">&nbsp;&nbsp;
-  <img src="apps/ondura/public/planner.svg" alt="Ondura Planner" width="56">&nbsp;&nbsp;
-  <img src="apps/ondura/public/diagram.svg" alt="Ondura Diagrams" width="56">&nbsp;&nbsp;
-  <img src="apps/ondura/public/forms.svg" alt="Ondura Forms" width="56">
+  <img src="apps/ondura/public/mail.svg" alt="Ondura Mail" width="48">&nbsp;&nbsp;
+  <img src="apps/ondura/public/text.svg" alt="Ondura Text" width="48">&nbsp;&nbsp;
+  <img src="apps/ondura/public/sheets.svg" alt="Ondura Sheets" width="48">&nbsp;&nbsp;
+  <img src="apps/ondura/public/slides.svg" alt="Ondura Slides" width="48">&nbsp;&nbsp;
+  <img src="apps/ondura/public/pdf.svg" alt="Ondura PDF" width="48">&nbsp;&nbsp;
+  <img src="apps/ondura/public/notes.svg" alt="Ondura Notes" width="48">&nbsp;&nbsp;
+  <img src="apps/ondura/public/planner.svg" alt="Ondura Planner" width="48">&nbsp;&nbsp;
+  <img src="apps/ondura/public/diagram.svg" alt="Ondura Diagrams" width="48">&nbsp;&nbsp;
+  <img src="apps/ondura/public/forms.svg" alt="Ondura Forms" width="48">
 </p>
 
 **Ondura** is an office suite for **Windows, macOS and Linux**: e-mail with calendar, contacts and tasks, a word processor, spreadsheets, presentations, a PDF editor, notebooks, a task planner, diagrams and forms. It has its own familiar ribbon interface, opens and saves Office Open XML (`.docx`, `.xlsx`, `.pptx`) and OpenDocument files directly, and works with Microsoft 365, Exchange and any IMAP mail server.

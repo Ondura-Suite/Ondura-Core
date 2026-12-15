@@ -6,5 +6,5 @@
     </linearGradient>
   </defs>
   <rect x="4" y="4" width="56" height="56" rx="15" fill="#ebeffb"/>
-  <g transform="translate(32 32) scale(0.8736) translate(-32 -32)"><g fill="url(#f)"><rect x="12" y="18" width="40" height="28" rx="5"/></g><clipPath id="k"><rect x="12" y="18" width="40" height="28" rx="5"/></clipPath><g clip-path="url(#k)" fill="none" stroke="#fff" stroke-width="2.89" stroke-linecap="round" stroke-linejoin="round"><path d="M10 17.5l22 16 22-16"/></g></g>
+  <g transform="translate(32 32) scale(0.8736) translate(-32 -32)"><g fill="url(#f)"><rect x="9.106" y="18.264" width="45.788" height="27.472" rx="5"/></g><clipPath id="k"><rect x="9.106" y="18.264" width="45.788" height="27.472" rx="5"/></clipPath><g clip-path="url(#k)" fill="none" stroke="#fff" stroke-width="2.89" stroke-linecap="round" stroke-linejoin="round"><path d="M7.106 17.764l24.894 15.659 24.894 -15.659"/></g></g>
 </svg>

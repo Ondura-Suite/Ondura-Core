@@ -33,10 +33,12 @@ FOLD = '<path d="M36 12v7a3 3 0 0 0 3 3h7z"/>'
 #   dot   round dots, stroked in white
 #   clip  a part laid over the silhouette with a white gap (clipboard clip)
 SYMBOLS = {
-    # the flap runs into the corners and is clipped to the envelope, so no
-    # thin slivers are left beside it (they blur at small sizes)
-    "mail": [("base", '<rect x="12" y="18" width="40" height="28" rx="5"/>'),
-             ("cutclip", '<path d="M10 17.5l22 16 22-16"/>')],
+    # The envelope's edges land on a 4 px grid of the tile (12..52 x 20..44
+    # after the symbol is scaled into it), so they stay sharp at 16, 32, 48
+    # and 64 px. The flap runs into the corners and is clipped to the
+    # envelope: no thin slivers are left beside it.
+    "mail": [("base", '<rect x="9.106" y="18.264" width="45.788" height="27.472" rx="5"/>'),
+             ("cutclip", '<path d="M7.106 17.764l24.894 15.659 24.894 -15.659"/>')],
     "text": [("base", f'<path d="{PAGE}"/>'), ("soft", FOLD),
              ("cut", '<path d="M24 30h16M24 36h16M24 42h10"/>')],
     "sheets": [("base", '<rect x="13" y="15" width="38" height="34" rx="5"/>'),
@@ -124,7 +126,7 @@ def tile(color, name, dark=False, write=True):
 # Tray icons (src-tauri/icons/tray/*.svg, rendered to 64 px PNGs): the bare
 # symbol without a tile, filling the square, so it reads at 16-24 px next to
 # the other icons in the notification area. Drive's states add a badge.
-TRAY_BOX = {"mail": (12, 18, 52, 46), "drive": (11, 15.5, 55, 46)}
+TRAY_BOX = {"mail": (9.106, 18.264, 54.894, 45.736), "drive": (11, 15.5, 55, 46)}
 TRAY = os.path.join(os.path.dirname(__file__), "..", "apps", "ondura", "src-tauri", "icons", "tray")
 BADGES = {
     "sync": '<circle cx="49" cy="49" r="13.5" fill="#0f6cbd" stroke="#fff" stroke-width="3"/>'
