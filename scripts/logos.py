@@ -33,8 +33,10 @@ FOLD = '<path d="M36 12v7a3 3 0 0 0 3 3h7z"/>'
 #   dot   round dots, stroked in white
 #   clip  a part laid over the silhouette with a white gap (clipboard clip)
 SYMBOLS = {
+    # the flap runs into the corners and is clipped to the envelope, so no
+    # thin slivers are left beside it (they blur at small sizes)
     "mail": [("base", '<rect x="12" y="18" width="40" height="28" rx="5"/>'),
-             ("cut", '<path d="M14 21l18 13 18-13"/>')],
+             ("cutclip", '<path d="M10 17.5l22 16 22-16"/>')],
     "text": [("base", f'<path d="{PAGE}"/>'), ("soft", FOLD),
              ("cut", '<path d="M24 30h16M24 36h16M24 42h10"/>')],
     "sheets": [("base", '<rect x="13" y="15" width="38" height="34" rx="5"/>'),
@@ -84,6 +86,9 @@ def symbol(name, color, dark=False, place='translate(32 32) scale(0.8736) transl
         if role == "base": out.append(f'<g fill="url(#f)">{el}</g>')
         elif role == "soft": out.append(f'<g fill="{soft}">{el}</g>')
         elif role == "cut": out.append(f'<g fill="none" stroke="{cutc}" stroke-width="{SW * cut:g}" {ROUND}>{el}</g>')
+        elif role == "cutclip":
+            shape = "".join(e for r, e in SYMBOLS[name] if r == "base")
+            out.append(f'<clipPath id="k">{shape}</clipPath><g clip-path="url(#k)" fill="none" stroke="{cutc}" stroke-width="{SW * cut:g}" {ROUND}>{el}</g>')
         elif role == "out": out.append(f'<g fill="none" stroke="{line}" stroke-width="{SW:g}" {ROUND}>{el}</g>')
         elif role == "dot": out.append(f'<g fill="none" stroke="{cutc}" stroke-width="{SW * 1.1:g}" stroke-linecap="round">{el}</g>')
         elif role == "clip": out.append(f'<g fill="{soft}" stroke="{cutc}" stroke-width="2.5">{el}</g>')
