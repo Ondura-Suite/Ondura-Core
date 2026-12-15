@@ -53,7 +53,11 @@ async fn export_one_account_and_import_into_another() {
     let b = account(&engine, &store, "b", &env("ONDURA_IMAP_TEST_USER2", "b@example.com"));
     let inbox = |f: &Vec<ondura_mail_core::RemoteFolder>| f.iter().find(|x| x.role == FolderRole::Inbox).unwrap().clone();
 
+    // A message without Message-ID (cron mail, some notifications): it must
+    // not come back on every import either.
     let a_inbox = inbox(&a.list_folders().await.unwrap());
+    let stamp = std::time::SystemTime::now().duration_since(std::time::UNIX_EPOCH).unwrap().as_nanos();
+    a.import_message(&a_inbox.remote_id, format!("From: cron@example.com\r\nSubject: Cron {stamp}\r\nDate: Tue, 3 Mar 2020 10:00:00 +0100\r\n\r\nok\r\n").as_bytes(), true).await.unwrap();
     let src = a.fetch_older(&a_inbox, &Default::default(), None, 1000).await.unwrap();
     assert!(!src.is_empty(), "the first account needs mail in its INBOX");
     // One flagged and read, to see the flags come along.

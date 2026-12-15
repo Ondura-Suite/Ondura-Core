@@ -68,7 +68,21 @@ async fn all_messages(p: &dyn MailProvider, f: &RemoteFolder) -> Result<Vec<Remo
 }
 
 fn norm_id(id: &str) -> String {
-    id.trim().trim_matches(['<', '>']).to_lowercase()
+    format!("id:{}", id.trim().trim_matches(['<', '>']).to_lowercase())
+}
+
+/// What identifies a message that has no Message-ID (cron mail, some
+/// notifications and drafts): subject, sender and time to the second.
+fn fingerprint(subject: &str, from: Option<&str>, at: i64) -> String {
+    let subject = subject.split_whitespace().collect::<Vec<_>>().join(" ").to_lowercase();
+    format!("fp:{subject}\u{1}{}\u{1}{at}", from.unwrap_or_default().to_lowercase())
+}
+
+/// The keys under which a message in the target folder is known.
+fn remote_keys(m: &RemoteMessage) -> Vec<String> {
+    let mut keys = vec![fingerprint(&m.subject, m.from.as_ref().map(|a| a.email.as_str()), m.date.timestamp())];
+    keys.extend(m.internet_message_id.as_deref().map(norm_id));
+    keys
 }
 
 /// Archive paths of the account's folders. Folders with a role go to the
@@ -158,7 +172,7 @@ impl Targets {
     async fn known(&mut self, p: &dyn MailProvider, folder: &str) -> Result<&mut HashSet<String>> {
         if !self.known.contains_key(folder) {
             let f = self.folders.iter().find(|f| f.remote_id == folder).cloned().ok_or_else(|| Error::NotFound(folder.to_string()))?;
-            let ids = all_messages(p, &f).await?.into_iter().filter_map(|m| m.internet_message_id.map(|i| norm_id(&i))).collect();
+            let ids = all_messages(p, &f).await?.iter().flat_map(remote_keys).collect();
             self.known.insert(folder.to_string(), ids);
         }
         Ok(self.known.get_mut(folder).expect("inserted"))
@@ -226,10 +240,17 @@ impl SyncEngine {
         let mut s = TransferSummary::default();
         let mut seen_paths = HashSet::new();
         for (folder, path) in folders {
-            if !seen_paths.insert(path.to_lowercase()) {
-                continue;
+            // Two folders on one path (say two with the Sent role): the
+            // second gets a number instead of being left out.
+            let mut path = path.clone();
+            let base = path.clone();
+            let mut k = 2;
+            while !seen_paths.insert(path.to_lowercase()) {
+                path = format!("{base} ({k})");
+                k += 1;
             }
-            let role = archive::role_name(folder.role).map(|(r, _)| r.to_string());
+            let path = &path;
+            let role = archive::role_name(folder.role).filter(|_| k == 2).map(|(r, _)| r.to_string());
             manifest.folders.push(ManifestFolder { path: path.clone(), role });
             let dir = zip::write::SimpleFileOptions::default().last_modified_time(zip_time(Utc::now()));
             zip.add_directory(format!("{path}/"), dir).map_err(io)?;
@@ -349,6 +370,11 @@ impl SyncEngine {
         };
         // Folders first, so empty ones come along too.
         for f in &manifest.folders {
+            // No empty Outbox on servers that have none (it's created when
+            // it holds messages).
+            if f.role.as_deref() == Some("outbox") || f.path.eq_ignore_ascii_case("outbox") {
+                continue;
+            }
             let (path, r) = dest(&f.path);
             t.resolve(p, &path, &r).await?;
         }
@@ -392,10 +418,16 @@ impl SyncEngine {
             return Ok(());
         }
         let folder = t.resolve(p, &m.path, &m.roles).await?;
-        let id = crate::preview::parse_headers(&m.raw).message_id.map(|i| norm_id(&i));
-        if let Some(id) = &id
-            && t.known(p, &folder).await?.contains(id)
-        {
+        // Known by Message-ID, or without one by subject, sender and time
+        // (the target lists either the Date header or the arrival time).
+        let h = crate::preview::parse_headers(&m.raw);
+        let from = h.from.as_ref().map(|a| a.email.as_str());
+        let mut keys: Vec<String> = h.message_id.as_deref().map(norm_id).into_iter().collect();
+        if keys.is_empty() {
+            keys.extend([h.date, m.received].into_iter().flatten().map(|d| fingerprint(&h.subject, from, d.timestamp())));
+        }
+        let known = t.known(p, &folder).await?;
+        if keys.iter().any(|k| known.contains(k)) {
             s.skipped += 1;
         } else {
             let flags = m.flags.unwrap_or_else(|| archive::flags_from_headers(&m.raw));
@@ -403,9 +435,7 @@ impl SyncEngine {
             match p.import_message_with(&folder, &m.raw, &meta).await {
                 Ok(()) => {
                     s.done += 1;
-                    if let Some(id) = id {
-                        t.known(p, &folder).await?.insert(id);
-                    }
+                    t.known(p, &folder).await?.extend(keys);
                 }
                 Err(e @ (Error::Network(_) | Error::Auth(_))) => return Err(e),
                 Err(e) => {

@@ -66,7 +66,7 @@ impl MailProvider for NoFallback {
 }
 
 fn provider(user: &str) -> Arc<OnduraProvider> {
-    OnduraProvider::new(&format!("{}/EWS/Exchange.asmx", url()), user, "secret", Address::new(Some(user.into()), user), Arc::new(NoFallback))
+    OnduraProvider::new(&format!("{}/EWS/Exchange.asmx", url()), user, &std::env::var("ONDURA_SERVER_TEST_PASS").unwrap_or_else(|_| "secret".into()), Address::new(Some(user.into()), user), Arc::new(NoFallback))
 }
 
 fn engine_for(user: &str) -> (Arc<SyncEngine>, Arc<Store>, Arc<OnduraProvider>) {
@@ -463,4 +463,26 @@ async fn send_later_waits_on_the_server() {
     let draft = store.list_messages(&drafts.id, 0, 50).unwrap().into_iter().find(|m| m.subject == tag).expect("a draft again");
     p.delete_message(&drafts.remote_id, &draft.remote_id).await.unwrap();
     assert!(engine.cancel_scheduled("acc", &id).await.is_err(), "only once");
+}
+
+#[tokio::test]
+#[ignore]
+async fn mailbox_import_skips_what_is_there() {
+    // Two archives' worth: one with Message-ID, one without (cron mail);
+    // a second run must add neither.
+    let (engine, _store, _p) = engine_for(&std::env::var("ONDURA_SERVER_TEST_USER").unwrap_or_else(|_| "test@example.com".into()));
+    let dir = std::env::temp_dir().join(format!("ondura-native-import-{}", std::process::id()));
+    std::fs::create_dir_all(&dir).unwrap();
+    let mbox = dir.join("Import-Test.mbox");
+    let tag = unique("Cron");
+    std::fs::write(
+        &mbox,
+        format!("From a@b Tue Mar  3 09:00:00 2020\nFrom: cron@example.com\nSubject: {tag}\n\nok\n\nFrom a@b Tue Mar  3 09:01:00 2020\nFrom: x@example.com\nSubject: {tag} b\nMessage-ID: <{}@x>\n\nok\n", tag.replace(' ', "-")),
+    )
+    .unwrap();
+    let first = engine.import_mailbox("acc", std::slice::from_ref(&mbox)).await.unwrap();
+    assert_eq!(first.done, 2, "{first:?}");
+    let again = engine.import_mailbox("acc", std::slice::from_ref(&mbox)).await.unwrap();
+    assert_eq!((again.done, again.skipped), (0, 2), "{again:?}");
+    std::fs::remove_dir_all(&dir).ok();
 }

@@ -903,20 +903,22 @@ impl MailProvider for GraphProvider {
     async fn fetch_older(
         &self,
         folder: &RemoteFolder,
-        _known: &HashSet<String>,
+        known: &HashSet<String>,
         oldest_date: Option<DateTime<Utc>>,
         limit: usize,
     ) -> Result<Vec<RemoteMessage>> {
+        // "le", not "lt": messages that arrived in the same second as the
+        // oldest known one are not skipped; the known ones are left out.
         let mut url = format!(
             "/me/mailFolders/{}/messages?$select={MESSAGE_SELECT}&$orderby=receivedDateTime+desc&$top={}",
             folder.remote_id,
-            limit.min(250)
+            (limit + known.len().min(50)).min(250)
         );
         if let Some(d) = oldest_date {
-            url.push_str(&format!("&$filter=receivedDateTime+lt+{}", d.format("%Y-%m-%dT%H:%M:%SZ")));
+            url.push_str(&format!("&$filter=receivedDateTime+le+{}", d.format("%Y-%m-%dT%H:%M:%SZ")));
         }
         let page: Page<GMessage> = self.get_json(&url, None).await?;
-        Ok(page.value.into_iter().map(GMessage::into_remote).collect())
+        Ok(page.value.into_iter().map(GMessage::into_remote).filter(|m| !known.contains(&m.remote_id)).collect())
     }
 
     async fn fetch_attachment(&self, _folder: &str, message_remote_id: &str, attachment_id: &str) -> Result<Vec<u8>> {
