@@ -561,6 +561,34 @@ fn walk_local(root: &Path) -> BTreeMap<String, LocalNode> {
     out
 }
 
+/// The last tree of each drive (`/cloud/tree`): the change number it was
+/// read at, [`WRITES`] then, when, and the items. A pass reuses it while the
+/// drive has not changed, so a pass started by a local change, and every
+/// further folder pair of the same drive, costs the server nothing.
+type Tree = (u64, u64, std::time::Instant, Arc<Vec<Value>>);
+static TREES: Mutex<BTreeMap<i64, Tree>> = Mutex::new(BTreeMap::new());
+/// The change numbers of the drives as the server reported them last
+/// (`/cloud/wait`, see [`watch_remote`]).
+static REMOTE_SEQ: Mutex<BTreeMap<i64, u64>> = Mutex::new(BTreeMap::new());
+/// Changes this app made in a drive (counted before the server reports them).
+static WRITES: AtomicU64 = AtomicU64::new(0);
+/// At most this old, whatever the numbers say.
+const TREE_MAX_AGE: Duration = Duration::from_secs(15 * 60);
+
+/// Something is about to change in a drive: a kept tree is out of date.
+fn wrote() {
+    WRITES.fetch_add(1, Ordering::Relaxed);
+}
+
+/// The kept tree of `drive`, while the server reports the number it was
+/// read at and this app changed nothing since (`writes`: [`WRITES`] now).
+fn kept_tree(drive: i64, writes: u64) -> Option<Arc<Vec<Value>>> {
+    let seq = REMOTE_SEQ.lock().unwrap().get(&drive).copied()?;
+    let trees = TREES.lock().unwrap();
+    let (s, w, at, items) = trees.get(&drive)?;
+    (*s == seq && *w == writes && at.elapsed() < TREE_MAX_AGE).then(|| Arc::clone(items))
+}
+
 struct Remote<'a> {
     req: Request<'a>,
     drive: i64,
@@ -580,10 +608,8 @@ impl Remote<'_> {
     /// request for the whole drive (`/cloud/tree`), or folder by folder with
     /// older servers.
     async fn walk(&self, parent: Option<i64>, skip: &HashSet<String>) -> CmdResult<BTreeMap<String, RemoteNode>> {
-        if let Ok(v) = self.req.json("GET", "/cloud/tree", &query(&[("drive", self.drive.to_string())]), None).await
-            && let Some(items) = v["items"].as_array()
-        {
-            return Ok(tree_paths(items, parent, skip));
+        if let Some(items) = self.tree().await {
+            return Ok(tree_paths(&items, parent, skip));
         }
         let mut out = BTreeMap::new();
         let mut stack = vec![(parent, String::new())];
@@ -607,6 +633,22 @@ impl Remote<'_> {
         Ok(out)
     }
 
+    /// The whole drive in one request, kept while the drive is unchanged;
+    /// `None` from servers without `/cloud/tree`.
+    async fn tree(&self) -> Option<Arc<Vec<Value>>> {
+        let writes = WRITES.load(Ordering::Relaxed);
+        if let Some(items) = kept_tree(self.drive, writes) {
+            return Some(items);
+        }
+        let v = self.req.json("GET", "/cloud/tree", &query(&[("drive", self.drive.to_string())]), None).await.ok()?;
+        let items = Arc::new(v["items"].as_array()?.clone());
+        match v["seq"].as_u64() {
+            Some(seq) => TREES.lock().unwrap().insert(self.drive, (seq, writes, std::time::Instant::now(), Arc::clone(&items))),
+            None => TREES.lock().unwrap().remove(&self.drive),
+        };
+        Some(items)
+    }
+
     /// Waits (long poll) until the drive changes; the new change number,
     /// `None` when the server doesn't offer it.
     #[cfg(test)]
@@ -616,11 +658,13 @@ impl Remote<'_> {
     }
 
     async fn folder(&self, parent: Option<i64>, name: &str) -> CmdResult<i64> {
+        wrote();
         let v = self.req.json("POST", "/cloud/folder", "", Some(&json!({ "drive": self.drive, "parent": parent, "name": name }))).await?;
         v["id"].as_i64().ok_or_else(|| "no id".into())
     }
 
     async fn upload(&self, parent: Option<i64>, name: &str, data: Vec<u8>) -> CmdResult<i64> {
+        wrote();
         let mut q = vec![("drive", self.drive.to_string()), ("name", name.to_string())];
         if let Some(p) = parent {
             q.push(("parent", p.to_string()));
@@ -631,6 +675,7 @@ impl Remote<'_> {
 
     /// Adds `data` to the end of one's own file (big files go in pieces).
     async fn append(&self, id: i64, data: Vec<u8>) -> CmdResult<()> {
+        wrote();
         let v = self.req.upload("/cloud/upload", &query(&[("append", id.to_string())]), "application/octet-stream", data).await?;
         if v["id"].as_i64().is_some() { Ok(()) } else { Err(server_error(v["error"].as_str().unwrap_or("upload failed"))) }
     }
@@ -665,6 +710,7 @@ impl Remote<'_> {
 
     /// Into the drive's recycle bin.
     async fn delete(&self, id: i64) -> CmdResult<()> {
+        wrote();
         self.req.json("POST", "/cloud/delete", "", Some(&json!({ "item": id }))).await.map(|_| ())
     }
 }
@@ -1040,9 +1086,11 @@ async fn follow_moves(remote: &Remote<'_>, pair: &Pair, base: Option<i64>, l: &B
         };
         let moved = async {
             if parent_of(&from) != parent_of(&to) {
+                wrote();
                 remote.req.json("POST", "/cloud/move", "", Some(&json!({ "item": s.id, "parent": parent }))).await?;
             }
             if name_of(&from) != name_of(&to) {
+                wrote();
                 remote.req.json("POST", "/cloud/rename", "", Some(&json!({ "item": s.id, "name": name_of(&to) }))).await?;
             }
             Ok::<_, String>(())
@@ -1208,6 +1256,7 @@ async fn send_big(remote: &Remote<'_>, full: &Path, name: &str, parent: Option<i
         if let Some(old) = replace {
             remote.delete(old).await?;
         }
+        wrote();
         remote.req.json("POST", "/cloud/rename", "", Some(&json!({ "item": id, "name": name }))).await.map(|_| ())
     };
     if let Err(e) = rest.await {
@@ -1831,6 +1880,11 @@ fn watch_remote(hub: Arc<Hub>) {
                 Ok((drives, Some(seq))) => {
                     let first = known.as_ref().is_none_or(|(k, d, _)| *k != key || *d != drives);
                     let changed = known.as_ref().is_some_and(|(_, _, s)| *s != seq);
+                    if first {
+                        // Another account or other drives: no kept tree applies.
+                        TREES.lock().unwrap().clear();
+                    }
+                    *REMOTE_SEQ.lock().unwrap() = seq.clone();
                     known = Some((key, drives, seq));
                     if changed && !first {
                         hub.wake.notify_one();
@@ -1839,6 +1893,8 @@ fn watch_remote(hub: Arc<Hub>) {
                 // An older server: the timer has to do.
                 Ok((_, None)) => tokio::time::sleep(Duration::from_secs(300)).await,
                 Err(e) => {
+                    // Changes may go unreported now: read the trees afresh.
+                    REMOTE_SEQ.lock().unwrap().clear();
                     tracing::debug!(error = %e, "waiting for drive changes failed");
                     tokio::time::sleep(Duration::from_secs(30)).await;
                 }
@@ -2607,6 +2663,29 @@ mod live {
         let top = remote.items(None).await.unwrap();
         let base = top.iter().find(|i| i["name"].as_str() == Some(name)).unwrap()["id"].as_i64();
         (base, remote.walk(base, &HashSet::new()).await.unwrap())
+    }
+
+    #[test]
+    fn a_kept_tree_is_used_only_while_nothing_changed() {
+        let drive = 987_001;
+        let items = Arc::new(vec![json!({ "id": 1, "parent": null, "kind": "file", "name": "a.txt" })]);
+        let writes = WRITES.load(Ordering::Relaxed);
+        TREES.lock().unwrap().insert(drive, (7, writes, std::time::Instant::now(), Arc::clone(&items)));
+        // No number from the server yet: read afresh.
+        assert!(kept_tree(drive, writes).is_none());
+        REMOTE_SEQ.lock().unwrap().insert(drive, 7);
+        assert_eq!(kept_tree(drive, writes).unwrap().len(), 1);
+        // Changed on the server.
+        REMOTE_SEQ.lock().unwrap().insert(drive, 8);
+        assert!(kept_tree(drive, writes).is_none());
+        REMOTE_SEQ.lock().unwrap().insert(drive, 7);
+        // Changed by this app, before the server reports it.
+        wrote();
+        assert!(kept_tree(drive, WRITES.load(Ordering::Relaxed)).is_none());
+        // Too old.
+        let old = std::time::Instant::now().checked_sub(TREE_MAX_AGE + Duration::from_secs(1)).unwrap();
+        TREES.lock().unwrap().insert(drive, (7, WRITES.load(Ordering::Relaxed), old, items));
+        assert!(kept_tree(drive, WRITES.load(Ordering::Relaxed)).is_none());
     }
 
     #[tokio::test]
