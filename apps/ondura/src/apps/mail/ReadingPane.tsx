@@ -26,7 +26,7 @@ import {
 } from "@fluentui/react-icons";
 import type { MessageDetail, MessageSummary } from "../../lib/types";
 import { displayName, formatSize, longDate } from "../../lib/format";
-import { buildMailDocument, hasRemoteContent } from "../../lib/html";
+import { buildMailDocument, hasRemoteContent, mailBackdrop } from "../../lib/html";
 import { api, isTauri } from "../../lib/api";
 import { dragOutProps } from "../../shell/fileDrop";
 import { CategoryChips } from "./Categories";
@@ -127,12 +127,17 @@ function MailFrame({ detail, allowRemote }: { detail: MessageDetail; allowRemote
   const s = useStyles();
   const frame = useRef<HTMLIFrameElement>(null);
   const [height, setHeight] = useState(200);
+  // A mail with its own (e.g. dark) background gets it on the frame's edges too.
+  const [backdrop, setBackdrop] = useState<string | null>(null);
   // Size the iframe to its content and open links in the system browser.
   const onLoad = () => {
     const doc = frame.current?.contentDocument;
     if (!doc) return;
     const measure = () => setHeight(Math.max(120, doc.documentElement.scrollHeight + 4));
     measure();
+    const bg = mailBackdrop(doc);
+    if (bg) { doc.documentElement.style.background = bg; doc.body.style.background = bg; }
+    setBackdrop(bg);
     doc.querySelectorAll("img").forEach((img) => img.addEventListener("load", measure));
     doc.addEventListener("click", (e) => {
       const a = (e.target as HTMLElement).closest("a");
@@ -143,7 +148,7 @@ function MailFrame({ detail, allowRemote }: { detail: MessageDetail; allowRemote
     });
   };
   return (
-    <div className={s.paper}>
+    <div className={s.paper} style={backdrop ? { background: backdrop } : undefined}>
       <iframe
         ref={frame}
         className={s.frame}

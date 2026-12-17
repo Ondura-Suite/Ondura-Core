@@ -55,3 +55,46 @@ export function buildMailDocument(body: { html: string | null; text: string | nu
 function linkify(escaped: string): string {
   return escaped.replace(/\bhttps?:\/\/[^\s<>"]+/g, (url) => `<a href="${url}">${url}</a>`);
 }
+
+/**
+ * The background a mail paints behind its content, if it brings its own: the
+ * colour of the body (bgcolor or style) or of a wrapper that spans (nearly) the
+ * whole width, found by walking down the widest child. Newsletters often set a
+ * dark colour on an outer table only, so our white body padding would show as
+ * a white frame around them. Returns null when the mail keeps the default.
+ */
+export function mailBackdrop(doc: Document): string | null {
+  const win = doc.defaultView;
+  const body = doc.body;
+  if (!win || !body) return null;
+  const opaque = (c: string) => {
+    const m = /rgba?\(([^)]*)\)/.exec(c);
+    if (!m) return false;
+    const parts = m[1].split(/[\s,/]+/).filter(Boolean);
+    return parts.length < 4 || parseFloat(parts[3]) > 0.9;
+  };
+  const attr = body.getAttribute("bgcolor");
+  if (attr) {
+    const probe = doc.createElement("span");
+    probe.style.color = attr;
+    if (probe.style.color) return probe.style.color;
+  }
+  const bodyBg = body.style.backgroundColor || body.style.background;
+  if (bodyBg) return win.getComputedStyle(body).backgroundColor;
+  const width = body.clientWidth;
+  let el: Element | null = body;
+  for (let depth = 0; el && depth < 8; depth++) {
+    if (el !== body) {
+      const bg = win.getComputedStyle(el).backgroundColor;
+      if (opaque(bg)) return el.getBoundingClientRect().width >= width * 0.9 ? bg : null;
+    }
+    let widest: Element | null = null;
+    let best = 0;
+    for (const kid of Array.from(el.children)) {
+      const r = kid.getBoundingClientRect();
+      if (r.height > 0 && r.width > best) { best = r.width; widest = kid; }
+    }
+    el = best >= width * 0.9 ? widest : null;
+  }
+  return null;
+}
