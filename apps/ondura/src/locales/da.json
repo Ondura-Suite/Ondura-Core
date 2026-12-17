@@ -4957,5 +4957,18 @@
  "Ihr Status": "Din status",
  "Im Hintergrund ausführen": "Kør i baggrunden",
  "Ondura Meet läuft im Hintergrund weiter, wenn das Fenster geschlossen ist.": "Ondura Meet kører videre i baggrunden, når vinduet er lukket.",
- "Alle Nachrichten in allen Ordnern von „{0}“ als gelesen markieren?": "Markér alle meddelelser i alle mapper i “{0}” som læst?"
+ "Alle Nachrichten in allen Ordnern von „{0}“ als gelesen markieren?": "Markér alle meddelelser i alle mapper i “{0}” som læst?",
+ "Anfrage": "Anmodning",
+ "Aus einer anderen Organisation ({0})": "Fra en anden organisation ({0})",
+ "Aus einer anderen Organisation": "Fra en anden organisation",
+ "Chat starten": "Start chat",
+ "Diese Person gehört zu einer anderen Organisation.": "Denne person hører til en anden organisation.",
+ "Extern": "Ekstern",
+ "Externer Chat: nur Textnachrichten, keine Anrufe oder Dateien.": "Ekstern chat: kun tekstbeskeder, ingen opkald eller filer.",
+ "Kontaktanfrage gesendet. {0} sieht Ihre Nachrichten, sobald die Anfrage angenommen ist.": "Kontaktanmodning sendt. {0} ser dine beskeder, når anmodningen er accepteret.",
+ "Kontaktanfrage senden": "Send kontaktanmodning",
+ "Sie haben {0} blockiert.": "Du har blokeret {0}.",
+ "{0} ({1}) aus einer anderen Organisation möchte mit Ihnen chatten. Wenn Sie antworten, nehmen Sie die Anfrage an.": "{0} ({1}) fra en anden organisation vil gerne chatte med dig. Hvis du svarer, accepterer du anmodningen.",
+ "{0} aus einer anderen Organisation möchte mit Ihnen chatten": "{0} fra en anden organisation vil gerne chatte med dig",
+ "{0} hat die Kontaktanfrage abgelehnt oder nimmt keine Nachrichten an.": "{0} har afvist kontaktanmodningen eller modtager ikke beskeder."
 }

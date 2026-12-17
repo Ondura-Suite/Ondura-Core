@@ -4957,5 +4957,18 @@
  "Ihr Status": "Your status",
  "Im Hintergrund ausführen": "Run in the background",
  "Ondura Meet läuft im Hintergrund weiter, wenn das Fenster geschlossen ist.": "Ondura Meet keeps running in the background when the window is closed.",
- "Alle Nachrichten in allen Ordnern von „{0}“ als gelesen markieren?": "Mark all messages in all folders of “{0}” as read?"
+ "Alle Nachrichten in allen Ordnern von „{0}“ als gelesen markieren?": "Mark all messages in all folders of “{0}” as read?",
+ "Anfrage": "Request",
+ "Aus einer anderen Organisation ({0})": "From another organisation ({0})",
+ "Aus einer anderen Organisation": "From another organisation",
+ "Chat starten": "Start chat",
+ "Diese Person gehört zu einer anderen Organisation.": "This person belongs to another organisation.",
+ "Extern": "External",
+ "Externer Chat: nur Textnachrichten, keine Anrufe oder Dateien.": "External chat: text messages only, no calls or files.",
+ "Kontaktanfrage gesendet. {0} sieht Ihre Nachrichten, sobald die Anfrage angenommen ist.": "Contact request sent. {0} will see your messages once the request is accepted.",
+ "Kontaktanfrage senden": "Send contact request",
+ "Sie haben {0} blockiert.": "You blocked {0}.",
+ "{0} ({1}) aus einer anderen Organisation möchte mit Ihnen chatten. Wenn Sie antworten, nehmen Sie die Anfrage an.": "{0} ({1}) from another organisation wants to chat with you. Replying accepts the request.",
+ "{0} aus einer anderen Organisation möchte mit Ihnen chatten": "{0} from another organisation wants to chat with you",
+ "{0} hat die Kontaktanfrage abgelehnt oder nimmt keine Nachrichten an.": "{0} declined the contact request or doesn't accept messages."
 }

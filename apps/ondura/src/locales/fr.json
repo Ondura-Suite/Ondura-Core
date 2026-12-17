@@ -4957,5 +4957,18 @@
  "Ihr Status": "Votre statut",
  "Im Hintergrund ausführen": "Exécuter en arrière-plan",
  "Ondura Meet läuft im Hintergrund weiter, wenn das Fenster geschlossen ist.": "Ondura Meet continue de fonctionner en arrière-plan lorsque la fenêtre est fermée.",
- "Alle Nachrichten in allen Ordnern von „{0}“ als gelesen markieren?": "Marquer comme lus tous les messages de tous les dossiers de « {0} » ?"
+ "Alle Nachrichten in allen Ordnern von „{0}“ als gelesen markieren?": "Marquer comme lus tous les messages de tous les dossiers de « {0} » ?",
+ "Anfrage": "Demande",
+ "Aus einer anderen Organisation ({0})": "D'une autre organisation ({0})",
+ "Aus einer anderen Organisation": "D'une autre organisation",
+ "Chat starten": "Démarrer la conversation",
+ "Diese Person gehört zu einer anderen Organisation.": "Cette personne appartient à une autre organisation.",
+ "Extern": "Externe",
+ "Externer Chat: nur Textnachrichten, keine Anrufe oder Dateien.": "Conversation externe : messages texte uniquement, pas d'appels ni de fichiers.",
+ "Kontaktanfrage gesendet. {0} sieht Ihre Nachrichten, sobald die Anfrage angenommen ist.": "Demande de contact envoyée. {0} verra vos messages dès que la demande sera acceptée.",
+ "Kontaktanfrage senden": "Envoyer une demande de contact",
+ "Sie haben {0} blockiert.": "Vous avez bloqué {0}.",
+ "{0} ({1}) aus einer anderen Organisation möchte mit Ihnen chatten. Wenn Sie antworten, nehmen Sie die Anfrage an.": "{0} ({1}) d'une autre organisation souhaite discuter avec vous. Si vous répondez, vous acceptez la demande.",
+ "{0} aus einer anderen Organisation möchte mit Ihnen chatten": "{0} d'une autre organisation souhaite discuter avec vous",
+ "{0} hat die Kontaktanfrage abgelehnt oder nimmt keine Nachrichten an.": "{0} a refusé la demande de contact ou n'accepte pas de messages."
 }

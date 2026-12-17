@@ -4957,5 +4957,18 @@
  "Ihr Status": "Je status",
  "Im Hintergrund ausführen": "Op de achtergrond uitvoeren",
  "Ondura Meet läuft im Hintergrund weiter, wenn das Fenster geschlossen ist.": "Ondura Meet blijft op de achtergrond actief als het venster gesloten is.",
- "Alle Nachrichten in allen Ordnern von „{0}“ als gelesen markieren?": "Alle berichten in alle mappen van ‘{0}’ als gelezen markeren?"
+ "Alle Nachrichten in allen Ordnern von „{0}“ als gelesen markieren?": "Alle berichten in alle mappen van ‘{0}’ als gelezen markeren?",
+ "Anfrage": "Verzoek",
+ "Aus einer anderen Organisation ({0})": "Van een andere organisatie ({0})",
+ "Aus einer anderen Organisation": "Van een andere organisatie",
+ "Chat starten": "Chat starten",
+ "Diese Person gehört zu einer anderen Organisation.": "Deze persoon hoort bij een andere organisatie.",
+ "Extern": "Extern",
+ "Externer Chat: nur Textnachrichten, keine Anrufe oder Dateien.": "Externe chat: alleen tekstberichten, geen gesprekken of bestanden.",
+ "Kontaktanfrage gesendet. {0} sieht Ihre Nachrichten, sobald die Anfrage angenommen ist.": "Contactverzoek verzonden. {0} ziet uw berichten zodra het verzoek is geaccepteerd.",
+ "Kontaktanfrage senden": "Contactverzoek sturen",
+ "Sie haben {0} blockiert.": "U hebt {0} geblokkeerd.",
+ "{0} ({1}) aus einer anderen Organisation möchte mit Ihnen chatten. Wenn Sie antworten, nehmen Sie die Anfrage an.": "{0} ({1}) van een andere organisatie wil met u chatten. Als u antwoordt, accepteert u het verzoek.",
+ "{0} aus einer anderen Organisation möchte mit Ihnen chatten": "{0} van een andere organisatie wil met u chatten",
+ "{0} hat die Kontaktanfrage abgelehnt oder nimmt keine Nachrichten an.": "{0} heeft het contactverzoek afgewezen of accepteert geen berichten."
 }

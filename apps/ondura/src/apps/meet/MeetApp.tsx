@@ -149,6 +149,7 @@ const useStyles = makeStyles({
   ringBtn: { minWidth: "40px", height: "40px", borderRadius: "20px" },
   ok: { backgroundColor: "#13a10e", color: "#fff", ":hover": { backgroundColor: "#0e8a0b", color: "#fff" } },
   no: { backgroundColor: "#c4314b", color: "#fff", ":hover": { backgroundColor: "#a5283f", color: "#fff" } },
+  extBar: { display: "flex", alignItems: "center", gap: "8px", padding: "8px 16px", backgroundColor: tokens.colorNeutralBackground3, fontSize: tokens.fontSizeBase200, borderBottom: `1px solid ${tokens.colorNeutralStroke2}` },
   callBanner: { display: "flex", alignItems: "center", gap: "8px", padding: "6px 16px", backgroundColor: tokens.colorBrandBackground2, fontSize: tokens.fontSizeBase200 },
 });
 
@@ -347,7 +348,7 @@ function Meet({ account, notify }: { account: OnduraAccount; notify: ReturnType<
       if (currentRef.current !== id) return;
       setMessages(r.messages);
       setMore(r.more);
-      setChats((list) => list?.map((c) => (c.id === id ? { ...c, members: r.members, unread: 0 } : c)) ?? list);
+      setChats((list) => list?.map((c) => (c.id === id ? { ...c, members: r.members, external: r.external ?? c.external, unread: 0 } : c)) ?? list);
       if (document.hasFocus()) void api.read(id).catch(() => {});
     },
     [api],
@@ -710,7 +711,7 @@ function Meet({ account, notify }: { account: OnduraAccount; notify: ReturnType<
       <SuiteHeader
         appName={tl("Meet")}
         logo="/meet.svg"
-        center={<MeetSearch accountKey={account.key} chats={(chats ?? []).map((c) => ({ id: c.id, title: chatTitle(c, me, tl("Unterhaltung")) }))} onPerson={setProfile} onChat={setCurrent} />}
+        center={<MeetSearch accountKey={account.key} chats={(chats ?? []).map((c) => ({ id: c.id, title: chatTitle(c, me, tl("Unterhaltung")) }))} onPerson={setProfile} onChat={setCurrent} onExternal={(e) => void chatWith(e)} />}
       />
       <div className={s.main}>
         <nav className={s.list} aria-label={tl("Unterhaltungen")}>
@@ -790,6 +791,11 @@ function Meet({ account, notify }: { account: OnduraAccount; notify: ReturnType<
                       <Text className={mergeClasses(s.ellipsis, c.unread > 0 && s.unread)} style={{ flex: 1 }}>
                         {c.kind === "channel" ? `# ${title}` : title}
                       </Text>
+                      {c.external && (
+                        <Badge appearance="tint" color={c.external.state === "pending_in" ? "warning" : "informative"} size="small">
+                          {c.external.state === "pending_in" ? tl("Anfrage") : tl("Extern")}
+                        </Badge>
+                      )}
                       {c.last && <span className={s.muted}>{shortWhen(c.last.created)}</span>}
                     </span>
                     <span className={s.itemTop}>
@@ -1031,6 +1037,9 @@ function Conversation(p: {
 
   // Channels show replies as threads under the post they answer.
   const isChannel = chat.kind === "channel";
+  // Someone on another Ondura server: text only, no calls, files or polls.
+  const ext = chat.external ?? null;
+  const contact = (action: "accept" | "block" | "unblock") => ext && void api.fedContact(ext.address, action).then(p.onChanged, p.report);
   const byId = new Map(p.messages.map((m) => [m.id, m]));
   const rootOf = (m: Message) => {
     let x = m;
@@ -1145,18 +1154,20 @@ function Conversation(p: {
           </div>
           {!m.deleted && (
             <div className={mergeClasses(s.actions, "meet-actions")}>
-              <Popover positioning="above" withArrow>
-                <PopoverTrigger disableButtonEnhancement>
-                  <Button size="small" appearance="subtle" icon={<Emoji16Regular />} aria-label={tl("Reagieren")} />
-                </PopoverTrigger>
-                <PopoverSurface style={{ padding: 4, display: "flex", gap: 2 }}>
-                  {REACTIONS.map((e) => (
-                    <Button key={e} size="small" appearance="subtle" onClick={() => void api.react(m.id, e).then(p.onChanged, p.report)}>
-                      {e}
-                    </Button>
-                  ))}
-                </PopoverSurface>
-              </Popover>
+              {!ext && (
+                <Popover positioning="above" withArrow>
+                  <PopoverTrigger disableButtonEnhancement>
+                    <Button size="small" appearance="subtle" icon={<Emoji16Regular />} aria-label={tl("Reagieren")} />
+                  </PopoverTrigger>
+                  <PopoverSurface style={{ padding: 4, display: "flex", gap: 2 }}>
+                    {REACTIONS.map((e) => (
+                      <Button key={e} size="small" appearance="subtle" onClick={() => void api.react(m.id, e).then(p.onChanged, p.report)}>
+                        {e}
+                      </Button>
+                    ))}
+                  </PopoverSurface>
+                </Popover>
+              )}
               <Tooltip content={tl("Antworten")} relationship="label">
                 <Button size="small" appearance="subtle" icon={<ArrowReply16Regular />} onClick={() => (isChannel ? openThread(rootOf(m).id) : (setEditing(null), setReply(m), input.current?.focus()))} />
               </Tooltip>
@@ -1198,11 +1209,13 @@ function Conversation(p: {
   }
 
   const others = chat.members.filter((m) => m.userId !== me);
-  const subtitle = chat.kind === "channel" ? (chat.site ? tl("Kanal in {0}", chat.site.name) : tl("Kanal")) : chat.kind === "group" ? tl("{0} Personen", chat.members.length) : [presenceLabel(p.presence[others[0]?.userId ?? 0]), others[0]?.email ?? ""].filter(Boolean).join(" · ");
+  const subtitle = ext ? `${ext.address} · ${tl("Aus einer anderen Organisation ({0})", ext.domain)}` : chat.kind === "channel" ? (chat.site ? tl("Kanal in {0}", chat.site.name) : tl("Kanal")) : chat.kind === "group" ? tl("{0} Personen", chat.members.length) : [presenceLabel(p.presence[others[0]?.userId ?? 0]), others[0]?.email ?? ""].filter(Boolean).join(" · ");
   return (
     <section className={s.pane} aria-label={title}>
       <div className={s.paneHead}>
-        {chat.kind === "direct" && others[0] ? (
+        {ext ? (
+          <PersonAvatar email={ext.address} name={title} size={36} />
+        ) : chat.kind === "direct" && others[0] ? (
           <button className={s.personBtn} onClick={() => p.onPerson(others[0].email)} aria-label={title}>
             <PersonAvatar email={others[0].email} name={title} size={36} badge={presenceBadge(p.presence[others[0].userId])} />
           </button>
@@ -1210,7 +1223,18 @@ function Conversation(p: {
           <Avatar name={title} size={36} color="colorful" shape={chat.kind === "direct" ? "circular" : "square"} />
         )}
         <span className={s.paneTitle}>
-          {chat.kind === "direct" && others[0] ? (
+          {ext ? (
+            <span style={{ display: "flex", alignItems: "center", gap: 6, minWidth: 0 }}>
+              <Text weight="semibold" size={400} truncate wrap={false}>
+                {title}
+              </Text>
+              <Tooltip content={tl("Diese Person gehört zu einer anderen Organisation.")} relationship="description">
+                <Badge appearance="tint" color="informative" size="small">
+                  {tl("Extern")}
+                </Badge>
+              </Tooltip>
+            </span>
+          ) : chat.kind === "direct" && others[0] ? (
             <button className={mergeClasses(s.personBtn, s.personName)} onClick={() => p.onPerson(others[0].email)}>
               <Text weight="semibold" size={400} truncate wrap={false}>
                 {title}
@@ -1225,12 +1249,16 @@ function Conversation(p: {
             {subtitle}
           </Text>
         </span>
-        <Tooltip content={tl("Videoanruf")} relationship="label">
-          <Button appearance="subtle" icon={<Video20Regular />} disabled={p.inCall} onClick={() => p.onCall(true)} />
-        </Tooltip>
-        <Tooltip content={tl("Anruf")} relationship="label">
-          <Button appearance="subtle" icon={<Call20Regular />} disabled={p.inCall} onClick={() => p.onCall(false)} />
-        </Tooltip>
+        {!ext && (
+          <>
+            <Tooltip content={tl("Videoanruf")} relationship="label">
+              <Button appearance="subtle" icon={<Video20Regular />} disabled={p.inCall} onClick={() => p.onCall(true)} />
+            </Tooltip>
+            <Tooltip content={tl("Anruf")} relationship="label">
+              <Button appearance="subtle" icon={<Call20Regular />} disabled={p.inCall} onClick={() => p.onCall(false)} />
+            </Tooltip>
+          </>
+        )}
         {chat.kind === "group" && (
           <Tooltip content={tl("Personen hinzufügen")} relationship="label">
             <Button appearance="subtle" icon={<PersonAdd20Regular />} onClick={() => setAdd("")} />
@@ -1254,6 +1282,41 @@ function Conversation(p: {
           </Menu>
         )}
       </div>
+      {ext && (
+        <div className={s.extBar}>
+          <span style={{ flex: 1 }}>
+            {ext.state === "pending_in"
+              ? tl("{0} ({1}) aus einer anderen Organisation möchte mit Ihnen chatten. Wenn Sie antworten, nehmen Sie die Anfrage an.", ext.name || ext.address, ext.domain)
+              : ext.state === "pending_out"
+                ? tl("Kontaktanfrage gesendet. {0} sieht Ihre Nachrichten, sobald die Anfrage angenommen ist.", ext.name || ext.address)
+                : ext.state === "declined"
+                  ? tl("{0} hat die Kontaktanfrage abgelehnt oder nimmt keine Nachrichten an.", ext.name || ext.address)
+                  : ext.state === "blocked"
+                    ? tl("Sie haben {0} blockiert.", ext.address)
+                    : tl("Externer Chat: nur Textnachrichten, keine Anrufe oder Dateien.")}
+          </span>
+          {ext.state === "pending_in" && (
+            <>
+              <Button size="small" appearance="primary" onClick={() => contact("accept")}>
+                {tl("Annehmen")}
+              </Button>
+              <Button size="small" onClick={() => contact("block")}>
+                {tl("Blockieren")}
+              </Button>
+            </>
+          )}
+          {ext.state === "accepted" && (
+            <Button size="small" appearance="subtle" onClick={() => contact("block")}>
+              {tl("Blockieren")}
+            </Button>
+          )}
+          {ext.state === "blocked" && (
+            <Button size="small" onClick={() => contact("unblock")}>
+              {tl("Freigeben")}
+            </Button>
+          )}
+        </div>
+      )}
       {p.activeCall && !p.inCall && p.activeCall.members.length > 0 && (
         <div className={s.callBanner}>
           <Badge appearance="filled" color="success" size="small" />
@@ -1290,12 +1353,16 @@ function Conversation(p: {
           </div>
         )}
         <div className={s.composeBox}>
-          <Tooltip content={tl("Umfrage")} relationship="label">
-            <Button appearance="subtle" icon={<Poll20Regular />} disabled={sending || !!editing} onClick={() => setPollOpen(true)} />
-          </Tooltip>
-          <Tooltip content={tl("Datei senden (bis 25 MB)")} relationship="label">
-            <Button appearance="subtle" icon={<Attach20Regular />} disabled={sending || !!editing} onClick={() => fileInput.current?.click()} />
-          </Tooltip>
+          {!ext && (
+            <>
+              <Tooltip content={tl("Umfrage")} relationship="label">
+                <Button appearance="subtle" icon={<Poll20Regular />} disabled={sending || !!editing} onClick={() => setPollOpen(true)} />
+              </Tooltip>
+              <Tooltip content={tl("Datei senden (bis 25 MB)")} relationship="label">
+                <Button appearance="subtle" icon={<Attach20Regular />} disabled={sending || !!editing} onClick={() => fileInput.current?.click()} />
+              </Tooltip>
+            </>
+          )}
           <input
             ref={fileInput}
             type="file"
@@ -1324,7 +1391,7 @@ function Conversation(p: {
             }}
             onPaste={(e) => {
               const f = [...e.clipboardData.files][0];
-              if (f) {
+              if (f && !ext) {
                 e.preventDefault();
                 void sendFile(f);
               }

@@ -4957,5 +4957,18 @@
  "Ihr Status": "Twój status",
  "Im Hintergrund ausführen": "Uruchamiaj w tle",
  "Ondura Meet läuft im Hintergrund weiter, wenn das Fenster geschlossen ist.": "Ondura Meet działa w tle po zamknięciu okna.",
- "Alle Nachrichten in allen Ordnern von „{0}“ als gelesen markieren?": "Oznaczyć wszystkie wiadomości we wszystkich folderach konta „{0}” jako przeczytane?"
+ "Alle Nachrichten in allen Ordnern von „{0}“ als gelesen markieren?": "Oznaczyć wszystkie wiadomości we wszystkich folderach konta „{0}” jako przeczytane?",
+ "Anfrage": "Prośba",
+ "Aus einer anderen Organisation ({0})": "Z innej organizacji ({0})",
+ "Aus einer anderen Organisation": "Z innej organizacji",
+ "Chat starten": "Rozpocznij czat",
+ "Diese Person gehört zu einer anderen Organisation.": "Ta osoba należy do innej organizacji.",
+ "Extern": "Zewnętrzny",
+ "Externer Chat: nur Textnachrichten, keine Anrufe oder Dateien.": "Czat zewnętrzny: tylko wiadomości tekstowe, bez połączeń i plików.",
+ "Kontaktanfrage gesendet. {0} sieht Ihre Nachrichten, sobald die Anfrage angenommen ist.": "Wysłano prośbę o kontakt. {0} zobaczy Twoje wiadomości po zaakceptowaniu prośby.",
+ "Kontaktanfrage senden": "Wyślij prośbę o kontakt",
+ "Sie haben {0} blockiert.": "Zablokowano {0}.",
+ "{0} ({1}) aus einer anderen Organisation möchte mit Ihnen chatten. Wenn Sie antworten, nehmen Sie die Anfrage an.": "{0} ({1}) z innej organizacji chce z Tobą porozmawiać. Odpowiedź oznacza akceptację prośby.",
+ "{0} aus einer anderen Organisation möchte mit Ihnen chatten": "{0} z innej organizacji chce z Tobą porozmawiać",
+ "{0} hat die Kontaktanfrage abgelehnt oder nimmt keine Nachrichten an.": "{0} odrzucił(a) prośbę o kontakt lub nie przyjmuje wiadomości."
 }

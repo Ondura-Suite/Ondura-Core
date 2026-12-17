@@ -4957,5 +4957,18 @@
  "Ihr Status": "Il tuo stato",
  "Im Hintergrund ausführen": "Esegui in background",
  "Ondura Meet läuft im Hintergrund weiter, wenn das Fenster geschlossen ist.": "Ondura Meet continua a funzionare in background quando la finestra è chiusa.",
- "Alle Nachrichten in allen Ordnern von „{0}“ als gelesen markieren?": "Segnare come letti tutti i messaggi di tutte le cartelle di «{0}»?"
+ "Alle Nachrichten in allen Ordnern von „{0}“ als gelesen markieren?": "Segnare come letti tutti i messaggi di tutte le cartelle di «{0}»?",
+ "Anfrage": "Richiesta",
+ "Aus einer anderen Organisation ({0})": "Da un'altra organizzazione ({0})",
+ "Aus einer anderen Organisation": "Da un'altra organizzazione",
+ "Chat starten": "Avvia chat",
+ "Diese Person gehört zu einer anderen Organisation.": "Questa persona appartiene a un'altra organizzazione.",
+ "Extern": "Esterno",
+ "Externer Chat: nur Textnachrichten, keine Anrufe oder Dateien.": "Chat esterna: solo messaggi di testo, niente chiamate o file.",
+ "Kontaktanfrage gesendet. {0} sieht Ihre Nachrichten, sobald die Anfrage angenommen ist.": "Richiesta di contatto inviata. {0} vedrà i suoi messaggi quando la richiesta sarà accettata.",
+ "Kontaktanfrage senden": "Invia richiesta di contatto",
+ "Sie haben {0} blockiert.": "Ha bloccato {0}.",
+ "{0} ({1}) aus einer anderen Organisation möchte mit Ihnen chatten. Wenn Sie antworten, nehmen Sie die Anfrage an.": "{0} ({1}) di un'altra organizzazione vuole chattare con lei. Rispondendo accetta la richiesta.",
+ "{0} aus einer anderen Organisation möchte mit Ihnen chatten": "{0} di un'altra organizzazione vuole chattare con lei",
+ "{0} hat die Kontaktanfrage abgelehnt oder nimmt keine Nachrichten an.": "{0} ha rifiutato la richiesta di contatto o non accetta messaggi."
 }

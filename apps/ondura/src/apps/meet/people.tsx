@@ -30,6 +30,7 @@ import {
 import { onduraDirectory, matchRank, type OnduraPerson } from "../../lib/onduraPeople";
 import { PersonAvatar } from "../mail/personPhoto";
 import { tl } from "../../lib/i18n";
+import { meetApi, type FedLookup } from "./api";
 
 /** What the directory tells about a person (more than the type names). */
 export type DirPerson = OnduraPerson & { phone?: string; mobile?: string; manager?: string };
@@ -131,12 +132,15 @@ export function MeetSearch({
   chats,
   onPerson,
   onChat,
+  onExternal,
 }: {
   accountKey: string;
   /** Conversations to find by name: id and title. */
   chats: { id: number; title: string }[];
   onPerson: (email: string) => void;
   onChat: (id: number) => void;
+  /** Chat with someone on another Ondura server, by their address. */
+  onExternal?: (email: string) => void;
 }) {
   const s = useStyles();
   const [q, setQ] = useState("");
@@ -174,9 +178,32 @@ export function MeetSearch({
       .slice(0, 8)
       .map(([, p]) => p);
   }, [dir, query]);
+  // A full address that isn't in the directory: ask the person's own server
+  // (federation), after a short pause in typing.
+  const [ext, setExt] = useState<FedLookup | null>(null);
+  const address = /^[^\s@]+@[^\s@]+\.[^\s@]+$/.test(query) && !dir.some((p) => p.email.toLowerCase() === query.toLowerCase()) ? query.toLowerCase() : "";
+  useEffect(() => {
+    setExt(null);
+    if (!address || !onExternal) return;
+    let live = true;
+    const t = setTimeout(() => {
+      meetApi(accountKey)
+        .fedLookup(address)
+        .then((r) => live && r.allowed && setExt(r))
+        .catch(() => {});
+    }, 400);
+    return () => {
+      live = false;
+      clearTimeout(t);
+    };
+  }, [accountKey, address, onExternal]);
   const found = useMemo(() => (query ? chats.filter((c) => c.title.toLowerCase().includes(query.toLowerCase())).slice(0, 6) : []), [chats, query]);
   // Keyboard order: people, then conversations.
-  const picks = [...people.map((p) => ({ kind: "person" as const, p })), ...found.map((c) => ({ kind: "chat" as const, c }))];
+  const picks = [
+    ...people.map((p) => ({ kind: "person" as const, p })),
+    ...found.map((c) => ({ kind: "chat" as const, c })),
+    ...(ext?.found ? [{ kind: "external" as const, x: ext }] : []),
+  ];
   const pick = (i: number) => {
     const x = picks[i];
     if (!x) return;
@@ -186,7 +213,8 @@ export function MeetSearch({
     if (x.kind === "person") {
       remember(x.p.email);
       onPerson(x.p.email);
-    } else onChat(x.c.id);
+    } else if (x.kind === "external") onExternal?.(x.x.address);
+    else onChat(x.c.id);
   };
   const show = open && (picks.length > 0 || !!query);
 
@@ -247,6 +275,24 @@ export function MeetSearch({
                     </div>
                   );
                 })}
+              </>
+            )}
+            {ext?.found && (
+              <>
+                <div className={s.head}>{tl("Aus einer anderen Organisation")}</div>
+                <div
+                  className={mergeClasses(s.row, picks.length - 1 === sel && s.active)}
+                  onMouseEnter={() => setSel(picks.length - 1)}
+                  onClick={() => pick(picks.length - 1)}
+                >
+                  <PersonAvatar email={ext.address} name={ext.name || ext.address} size={32} />
+                  <span className={s.rowText}>
+                    <span>{ext.name || ext.address}</span>
+                    <span className={s.muted}>
+                      {ext.address} · {ext.trusted || ext.state === "accepted" ? tl("Chat starten") : tl("Kontaktanfrage senden")}
+                    </span>
+                  </span>
+                </div>
               </>
             )}
             {query && !picks.length && <div className={s.head}>{tl("Nichts gefunden")}</div>}

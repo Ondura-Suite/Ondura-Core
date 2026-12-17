@@ -4957,5 +4957,18 @@
  "Ihr Status": "Ваш статус",
  "Im Hintergrund ausführen": "Працювати у фоновому режимі",
  "Ondura Meet läuft im Hintergrund weiter, wenn das Fenster geschlossen ist.": "Ondura Meet працює у фоні після закриття вікна.",
- "Alle Nachrichten in allen Ordnern von „{0}“ als gelesen markieren?": "Позначити всі повідомлення в усіх папках «{0}» як прочитані?"
+ "Alle Nachrichten in allen Ordnern von „{0}“ als gelesen markieren?": "Позначити всі повідомлення в усіх папках «{0}» як прочитані?",
+ "Anfrage": "Запит",
+ "Aus einer anderen Organisation ({0})": "З іншої організації ({0})",
+ "Aus einer anderen Organisation": "З іншої організації",
+ "Chat starten": "Почати чат",
+ "Diese Person gehört zu einer anderen Organisation.": "Ця людина з іншої організації.",
+ "Extern": "Зовнішній",
+ "Externer Chat: nur Textnachrichten, keine Anrufe oder Dateien.": "Зовнішній чат: лише текстові повідомлення, без дзвінків і файлів.",
+ "Kontaktanfrage gesendet. {0} sieht Ihre Nachrichten, sobald die Anfrage angenommen ist.": "Запит на контакт надіслано. {0} побачить ваші повідомлення, коли прийме запит.",
+ "Kontaktanfrage senden": "Надіслати запит на контакт",
+ "Sie haben {0} blockiert.": "Ви заблокували {0}.",
+ "{0} ({1}) aus einer anderen Organisation möchte mit Ihnen chatten. Wenn Sie antworten, nehmen Sie die Anfrage an.": "{0} ({1}) з іншої організації хоче поспілкуватися з вами. Відповівши, ви приймете запит.",
+ "{0} aus einer anderen Organisation möchte mit Ihnen chatten": "{0} з іншої організації хоче поспілкуватися з вами",
+ "{0} hat die Kontaktanfrage abgelehnt oder nimmt keine Nachrichten an.": "{0} відхилив(ла) запит на контакт або не приймає повідомлення."
 }

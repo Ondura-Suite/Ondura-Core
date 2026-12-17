@@ -4957,5 +4957,18 @@
  "Ihr Status": "Tilasi",
  "Im Hintergrund ausführen": "Suorita taustalla",
  "Ondura Meet läuft im Hintergrund weiter, wenn das Fenster geschlossen ist.": "Ondura Meet jatkaa toimintaa taustalla, kun ikkuna on suljettu.",
- "Alle Nachrichten in allen Ordnern von „{0}“ als gelesen markieren?": "Merkitäänkö kaikki tilin ”{0}” kaikkien kansioiden viestit luetuiksi?"
+ "Alle Nachrichten in allen Ordnern von „{0}“ als gelesen markieren?": "Merkitäänkö kaikki tilin ”{0}” kaikkien kansioiden viestit luetuiksi?",
+ "Anfrage": "Pyyntö",
+ "Aus einer anderen Organisation ({0})": "Toisesta organisaatiosta ({0})",
+ "Aus einer anderen Organisation": "Toisesta organisaatiosta",
+ "Chat starten": "Aloita keskustelu",
+ "Diese Person gehört zu einer anderen Organisation.": "Tämä henkilö kuuluu toiseen organisaatioon.",
+ "Extern": "Ulkoinen",
+ "Externer Chat: nur Textnachrichten, keine Anrufe oder Dateien.": "Ulkoinen keskustelu: vain tekstiviestejä, ei puheluita tai tiedostoja.",
+ "Kontaktanfrage gesendet. {0} sieht Ihre Nachrichten, sobald die Anfrage angenommen ist.": "Yhteyspyyntö lähetetty. {0} näkee viestisi, kun pyyntö on hyväksytty.",
+ "Kontaktanfrage senden": "Lähetä yhteyspyyntö",
+ "Sie haben {0} blockiert.": "Estit käyttäjän {0}.",
+ "{0} ({1}) aus einer anderen Organisation möchte mit Ihnen chatten. Wenn Sie antworten, nehmen Sie die Anfrage an.": "{0} ({1}) toisesta organisaatiosta haluaa keskustella kanssasi. Vastaamalla hyväksyt pyynnön.",
+ "{0} aus einer anderen Organisation möchte mit Ihnen chatten": "{0} toisesta organisaatiosta haluaa keskustella kanssasi",
+ "{0} hat die Kontaktanfrage abgelehnt oder nimmt keine Nachrichten an.": "{0} hylkäsi yhteyspyynnön tai ei vastaanota viestejä."
 }

@@ -4957,5 +4957,18 @@
  "Ihr Status": "Váš stav",
  "Im Hintergrund ausführen": "Spouštět na pozadí",
  "Ondura Meet läuft im Hintergrund weiter, wenn das Fenster geschlossen ist.": "Ondura Meet běží na pozadí i po zavření okna.",
- "Alle Nachrichten in allen Ordnern von „{0}“ als gelesen markieren?": "Označit všechny zprávy ve všech složkách účtu „{0}“ jako přečtené?"
+ "Alle Nachrichten in allen Ordnern von „{0}“ als gelesen markieren?": "Označit všechny zprávy ve všech složkách účtu „{0}“ jako přečtené?",
+ "Anfrage": "Žádost",
+ "Aus einer anderen Organisation ({0})": "Z jiné organizace ({0})",
+ "Aus einer anderen Organisation": "Z jiné organizace",
+ "Chat starten": "Zahájit chat",
+ "Diese Person gehört zu einer anderen Organisation.": "Tato osoba patří do jiné organizace.",
+ "Extern": "Externí",
+ "Externer Chat: nur Textnachrichten, keine Anrufe oder Dateien.": "Externí chat: pouze textové zprávy, žádné hovory ani soubory.",
+ "Kontaktanfrage gesendet. {0} sieht Ihre Nachrichten, sobald die Anfrage angenommen ist.": "Žádost o kontakt odeslána. {0} uvidí vaše zprávy, jakmile žádost přijme.",
+ "Kontaktanfrage senden": "Odeslat žádost o kontakt",
+ "Sie haben {0} blockiert.": "Zablokovali jste {0}.",
+ "{0} ({1}) aus einer anderen Organisation möchte mit Ihnen chatten. Wenn Sie antworten, nehmen Sie die Anfrage an.": "{0} ({1}) z jiné organizace s vámi chce chatovat. Odpovědí žádost přijmete.",
+ "{0} aus einer anderen Organisation möchte mit Ihnen chatten": "{0} z jiné organizace s vámi chce chatovat",
+ "{0} hat die Kontaktanfrage abgelehnt oder nimmt keine Nachrichten an.": "{0} odmítl(a) žádost o kontakt nebo nepřijímá zprávy."
 }

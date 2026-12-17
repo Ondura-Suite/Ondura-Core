@@ -11,6 +11,8 @@ export interface Member {
   name: string;
   /** Id of the newest message the member has read. */
   lastRead: number;
+  /** Someone on another Ondura server. */
+  external?: boolean;
 }
 
 export interface ChatFile {
@@ -61,6 +63,27 @@ export interface Chat {
   last?: Message | null;
   unread: number;
   site?: { id: number; name: string };
+  /** A conversation with someone on another Ondura server (federation). */
+  external?: External | null;
+}
+
+/** The person on another server and the state of the contact with them. */
+export interface External {
+  address: string;
+  name: string;
+  domain: string;
+  /** pending_out (asked), pending_in (they ask), accepted, declined, blocked. */
+  state: "pending_out" | "pending_in" | "accepted" | "declined" | "blocked";
+}
+
+/** GET /federation/lookup: someone on another server by their address. */
+export interface FedLookup {
+  found: boolean;
+  allowed: boolean;
+  address: string;
+  name?: string;
+  trusted?: boolean;
+  state?: External["state"] | null;
 }
 
 export interface CallPerson {
@@ -156,7 +179,7 @@ export function meetApi(key: string) {
     /** Status of people and one's own (`/presence`, see presence.tsx). */
     presence: (users: number[]) => call<{ me: { status: "online" | "busy" | "away" | "offline" | ""; choice: "auto" | "busy" | "away" | "offline" }; people: Record<string, "online" | "busy" | "away" | "offline"> }>("GET", "/presence", { users: users.join(",") }),
     setPresence: (status: string) => call<{ me: { status: "online" | "busy" | "away" | "offline" | ""; choice: "auto" | "busy" | "away" | "offline" } }>("POST", "/presence", {}, { status, idle: false }),
-    chat: (id: number, before?: number) => call<{ chat: Chat; members: Member[]; messages: Message[]; more: boolean }>("GET", "/chat", { id, before }),
+    chat: (id: number, before?: number) => call<{ chat: Chat; members: Member[]; messages: Message[]; more: boolean; external?: External | null }>("GET", "/chat", { id, before }),
     open: (emails: string[], name: string) => call<{ id: number }>("POST", "/chat", {}, emails.length === 1 && !name ? { email: emails[0] } : { emails, name }),
     send: (chat: number, body: string, replyTo?: number) => call<{ message: Message }>("POST", "/chat/message", {}, { chat, body, reply_to: replyTo ?? null }),
     edit: (id: number, body: string) => call("POST", "/chat/message/edit", {}, { id, body }),
@@ -166,6 +189,8 @@ export function meetApi(key: string) {
     /** An empty list takes the vote back. */
     vote: (id: number, choices: number[]) => call("POST", "/chat/vote", {}, { id, choices }),
     endPoll: (id: number) => call("POST", "/chat/poll/close", {}, { id }),
+    fedLookup: (address: string) => call<FedLookup>("GET", "/federation/lookup", { address }),
+    fedContact: (address: string, action: "accept" | "block" | "unblock") => call("POST", "/federation/contact", {}, { address, action }),
     read: (chat: number) => call("POST", "/chat/read", {}, { chat }),
     typing: (chat: number) => call("POST", "/chat/typing", {}, { chat }),
     addMember: (chat: number, email: string) => call("POST", "/chat/member", {}, { chat, email }),

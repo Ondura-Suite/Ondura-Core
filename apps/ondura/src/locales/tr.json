@@ -4957,5 +4957,18 @@
  "Ihr Status": "Durumunuz",
  "Im Hintergrund ausführen": "Arka planda çalıştır",
  "Ondura Meet läuft im Hintergrund weiter, wenn das Fenster geschlossen ist.": "Ondura Meet, pencere kapatıldığında arka planda çalışmaya devam eder.",
- "Alle Nachrichten in allen Ordnern von „{0}“ als gelesen markieren?": "“{0}” hesabının tüm klasörlerindeki tüm iletiler okundu olarak işaretlensin mi?"
+ "Alle Nachrichten in allen Ordnern von „{0}“ als gelesen markieren?": "“{0}” hesabının tüm klasörlerindeki tüm iletiler okundu olarak işaretlensin mi?",
+ "Anfrage": "İstek",
+ "Aus einer anderen Organisation ({0})": "Başka bir kuruluştan ({0})",
+ "Aus einer anderen Organisation": "Başka bir kuruluştan",
+ "Chat starten": "Sohbet başlat",
+ "Diese Person gehört zu einer anderen Organisation.": "Bu kişi başka bir kuruluşa ait.",
+ "Extern": "Harici",
+ "Externer Chat: nur Textnachrichten, keine Anrufe oder Dateien.": "Harici sohbet: yalnızca metin mesajları, arama veya dosya yok.",
+ "Kontaktanfrage gesendet. {0} sieht Ihre Nachrichten, sobald die Anfrage angenommen ist.": "Kişi isteği gönderildi. {0}, istek kabul edildiğinde mesajlarınızı görecek.",
+ "Kontaktanfrage senden": "Kişi isteği gönder",
+ "Sie haben {0} blockiert.": "{0} kişisini engellediniz.",
+ "{0} ({1}) aus einer anderen Organisation möchte mit Ihnen chatten. Wenn Sie antworten, nehmen Sie die Anfrage an.": "Başka bir kuruluştan {0} ({1}) sizinle sohbet etmek istiyor. Yanıt verirseniz isteği kabul etmiş olursunuz.",
+ "{0} aus einer anderen Organisation möchte mit Ihnen chatten": "Başka bir kuruluştan {0} sizinle sohbet etmek istiyor",
+ "{0} hat die Kontaktanfrage abgelehnt oder nimmt keine Nachrichten an.": "{0} kişi isteğini reddetti veya mesaj kabul etmiyor."
 }

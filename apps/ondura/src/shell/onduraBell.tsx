@@ -51,6 +51,7 @@ function describe(n: Notice): string {
     list_comment: tl("{0} hat „{1}“ kommentiert", n.actor, n.subject),
     room_request: tl("{0} möchte den Raum „{1}“ buchen", n.actor, n.subject),
     chat_mention: tl("{0} hat Sie in „{1}“ erwähnt", n.actor, n.subject),
+    chat_request: tl("{0} aus einer anderen Organisation möchte mit Ihnen chatten", n.actor),
     call_missed: tl("Verpasster Anruf von {0}", n.actor),
     send_failed: tl("„{0}“ konnte nicht gesendet werden", n.subject),
   };
