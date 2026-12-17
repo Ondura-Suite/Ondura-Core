@@ -313,6 +313,10 @@ pub struct MessageSummary {
     /// Dates and completion of the flag.
     #[serde(default)]
     pub follow_up: FollowUp,
+    /// The sender's domain passed DMARC under an enforcing policy at delivery
+    /// (checked by Ondura Server): the list may show its BIMI logo.
+    #[serde(default)]
+    pub sender_verified: bool,
 }
 
 #[derive(Debug, Clone, Serialize, Deserialize)]

@@ -1176,6 +1176,41 @@ impl SyncEngine {
         found
     }
 
+    /// BIMI logo of a sender domain, from an account's server that looks it
+    /// up (Ondura Server); only asked for mail the server marked
+    /// `sender_verified`. Cached like profile pictures.
+    pub async fn sender_logo(&self, domain: &str) -> Option<crate::model::Photo> {
+        let domain = domain.trim().trim_end_matches('.').to_ascii_lowercase();
+        if !domain.contains('.') {
+            return None;
+        }
+        let key = format!("bimi:{domain}");
+        if let Some((at, logo)) = self.photos.lock().unwrap().get(&key)
+            && at.elapsed() < PHOTO_TTL
+        {
+            return logo.clone();
+        }
+        let providers: Vec<Arc<dyn MailProvider>> = self.providers.read().unwrap().values().cloned().collect();
+        let mut found = None;
+        let mut answered = false;
+        for p in providers {
+            match p.sender_logo(&domain).await {
+                Ok(Some(logo)) => {
+                    found = Some(logo);
+                    answered = true;
+                    break;
+                }
+                Ok(None) => answered = true,
+                Err(Error::Unsupported(_)) => {}
+                Err(e) => debug!(error = %e, "sender logo lookup failed"),
+            }
+        }
+        if answered {
+            self.photos.lock().unwrap().insert(key, (std::time::Instant::now(), found.clone()));
+        }
+        found
+    }
+
     /// Sets or removes the profile picture of an account's own mailbox.
     pub async fn set_photo(&self, account_id: &str, photo: Option<&crate::model::Photo>) -> Result<()> {
         self.provider(account_id)?.set_photo(photo).await?;
@@ -1903,6 +1938,7 @@ mod tests {
                     categories: None,
                     focused: None,
                     follow_up: None,
+                    sender_verified: false,
                 }],
                 new_state: Some("s".into()),
                 ..Default::default()
@@ -2100,6 +2136,7 @@ mod tests {
             categories: None,
             focused: None,
             follow_up: None,
+            sender_verified: false,
         }
     }
 

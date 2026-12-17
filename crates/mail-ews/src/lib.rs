@@ -243,6 +243,7 @@ fn parse_item(item: &Node) -> Option<RemoteMessage> {
             due: f.text_of("DueDate").and_then(ews_day),
             done: f.text_of("FlagStatus") == Some("Complete"),
         }),
+        sender_verified: false,
     })
 }
 

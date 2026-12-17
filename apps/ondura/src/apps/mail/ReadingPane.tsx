@@ -239,7 +239,7 @@ function ThreadCard({ summary, allowRemote, onReplyTo, onNotify }: { summary: Me
     <div className={s.card}>
       <div className={s.cardHead} onClick={toggle}>
         {open ? <ChevronDown16Regular /> : <ChevronRight16Regular />}
-        <PersonAvatar email={summary.from?.email} name={displayName(summary.from)} size={28} />
+        <PersonAvatar email={summary.from?.email} name={displayName(summary.from)} size={28} verified={!!summary.senderVerified} />
         <div className={s.cardText}>
           <span className={s.ellipsis}>
             <strong>{displayName(summary.from)}</strong>
@@ -327,7 +327,7 @@ export function ReadingPane({ detail, alwaysLoadRemote, loading, onReply, onDele
           </div>
         )}
         <div className={s.head}>
-          <PersonAvatar email={m.from?.email} name={displayName(m.from)} size={40} />
+          <PersonAvatar email={m.from?.email} name={displayName(m.from)} size={40} verified={!!m.senderVerified} />
           <div className={s.meta}>
             <span>
               <PersonName person={m.from} className={s.sender} />{" "}

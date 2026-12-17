@@ -190,6 +190,7 @@ impl GMessage {
             categories: self.categories,
             focused: self.inference_classification.as_deref().map(|c| c == "focused"),
             follow_up: self.flag.as_ref().map(GFlag::follow_up),
+            sender_verified: false,
         }
     }
 }

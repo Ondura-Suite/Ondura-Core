@@ -499,6 +499,13 @@ pub async fn person_photo(state: State<'_, AppState>, email: String) -> CmdResul
     Ok(state.engine.person_photo(&email).await.map(|p| format!("data:{};base64,{}", p.content_type, base64::engine::general_purpose::STANDARD.encode(&p.data))))
 }
 
+/// BIMI logo of a sender domain (from an Ondura Server account) as `data:` URL.
+#[tauri::command]
+pub async fn sender_logo(state: State<'_, AppState>, domain: String) -> CmdResult<Option<String>> {
+    use base64::Engine;
+    Ok(state.engine.sender_logo(&domain).await.map(|p| format!("data:{};base64,{}", p.content_type, base64::engine::general_purpose::STANDARD.encode(&p.data))))
+}
+
 /// Sets (`data` = base64 image) or removes the account's own profile picture.
 #[tauri::command]
 pub async fn set_account_photo(state: State<'_, AppState>, account_id: String, data: Option<String>, content_type: Option<String>) -> CmdResult<()> {

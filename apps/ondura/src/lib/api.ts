@@ -453,6 +453,12 @@ export const api = {
     return invoke("person_photo", { email });
   },
 
+  /** BIMI logo of a sender domain (Ondura Server accounts) as `data:` URL. */
+  async senderLogo(domain: string): Promise<string | null> {
+    if (!isTauri) return null;
+    return invoke("sender_logo", { domain });
+  },
+
   /** Sets (base64 image) or removes (`null`) the account's own profile picture. */
   async setAccountPhoto(accountId: string, data: string | null, contentType: string | null): Promise<void> {
     return invoke("set_account_photo", { accountId, data, contentType });

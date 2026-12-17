@@ -69,6 +69,9 @@ pub struct RemoteMessage {
     /// Follow-up dates and completion; `None` = the protocol has none
     /// (IMAP), the local ones are kept.
     pub follow_up: Option<FollowUp>,
+    /// The sender's domain passed DMARC under an enforcing policy, as the
+    /// server checked at delivery (Ondura Server): its BIMI logo may show.
+    pub sender_verified: bool,
 }
 
 /// Partial flag information (used for incremental flag refreshes where the
@@ -331,6 +334,11 @@ pub trait MailProvider: Send + Sync {
     /// Profile picture of a person the server knows (`None`: has none).
     async fn person_photo(&self, _email: &str) -> Result<Option<Photo>> {
         Err(Error::Unsupported("photos".into()))
+    }
+
+    /// BIMI logo of a sender domain, cleaned by the server (`None`: has none).
+    async fn sender_logo(&self, _domain: &str) -> Result<Option<Photo>> {
+        Err(Error::Unsupported("sender logos".into()))
     }
 
     /// Sets (`Some`) or removes (`None`) the signed-in user's own picture.

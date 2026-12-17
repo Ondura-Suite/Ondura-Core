@@ -51,6 +51,8 @@ const NOW_MODSEQ: i64 = i64::MAX;
 mod flags {
     pub const READ: i64 = 1;
     pub const FLAGGED: i64 = 2;
+    /// DMARC passed under quarantine/reject at delivery (server 1 << 16).
+    pub const SENDER_VERIFIED: i64 = 1 << 16;
 }
 
 pub struct OnduraProvider {
@@ -208,6 +210,7 @@ impl Item {
             categories: self.categories.clone(),
             focused: None,
             follow_up: None,
+            sender_verified: self.flag(flags::SENDER_VERIFIED, "verified"),
         }
     }
 }
@@ -946,6 +949,26 @@ impl MailProvider for OnduraProvider {
                 Ok((!data.is_empty() && content_type.starts_with("image/")).then_some(Photo { content_type, data }))
             }
             // No picture, or not a mailbox of this server.
+            Err(Error::NotFound(_)) => Ok(None),
+            Err(e) => Err(e),
+        }
+    }
+
+    async fn sender_logo(&self, domain: &str) -> Result<Option<Photo>> {
+        if !self.native().await? {
+            return Err(Error::Unsupported("sender logos".into()));
+        }
+        let domain = domain.trim().to_ascii_lowercase();
+        if domain.is_empty() || !domain.bytes().all(|b| b.is_ascii_alphanumeric() || b == b'.' || b == b'-') {
+            return Ok(None);
+        }
+        match self.send_req(self.request(Method::GET, &format!("/bimi/{domain}"))).await {
+            Ok(resp) => {
+                let content_type = resp.headers().get(reqwest::header::CONTENT_TYPE).and_then(|v| v.to_str().ok()).unwrap_or_default().to_string();
+                let data = resp.bytes().await.map_err(net_err)?.to_vec();
+                Ok((!data.is_empty() && content_type.starts_with("image/svg+xml")).then_some(Photo { content_type: "image/svg+xml".into(), data }))
+            }
+            // No logo, or a server without the lookup.
             Err(Error::NotFound(_)) => Ok(None),
             Err(e) => Err(e),
         }

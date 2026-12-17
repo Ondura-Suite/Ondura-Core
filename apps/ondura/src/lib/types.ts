@@ -105,6 +105,8 @@ export interface MessageSummary {
   focused?: boolean | null;
   /** Dates and completion of the flag. */
   followUp?: FollowUp;
+  /** The sender's domain passed DMARC at delivery: its BIMI logo may show. */
+  senderVerified?: boolean;
 }
 
 /** Follow-up of a flagged message (see `FollowUp`); dates are YYYY-MM-DD. */

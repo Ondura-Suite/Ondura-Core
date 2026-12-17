@@ -338,6 +338,7 @@ pub fn run() -> i32 {
             commands::search_people,
             commands::mailbox_quota,
             commands::person_photo,
+            commands::sender_logo,
             commands::discard_draft,
             commands::save_category,
             commands::rename_category,

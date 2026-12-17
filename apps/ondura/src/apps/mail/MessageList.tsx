@@ -329,7 +329,7 @@ export function MessageList(p: MessageListProps) {
                     onDragStart={(e) => p.onDragStart?.(m, e)}
                     onDragEnd={() => p.onDragEnd?.()}
                   >
-                    <PersonAvatar email={person?.email} name={displayName(person)} size={32} />
+                    <PersonAvatar email={person?.email} name={displayName(person)} size={32} verified={p.showFrom !== "to" && !!m.senderVerified} />
                     <div className={s.body}>
                       <div className={s.row}>
                         <span className={mergeClasses(s.from, !m.isRead && s.bold)}>

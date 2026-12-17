@@ -209,6 +209,7 @@ fn message_from_fetch(f: &Fetch) -> Option<RemoteMessage> {
         categories: None,
         focused: headers.bulk.then_some(false),
         follow_up: None,
+        sender_verified: false,
     })
 }
 

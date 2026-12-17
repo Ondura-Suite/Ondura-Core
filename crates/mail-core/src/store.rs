@@ -173,7 +173,12 @@ const SCHEMA_V8: &str = r#"
 ALTER TABLE folders ADD COLUMN unread_beyond INTEGER NOT NULL DEFAULT 0;
 "#;
 
-const SCHEMA_VERSION: i64 = 8;
+/// v9: senders whose domain passed DMARC at delivery (BIMI logo).
+const SCHEMA_V9: &str = r#"
+ALTER TABLE messages ADD COLUMN sender_verified INTEGER NOT NULL DEFAULT 0;
+"#;
+
+const SCHEMA_VERSION: i64 = 9;
 
 /// Focused inbox classification of a message row: the server's verdict, then
 /// the user's choice for the sender, then "people I have written to".
@@ -240,6 +245,9 @@ impl Store {
         }
         if version < 8 {
             conn.execute_batch(SCHEMA_V8)?;
+        }
+        if version < 9 {
+            conn.execute_batch(SCHEMA_V9)?;
         }
         conn.pragma_update(None, "user_version", SCHEMA_VERSION)?;
         Ok(Self { conn: Mutex::new(conn) })
@@ -639,6 +647,7 @@ impl Store {
                 due: day(r.get("flag_due")?),
                 done: r.get("flag_done")?,
             },
+            sender_verified: r.get("sender_verified")?,
         })
     }
 
@@ -1239,9 +1248,9 @@ fn upsert_message(tx: &rusqlite::Transaction<'_>, folder: &Folder, m: &RemoteMes
     tx.execute(
         "INSERT INTO messages(id, account_id, folder_id, remote_id, subject, from_name, from_email, to_json, cc_json,
                               date, preview, is_read, is_flagged, has_attachments, importance, internet_message_id,
-                              thread_key, categories, focused, flag_start, flag_due, flag_done)
+                              thread_key, categories, focused, flag_start, flag_due, flag_done, sender_verified)
          VALUES (?1, ?2, ?3, ?4, ?5, ?6, ?7, ?8, ?9, ?10, ?11, ?12, ?13, ?14, ?15, ?16, ?18, COALESCE(?19, '[]'), ?20,
-                 ?22, ?23, COALESCE(?24, 0))
+                 ?22, ?23, COALESCE(?24, 0), ?25)
          ON CONFLICT(id) DO UPDATE SET subject = excluded.subject, from_name = excluded.from_name,
             from_email = excluded.from_email, to_json = excluded.to_json, cc_json = excluded.cc_json,
             date = excluded.date,
@@ -1255,7 +1264,8 @@ fn upsert_message(tx: &rusqlite::Transaction<'_>, folder: &Folder, m: &RemoteMes
             categories = CASE WHEN ?19 IS NULL OR ?17 THEN messages.categories ELSE excluded.categories END,
             flag_start = CASE WHEN ?21 AND NOT ?17 THEN excluded.flag_start ELSE messages.flag_start END,
             flag_due = CASE WHEN ?21 AND NOT ?17 THEN excluded.flag_due ELSE messages.flag_due END,
-            flag_done = CASE WHEN ?21 AND NOT ?17 THEN excluded.flag_done ELSE messages.flag_done END",
+            flag_done = CASE WHEN ?21 AND NOT ?17 THEN excluded.flag_done ELSE messages.flag_done END,
+            sender_verified = MAX(messages.sender_verified, excluded.sender_verified)",
         params![
             id,
             folder.account_id,
@@ -1281,6 +1291,7 @@ fn upsert_message(tx: &rusqlite::Transaction<'_>, folder: &Folder, m: &RemoteMes
             m.follow_up.as_ref().and_then(|f| f.start).map(|d| d.to_string()),
             m.follow_up.as_ref().and_then(|f| f.due).map(|d| d.to_string()),
             m.follow_up.as_ref().map(|f| f.done),
+            m.sender_verified,
         ],
     )?;
     Ok(())
@@ -1339,6 +1350,7 @@ mod tests {
             categories: None,
             focused: None,
             follow_up: None,
+            sender_verified: false,
         }
     }
 
@@ -1437,6 +1449,19 @@ mod tests {
         store.ignore_thread("acc1", "subject 1", true).unwrap();
         assert!(store.is_thread_ignored("acc1", "subject 1").unwrap());
         assert_eq!(store.messages_from(&inbox.id, "ALICE@example.com").unwrap().len(), 2);
+    }
+
+    #[test]
+    fn keeps_verified_senders() {
+        let (store, inbox) = setup();
+        let mut news = msg("1", 100);
+        news.sender_verified = true;
+        store.apply_changes(&inbox, &FolderChanges { upserted: vec![news, msg("2", 200)], ..Default::default() }).unwrap();
+        let verified = |store: &Store| store.list_messages(&inbox.id, 0, 10).unwrap().into_iter().map(|m| (m.remote_id, m.sender_verified)).collect::<Vec<_>>();
+        assert_eq!(verified(&store), [("2".to_string(), false), ("1".to_string(), true)]);
+        // A later sync without the mark (IMAP fallback) does not drop it.
+        store.apply_changes(&inbox, &FolderChanges { upserted: vec![msg("1", 100)], ..Default::default() }).unwrap();
+        assert_eq!(verified(&store)[1], ("1".to_string(), true));
     }
 
     #[test]

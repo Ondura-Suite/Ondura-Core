@@ -1,6 +1,8 @@
 // Profile pictures of people in Ondura Mail. Ondura Server keeps a picture
 // per mailbox; the engine asks the servers of the accounts and caches the
-// answer. Other account types simply have none and show initials.
+// answer. Other account types simply have none and show initials. For mail
+// whose sender passed DMARC (`senderVerified`), the BIMI logo of the sender's
+// domain stands in for a missing picture.
 
 import { useEffect, useState } from "react";
 import { Avatar, type AvatarProps } from "@fluentui/react-components";
@@ -23,6 +25,20 @@ export function personPhoto(email: string): Promise<string | null> {
   return p;
 }
 
+const logos = new Map<string, Promise<string | null>>();
+
+/** BIMI logo of the domain of `email` as `data:` URL, or `null`. */
+export function senderLogo(email: string): Promise<string | null> {
+  const domain = keyOf(email).split("@")[1] ?? "";
+  if (!domain.includes(".")) return Promise.resolve(null);
+  let p = logos.get(domain);
+  if (!p) {
+    p = api.senderLogo(domain).catch(() => null);
+    logos.set(domain, p);
+  }
+  return p;
+}
+
 /** Drops the cached picture of `email` (after changing one's own). */
 export function forgetPersonPhoto(email: string) {
   const key = keyOf(email);
@@ -30,7 +46,8 @@ export function forgetPersonPhoto(email: string) {
   for (const l of listeners) l(key);
 }
 
-export function usePersonPhoto(email: string | null | undefined): string | null {
+/** The person's picture; with `verified`, else the sender domain's BIMI logo. */
+export function usePersonPhoto(email: string | null | undefined, verified = false): string | null {
   const [src, setSrc] = useState<string | null>(null);
   const [version, setVersion] = useState(0);
   useEffect(() => {
@@ -46,16 +63,19 @@ export function usePersonPhoto(email: string | null | undefined): string | null 
     setSrc(null);
     if (!email) return;
     let live = true;
-    void personPhoto(email).then((p) => live && setSrc(p));
+    void personPhoto(email)
+      .then((p) => p ?? (verified ? senderLogo(email) : null))
+      .then((p) => live && setSrc(p));
     return () => {
       live = false;
     };
-  }, [email, version]);
+  }, [email, version, verified]);
   return src;
 }
 
-/** Avatar with the person's picture where the server has one. */
-export function PersonAvatar({ email, ...props }: AvatarProps & { email: string | null | undefined }) {
-  const photo = usePersonPhoto(email);
+/** Avatar with the person's picture where the server has one; `verified`
+ *  (mail that passed DMARC) falls back to the sender domain's BIMI logo. */
+export function PersonAvatar({ email, verified, ...props }: AvatarProps & { email: string | null | undefined; verified?: boolean }) {
+  const photo = usePersonPhoto(email, verified);
   return <Avatar color="colorful" {...props} image={photo ? { src: photo } : undefined} />;
 }
