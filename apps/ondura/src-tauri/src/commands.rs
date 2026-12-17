@@ -741,6 +741,11 @@ pub async fn mark_folder_read(state: State<'_, AppState>, folder_id: String) -> 
 }
 
 #[tauri::command]
+pub async fn mark_account_read(state: State<'_, AppState>, account_id: String) -> CmdResult<usize> {
+    state.engine.mark_account_read(&account_id).await.map_err(err)
+}
+
+#[tauri::command]
 pub async fn empty_folder(state: State<'_, AppState>, folder_id: String) -> CmdResult<()> {
     state.engine.empty_folder(&folder_id).await.map_err(err)
 }

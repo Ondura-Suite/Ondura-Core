@@ -182,6 +182,7 @@ export interface FolderPaneProps {
   onFixAccount: (account: Account) => void;
   onOpenOutbox: (account: Account) => void;
   onAccountSettings: (account: Account) => void;
+  onMarkAccountRead?: (account: Account) => void;
   onAddAccount: () => void;
   onRemoveAccount: (account: Account) => void;
   onSyncAccount: (account: Account) => void;
@@ -298,6 +299,7 @@ export function FolderPane(p: FolderPaneProps) {
                 <MenuPopover>
                   <MenuList>
                     <MenuItem onClick={() => p.onSyncAccount(account)}>{tl("Jetzt synchronisieren")}</MenuItem>
+                    {p.onMarkAccountRead && <MenuItem onClick={() => p.onMarkAccountRead?.(account)}>{tl("Alle als gelesen markieren")}</MenuItem>}
                     {p.onMoveAccount && p.accounts.length > 1 && (
                       <>
                         <MenuItem disabled={index === 0} onClick={() => p.onMoveAccount?.(account, { before: p.accounts[index - 1] })}>{tl("Nach oben")}</MenuItem>

@@ -4948,5 +4948,6 @@
  "{0} importiert, {1} schon vorhanden": "{0} geïmporteerd, {1} al aanwezig",
  "{0} Nachricht(en) fehlgeschlagen": "{0} bericht(en) mislukt",
  "Dateien auswählen…": "Bestanden kiezen…",
- "{0} von {1} Nachrichten: {2}": "{0} van {1} berichten: {2}"
+ "{0} von {1} Nachrichten: {2}": "{0} van {1} berichten: {2}",
+ "Alle Nachrichten in allen Ordnern von „{0}“ als gelesen markieren?": "Alle berichten in alle mappen van ‘{0}’ als gelezen markeren?"
 }

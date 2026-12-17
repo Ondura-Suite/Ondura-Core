@@ -340,6 +340,7 @@ pub fn run() -> i32 {
             commands::rename_folder,
             commands::delete_folder,
             commands::mark_folder_read,
+            commands::mark_account_read,
             commands::empty_folder,
             commands::copy_message,
             commands::save_message_eml,

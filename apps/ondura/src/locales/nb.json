@@ -4948,5 +4948,6 @@
  "{0} importiert, {1} schon vorhanden": "{0} importert, {1} fantes allerede",
  "{0} Nachricht(en) fehlgeschlagen": "{0} melding(er) mislyktes",
  "Dateien auswählen…": "Velg filer…",
- "{0} von {1} Nachrichten: {2}": "{0} av {1} meldinger: {2}"
+ "{0} von {1} Nachrichten: {2}": "{0} av {1} meldinger: {2}",
+ "Alle Nachrichten in allen Ordnern von „{0}“ als gelesen markieren?": "Merke alle meldinger i alle mapper i «{0}» som lest?"
 }

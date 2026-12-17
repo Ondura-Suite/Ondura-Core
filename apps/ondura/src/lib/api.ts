@@ -651,6 +651,16 @@ export const api = {
     return invoke("mark_folder_read", { folderId });
   },
 
+  /** Every message of every folder of the account read. */
+  async markAccountRead(accountId: string): Promise<number> {
+    if (!isTauri) {
+      for (const m of mockMessages) if (m.summary.accountId === accountId) m.summary.isRead = true;
+      for (const f of mockFolders) if (f.accountId === accountId) f.unreadCount = 0;
+      return 1;
+    }
+    return invoke("mark_account_read", { accountId });
+  },
+
   /** Into the trash, or permanently for trash and junk mail. */
   async emptyFolder(folderId: string): Promise<void> {
     if (!isTauri) {

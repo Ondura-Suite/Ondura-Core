@@ -670,6 +670,19 @@ impl SyncEngine {
         self.enqueue_folder(&folder, op)
     }
 
+    /// Every message of an account read (Postfach › Alle als gelesen
+    /// markieren): one action per folder that has unread messages.
+    /// Returns how many folders were marked.
+    pub async fn mark_account_read(&self, account_id: &str) -> Result<usize> {
+        let folders: Vec<Folder> = self.store.list_folders(account_id)?.into_iter().filter(|f| f.unread_count > 0).collect();
+        for folder in &folders {
+            self.store.mark_folder_read(&folder.id)?;
+            let op = PendingOp::MarkFolderRead { folder_remote_id: folder.remote_id.clone() };
+            self.enqueue_folder(folder, op)?;
+        }
+        Ok(folders.len())
+    }
+
     /// Empties a folder: into the trash, or permanently for the trash
     /// itself, junk mail and accounts without a trash folder.
     pub async fn empty_folder(&self, folder_id: &str) -> Result<()> {
@@ -1951,6 +1964,19 @@ mod tests {
         engine.flush_account("a").await.unwrap();
         assert_eq!(store.op_counts("a").unwrap().pending, 0);
         assert_eq!(provider.calls.load(Ordering::SeqCst), 2);
+    }
+
+    #[tokio::test]
+    async fn whole_account_marked_read() {
+        let provider = Arc::new(Flaky { failures: AtomicU32::new(0), calls: AtomicU32::new(0), reject_send: false });
+        let (engine, store, id) = setup(provider).await;
+        assert!(!store.get_message(&id).unwrap().is_read);
+        let n = engine.mark_account_read("a").await.unwrap();
+        assert_eq!(n, 1, "only folders with unread messages");
+        assert!(store.get_message(&id).unwrap().is_read);
+        assert!(store.list_folders("a").unwrap().iter().all(|f| f.unread_count == 0));
+        assert_eq!(store.op_counts("a").unwrap().pending, 1);
+        assert_eq!(engine.mark_account_read("a").await.unwrap(), 0, "nothing left to mark");
     }
 
     #[tokio::test]

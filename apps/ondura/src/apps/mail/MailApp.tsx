@@ -1056,6 +1056,16 @@ export function MailApp() {
     });
   };
 
+  /** Postfach › Alle als gelesen markieren: every folder of the account. */
+  const markAccountRead = async (a: Account) => {
+    if (!(await api.confirm(tl("Alle Nachrichten in allen Ordnern von „{0}“ als gelesen markieren?", a.email)))) return;
+    return run(tl("Nachrichten konnten nicht als gelesen markiert werden"), async () => {
+      await api.markAccountRead(a.id);
+      setMessages((ms) => ms.map((m) => (m.accountId === a.id ? { ...m, isRead: true } : m)));
+      refreshCounts(a.id);
+    });
+  };
+
   const submitFolderPrompt = (name: string) => {
     const p = folderPrompt;
     setFolderPrompt(null);
@@ -1425,11 +1435,14 @@ export function MailApp() {
                     onFixAccount={setReauth}
                     onOpenOutbox={setOutboxFor}
                     onAccountSettings={(a) => setSettingsFor({ accountId: a.id })}
+                    onMarkAccountRead={(a) => void markAccountRead(a)}
                     onTransfer={(a, mode) => setTransfer({ account: a, mode })}
                     onFolderMenu={(f, a, e) =>
                       openContextMenu(e, [
                         { label: tl("Öffnen"), onClick: () => (setQuery(""), setCompose(null), setFolderId(f.id)) },
                         { label: tl("Jetzt synchronisieren"), onClick: () => syncAccount(a) },
+                        "divider",
+                        { label: tl("Alle als gelesen markieren"), disabled: !f.unreadCount, onClick: () => void folderAction("markAllRead", f) },
                         "divider",
                         { label: tl("Neuer Unterordner…"), onClick: () => setFolderPrompt({ mode: "newSub", folder: f }) },
                         ...(f.role === "other"
@@ -1447,6 +1460,8 @@ export function MailApp() {
                         { label: tl("Jetzt synchronisieren"), onClick: () => syncAccount(a) },
                         { label: tl("Postausgang"), onClick: () => setOutboxFor(a) },
                         { label: tl("Automatische Antworten"), onClick: () => setAutoReplyFor({ accountId: a.id }) },
+                        "divider",
+                        { label: tl("Alle als gelesen markieren"), onClick: () => void markAccountRead(a) },
                         "divider",
                         { label: tl("Postfach exportieren…"), onClick: () => setTransfer({ account: a, mode: "export" }) },
                         { label: tl("Postfach importieren…"), onClick: () => setTransfer({ account: a, mode: "import" }) },

@@ -4948,5 +4948,6 @@
  "{0} importiert, {1} schon vorhanden": "Импортировано: {0}, уже было: {1}",
  "{0} Nachricht(en) fehlgeschlagen": "Не удалось: {0}",
  "Dateien auswählen…": "Выбрать файлы…",
- "{0} von {1} Nachrichten: {2}": "{0} из {1} сообщений: {2}"
+ "{0} von {1} Nachrichten: {2}": "{0} из {1} сообщений: {2}",
+ "Alle Nachrichten in allen Ordnern von „{0}“ als gelesen markieren?": "Отметить все сообщения во всех папках «{0}» как прочитанные?"
 }

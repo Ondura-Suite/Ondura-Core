@@ -4948,5 +4948,6 @@
  "{0} importiert, {1} schon vorhanden": "{0} içe aktarıldı, {1} zaten vardı",
  "{0} Nachricht(en) fehlgeschlagen": "{0} ileti başarısız oldu",
  "Dateien auswählen…": "Dosya seç…",
- "{0} von {1} Nachrichten: {2}": "{1} iletiden {0} tanesi: {2}"
+ "{0} von {1} Nachrichten: {2}": "{1} iletiden {0} tanesi: {2}",
+ "Alle Nachrichten in allen Ordnern von „{0}“ als gelesen markieren?": "“{0}” hesabının tüm klasörlerindeki tüm iletiler okundu olarak işaretlensin mi?"
 }

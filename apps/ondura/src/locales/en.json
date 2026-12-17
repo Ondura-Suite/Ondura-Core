@@ -4948,5 +4948,6 @@
  "{0} importiert, {1} schon vorhanden": "{0} imported, {1} already there",
  "{0} Nachricht(en) fehlgeschlagen": "{0} message(s) failed",
  "Dateien auswählen…": "Choose files…",
- "{0} von {1} Nachrichten: {2}": "{0} of {1} messages: {2}"
+ "{0} von {1} Nachrichten: {2}": "{0} of {1} messages: {2}",
+ "Alle Nachrichten in allen Ordnern von „{0}“ als gelesen markieren?": "Mark all messages in all folders of “{0}” as read?"
 }

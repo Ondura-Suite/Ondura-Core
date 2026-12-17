@@ -4948,5 +4948,6 @@
  "{0} importiert, {1} schon vorhanden": "Zaimportowano: {0}, już istniało: {1}",
  "{0} Nachricht(en) fehlgeschlagen": "Nieudane wiadomości: {0}",
  "Dateien auswählen…": "Wybierz pliki…",
- "{0} von {1} Nachrichten: {2}": "{0} z {1} wiadomości: {2}"
+ "{0} von {1} Nachrichten: {2}": "{0} z {1} wiadomości: {2}",
+ "Alle Nachrichten in allen Ordnern von „{0}“ als gelesen markieren?": "Oznaczyć wszystkie wiadomości we wszystkich folderach konta „{0}” jako przeczytane?"
 }

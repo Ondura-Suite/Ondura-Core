@@ -4948,5 +4948,6 @@
  "{0} importiert, {1} schon vorhanden": "{0} importado(s), {1} ya existente(s)",
  "{0} Nachricht(en) fehlgeschlagen": "{0} mensaje(s) con error",
  "Dateien auswählen…": "Elegir archivos…",
- "{0} von {1} Nachrichten: {2}": "{0} de {1} mensajes: {2}"
+ "{0} von {1} Nachrichten: {2}": "{0} de {1} mensajes: {2}",
+ "Alle Nachrichten in allen Ordnern von „{0}“ als gelesen markieren?": "¿Marcar como leídos todos los mensajes de todas las carpetas de «{0}»?"
 }
