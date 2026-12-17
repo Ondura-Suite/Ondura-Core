@@ -35,6 +35,9 @@ const IDLE_TIMEOUT: Duration = Duration::from_secs(25 * 60);
 const POLL_INTERVAL: Duration = Duration::from_secs(60);
 /// Default interval for a full sync of all folders (setting `syncIntervalMinutes`).
 const DEFAULT_FULL_SYNC_MINUTES: u64 = 5;
+/// At most this many unread messages outside the synced window are fetched
+/// per folder sync (more come with the next syncs).
+const MAX_UNREAD_FETCH: usize = 200;
 /// Parked actions (e.g. a message the server refused) are not retried automatically.
 const PARKED: i64 = i64::MAX;
 
@@ -372,7 +375,7 @@ impl SyncEngine {
         let mut first_error = None;
         for rf in &remote {
             let folder = self.store.get_folder(&folder_id(account_id, &rf.remote_id))?;
-            if let Err(e) = self.sync_one(&*provider, &folder, rf).await {
+            if let Err(e) = self.sync_one(&*provider, &folder, rf, true).await {
                 warn!(account_id, folder = %folder.name, error = %e, "folder sync failed");
                 // A broken connection fails every following folder as well.
                 if matches!(e, Error::Network(_) | Error::Auth(_)) {
@@ -388,10 +391,12 @@ impl SyncEngine {
         }
     }
 
-    async fn sync_one(&self, provider: &dyn MailProvider, folder: &Folder, remote: &RemoteFolder) -> Result<()> {
+    /// `listed`: `remote` comes straight from the server's folder listing,
+    /// so its unread / total counts are current.
+    async fn sync_one(&self, provider: &dyn MailProvider, folder: &Folder, remote: &RemoteFolder, listed: bool) -> Result<()> {
         let state = self.store.folder_sync_state(&folder.id)?;
         let changes = provider.sync_folder(remote, state.as_deref()).await?;
-        let changed = changes.reset
+        let mut changed = changes.reset
             || !changes.upserted.is_empty()
             || !changes.removed.is_empty()
             || !changes.flags.is_empty()
@@ -410,6 +415,23 @@ impl SyncEngine {
         }
 
         self.store.apply_changes(folder, &changes)?;
+        let unread_before = self.store.get_folder(&folder.id)?.unread_count;
+        let server = listed.then_some((remote.unread_count, remote.total_count));
+        let missing = self.store.reconcile_unread(&folder.id, changes.unread.as_deref(), server)?;
+        // Unread mail older than the synced window: fetch it, so the list
+        // shows what the badge counts.
+        if !missing.is_empty() {
+            match provider.fetch_messages(remote, &missing[..missing.len().min(MAX_UNREAD_FETCH)]).await {
+                Ok(messages) if !messages.is_empty() => {
+                    self.store.insert_messages(folder, &messages)?;
+                    self.store.reconcile_unread(&folder.id, changes.unread.as_deref(), None)?;
+                    changed = true;
+                }
+                Ok(_) => {}
+                Err(e) => debug!(folder = %folder.name, error = %e, "fetching unread messages failed"),
+            }
+        }
+        changed |= self.store.get_folder(&folder.id)?.unread_count != unread_before;
         if !new_mail.is_empty() {
             let ids: Vec<String> = new_mail.iter().map(|(id, _, _)| id.clone()).collect();
             let remaining = self.apply_rules(&ids).await;
@@ -455,7 +477,7 @@ impl SyncEngine {
     pub async fn sync_folder(&self, folder_id: &str) -> Result<()> {
         let folder = self.store.get_folder(folder_id)?;
         let provider = self.provider(&folder.account_id)?;
-        self.sync_one(&*provider, &folder, &to_remote(&folder)).await?;
+        self.sync_one(&*provider, &folder, &to_remote(&folder), false).await?;
         self.mark_reachable(&folder.account_id);
         Ok(())
     }
@@ -711,7 +733,7 @@ impl SyncEngine {
         if !self.store.set_read(message_id, read)? {
             return Ok(());
         }
-        self.store.adjust_unread(&summary.folder_id, if read { -1 } else { 1 })?;
+        self.store.recount_unread(&summary.folder_id)?;
         let folder = self.store.get_folder(&summary.folder_id)?;
         let op = PendingOp::SetFlags {
             folder_remote_id: folder.remote_id,
@@ -766,7 +788,7 @@ impl SyncEngine {
         }
         self.store.delete_message(&summary.id)?;
         if !summary.is_read {
-            self.store.adjust_unread(&source.id, -1)?;
+            self.store.recount_unread(&source.id)?;
         }
         let op = PendingOp::Move {
             folder_remote_id: source.remote_id.clone(),
@@ -926,7 +948,7 @@ impl SyncEngine {
     fn delete_quiet(&self, summary: &MessageSummary, folder: &Folder) -> Result<()> {
         self.store.delete_message(&summary.id)?;
         if !summary.is_read {
-            self.store.adjust_unread(&folder.id, -1)?;
+            self.store.recount_unread(&folder.id)?;
         }
         let op = PendingOp::Delete { folder_remote_id: folder.remote_id.clone(), message_remote_id: summary.remote_id.clone() };
         self.enqueue_quiet(Some(summary), &summary.account_id, op)
@@ -963,6 +985,7 @@ impl SyncEngine {
     pub async fn snooze(&self, message_id: &str, until: Option<chrono::DateTime<Utc>>) -> Result<()> {
         let summary = self.store.get_message(message_id)?;
         self.store.set_snooze(message_id, until.filter(|t| t.timestamp() > now()))?;
+        self.store.recount_unread(&summary.folder_id)?;
         if until.is_none() {
             self.set_read(message_id, false).await?;
         }
@@ -976,6 +999,7 @@ impl SyncEngine {
             let Ok(summary) = self.store.get_message(&id) else { continue };
             let _ = self.store.set_snooze(&id, None);
             let _ = self.set_read(&id, false).await;
+            let _ = self.store.recount_unread(&summary.folder_id);
             self.emit(SyncEvent::NewMail {
                 account_id: summary.account_id.clone(),
                 folder_id: summary.folder_id.clone(),

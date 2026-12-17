@@ -96,6 +96,11 @@ pub struct FolderChanges {
     pub reset: bool,
     /// Opaque state to pass into the next `sync_folder` call.
     pub new_state: Option<String>,
+    /// Remote ids of every unread message of the folder on the server (not
+    /// only the synced window), when the adapter can list them cheaply. The
+    /// unread count is then derived from them, and unread mail outside the
+    /// window is fetched so it shows up in the list.
+    pub unread: Option<Vec<String>>,
 }
 
 /// Body fetched from the server, optionally with the raw RFC 5322 source
@@ -149,6 +154,11 @@ pub trait MailProvider: Send + Sync {
         oldest_date: Option<DateTime<Utc>>,
         limit: usize,
     ) -> Result<Vec<RemoteMessage>>;
+
+    /// Headers of the given messages (unread mail outside the synced window).
+    async fn fetch_messages(&self, _folder: &RemoteFolder, _message_remote_ids: &[String]) -> Result<Vec<RemoteMessage>> {
+        Err(Error::Unsupported("fetch_messages".into()))
+    }
 
     /// Download an attachment that is not available from a stored raw message.
     async fn fetch_attachment(&self, folder_remote_id: &str, message_remote_id: &str, attachment_id: &str) -> Result<Vec<u8>>;

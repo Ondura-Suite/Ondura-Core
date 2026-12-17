@@ -804,6 +804,18 @@ impl GraphProvider {
         Ok(out)
     }
 
+    /// Ids of every unread message of a folder; `None` when there are too
+    /// many to list in one request (the count from the folder list is used).
+    async fn unread_ids(&self, folder_id: &str) -> Result<Option<Vec<String>>> {
+        let page: Page<Value> = self
+            .get_json(&format!("/me/mailFolders/{folder_id}/messages?$filter=isRead+eq+false&$select=id&$top=1000"), None)
+            .await?;
+        if page.next_link.is_some() {
+            return Ok(None);
+        }
+        Ok(Some(page.value.iter().filter_map(|m| m["id"].as_str().map(str::to_string)).collect()))
+    }
+
     fn initial_delta_url(folder_id: &str) -> String {
         let since = (Utc::now() - chrono::Duration::days(INITIAL_DAYS)).format("%Y-%m-%dT%H:%M:%SZ");
         format!("/me/mailFolders/{folder_id}/messages/delta?$select={MESSAGE_SELECT}&$filter=receivedDateTime+ge+{since}")
@@ -860,7 +872,7 @@ impl MailProvider for GraphProvider {
     }
 
     async fn sync_folder(&self, folder: &RemoteFolder, state: Option<&str>) -> Result<FolderChanges> {
-        match state {
+        let mut changes = match state {
             Some(delta_link) => match self.run_delta(delta_link.to_string(), false).await {
                 // Expired / invalid delta token: start over.
                 Err(Error::Protocol(m)) if m.starts_with("gone") || m.contains("syncStateNotFound") => {
@@ -869,7 +881,41 @@ impl MailProvider for GraphProvider {
                 other => other,
             },
             None => self.run_delta(Self::initial_delta_url(&folder.remote_id), true).await,
+        }?;
+        // The delta only covers the last INITIAL_DAYS: list every unread
+        // message, so older unread mail is fetched and read state changes of
+        // older mail are noticed (otherwise the badge counts mail the list
+        // does not show).
+        match self.unread_ids(&folder.remote_id).await {
+            Ok(ids) => changes.unread = ids,
+            Err(e) => debug!(error = %e, "listing unread messages failed"),
         }
+        Ok(changes)
+    }
+
+    async fn fetch_messages(&self, _folder: &RemoteFolder, message_remote_ids: &[String]) -> Result<Vec<RemoteMessage>> {
+        let mut out = Vec::with_capacity(message_remote_ids.len());
+        for chunk in message_remote_ids.chunks(20) {
+            let requests: Vec<Value> = chunk
+                .iter()
+                .map(|id| json!({ "id": id, "method": "GET", "url": self.path(&format!("/me/messages/{id}?$select={MESSAGE_SELECT}")) }))
+                .collect();
+            let resp: Value = self
+                .request(Method::POST, "/$batch", Some(&json!({ "requests": requests })), None)
+                .await?
+                .json()
+                .await
+                .map_err(Error::network)?;
+            for r in resp["responses"].as_array().into_iter().flatten() {
+                if r["status"].as_u64() != Some(200) {
+                    continue;
+                }
+                if let Ok(m) = serde_json::from_value::<GMessage>(r["body"].clone()) {
+                    out.push(m.into_remote());
+                }
+            }
+        }
+        Ok(out)
     }
 
     async fn fetch_body(&self, _folder: &str, message_remote_id: &str) -> Result<FetchedBody> {

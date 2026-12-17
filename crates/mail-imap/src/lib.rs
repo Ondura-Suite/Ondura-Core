@@ -577,6 +577,7 @@ impl MailProvider for ImapProvider {
                 let mut changes = FolderChanges { reset, ..Default::default() };
                 if mb.exists == 0 {
                     changes.present = Some(vec![]);
+                    changes.unread = Some(vec![]);
                     changes.new_state = Some(format!("v1:{validity}:0"));
                     return Ok(changes);
                 }
@@ -613,6 +614,12 @@ impl MailProvider for ImapProvider {
                 // All UIDs (not just the window), so messages loaded with
                 // "load older" are only removed when they are gone on the server.
                 changes.present = Some(all.iter().map(u32::to_string).collect());
+                // Every unread message, so the folder count matches the server
+                // and unread mail outside the window can be fetched.
+                match s.uid_search("UNSEEN").await {
+                    Ok(unseen) => changes.unread = Some(unseen.into_iter().map(|u| u.to_string()).collect()),
+                    Err(e) => debug!(folder = %name, error = %e, "UID SEARCH UNSEEN failed"),
+                }
                 changes.new_state = Some(format!("v1:{validity}:{max_uid}"));
                 Ok(changes)
             })
@@ -637,6 +644,19 @@ impl MailProvider for ImapProvider {
                 // Highest UIDs that are not stored locally yet (also fills gaps).
                 let older: Vec<u32> = all.into_iter().filter(|u| !known.contains(u)).rev().take(limit).collect();
                 fetch_headers(s, &older).await
+            })
+        })
+        .await
+    }
+
+    async fn fetch_messages(&self, folder: &RemoteFolder, message_remote_ids: &[String]) -> Result<Vec<RemoteMessage>> {
+        let name = folder.remote_id.clone();
+        let uids: Vec<u32> = message_remote_ids.iter().filter_map(|r| r.parse().ok()).collect();
+        self.with_session_retry(Lane::Sync, move |s| {
+            let (name, uids) = (name.clone(), uids.clone());
+            Box::pin(async move {
+                s.select(&name).await.map_err(imap_err)?;
+                fetch_headers(s, &uids).await
             })
         })
         .await

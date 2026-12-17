@@ -166,7 +166,14 @@ CREATE TABLE IF NOT EXISTS categories (
 );
 "#;
 
-const SCHEMA_VERSION: i64 = 7;
+/// v8: unread messages on the server that are not stored locally (older
+/// than the synced window), so the folder count can be derived from the
+/// local messages plus these.
+const SCHEMA_V8: &str = r#"
+ALTER TABLE folders ADD COLUMN unread_beyond INTEGER NOT NULL DEFAULT 0;
+"#;
+
+const SCHEMA_VERSION: i64 = 8;
 
 /// Focused inbox classification of a message row: the server's verdict, then
 /// the user's choice for the sender, then "people I have written to".
@@ -230,6 +237,9 @@ impl Store {
         }
         if version < 7 {
             conn.execute_batch(SCHEMA_V7)?;
+        }
+        if version < 8 {
+            conn.execute_batch(SCHEMA_V8)?;
         }
         conn.pragma_update(None, "user_version", SCHEMA_VERSION)?;
         Ok(Self { conn: Mutex::new(conn) })
@@ -439,12 +449,79 @@ impl Store {
             .flatten())
     }
 
-    pub fn adjust_unread(&self, folder_id: &str, delta: i64) -> Result<()> {
-        self.conn().execute(
-            "UPDATE folders SET unread = MAX(0, unread + ?2) WHERE id = ?1",
-            params![folder_id, delta],
+    /// Sets the folder's unread count from its local messages (unread and
+    /// not snoozed) plus the unread mail on the server that is not stored
+    /// locally. Called after every local change of the read state, so the
+    /// badge always matches the list.
+    pub fn recount_unread(&self, folder_id: &str) -> Result<()> {
+        Self::recount_unread_on(&self.conn(), folder_id)
+    }
+
+    fn recount_unread_on(conn: &Connection, folder_id: &str) -> Result<()> {
+        conn.execute(
+            "UPDATE folders SET unread = unread_beyond + (SELECT COUNT(*) FROM messages
+                WHERE folder_id = ?1 AND is_read = 0 AND (snooze_until IS NULL OR snooze_until <= ?2))
+              WHERE id = ?1",
+            params![folder_id, Utc::now().timestamp()],
         )?;
         Ok(())
+    }
+
+    /// After a folder sync: works out how much unread mail the server has
+    /// beyond the local messages, then recounts. With `unread_ids` (every
+    /// unread message on the server) this is exact: local messages missing
+    /// from it are read (or gone) on the server and get marked read, and the
+    /// returned remote ids are unread on the server but not stored locally.
+    /// Otherwise `server` (unread, total of the folder listing, only right
+    /// after it was fetched) gives the difference; `None` keeps the last one.
+    pub fn reconcile_unread(&self, folder_id: &str, unread_ids: Option<&[String]>, server: Option<(u32, u32)>) -> Result<Vec<String>> {
+        let mut conn = self.conn();
+        let tx = conn.transaction()?;
+        let folder_op: bool = tx
+            .query_row(
+                "SELECT 1 FROM pending_ops WHERE folder_id = ?1 AND remote_id IS NULL AND kind IN ('empty', 'markread') LIMIT 1",
+                [folder_id],
+                |_| Ok(()),
+            )
+            .optional()?
+            .is_some();
+        let mut missing = Vec::new();
+        let beyond: Option<i64> = if folder_op {
+            Some(0)
+        } else if let Some(ids) = unread_ids {
+            let pending: std::collections::HashSet<String> = {
+                let mut stmt = tx.prepare("SELECT remote_id FROM pending_ops WHERE folder_id = ?1 AND remote_id IS NOT NULL")?;
+                stmt.query_map([folder_id], |r| r.get(0))?.collect::<Result<_, _>>()?
+            };
+            let local: HashMap<String, bool> = {
+                let mut stmt = tx.prepare("SELECT remote_id, is_read FROM messages WHERE folder_id = ?1")?;
+                stmt.query_map([folder_id], |r| Ok((r.get(0)?, r.get(1)?)))?.collect::<Result<_, _>>()?
+            };
+            let unread: std::collections::HashSet<&str> = ids.iter().map(String::as_str).collect();
+            for (remote_id, is_read) in &local {
+                if !is_read && !unread.contains(remote_id.as_str()) && !pending.contains(remote_id) {
+                    tx.execute("UPDATE messages SET is_read = 1 WHERE id = ?1", [message_id(folder_id, remote_id)])?;
+                }
+            }
+            missing = ids.iter().filter(|id| !local.contains_key(*id) && !pending.contains(*id)).cloned().collect();
+            Some(missing.len() as i64)
+        } else if let Some((unread, total)) = server {
+            let (count, local_unread): (i64, i64) = tx.query_row(
+                "SELECT COUNT(*), COALESCE(SUM(is_read = 0), 0) FROM messages WHERE folder_id = ?1",
+                [folder_id],
+                |r| Ok((r.get(0)?, r.get(1)?)),
+            )?;
+            // Everything is stored locally: the local flags decide.
+            Some(if count >= total as i64 { 0 } else { (unread as i64 - local_unread).max(0) })
+        } else {
+            None
+        };
+        if let Some(b) = beyond {
+            tx.execute("UPDATE folders SET unread_beyond = ?2 WHERE id = ?1", params![folder_id, b])?;
+        }
+        Self::recount_unread_on(&tx, folder_id)?;
+        tx.commit()?;
+        Ok(missing)
     }
 
     // ---------------------------------------------------------------- messages
@@ -984,7 +1061,7 @@ impl Store {
     pub fn mark_folder_read(&self, folder_id: &str) -> Result<()> {
         let conn = self.conn();
         conn.execute("UPDATE messages SET is_read = 1 WHERE folder_id = ?1", [folder_id])?;
-        conn.execute("UPDATE folders SET unread = 0 WHERE id = ?1", [folder_id])?;
+        conn.execute("UPDATE folders SET unread = 0, unread_beyond = 0 WHERE id = ?1", [folder_id])?;
         Ok(())
     }
 
@@ -992,7 +1069,7 @@ impl Store {
     pub fn clear_folder(&self, folder_id: &str) -> Result<usize> {
         let conn = self.conn();
         let n = conn.execute("DELETE FROM messages WHERE folder_id = ?1", [folder_id])?;
-        conn.execute("UPDATE folders SET unread = 0 WHERE id = ?1", [folder_id])?;
+        conn.execute("UPDATE folders SET unread = 0, unread_beyond = 0 WHERE id = ?1", [folder_id])?;
         Ok(n)
     }
 
@@ -1274,6 +1351,44 @@ mod tests {
         assert_eq!(folders[0].role, FolderRole::Inbox, "inbox sorts first");
         let inbox = folders[0].clone();
         (store, inbox)
+    }
+
+    #[test]
+    fn unread_count_follows_the_messages() {
+        let (store, inbox) = setup();
+        let unread = |store: &Store| store.get_folder(&inbox.id).unwrap().unread_count;
+        let mut read = msg("2", 200);
+        read.is_read = true;
+        store.apply_changes(&inbox, &FolderChanges { upserted: vec![msg("1", 100), read], ..Default::default() }).unwrap();
+
+        // The folder listing said 1 unread of 2, both are local: the local flags decide.
+        store.reconcile_unread(&inbox.id, None, Some((1, 2))).unwrap();
+        assert_eq!(unread(&store), 1);
+        // Read elsewhere: the flag sync alone brings the badge to 0.
+        store
+            .apply_changes(&inbox, &FolderChanges { flags: vec![crate::provider::RemoteFlags { remote_id: "1".into(), is_read: true, is_flagged: false }], ..Default::default() })
+            .unwrap();
+        store.reconcile_unread(&inbox.id, None, None).unwrap();
+        assert_eq!(unread(&store), 0, "no stale count after the message was read");
+
+        // A stale server count larger than what exists cannot inflate a fully cached folder.
+        store.reconcile_unread(&inbox.id, None, Some((1, 2))).unwrap();
+        assert_eq!(unread(&store), 0);
+        // 5 messages on the server, 3 unread of which none is local.
+        store.reconcile_unread(&inbox.id, None, Some((3, 5))).unwrap();
+        assert_eq!(unread(&store), 3);
+
+        // With the list of unread ids: "9" is unread on the server but not local.
+        let missing = store.reconcile_unread(&inbox.id, Some(&["9".into()]), None).unwrap();
+        assert_eq!(missing, ["9"]);
+        assert_eq!(unread(&store), 1);
+        store.insert_messages(&inbox, &[msg("9", 10)]).unwrap();
+        assert!(store.reconcile_unread(&inbox.id, Some(&["9".into()]), None).unwrap().is_empty());
+        assert_eq!(unread(&store), 1);
+        // Read on the server, outside the delta window: gone from the unread list.
+        store.reconcile_unread(&inbox.id, Some(&[]), None).unwrap();
+        assert_eq!(unread(&store), 0);
+        assert!(store.get_message(&message_id(&inbox.id, "9")).unwrap().is_read);
     }
 
     #[test]
