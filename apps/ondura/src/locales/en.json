@@ -4948,5 +4948,13 @@
  "{0} importiert, {1} schon vorhanden": "{0} imported, {1} already there",
  "{0} Nachricht(en) fehlgeschlagen": "{0} message(s) failed",
  "Dateien auswählen…": "Choose files…",
- "{0} von {1} Nachrichten: {2}": "{0} of {1} messages: {2}"
+ "{0} von {1} Nachrichten: {2}": "{0} of {1} messages: {2}",
+ "presence\u0004Verfügbar": "Available",
+ "presence\u0004Beschäftigt": "Busy",
+ "presence\u0004Abwesend": "Away",
+ "presence\u0004Offline": "Offline",
+ "presence\u0004Als offline anzeigen": "Appear offline",
+ "Ihr Status": "Your status",
+ "Im Hintergrund ausführen": "Run in the background",
+ "Ondura Meet läuft im Hintergrund weiter, wenn das Fenster geschlossen ist.": "Ondura Meet keeps running in the background when the window is closed."
 }

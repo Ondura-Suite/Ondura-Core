@@ -4948,5 +4948,13 @@
  "{0} importiert, {1} schon vorhanden": "{0} importati, {1} già presenti",
  "{0} Nachricht(en) fehlgeschlagen": "{0} messaggio/i non riuscito/i",
  "Dateien auswählen…": "Scegli file…",
- "{0} von {1} Nachrichten: {2}": "{0} di {1} messaggi: {2}"
+ "{0} von {1} Nachrichten: {2}": "{0} di {1} messaggi: {2}",
+ "presence\u0004Verfügbar": "Disponibile",
+ "presence\u0004Beschäftigt": "Occupato",
+ "presence\u0004Abwesend": "Assente",
+ "presence\u0004Offline": "Offline",
+ "presence\u0004Als offline anzeigen": "Mostra come offline",
+ "Ihr Status": "Il tuo stato",
+ "Im Hintergrund ausführen": "Esegui in background",
+ "Ondura Meet läuft im Hintergrund weiter, wenn das Fenster geschlossen ist.": "Ondura Meet continua a funzionare in background quando la finestra è chiusa."
 }

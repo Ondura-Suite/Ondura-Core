@@ -4948,5 +4948,13 @@
  "{0} importiert, {1} schon vorhanden": "{0} içe aktarıldı, {1} zaten vardı",
  "{0} Nachricht(en) fehlgeschlagen": "{0} ileti başarısız oldu",
  "Dateien auswählen…": "Dosya seç…",
- "{0} von {1} Nachrichten: {2}": "{1} iletiden {0} tanesi: {2}"
+ "{0} von {1} Nachrichten: {2}": "{1} iletiden {0} tanesi: {2}",
+ "presence\u0004Verfügbar": "Uygun",
+ "presence\u0004Beschäftigt": "Meşgul",
+ "presence\u0004Abwesend": "Dışarıda",
+ "presence\u0004Offline": "Çevrimdışı",
+ "presence\u0004Als offline anzeigen": "Çevrimdışı görün",
+ "Ihr Status": "Durumunuz",
+ "Im Hintergrund ausführen": "Arka planda çalıştır",
+ "Ondura Meet läuft im Hintergrund weiter, wenn das Fenster geschlossen ist.": "Ondura Meet, pencere kapatıldığında arka planda çalışmaya devam eder."
 }

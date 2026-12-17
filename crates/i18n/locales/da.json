@@ -323,5 +323,16 @@
  "„{0}“ wird jetzt mit diesem Computer synchronisiert.": "»{0}« synkroniseres nu med denne computer.",
  "„{0}“ wurde hier und im Ondura Drive geändert. Beide Fassungen sind erhalten.": "»{0}« blev ændret her og i Ondura Drive. Begge versioner bevares.",
  "Die Datei wurde nicht gefunden. Sie wurde möglicherweise verschoben oder gelöscht.": "Filen blev ikke fundet. Den er muligvis flyttet eller slettet.",
- "Abgebrochen": "Annulleret"
+ "Abgebrochen": "Annulleret",
+ "Verfügbar": "Tilgængelig",
+ "Beschäftigt": "Optaget",
+ "Abwesend": "Væk",
+ "Offline": "Offline",
+ "Als offline anzeigen": "Vis som offline",
+ "Ondura Meet öffnen": "Åbn Ondura Meet",
+ "Im Hintergrund ausführen": "Kør i baggrunden",
+ "Ondura Meet beenden": "Afslut Ondura Meet",
+ "{0} ungelesen": "{0} ulæste",
+ "Videoanruf": "Videoopkald",
+ "Anruf": "Opkald"
 }

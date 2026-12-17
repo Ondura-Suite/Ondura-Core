@@ -323,5 +323,16 @@
  "„{0}“ wird jetzt mit diesem Computer synchronisiert.": "\"{0}\" ora è sincronizzato con questo computer.",
  "„{0}“ wurde hier und im Ondura Drive geändert. Beide Fassungen sind erhalten.": "\"{0}\" è stato modificato qui e in Ondura Drive. Vengono mantenute entrambe le versioni.",
  "Die Datei wurde nicht gefunden. Sie wurde möglicherweise verschoben oder gelöscht.": "Il file non è stato trovato. Potrebbe essere stato spostato o eliminato.",
- "Abgebrochen": "Annullato"
+ "Abgebrochen": "Annullato",
+ "Verfügbar": "Disponibile",
+ "Beschäftigt": "Occupato",
+ "Abwesend": "Assente",
+ "Offline": "Offline",
+ "Als offline anzeigen": "Mostra come offline",
+ "Ondura Meet öffnen": "Apri Ondura Meet",
+ "Im Hintergrund ausführen": "Esegui in background",
+ "Ondura Meet beenden": "Esci da Ondura Meet",
+ "{0} ungelesen": "{0} non letti",
+ "Videoanruf": "Videochiamata",
+ "Anruf": "Chiamata"
 }

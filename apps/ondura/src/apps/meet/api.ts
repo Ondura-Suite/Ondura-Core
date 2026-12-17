@@ -153,6 +153,9 @@ export function meetApi(key: string) {
     chats: () => call<{ chats: Chat[]; unread: number; seq: number; me: number }>("GET", "/chats"),
     /** Returns when something changed (or after 25 s). */
     waitChats: (seq: number) => call<{ seq: number }>("GET", "/chat/wait", { seq }),
+    /** Status of people and one's own (`/presence`, see presence.tsx). */
+    presence: (users: number[]) => call<{ me: { status: "online" | "busy" | "away" | "offline" | ""; choice: "auto" | "busy" | "away" | "offline" }; people: Record<string, "online" | "busy" | "away" | "offline"> }>("GET", "/presence", { users: users.join(",") }),
+    setPresence: (status: string) => call<{ me: { status: "online" | "busy" | "away" | "offline" | ""; choice: "auto" | "busy" | "away" | "offline" } }>("POST", "/presence", {}, { status, idle: false }),
     chat: (id: number, before?: number) => call<{ chat: Chat; members: Member[]; messages: Message[]; more: boolean }>("GET", "/chat", { id, before }),
     open: (emails: string[], name: string) => call<{ id: number }>("POST", "/chat", {}, emails.length === 1 && !name ? { email: emails[0] } : { emails, name }),
     send: (chat: number, body: string, replyTo?: number) => call<{ message: Message }>("POST", "/chat/message", {}, { chat, body, reply_to: replyTo ?? null }),

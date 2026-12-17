@@ -4948,5 +4948,13 @@
  "{0} importiert, {1} schon vorhanden": "{0} importerade, {1} fanns redan",
  "{0} Nachricht(en) fehlgeschlagen": "{0} meddelande(n) misslyckades",
  "Dateien auswählen…": "Välj filer…",
- "{0} von {1} Nachrichten: {2}": "{0} av {1} meddelanden: {2}"
+ "{0} von {1} Nachrichten: {2}": "{0} av {1} meddelanden: {2}",
+ "presence\u0004Verfügbar": "Tillgänglig",
+ "presence\u0004Beschäftigt": "Upptagen",
+ "presence\u0004Abwesend": "Borta",
+ "presence\u0004Offline": "Offline",
+ "presence\u0004Als offline anzeigen": "Visa som offline",
+ "Ihr Status": "Din status",
+ "Im Hintergrund ausführen": "Kör i bakgrunden",
+ "Ondura Meet läuft im Hintergrund weiter, wenn das Fenster geschlossen ist.": "Ondura Meet fortsätter i bakgrunden när fönstret är stängt."
 }

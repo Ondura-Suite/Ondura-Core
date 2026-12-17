@@ -323,5 +323,16 @@
  "„{0}“ wird jetzt mit diesem Computer synchronisiert.": "«{0}» está agora sincronizado com este computador.",
  "„{0}“ wurde hier und im Ondura Drive geändert. Beide Fassungen sind erhalten.": "«{0}» foi alterado aqui e no Ondura Drive. As duas versões são mantidas.",
  "Die Datei wurde nicht gefunden. Sie wurde möglicherweise verschoben oder gelöscht.": "O ficheiro não foi encontrado. Pode ter sido movido ou eliminado.",
- "Abgebrochen": "Cancelado"
+ "Abgebrochen": "Cancelado",
+ "Verfügbar": "Disponível",
+ "Beschäftigt": "Ocupado",
+ "Abwesend": "Ausente",
+ "Offline": "Offline",
+ "Als offline anzeigen": "Aparecer offline",
+ "Ondura Meet öffnen": "Abrir o Ondura Meet",
+ "Im Hintergrund ausführen": "Executar em segundo plano",
+ "Ondura Meet beenden": "Sair do Ondura Meet",
+ "{0} ungelesen": "{0} não lidas",
+ "Videoanruf": "Chamada de vídeo",
+ "Anruf": "Chamada"
 }

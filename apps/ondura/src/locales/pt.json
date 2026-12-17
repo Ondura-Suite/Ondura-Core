@@ -4948,5 +4948,13 @@
  "{0} importiert, {1} schon vorhanden": "{0} importada(s), {1} já existente(s)",
  "{0} Nachricht(en) fehlgeschlagen": "{0} mensagem(ns) com falha",
  "Dateien auswählen…": "Escolher arquivos…",
- "{0} von {1} Nachrichten: {2}": "{0} de {1} mensagens: {2}"
+ "{0} von {1} Nachrichten: {2}": "{0} de {1} mensagens: {2}",
+ "presence\u0004Verfügbar": "Disponível",
+ "presence\u0004Beschäftigt": "Ocupado",
+ "presence\u0004Abwesend": "Ausente",
+ "presence\u0004Offline": "Offline",
+ "presence\u0004Als offline anzeigen": "Aparecer offline",
+ "Ihr Status": "Seu status",
+ "Im Hintergrund ausführen": "Executar em segundo plano",
+ "Ondura Meet läuft im Hintergrund weiter, wenn das Fenster geschlossen ist.": "O Ondura Meet continua em segundo plano quando a janela é fechada."
 }

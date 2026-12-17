@@ -323,5 +323,16 @@
  "„{0}“ wird jetzt mit diesem Computer synchronisiert.": "„{0}“ se teď synchronizuje s tímto počítačem.",
  "„{0}“ wurde hier und im Ondura Drive geändert. Beide Fassungen sind erhalten.": "„{0}“ bylo změněno zde i v Ondura Drive. Obě verze zůstanou zachovány.",
  "Die Datei wurde nicht gefunden. Sie wurde möglicherweise verschoben oder gelöscht.": "Soubor nebyl nalezen. Možná byl přesunut nebo odstraněn.",
- "Abgebrochen": "Zrušeno"
+ "Abgebrochen": "Zrušeno",
+ "Verfügbar": "Dostupný",
+ "Beschäftigt": "Zaneprázdněný",
+ "Abwesend": "Nepřítomný",
+ "Offline": "Offline",
+ "Als offline anzeigen": "Zobrazit offline",
+ "Ondura Meet öffnen": "Otevřít Ondura Meet",
+ "Im Hintergrund ausführen": "Spouštět na pozadí",
+ "Ondura Meet beenden": "Ukončit Ondura Meet",
+ "{0} ungelesen": "{0} nepřečtených",
+ "Videoanruf": "Videohovor",
+ "Anruf": "Hovor"
 }

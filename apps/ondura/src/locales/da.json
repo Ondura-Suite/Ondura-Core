@@ -4948,5 +4948,13 @@
  "{0} importiert, {1} schon vorhanden": "{0} importeret, {1} findes allerede",
  "{0} Nachricht(en) fehlgeschlagen": "{0} besked(er) mislykkedes",
  "Dateien auswählen…": "Vælg filer…",
- "{0} von {1} Nachrichten: {2}": "{0} af {1} meddelelser: {2}"
+ "{0} von {1} Nachrichten: {2}": "{0} af {1} meddelelser: {2}",
+ "presence\u0004Verfügbar": "Tilgængelig",
+ "presence\u0004Beschäftigt": "Optaget",
+ "presence\u0004Abwesend": "Væk",
+ "presence\u0004Offline": "Offline",
+ "presence\u0004Als offline anzeigen": "Vis som offline",
+ "Ihr Status": "Din status",
+ "Im Hintergrund ausführen": "Kør i baggrunden",
+ "Ondura Meet läuft im Hintergrund weiter, wenn das Fenster geschlossen ist.": "Ondura Meet kører videre i baggrunden, når vinduet er lukket."
 }
