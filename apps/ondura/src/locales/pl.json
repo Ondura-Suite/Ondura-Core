@@ -4949,5 +4949,13 @@
  "{0} Nachricht(en) fehlgeschlagen": "Nieudane wiadomości: {0}",
  "Dateien auswählen…": "Wybierz pliki…",
  "{0} von {1} Nachrichten: {2}": "{0} z {1} wiadomości: {2}",
+ "presence\u0004Verfügbar": "Dostępny",
+ "presence\u0004Beschäftigt": "Zajęty",
+ "presence\u0004Abwesend": "Zaraz wracam",
+ "presence\u0004Offline": "Offline",
+ "presence\u0004Als offline anzeigen": "Pokaż jako offline",
+ "Ihr Status": "Twój status",
+ "Im Hintergrund ausführen": "Uruchamiaj w tle",
+ "Ondura Meet läuft im Hintergrund weiter, wenn das Fenster geschlossen ist.": "Ondura Meet działa w tle po zamknięciu okna.",
  "Alle Nachrichten in allen Ordnern von „{0}“ als gelesen markieren?": "Oznaczyć wszystkie wiadomości we wszystkich folderach konta „{0}” jako przeczytane?"
 }

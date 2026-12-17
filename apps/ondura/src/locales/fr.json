@@ -4949,5 +4949,13 @@
  "{0} Nachricht(en) fehlgeschlagen": "{0} message(s) en échec",
  "Dateien auswählen…": "Choisir des fichiers…",
  "{0} von {1} Nachrichten: {2}": "{0} messages sur {1} : {2}",
+ "presence\u0004Verfügbar": "Disponible",
+ "presence\u0004Beschäftigt": "Occupé",
+ "presence\u0004Abwesend": "Absent",
+ "presence\u0004Offline": "Hors ligne",
+ "presence\u0004Als offline anzeigen": "Apparaître hors ligne",
+ "Ihr Status": "Votre statut",
+ "Im Hintergrund ausführen": "Exécuter en arrière-plan",
+ "Ondura Meet läuft im Hintergrund weiter, wenn das Fenster geschlossen ist.": "Ondura Meet continue de fonctionner en arrière-plan lorsque la fenêtre est fermée.",
  "Alle Nachrichten in allen Ordnern von „{0}“ als gelesen markieren?": "Marquer comme lus tous les messages de tous les dossiers de « {0} » ?"
 }

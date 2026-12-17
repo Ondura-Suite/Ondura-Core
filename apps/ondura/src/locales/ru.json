@@ -4949,5 +4949,13 @@
  "{0} Nachricht(en) fehlgeschlagen": "Не удалось: {0}",
  "Dateien auswählen…": "Выбрать файлы…",
  "{0} von {1} Nachrichten: {2}": "{0} из {1} сообщений: {2}",
+ "presence\u0004Verfügbar": "В сети",
+ "presence\u0004Beschäftigt": "Занят",
+ "presence\u0004Abwesend": "Нет на месте",
+ "presence\u0004Offline": "Не в сети",
+ "presence\u0004Als offline anzeigen": "Показывать не в сети",
+ "Ihr Status": "Ваш статус",
+ "Im Hintergrund ausführen": "Работать в фоновом режиме",
+ "Ondura Meet läuft im Hintergrund weiter, wenn das Fenster geschlossen ist.": "Ondura Meet продолжает работать в фоне после закрытия окна.",
  "Alle Nachrichten in allen Ordnern von „{0}“ als gelesen markieren?": "Отметить все сообщения во всех папках «{0}» как прочитанные?"
 }

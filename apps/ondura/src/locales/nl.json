@@ -4949,5 +4949,13 @@
  "{0} Nachricht(en) fehlgeschlagen": "{0} bericht(en) mislukt",
  "Dateien auswählen…": "Bestanden kiezen…",
  "{0} von {1} Nachrichten: {2}": "{0} van {1} berichten: {2}",
+ "presence\u0004Verfügbar": "Beschikbaar",
+ "presence\u0004Beschäftigt": "Bezet",
+ "presence\u0004Abwesend": "Afwezig",
+ "presence\u0004Offline": "Offline",
+ "presence\u0004Als offline anzeigen": "Offline weergeven",
+ "Ihr Status": "Je status",
+ "Im Hintergrund ausführen": "Op de achtergrond uitvoeren",
+ "Ondura Meet läuft im Hintergrund weiter, wenn das Fenster geschlossen ist.": "Ondura Meet blijft op de achtergrond actief als het venster gesloten is.",
  "Alle Nachrichten in allen Ordnern von „{0}“ als gelesen markieren?": "Alle berichten in alle mappen van ‘{0}’ als gelezen markeren?"
 }

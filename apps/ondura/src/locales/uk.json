@@ -4949,5 +4949,13 @@
  "{0} Nachricht(en) fehlgeschlagen": "Не вдалося: {0}",
  "Dateien auswählen…": "Вибрати файли…",
  "{0} von {1} Nachrichten: {2}": "{0} з {1} повідомлень: {2}",
+ "presence\u0004Verfügbar": "Доступний",
+ "presence\u0004Beschäftigt": "Зайнятий",
+ "presence\u0004Abwesend": "Відійшов",
+ "presence\u0004Offline": "Не в мережі",
+ "presence\u0004Als offline anzeigen": "Показувати не в мережі",
+ "Ihr Status": "Ваш статус",
+ "Im Hintergrund ausführen": "Працювати у фоновому режимі",
+ "Ondura Meet läuft im Hintergrund weiter, wenn das Fenster geschlossen ist.": "Ondura Meet працює у фоні після закриття вікна.",
  "Alle Nachrichten in allen Ordnern von „{0}“ als gelesen markieren?": "Позначити всі повідомлення в усіх папках «{0}» як прочитані?"
 }

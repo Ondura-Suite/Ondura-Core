@@ -323,5 +323,16 @@
  "„{0}“ wird jetzt mit diesem Computer synchronisiert.": "«{0}» теперь синхронизируется с этим компьютером.",
  "„{0}“ wurde hier und im Ondura Drive geändert. Beide Fassungen sind erhalten.": "«{0}» изменён здесь и в Ondura Drive. Обе версии сохранены.",
  "Die Datei wurde nicht gefunden. Sie wurde möglicherweise verschoben oder gelöscht.": "Файл не найден. Возможно, он был перемещён или удалён.",
- "Abgebrochen": "Отменено"
+ "Abgebrochen": "Отменено",
+ "Verfügbar": "В сети",
+ "Beschäftigt": "Занят",
+ "Abwesend": "Нет на месте",
+ "Offline": "Не в сети",
+ "Als offline anzeigen": "Показывать не в сети",
+ "Ondura Meet öffnen": "Открыть Ondura Meet",
+ "Im Hintergrund ausführen": "Работать в фоновом режиме",
+ "Ondura Meet beenden": "Выйти из Ondura Meet",
+ "{0} ungelesen": "Непрочитанных: {0}",
+ "Videoanruf": "Видеозвонок",
+ "Anruf": "Звонок"
 }

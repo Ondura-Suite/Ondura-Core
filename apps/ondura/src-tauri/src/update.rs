@@ -428,10 +428,16 @@ fn restart_others(version: Option<&str>) {
 }
 
 /// Another app installs an update: quit and come back with the new version.
-/// Ondura Mail without an open window comes back in the tray.
+/// Ondura Mail without an open window comes back in the tray, Ondura Meet
+/// and Ondura Drive in the background.
 pub fn restart_for_update(app: &AppHandle, version: Option<&str>) {
-    let tray_only = crate::windows::syncs() && !app.webview_windows().values().any(|w| w.is_visible().unwrap_or(false));
-    let args: &[&str] = if tray_only { &["--tray"] } else { &[] };
+    let hidden = !app.webview_windows().values().any(|w| w.is_visible().unwrap_or(false));
+    let args: &[&str] = match crate::windows::process_app() {
+        _ if !hidden => &[],
+        _ if crate::windows::syncs() => &["--tray"],
+        "meet" | "drive" => &["--background"],
+        _ => &[],
+    };
     match version {
         #[cfg(windows)]
         Some(v) => {

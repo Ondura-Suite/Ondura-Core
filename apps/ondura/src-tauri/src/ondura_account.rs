@@ -76,7 +76,11 @@ pub fn accounts() -> Vec<OnduraAccount> {
 }
 
 fn save(list: &[OnduraAccount]) -> CmdResult<()> {
-    hub()?.store.set_setting(ACCOUNTS_KEY, &serde_json::to_string(list).map_err(|e| e.to_string())?).map_err(|e| e.to_string())
+    hub()?.store.set_setting(ACCOUNTS_KEY, &serde_json::to_string(list).map_err(|e| e.to_string())?).map_err(|e| e.to_string())?;
+    // Ondura Meet runs in the background while an account is signed in.
+    #[cfg(not(test))]
+    crate::meet_bg::accounts_saved();
+    Ok(())
 }
 
 pub fn account(key: &str) -> CmdResult<OnduraAccount> {

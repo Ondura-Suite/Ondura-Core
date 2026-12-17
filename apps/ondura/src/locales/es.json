@@ -4949,5 +4949,13 @@
  "{0} Nachricht(en) fehlgeschlagen": "{0} mensaje(s) con error",
  "Dateien auswählen…": "Elegir archivos…",
  "{0} von {1} Nachrichten: {2}": "{0} de {1} mensajes: {2}",
+ "presence\u0004Verfügbar": "Disponible",
+ "presence\u0004Beschäftigt": "Ocupado",
+ "presence\u0004Abwesend": "Ausente",
+ "presence\u0004Offline": "Sin conexión",
+ "presence\u0004Als offline anzeigen": "Aparecer sin conexión",
+ "Ihr Status": "Tu estado",
+ "Im Hintergrund ausführen": "Ejecutar en segundo plano",
+ "Ondura Meet läuft im Hintergrund weiter, wenn das Fenster geschlossen ist.": "Ondura Meet sigue ejecutándose en segundo plano cuando se cierra la ventana.",
  "Alle Nachrichten in allen Ordnern von „{0}“ als gelesen markieren?": "¿Marcar como leídos todos los mensajes de todas las carpetas de «{0}»?"
 }

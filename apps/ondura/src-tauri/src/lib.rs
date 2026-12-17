@@ -19,6 +19,7 @@ mod appdata;
 mod autoconfig;
 mod legal;
 mod macos;
+mod meet_bg;
 mod commands;
 mod pim_commands;
 mod recovery;
@@ -148,6 +149,12 @@ pub fn run() -> i32 {
                 }
             }
             app.manage(AppState { engine: Arc::clone(&engine), pim, secrets, keyring_available, quitting: AtomicBool::new(false) });
+            // Ondura Meet keeps running in the background while an Ondura
+            // account is signed in (messages, calls, presence); the other
+            // apps start it when it doesn't run yet.
+            meet_bg::init(Arc::clone(&store));
+            meet_bg::start(app.handle());
+            meet_bg::ensure_running();
 
             if let Some(listener) = listener {
                 let handle = app.handle().clone();
@@ -246,6 +253,10 @@ pub fn run() -> i32 {
             ondura_account::ondura_download_to,
             ondura_account::ondura_upload,
             ondura_account::ondura_notify,
+            meet_bg::meet_presence,
+            meet_bg::meet_set_presence,
+            meet_bg::meet_background,
+            meet_bg::meet_set_background,
             ondura_account::ondura_doc_get,
             ondura_account::ondura_doc_set,
             ondura_account::ondura_collab,
@@ -468,6 +479,13 @@ pub fn run() -> i32 {
         {
             api.prevent_exit();
         }
+        // Ondura Meet keeps watching for messages and calls while an Ondura
+        // account is signed in, until "Quit" in its tray.
+        RunEvent::ExitRequested { api, code: None, .. }
+            if meet_bg::keeps_running() && handle.try_state::<AppState>().is_some_and(|state| !state.quitting.load(Ordering::SeqCst)) =>
+        {
+            api.prevent_exit();
+        }
         // Really quitting: install a downloaded update on the way out.
         RunEvent::ExitRequested { .. } => {
             update::install_pending(handle, false);
@@ -491,13 +509,18 @@ fn on_message(handle: &AppHandle, message: instance::Message) {
     let h = handle.clone();
     let _ = handle.run_on_main_thread(move || match message {
         instance::Message::Open { args } if windows::process_app() == "drive" && drive_sync::handle_args(&h, &args) => {}
+        // Started at sign-in while it already runs: nothing to show.
+        instance::Message::Open { args } if args.iter().any(|a| a == "--background") => {}
         instance::Message::Open { args } => {
             if let Err(e) = windows::open_launch(&h, &windows::resolve_launch(&args)) {
                 error!(error = %e, "could not open window");
             }
         }
         instance::Message::Ping => {}
-        instance::Message::AccountsChanged => pick_up_accounts(&h),
+        instance::Message::AccountsChanged => {
+            pick_up_accounts(&h);
+            meet_bg::accounts_changed(&h);
+        }
         instance::Message::Restart { version } => update::restart_for_update(&h, version.as_deref()),
     });
 }
@@ -636,6 +659,7 @@ fn set_language(app: AppHandle, state: tauri::State<'_, AppState>, lang: String)
     if let (Some(tray), Ok(menu)) = (app.tray_by_id("ondura-drive"), drive_tray_menu(&app)) {
         let _ = tray.set_menu(Some(menu));
     }
+    meet_bg::refresh_tray(&app);
 }
 
 fn build_tray(app: &AppHandle) -> tauri::Result<()> {

@@ -4949,5 +4949,13 @@
  "{0} Nachricht(en) fehlgeschlagen": "{0} melding(er) mislyktes",
  "Dateien auswählen…": "Velg filer…",
  "{0} von {1} Nachrichten: {2}": "{0} av {1} meldinger: {2}",
+ "presence\u0004Verfügbar": "Tilgjengelig",
+ "presence\u0004Beschäftigt": "Opptatt",
+ "presence\u0004Abwesend": "Borte",
+ "presence\u0004Offline": "Frakoblet",
+ "presence\u0004Als offline anzeigen": "Vis som frakoblet",
+ "Ihr Status": "Din status",
+ "Im Hintergrund ausführen": "Kjør i bakgrunnen",
+ "Ondura Meet läuft im Hintergrund weiter, wenn das Fenster geschlossen ist.": "Ondura Meet fortsetter i bakgrunnen når vinduet er lukket.",
  "Alle Nachrichten in allen Ordnern von „{0}“ als gelesen markieren?": "Merke alle meldinger i alle mapper i «{0}» som lest?"
 }

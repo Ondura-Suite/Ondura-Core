@@ -43,6 +43,10 @@ const sync = () => {
   for (const c of chats) c.last = messages[c.id]?.[messages[c.id].length - 1] ?? null;
 };
 const forever = () => new Promise(() => {});
+// Presence of the demo people (one's own is chosen in the window).
+const presence: Record<string, string> = { "2": "online", "3": "busy", "4": "away" };
+let myChoice = "auto";
+const myStatus = () => (myChoice === "auto" ? "online" : myChoice);
 
 export function installDemo() {
   sync();
@@ -66,6 +70,11 @@ export function installDemo() {
         c.unread = 0;
         return { chat: c, members: c.members, messages: structuredClone(messages[id] ?? []), more: false };
       }
+      case "GET /presence":
+        return { me: { status: myStatus(), choice: myChoice }, people: Object.fromEntries((q.get("users") ?? "").split(",").filter(Boolean).map((id) => [id, presence[id] ?? "offline"])) };
+      case "POST /presence":
+        if (typeof b.status === "string") myChoice = b.status;
+        return { me: { status: myStatus(), choice: myChoice }, people: {} };
       case "GET /chat/wait":
       case "GET /call/wait":
         // The first call answers right away; later ones wait forever.

@@ -4949,5 +4949,13 @@
  "{0} Nachricht(en) fehlgeschlagen": "Neúspěšné zprávy: {0}",
  "Dateien auswählen…": "Vybrat soubory…",
  "{0} von {1} Nachrichten: {2}": "{0} z {1} zpráv: {2}",
+ "presence\u0004Verfügbar": "Dostupný",
+ "presence\u0004Beschäftigt": "Zaneprázdněný",
+ "presence\u0004Abwesend": "Nepřítomný",
+ "presence\u0004Offline": "Offline",
+ "presence\u0004Als offline anzeigen": "Zobrazit offline",
+ "Ihr Status": "Váš stav",
+ "Im Hintergrund ausführen": "Spouštět na pozadí",
+ "Ondura Meet läuft im Hintergrund weiter, wenn das Fenster geschlossen ist.": "Ondura Meet běží na pozadí i po zavření okna.",
  "Alle Nachrichten in allen Ordnern von „{0}“ als gelesen markieren?": "Označit všechny zprávy ve všech složkách účtu „{0}“ jako přečtené?"
 }

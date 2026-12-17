@@ -61,9 +61,9 @@ import {
   VideoAdd20Regular,
   VideoPerson24Regular,
 } from "@fluentui/react-icons";
-import { invoke } from "@tauri-apps/api/core";
 import { SuiteHeader } from "../../shell/SuiteHeader";
 import { MeetSearch, ProfileDialog } from "./people";
+import { PresencePicker, presenceBadge, presenceLabel, usePresence, type Presence } from "./presence";
 import { PersonAvatar } from "../mail/personPhoto";
 import { splashDone } from "../../shell/splash";
 import { useNotify } from "../../shell/notify";
@@ -333,28 +333,13 @@ function Meet({ account, notify }: { account: OnduraAccount; notify: ReturnType<
   // ------------------------------------------------------ conversations --
   const loadChats = useCallback(async () => {
     const r = await api.chats();
-    const before = chatsRef.current;
     setChats(r.chats);
     setMe(r.me);
     setError(null);
-    // New messages while the window is in the background: a notification.
-    if (before && isTauri && !document.hasFocus()) {
-      for (const c of r.chats) {
-        const old = before.find((x) => x.id === c.id);
-        if (c.unread > (old?.unread ?? 0) && c.last && c.last.userId !== r.me && (c.kind !== "channel" || mentions(c.last.body))) {
-          const title = c.kind === "direct" ? c.last.author : `${c.last.author} · ${chatTitle(c, r.me, tl("Unterhaltung"))}`;
-          void invoke("ondura_notify", { title, body: c.last.file && !c.last.body ? c.last.file.name : c.last.body }).catch(() => {});
-        }
-      }
-    }
+    // Notifications of new messages come from the Meet process itself
+    // (meet_bg.rs), also while no window is open.
     return r.seq;
   }, [api]);
-  const mentions = (body: string) => {
-    const first = account.name.split(" ")[0]?.toLowerCase();
-    const local = account.email.split("@")[0].toLowerCase();
-    const b = body.toLowerCase();
-    return (!!first && b.includes(`@${first}`)) || b.includes(`@${local}`);
-  };
 
   const loadCurrent = useCallback(
     async (id: number) => {
@@ -446,7 +431,6 @@ function Meet({ account, notify }: { account: OnduraAccount; notify: ReturnType<
     stopRing.current = ringTone();
     setRinging(r);
     setTimeout(() => setRinging((x) => (x?.call === r.call ? (stopRing.current?.(), null) : x)), 45_000);
-    if (isTauri && !document.hasFocus()) void invoke("ondura_notify", { title: r.name, body: r.video ? tl("Videoanruf") : tl("Anruf") }).catch(() => {});
   }, []);
   const hideRing = useCallback(() => {
     stopRing.current?.();
@@ -713,6 +697,12 @@ function Meet({ account, notify }: { account: OnduraAccount; notify: ReturnType<
   // Teams: the channels grouped by their site.
   const teams = [...new Map(shown.filter((c) => c.kind === "channel").map((c) => [c.site?.id ?? 0, c.site?.name ?? tl("Kanäle")])).entries()].sort((a, b) => a[1].localeCompare(b[1]));
   const myName = account.name;
+  // Presence of the people in one-to-one conversations and the open one.
+  const presenceIds = useMemo(
+    () => [...(chats ?? []).filter((c) => c.kind === "direct" || c.id === current).flatMap((c) => c.members.map((m) => m.userId))].filter((id) => id !== me),
+    [chats, current, me],
+  );
+  const presence = usePresence(api, presenceIds);
   const typingNames = current ? Object.values(typing[current] ?? {}).map((p) => p.name) : [];
 
   return (
@@ -725,6 +715,7 @@ function Meet({ account, notify }: { account: OnduraAccount; notify: ReturnType<
       <div className={s.main}>
         <nav className={s.list} aria-label={tl("Unterhaltungen")}>
           <div className={s.listHead}>
+            {presence.supported && <PresencePicker me={presence.me} onChoose={presence.choose} report={report} />}
             <span className={s.listTitle}>{tl("Chats")}</span>
             <Tooltip content={tl("Besprechung beitreten")} relationship="label">
               <Button appearance="subtle" icon={<VideoPerson24Regular />} onClick={() => setJoinMeeting(true)} />
@@ -790,7 +781,7 @@ function Meet({ account, notify }: { account: OnduraAccount; notify: ReturnType<
               return (
                 <button key={c.id} className={mergeClasses(s.item, c.id === current && s.active)} onClick={() => setCurrent(c.id)}>
                   {c.kind === "direct" ? (
-                    <PersonAvatar email={c.members.find((m) => m.userId !== me)?.email} name={title} size={36} />
+                    <PersonAvatar email={c.members.find((m) => m.userId !== me)?.email} name={title} size={36} badge={presenceBadge(presence.people[c.members.find((m) => m.userId !== me)?.userId ?? 0])} />
                   ) : (
                     <Avatar name={c.kind === "channel" ? `# ${title}` : title} size={36} color="colorful" shape="square" />
                   )}
@@ -836,6 +827,7 @@ function Meet({ account, notify }: { account: OnduraAccount; notify: ReturnType<
             onLeft={() => (setCurrent(null), void loadChats())}
             onPicture={setViewer}
             onPerson={setProfile}
+            presence={presence.people}
             report={report}
           />
         ) : (
@@ -933,6 +925,8 @@ function Conversation(p: {
   onPicture: (url: string) => void;
   /** Opens a person's profile. */
   onPerson: (email: string) => void;
+  /** Status of people by id (presence.tsx). */
+  presence: Record<string, Presence>;
   report: (e: unknown) => void;
 }) {
   const s = useStyles();
@@ -1204,13 +1198,13 @@ function Conversation(p: {
   }
 
   const others = chat.members.filter((m) => m.userId !== me);
-  const subtitle = chat.kind === "channel" ? (chat.site ? tl("Kanal in {0}", chat.site.name) : tl("Kanal")) : chat.kind === "group" ? tl("{0} Personen", chat.members.length) : (others[0]?.email ?? "");
+  const subtitle = chat.kind === "channel" ? (chat.site ? tl("Kanal in {0}", chat.site.name) : tl("Kanal")) : chat.kind === "group" ? tl("{0} Personen", chat.members.length) : [presenceLabel(p.presence[others[0]?.userId ?? 0]), others[0]?.email ?? ""].filter(Boolean).join(" · ");
   return (
     <section className={s.pane} aria-label={title}>
       <div className={s.paneHead}>
         {chat.kind === "direct" && others[0] ? (
           <button className={s.personBtn} onClick={() => p.onPerson(others[0].email)} aria-label={title}>
-            <PersonAvatar email={others[0].email} name={title} size={36} />
+            <PersonAvatar email={others[0].email} name={title} size={36} badge={presenceBadge(p.presence[others[0].userId])} />
           </button>
         ) : (
           <Avatar name={title} size={36} color="colorful" shape={chat.kind === "direct" ? "circular" : "square"} />

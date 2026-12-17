@@ -4949,5 +4949,13 @@
  "{0} Nachricht(en) fehlgeschlagen": "{0} viesti(ä) epäonnistui",
  "Dateien auswählen…": "Valitse tiedostot…",
  "{0} von {1} Nachrichten: {2}": "{0}/{1} viestiä: {2}",
+ "presence\u0004Verfügbar": "Tavoitettavissa",
+ "presence\u0004Beschäftigt": "Varattu",
+ "presence\u0004Abwesend": "Poissa",
+ "presence\u0004Offline": "Offline",
+ "presence\u0004Als offline anzeigen": "Näytä offline-tilassa",
+ "Ihr Status": "Tilasi",
+ "Im Hintergrund ausführen": "Suorita taustalla",
+ "Ondura Meet läuft im Hintergrund weiter, wenn das Fenster geschlossen ist.": "Ondura Meet jatkaa toimintaa taustalla, kun ikkuna on suljettu.",
  "Alle Nachrichten in allen Ordnern von „{0}“ als gelesen markieren?": "Merkitäänkö kaikki tilin ”{0}” kaikkien kansioiden viestit luetuiksi?"
 }

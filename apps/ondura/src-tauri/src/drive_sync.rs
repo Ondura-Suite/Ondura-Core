@@ -2040,6 +2040,12 @@ pub fn start(app: AppHandle, store: Arc<Store>, data_dir: PathBuf) {
 
 /// Starts Ondura Drive at sign-in (`--background`: without a window).
 fn set_autostart(on: bool) -> CmdResult<()> {
+    set_login_item("drive", "Ondura Drive", on)
+}
+
+/// Starts the program of `app` (`drive`, `meet`) at sign-in with
+/// `--background`, named `name` in the system's list of such programs.
+pub(crate) fn set_login_item(app: &str, name: &str, on: bool) -> CmdResult<()> {
     let exe = std::env::current_exe().map_err(|e| e.to_string())?;
     #[cfg(windows)]
     {
@@ -2047,26 +2053,26 @@ fn set_autostart(on: bool) -> CmdResult<()> {
         if crate::package::is_packaged() {
             return Ok(());
         }
-        let program = Some(exe.with_file_name("ondura-drive.exe")).filter(|p| p.exists()).unwrap_or_else(|| exe.clone());
+        let program = Some(exe.with_file_name(format!("ondura-{app}.exe"))).filter(|p| p.exists()).unwrap_or_else(|| exe.clone());
         let key = r"HKCU\Software\Microsoft\Windows\CurrentVersion\Run";
         let status = if on {
-            cloud::hidden("reg").args(["add", key, "/v", "Ondura Drive", "/t", "REG_SZ", "/d", &format!("\"{}\" --app drive --background", program.display()), "/f"]).status()
+            cloud::hidden("reg").args(["add", key, "/v", name, "/t", "REG_SZ", "/d", &format!("\"{}\" --app {app} --background", program.display()), "/f"]).status()
         } else {
-            cloud::hidden("reg").args(["delete", key, "/v", "Ondura Drive", "/f"]).status()
+            cloud::hidden("reg").args(["delete", key, "/v", name, "/f"]).status()
         };
         return status.map(|_| ()).map_err(|e| e.to_string());
     }
     #[cfg(target_os = "linux")]
     {
         let dir = directories::BaseDirs::new().map(|d| d.config_dir().join("autostart")).ok_or("no config folder")?;
-        let file = dir.join("ondura-drive.desktop");
+        let file = dir.join(format!("ondura-{app}.desktop"));
         if on {
             std::fs::create_dir_all(&dir).map_err(|e| e.to_string())?;
             let program = match std::env::var_os("APPIMAGE") {
                 Some(image) => PathBuf::from(image),
-                None => Some(exe.with_file_name("ondura-drive")).filter(|p| p.exists()).unwrap_or_else(|| exe.clone()),
+                None => Some(exe.with_file_name(format!("ondura-{app}"))).filter(|p| p.exists()).unwrap_or_else(|| exe.clone()),
             };
-            let entry = format!("[Desktop Entry]\nType=Application\nName=Ondura Drive\nExec=\"{}\" --app drive --background\nIcon=ondura-drive\nX-GNOME-Autostart-enabled=true\n", program.display());
+            let entry = format!("[Desktop Entry]\nType=Application\nName={name}\nExec=\"{}\" --app {app} --background\nIcon=ondura-{app}\nX-GNOME-Autostart-enabled=true\n", program.display());
             std::fs::write(file, entry).map_err(|e| e.to_string())?;
         } else {
             let _ = std::fs::remove_file(file);
@@ -2076,11 +2082,11 @@ fn set_autostart(on: bool) -> CmdResult<()> {
     #[cfg(target_os = "macos")]
     {
         let dir = directories::BaseDirs::new().map(|d| d.home_dir().join("Library/LaunchAgents")).ok_or("no home folder")?;
-        let file = dir.join("de.mirranet.ondura.drive.plist");
+        let file = dir.join(format!("de.mirranet.ondura.{app}.plist"));
         if on {
             std::fs::create_dir_all(&dir).map_err(|e| e.to_string())?;
             let plist = format!(
-                "<?xml version=\"1.0\" encoding=\"UTF-8\"?>\n<!DOCTYPE plist PUBLIC \"-//Apple//DTD PLIST 1.0//EN\" \"http://www.apple.com/DTDs/PropertyList-1.0.dtd\">\n<plist version=\"1.0\"><dict><key>Label</key><string>de.mirranet.ondura.drive</string><key>ProgramArguments</key><array><string>{}</string><string>--app</string><string>drive</string><string>--background</string></array><key>RunAtLoad</key><true/></dict></plist>\n",
+                "<?xml version=\"1.0\" encoding=\"UTF-8\"?>\n<!DOCTYPE plist PUBLIC \"-//Apple//DTD PLIST 1.0//EN\" \"http://www.apple.com/DTDs/PropertyList-1.0.dtd\">\n<plist version=\"1.0\"><dict><key>Label</key><string>de.mirranet.ondura.{app}</string><key>ProgramArguments</key><array><string>{}</string><string>--app</string><string>{app}</string><string>--background</string></array><key>RunAtLoad</key><true/></dict></plist>\n",
                 exe.display()
             );
             std::fs::write(file, plist).map_err(|e| e.to_string())?;
@@ -2091,7 +2097,7 @@ fn set_autostart(on: bool) -> CmdResult<()> {
     }
     #[allow(unreachable_code)]
     {
-        let _ = (on, exe);
+        let _ = (app, name, on, exe);
         Ok(())
     }
 }
