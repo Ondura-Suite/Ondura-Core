@@ -70,6 +70,9 @@ SYMBOLS = {
                  ("cut", '<path d="M12 26h40"/>'), ("dot", '<path d="M22 34h0M32 34h0M42 34h0M22 42.5h0M32 42.5h0"/>')],
     "shield": [("base", '<path d="M32 11l18 6.5V30c0 11.5-7.5 19.5-18 23.5C21.5 49.5 14 41.5 14 30V17.5z"/>'),
                ("cut", '<path d="M24 32l5.5 5.5L40.5 26"/>')],
+    # the document archive: a filing box with its lid
+    "archive": [("base", '<rect x="10" y="13" width="44" height="11" rx="3"/><path d="M13 27h38v19a5 5 0 0 1-5 5H18a5 5 0 0 1-5-5z"/>'),
+                ("cut", '<path d="M27 35.5h10"/>')],
     "forms": [("base", '<rect x="16" y="15" width="32" height="37" rx="5"/>'),
               ("clip", '<rect x="25" y="11" width="14" height="8" rx="3"/>'),
               ("cut", '<path d="M22.5 30l3 3 5-5.5M22.5 41.5l3 3 5-5.5M35 30.5h7M35 42h7"/>')],
@@ -175,7 +178,8 @@ if len(sys.argv) > 1 and sys.argv[1] == "--web":
     from urllib.parse import quote
     web = [("mail", "mail", "#3b5bdb"), ("files", "drive", "#0f6cbd"), ("sharepoint", "sites", "#038387"),
            ("tasks", "tasks", "#0e7a8a"), ("notes", "notes", "#7719aa"), ("chat", "meet", "#5b5fc7"),
-           ("forms", "forms", "#c27c0e"), ("bookings", "calendar", "#4f52b2"), ("admin", "shield", "#566479"),
+           ("forms", "forms", "#c27c0e"), ("bookings", "calendar", "#4f52b2"), ("dms", "archive", "#8b5e34"),
+           ("admin", "shield", "#566479"),
            ("text", "text", "#2b5bd7"), ("sheets", "sheets", "#107c41"), ("slides", "slides", "#c43e1c")]
     for table, dark in (("APP_LOGO", False), ("APP_LOGO_DARK", True)):
         print(f"const {table} = {{")
@@ -188,7 +192,7 @@ if len(sys.argv) > 1 and sys.argv[1] == "--web":
 for color, name in [('#2b5bd7', 'text'), ('#107c41', 'sheets'), ('#c43e1c', 'slides'), ('#3b5bdb', 'mail'),
                     ('#c4314b', 'pdf'), ('#3b5bdb', 'ondura'), ('#7719aa', 'notes'), ('#0b7a75', 'planner'),
                     ('#4f52b2', 'diagram'), ('#c27c0e', 'forms'), ('#5b5fc7', 'meet'), ('#0f6cbd', 'drive'),
-                    ('#038387', 'sites')]:
+                    ('#038387', 'sites'), ('#8b5e34', 'archive')]:
     tile(color, name)
     tile(color, name, dark=True)
 
