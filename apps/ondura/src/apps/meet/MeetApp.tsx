@@ -620,6 +620,7 @@ function Meet({ account, notify }: { account: OnduraAccount; notify: ReturnType<
     async (message?: string) => {
       const cur = callRef.current;
       if (!cur) return;
+      callSound("hangup", 0.8, true);
       setCall(null);
       await cur.leave();
       if (message) notify(message);

@@ -8,6 +8,7 @@
 #   join.wav      entering a meeting or a running call: three rising bubbles
 #   joined.wav    someone else comes into a meeting or group call
 #   left.wav      someone leaves it
+#   hangup.wav    the call is over: the join bubbles falling, lower
 #
 #   pip install numpy scipy
 #   python3 scripts/meet-sounds.py [more output folders …]
@@ -135,3 +136,9 @@ def join(b):
 once("join.wav", join, 1.0, -4)
 once("joined.wav", lambda b: (place(b, 0, blip("E4", tau=0.1, glide=0.03), 0.5), place(b, 0.11, blip("A4", tau=0.16, glide=0.03), 0.5)), 0.6, -9)
 once("left.wav", lambda b: (place(b, 0, blip("A4", tau=0.1), 0.5), place(b, 0.11, blip("E4", tau=0.16), 0.5)), 0.6, -9)
+
+def hangup(b):
+    for i, note in enumerate(["E4", "C#4", "A3"]):
+        place(b, i * 0.12, blip(note, tau=0.13 + 0.05 * i), 0.45, pan=0.3 - 0.3 * i)
+        place(b, i * 0.12, marimba(note[:-1] + str(int(note[-1]) - 1), soft=0.3), 0.15)
+once("hangup.wav", hangup, 1.0, -6)
