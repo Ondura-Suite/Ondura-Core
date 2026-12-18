@@ -4970,5 +4970,14 @@
  "Sie haben {0} blockiert.": "{0} kişisini engellediniz.",
  "{0} ({1}) aus einer anderen Organisation möchte mit Ihnen chatten. Wenn Sie antworten, nehmen Sie die Anfrage an.": "Başka bir kuruluştan {0} ({1}) sizinle sohbet etmek istiyor. Yanıt verirseniz isteği kabul etmiş olursunuz.",
  "{0} aus einer anderen Organisation möchte mit Ihnen chatten": "Başka bir kuruluştan {0} sizinle sohbet etmek istiyor",
- "{0} hat die Kontaktanfrage abgelehnt oder nimmt keine Nachrichten an.": "{0} kişi isteğini reddetti veya mesaj kabul etmiyor."
+ "{0} hat die Kontaktanfrage abgelehnt oder nimmt keine Nachrichten an.": "{0} kişi isteğini reddetti veya mesaj kabul etmiyor.",
+ "pin\u0004Lösen": "Sabitlemeyi kaldır",
+ "Stummgeschaltet": "Sessizde",
+ "Chat löschen": "Sohbeti sil",
+ "Text kopieren": "Metni kopyala",
+ "E-Mail-Adresse kopieren": "E-posta adresini kopyala",
+ "Profil anzeigen": "Profili görüntüle",
+ "Diese Unterhaltung verlassen? Sie sehen ihre Nachrichten dann nicht mehr.": "Bu sohbetten ayrılınsın mı? Mesajlarını artık görmezsiniz.",
+ "Diesen Chat löschen? Die bisherigen Nachrichten verschwinden für Sie; die anderen behalten sie.": "Bu sohbet silinsin mi? Şimdiye kadarki mesajlar sizin için kaybolur; diğerleri onları saklar.",
+ "Diese Nachricht löschen?": "Bu mesaj silinsin mi?"
 }

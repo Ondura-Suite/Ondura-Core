@@ -4970,5 +4970,14 @@
  "Sie haben {0} blockiert.": "You blocked {0}.",
  "{0} ({1}) aus einer anderen Organisation möchte mit Ihnen chatten. Wenn Sie antworten, nehmen Sie die Anfrage an.": "{0} ({1}) from another organisation wants to chat with you. Replying accepts the request.",
  "{0} aus einer anderen Organisation möchte mit Ihnen chatten": "{0} from another organisation wants to chat with you",
- "{0} hat die Kontaktanfrage abgelehnt oder nimmt keine Nachrichten an.": "{0} declined the contact request or doesn't accept messages."
+ "{0} hat die Kontaktanfrage abgelehnt oder nimmt keine Nachrichten an.": "{0} declined the contact request or doesn't accept messages.",
+ "pin\u0004Lösen": "Unpin",
+ "Stummgeschaltet": "Muted",
+ "Chat löschen": "Delete chat",
+ "Text kopieren": "Copy text",
+ "E-Mail-Adresse kopieren": "Copy email address",
+ "Profil anzeigen": "View profile",
+ "Diese Unterhaltung verlassen? Sie sehen ihre Nachrichten dann nicht mehr.": "Leave this conversation? You won't see its messages any more.",
+ "Diesen Chat löschen? Die bisherigen Nachrichten verschwinden für Sie; die anderen behalten sie.": "Delete this chat? Its messages so far disappear for you; the others keep them.",
+ "Diese Nachricht löschen?": "Delete this message?"
 }

@@ -4970,5 +4970,14 @@
  "Sie haben {0} blockiert.": "U hebt {0} geblokkeerd.",
  "{0} ({1}) aus einer anderen Organisation möchte mit Ihnen chatten. Wenn Sie antworten, nehmen Sie die Anfrage an.": "{0} ({1}) van een andere organisatie wil met u chatten. Als u antwoordt, accepteert u het verzoek.",
  "{0} aus einer anderen Organisation möchte mit Ihnen chatten": "{0} van een andere organisatie wil met u chatten",
- "{0} hat die Kontaktanfrage abgelehnt oder nimmt keine Nachrichten an.": "{0} heeft het contactverzoek afgewezen of accepteert geen berichten."
+ "{0} hat die Kontaktanfrage abgelehnt oder nimmt keine Nachrichten an.": "{0} heeft het contactverzoek afgewezen of accepteert geen berichten.",
+ "pin\u0004Lösen": "Losmaken",
+ "Stummgeschaltet": "Gedempt",
+ "Chat löschen": "Chat verwijderen",
+ "Text kopieren": "Tekst kopiëren",
+ "E-Mail-Adresse kopieren": "E-mailadres kopiëren",
+ "Profil anzeigen": "Profiel weergeven",
+ "Diese Unterhaltung verlassen? Sie sehen ihre Nachrichten dann nicht mehr.": "Dit gesprek verlaten? U ziet de berichten dan niet meer.",
+ "Diesen Chat löschen? Die bisherigen Nachrichten verschwinden für Sie; die anderen behalten sie.": "Deze chat verwijderen? De berichten tot nu toe verdwijnen voor u; de anderen houden ze.",
+ "Diese Nachricht löschen?": "Dit bericht verwijderen?"
 }

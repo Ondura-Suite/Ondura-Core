@@ -3,7 +3,7 @@
 // away (long polls of the server), calls ring in every open Ondura Meet
 // window and on the person's other devices.
 
-import { useCallback, useEffect, useMemo, useRef, useState, type ReactNode } from "react";
+import { useCallback, useEffect, useMemo, useRef, useState, type MouseEvent as ReactMouseEvent, type ReactNode } from "react";
 import {
   Avatar,
   Badge,
@@ -52,6 +52,17 @@ import {
   DoorArrowLeft16Regular,
   Edit16Regular,
   Emoji16Regular,
+  Copy16Regular,
+  Link16Regular,
+  Open16Regular,
+  Pin16Regular,
+  PinOff16Regular,
+  Alert16Regular,
+  AlertOff16Regular,
+  MailUnread16Regular,
+  MailRead16Regular,
+  EyeOff16Regular,
+  Person16Regular,
   MoreHorizontal20Regular,
   PersonAdd20Regular,
   Rename16Regular,
@@ -70,7 +81,8 @@ import { useNotify } from "../../shell/notify";
 import { CloudSignInDialog } from "../../shell/cloud";
 import { setWindowTitle } from "../../lib/office";
 import { errorMessage, isTauri } from "../../lib/api";
-import { LOCALE, tl } from "../../lib/i18n";
+import { LOCALE, tl, tlc } from "../../lib/i18n";
+import { openContextMenu, writeClipboardText, type MenuEntry } from "../../shell/contextMenu";
 import { JOIN_MEETING_KEY, OPEN_CHAT_KEY, onduraAccounts, onduraDownloadTo, type OnduraAccount } from "../../lib/ondura";
 import { formatSize } from "../../lib/cloud";
 import { chatTitle, meetApi, meetingToken, REACTIONS, type Call, type Chat, type ChatFile, type MeetApi, type Meeting, type Message, type Signal } from "./api";
@@ -348,7 +360,7 @@ function Meet({ account, notify }: { account: OnduraAccount; notify: ReturnType<
       if (currentRef.current !== id) return;
       setMessages(r.messages);
       setMore(r.more);
-      setChats((list) => list?.map((c) => (c.id === id ? { ...c, members: r.members, external: r.external ?? c.external, unread: 0 } : c)) ?? list);
+      setChats((list) => list?.map((c) => (c.id === id ? { ...c, members: r.members, external: r.external ?? c.external, unread: 0, markedUnread: false } : c)) ?? list);
       if (document.hasFocus()) void api.read(id).catch(() => {});
     },
     [api],
@@ -420,7 +432,7 @@ function Meet({ account, notify }: { account: OnduraAccount; notify: ReturnType<
     return () => clearInterval(t);
   }, [api]);
 
-  const unread = chats?.reduce((n, c) => n + c.unread, 0) ?? 0;
+  const unread = chats?.reduce((n, c) => n + (c.unread || (c.markedUnread ? 1 : 0)), 0) ?? 0;
   useEffect(() => {
     void setWindowTitle(unread ? `(${unread}) ${tl("Ondura Meet")}` : tl("Ondura Meet"));
   }, [unread]);
@@ -694,7 +706,58 @@ function Meet({ account, notify }: { account: OnduraAccount; notify: ReturnType<
   const chat = chats?.find((c) => c.id === current) ?? null;
   const hasChannels = (chats ?? []).some((c) => c.kind === "channel");
   const listView = hasChannels ? kinds : "all";
-  const shown = (chats ?? []).filter((c) => (!filter.trim() || chatTitle(c, me, "").toLowerCase().includes(filter.trim().toLowerCase()) || (c.site?.name ?? "").toLowerCase().includes(filter.trim().toLowerCase())) && (listView === "all" || (listView === "teams") === (c.kind === "channel")));
+  const matching = (chats ?? []).filter((c) => (!filter.trim() || chatTitle(c, me, "").toLowerCase().includes(filter.trim().toLowerCase()) || (c.site?.name ?? "").toLowerCase().includes(filter.trim().toLowerCase())) && (listView === "all" || (listView === "teams") === (c.kind === "channel")));
+  // Pinned conversations first, under a heading of their own (like Teams).
+  const pinnedChats = listView === "teams" ? [] : matching.filter((c) => c.pinned);
+  const shown = listView === "teams" ? matching : [...pinnedChats, ...matching.filter((c) => !c.pinned)];
+  const pinnedHead = pinnedChats.length > 0 && pinnedChats.length < shown.length ? { head: tl("Angeheftet"), key: "pinned", before: pinnedChats[0].id, after: shown[pinnedChats.length].id } : null;
+
+  // What a right-click on a conversation in the list offers (like Teams).
+  const chatMenu = (c: Chat): MenuEntry[] => {
+    const set = (x: Parameters<typeof api.settings>[1], leave = false) => () =>
+      void api
+        .settings(c.id, x)
+        .then(() => {
+          if (leave && currentRef.current === c.id) setCurrent(null);
+          return loadChats();
+        })
+        .catch(report);
+    const other = c.kind === "direct" ? c.members.find((m) => m.userId !== me) : undefined;
+    const unreadNow = c.unread > 0 || !!c.markedUnread;
+    return [
+      { label: tl("Öffnen"), icon: <Open16Regular />, onClick: () => setCurrent(c.id) },
+      "divider",
+      unreadNow ? { label: tl("Als gelesen markieren"), icon: <MailRead16Regular />, onClick: set({ unread: false }) } : { label: tl("Als ungelesen markieren"), icon: <MailUnread16Regular />, onClick: set({ unread: true }, true) },
+      c.pinned ? { label: tlc("pin", "Lösen"), icon: <PinOff16Regular />, onClick: set({ pinned: false }) } : { label: tl("Anheften"), icon: <Pin16Regular />, onClick: set({ pinned: true }) },
+      c.muted ? { label: tl("Stummschaltung aufheben"), icon: <Alert16Regular />, onClick: set({ muted: false }) } : { label: tl("Stummschalten"), icon: <AlertOff16Regular />, onClick: set({ muted: true }) },
+      c.kind !== "channel" && { label: tl("Ausblenden"), icon: <EyeOff16Regular />, onClick: set({ hidden: true }, true) },
+      other && !c.external && { label: tl("Profil anzeigen"), icon: <Person16Regular />, onClick: () => setProfile(other.email) },
+      other && { label: tl("E-Mail-Adresse kopieren"), icon: <Copy16Regular />, onClick: () => void writeClipboardText(other.email).then(() => notify(tl("Kopiert")), report) },
+      c.kind !== "channel" && "divider",
+      c.kind === "group" && {
+        label: tl("Unterhaltung verlassen"),
+        icon: <DoorArrowLeft16Regular />,
+        onClick: () => {
+          if (!window.confirm(tl("Diese Unterhaltung verlassen? Sie sehen ihre Nachrichten dann nicht mehr."))) return;
+          void api
+            .leave(c.id)
+            .then(() => (currentRef.current === c.id && setCurrent(null), loadChats()))
+            .catch(report);
+        },
+      },
+      c.kind !== "channel" && {
+        label: tl("Chat löschen"),
+        icon: <Delete16Regular />,
+        onClick: () => {
+          if (!window.confirm(tl("Diesen Chat löschen? Die bisherigen Nachrichten verschwinden für Sie; die anderen behalten sie."))) return;
+          void api
+            .clearChat(c.id)
+            .then(() => (currentRef.current === c.id && setCurrent(null), loadChats()))
+            .catch(report);
+        },
+      },
+    ];
+  };
   // Teams: the channels grouped by their site.
   const teams = [...new Map(shown.filter((c) => c.kind === "channel").map((c) => [c.site?.id ?? 0, c.site?.name ?? tl("Kanäle")])).entries()].sort((a, b) => a[1].localeCompare(b[1]));
   const myName = account.name;
@@ -770,7 +833,12 @@ function Meet({ account, notify }: { account: OnduraAccount; notify: ReturnType<
                 {tl("Noch keine Unterhaltungen. Beginnen Sie eine mit „Neue Unterhaltung“.")}
               </Text>
             )}
-            {(listView === "teams" ? teams.flatMap(([id, name]) => [{ head: name, key: `t${id}` }, ...shown.filter((c) => (c.site?.id ?? 0) === id)]) : shown).map((c) => {
+            {(listView === "teams"
+              ? teams.flatMap(([id, name]) => [{ head: name, key: `t${id}` }, ...shown.filter((c) => (c.site?.id ?? 0) === id)])
+              : pinnedHead
+                ? shown.flatMap((c) => (c.id === pinnedHead.before ? [{ head: pinnedHead.head, key: pinnedHead.key }, c] : c.id === pinnedHead.after ? [{ head: tl("Chats"), key: "rest" }, c] : [c]))
+                : shown
+            ).map((c) => {
               if ("head" in c)
                 return (
                   <div key={c.key} className={s.section}>
@@ -780,7 +848,7 @@ function Meet({ account, notify }: { account: OnduraAccount; notify: ReturnType<
               const title = chatTitle(c, me, tl("Unterhaltung"));
               const preview = c.last ? `${c.last.userId === me ? tl("Sie: ") : c.kind !== "direct" ? `${c.last.author.split(" ")[0]}: ` : ""}${c.last.deleted ? tl("Nachricht gelöscht") : c.last.body || c.last.file?.name || ""}` : "";
               return (
-                <button key={c.id} className={mergeClasses(s.item, c.id === current && s.active)} onClick={() => setCurrent(c.id)}>
+                <button key={c.id} className={mergeClasses(s.item, c.id === current && s.active)} onClick={() => setCurrent(c.id)} onContextMenu={(e) => openContextMenu(e, chatMenu(c))}>
                   {c.kind === "direct" ? (
                     <PersonAvatar email={c.members.find((m) => m.userId !== me)?.email} name={title} size={36} badge={presenceBadge(presence.people[c.members.find((m) => m.userId !== me)?.userId ?? 0])} />
                   ) : (
@@ -788,9 +856,14 @@ function Meet({ account, notify }: { account: OnduraAccount; notify: ReturnType<
                   )}
                   <span className={s.itemText}>
                     <span className={s.itemTop}>
-                      <Text className={mergeClasses(s.ellipsis, c.unread > 0 && s.unread)} style={{ flex: 1 }}>
+                      <Text className={mergeClasses(s.ellipsis, (c.unread > 0 || c.markedUnread) && s.unread)} style={{ flex: 1 }}>
                         {c.kind === "channel" ? `# ${title}` : title}
                       </Text>
+                      {c.muted && (
+                        <Tooltip content={tl("Stummgeschaltet")} relationship="label">
+                          <AlertOff16Regular className={s.muted} style={{ fontSize: 12, flexShrink: 0 }} />
+                        </Tooltip>
+                      )}
                       {c.external && (
                         <Badge appearance="tint" color={c.external.state === "pending_in" ? "warning" : "informative"} size="small">
                           {c.external.state === "pending_in" ? tl("Anfrage") : tl("Extern")}
@@ -799,10 +872,10 @@ function Meet({ account, notify }: { account: OnduraAccount; notify: ReturnType<
                       {c.last && <span className={s.muted}>{shortWhen(c.last.created)}</span>}
                     </span>
                     <span className={s.itemTop}>
-                      <span className={mergeClasses(s.muted, s.ellipsis, c.unread > 0 && s.unread)} style={{ flex: 1 }}>
+                      <span className={mergeClasses(s.muted, s.ellipsis, (c.unread > 0 || c.markedUnread) && s.unread)} style={{ flex: 1 }}>
                         {c.kind === "channel" && c.site && listView !== "teams" ? `${c.site.name} · ${preview}` : preview}
                       </span>
-                      {c.unread > 0 && <CounterBadge count={c.unread} size="small" />}
+                      {c.unread > 0 ? <CounterBadge count={c.unread} size="small" /> : c.markedUnread && <CounterBadge dot size="small" />}
                     </span>
                   </span>
                 </button>
@@ -1059,10 +1132,36 @@ function Conversation(p: {
     setTimeout(() => threadInput.current?.focus(), 50);
   };
   const authorEmail = (m: Message) => chat.members.find((x) => x.userId === m.userId)?.email;
+  const copy = (text: string) => void writeClipboardText(text).catch(p.report);
+  const replyTo = (m: Message) => (isChannel ? openThread(rootOf(m).id) : (setEditing(null), setReply(m), input.current?.focus()));
+  const startEdit = (m: Message) => (setReply(null), setEditing(m), setText(m.body), input.current?.focus());
+  const remove = (m: Message) => {
+    if (window.confirm(tl("Diese Nachricht löschen?"))) void api.remove(m.id).then(p.onChanged, p.report);
+  };
+  // A message's menu on right-click, like Teams: react, reply, copy, save,
+  // and edit or delete one's own.
+  const messageMenu = (e: ReactMouseEvent, m: Message) => {
+    if (m.deleted) return;
+    const mine = m.userId === me;
+    const sel = document.getSelection();
+    const picked = sel && !sel.isCollapsed && sel.anchorNode && (e.currentTarget as HTMLElement).contains(sel.anchorNode) ? sel.toString() : "";
+    const link = (e.target as HTMLElement).closest?.("a[href]") as HTMLAnchorElement | null;
+    openContextMenu(e, [
+      !ext && { label: tl("Reagieren"), icon: <Emoji16Regular />, items: REACTIONS.map((r) => ({ label: r, onClick: () => void api.react(m.id, r).then(p.onChanged, p.report) })) },
+      { label: tl("Antworten"), icon: <ArrowReply16Regular />, onClick: () => replyTo(m) },
+      "divider",
+      picked ? { label: tl("Kopieren"), icon: <Copy16Regular />, onClick: () => copy(picked) } : !!m.body && { label: tl("Text kopieren"), icon: <Copy16Regular />, onClick: () => copy(m.body) },
+      link && { label: tl("Link kopieren"), icon: <Link16Regular />, onClick: () => copy(link.href) },
+      m.file && isTauri && { label: tl("Speichern unter …"), icon: <ArrowDownload16Regular />, onClick: () => void saveFile(m.file!) },
+      mine && "divider",
+      mine && !m.poll && { label: tl("Bearbeiten"), icon: <Edit16Regular />, onClick: () => startEdit(m) },
+      mine && { label: tl("Löschen"), icon: <Delete16Regular />, onClick: () => remove(m) },
+    ]);
+  };
   const row = (m: Message, head: boolean, inThreadView: boolean) => {
     const mine = m.userId === me;
     return (
-        <div key={m.id} id={inThreadView ? undefined : `meet-msg-${m.id}`} className={mergeClasses(s.row, mine && s.mine)} style={{ marginTop: head ? 10 : 0 }}>
+        <div key={m.id} id={inThreadView ? undefined : `meet-msg-${m.id}`} className={mergeClasses(s.row, mine && s.mine)} style={{ marginTop: head ? 10 : 0 }} onContextMenu={(e) => messageMenu(e, m)}>
           {!mine &&
             (head ? (
               <button className={s.personBtn} onClick={() => authorEmail(m) && p.onPerson(authorEmail(m)!)} aria-label={m.author}>
@@ -1169,15 +1268,15 @@ function Conversation(p: {
                 </Popover>
               )}
               <Tooltip content={tl("Antworten")} relationship="label">
-                <Button size="small" appearance="subtle" icon={<ArrowReply16Regular />} onClick={() => (isChannel ? openThread(rootOf(m).id) : (setEditing(null), setReply(m), input.current?.focus()))} />
+                <Button size="small" appearance="subtle" icon={<ArrowReply16Regular />} onClick={() => replyTo(m)} />
               </Tooltip>
               {mine && (
                 <>
                   <Tooltip content={tl("Bearbeiten")} relationship="label">
-                    <Button size="small" appearance="subtle" icon={<Edit16Regular />} onClick={() => (setReply(null), setEditing(m), setText(m.body), input.current?.focus())} />
+                    <Button size="small" appearance="subtle" icon={<Edit16Regular />} onClick={() => startEdit(m)} />
                   </Tooltip>
                   <Tooltip content={tl("Löschen")} relationship="label">
-                    <Button size="small" appearance="subtle" icon={<Delete16Regular />} onClick={() => void api.remove(m.id).then(p.onChanged, p.report)} />
+                    <Button size="small" appearance="subtle" icon={<Delete16Regular />} onClick={() => remove(m)} />
                   </Tooltip>
                 </>
               )}

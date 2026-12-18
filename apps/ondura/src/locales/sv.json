@@ -4970,5 +4970,14 @@
  "Sie haben {0} blockiert.": "Du har blockerat {0}.",
  "{0} ({1}) aus einer anderen Organisation möchte mit Ihnen chatten. Wenn Sie antworten, nehmen Sie die Anfrage an.": "{0} ({1}) från en annan organisation vill chatta med dig. Om du svarar godkänner du förfrågan.",
  "{0} aus einer anderen Organisation möchte mit Ihnen chatten": "{0} från en annan organisation vill chatta med dig",
- "{0} hat die Kontaktanfrage abgelehnt oder nimmt keine Nachrichten an.": "{0} har avböjt kontaktförfrågan eller tar inte emot meddelanden."
+ "{0} hat die Kontaktanfrage abgelehnt oder nimmt keine Nachrichten an.": "{0} har avböjt kontaktförfrågan eller tar inte emot meddelanden.",
+ "pin\u0004Lösen": "Lossa",
+ "Stummgeschaltet": "Ljud av",
+ "Chat löschen": "Ta bort chatt",
+ "Text kopieren": "Kopiera text",
+ "E-Mail-Adresse kopieren": "Kopiera e-postadress",
+ "Profil anzeigen": "Visa profil",
+ "Diese Unterhaltung verlassen? Sie sehen ihre Nachrichten dann nicht mehr.": "Lämna den här konversationen? Du ser inte längre dess meddelanden.",
+ "Diesen Chat löschen? Die bisherigen Nachrichten verschwinden für Sie; die anderen behalten sie.": "Ta bort den här chatten? Meddelandena hittills försvinner för dig; de andra behåller dem.",
+ "Diese Nachricht löschen?": "Ta bort det här meddelandet?"
 }

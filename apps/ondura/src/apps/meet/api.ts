@@ -62,6 +62,12 @@ export interface Chat {
   members: Member[];
   last?: Message | null;
   unread: number;
+  /** Kept at the top of my list. */
+  pinned?: boolean;
+  /** No notifications for new messages. */
+  muted?: boolean;
+  /** Marked unread by me (shown as unread without a count). */
+  markedUnread?: boolean;
   site?: { id: number; name: string };
   /** A conversation with someone on another Ondura server (federation). */
   external?: External | null;
@@ -196,6 +202,10 @@ export function meetApi(key: string) {
     addMember: (chat: number, email: string) => call("POST", "/chat/member", {}, { chat, email }),
     rename: (chat: number, name: string) => call("POST", "/chat/rename", {}, { chat, name }),
     leave: (chat: number) => call("POST", "/chat/leave", {}, { chat }),
+    /** How a conversation shows in my own list (`hidden`: until someone writes again). */
+    settings: (chat: number, s: { pinned?: boolean; muted?: boolean; unread?: boolean; hidden?: boolean }) => call("POST", "/chat/settings", {}, { chat, ...s }),
+    /** Delete a conversation for me: its messages so far are gone for me, the others keep them. */
+    clearChat: (chat: number) => call("POST", "/chat/clear", {}, { chat }),
     sendFile: (chat: number, file: File, text: string) => onduraUpload<{ message: Message }>(key, "/chat/file", { chat: String(chat), name: file.name, text }, file),
     file: (f: ChatFile) => onduraBlob(key, `/chat/file/${f.id}`, f.contentType),
     fileUrl: (f: ChatFile) => `/chat/file/${f.id}`,

@@ -4970,5 +4970,14 @@
  "Sie haben {0} blockiert.": "Ви заблокували {0}.",
  "{0} ({1}) aus einer anderen Organisation möchte mit Ihnen chatten. Wenn Sie antworten, nehmen Sie die Anfrage an.": "{0} ({1}) з іншої організації хоче поспілкуватися з вами. Відповівши, ви приймете запит.",
  "{0} aus einer anderen Organisation möchte mit Ihnen chatten": "{0} з іншої організації хоче поспілкуватися з вами",
- "{0} hat die Kontaktanfrage abgelehnt oder nimmt keine Nachrichten an.": "{0} відхилив(ла) запит на контакт або не приймає повідомлення."
+ "{0} hat die Kontaktanfrage abgelehnt oder nimmt keine Nachrichten an.": "{0} відхилив(ла) запит на контакт або не приймає повідомлення.",
+ "pin\u0004Lösen": "Відкріпити",
+ "Stummgeschaltet": "Без сповіщень",
+ "Chat löschen": "Видалити чат",
+ "Text kopieren": "Копіювати текст",
+ "E-Mail-Adresse kopieren": "Копіювати адресу ел. пошти",
+ "Profil anzeigen": "Переглянути профіль",
+ "Diese Unterhaltung verlassen? Sie sehen ihre Nachrichten dann nicht mehr.": "Покинути цю розмову? Ви більше не бачитимете її повідомлень.",
+ "Diesen Chat löschen? Die bisherigen Nachrichten verschwinden für Sie; die anderen behalten sie.": "Видалити цей чат? Попередні повідомлення зникнуть у вас; в інших вони залишаться.",
+ "Diese Nachricht löschen?": "Видалити це повідомлення?"
 }

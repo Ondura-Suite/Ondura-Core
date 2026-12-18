@@ -216,6 +216,8 @@ struct ChatState {
     last_author: String,
     last_user: i64,
     last_text: String,
+    /// Muted by the account: no notifications.
+    muted: bool,
 }
 
 fn chat_states(v: &Value) -> HashMap<i64, ChatState> {
@@ -238,6 +240,7 @@ fn chat_states(v: &Value) -> HashMap<i64, ChatState> {
                 last_author: last["author"].as_str().unwrap_or("").to_string(),
                 last_user: last["userId"].as_i64().unwrap_or(0),
                 last_text: text,
+                muted: c["muted"].as_bool().unwrap_or(false),
             },
         );
     }
@@ -277,7 +280,7 @@ fn news(before: &HashMap<i64, ChatState>, after: &HashMap<i64, ChatState>, me: i
     for id in ids {
         let c = &after[id];
         let old = before.get(id).map(|o| o.unread).unwrap_or(0);
-        if c.unread <= old || c.last_user == me || c.last_user == 0 {
+        if c.unread <= old || c.last_user == me || c.last_user == 0 || c.muted {
             continue;
         }
         if c.kind == "channel" && !mentions(&c.last_text, acc) {
@@ -672,6 +675,10 @@ mod tests {
         // Channels only when mentioned.
         assert!(news(&HashMap::new(), &chat_states(&list(1, 2, "channel", "Neuigkeiten")), 1, &a).is_empty());
         assert_eq!(news(&HashMap::new(), &chat_states(&list(1, 2, "channel", "@niklas schau mal")), 1, &a).len(), 1);
+        // Muted conversations stay quiet.
+        let mut muted = list(1, 2, "direct", "Hallo");
+        muted["chats"][0]["muted"] = json!(true);
+        assert!(news(&before, &chat_states(&muted), 1, &a).is_empty());
     }
 
     #[test]

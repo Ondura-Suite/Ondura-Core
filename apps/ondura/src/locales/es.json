@@ -4970,5 +4970,14 @@
  "Sie haben {0} blockiert.": "Ha bloqueado a {0}.",
  "{0} ({1}) aus einer anderen Organisation möchte mit Ihnen chatten. Wenn Sie antworten, nehmen Sie die Anfrage an.": "{0} ({1}) de otra organización quiere chatear con usted. Si responde, acepta la solicitud.",
  "{0} aus einer anderen Organisation möchte mit Ihnen chatten": "{0} de otra organización quiere chatear con usted",
- "{0} hat die Kontaktanfrage abgelehnt oder nimmt keine Nachrichten an.": "{0} rechazó la solicitud de contacto o no acepta mensajes."
+ "{0} hat die Kontaktanfrage abgelehnt oder nimmt keine Nachrichten an.": "{0} rechazó la solicitud de contacto o no acepta mensajes.",
+ "pin\u0004Lösen": "Desanclar",
+ "Stummgeschaltet": "Silenciado",
+ "Chat löschen": "Eliminar chat",
+ "Text kopieren": "Copiar texto",
+ "E-Mail-Adresse kopieren": "Copiar dirección de correo",
+ "Profil anzeigen": "Ver perfil",
+ "Diese Unterhaltung verlassen? Sie sehen ihre Nachrichten dann nicht mehr.": "¿Salir de esta conversación? Ya no verá sus mensajes.",
+ "Diesen Chat löschen? Die bisherigen Nachrichten verschwinden für Sie; die anderen behalten sie.": "¿Eliminar este chat? Los mensajes hasta ahora desaparecen para usted; los demás los conservan.",
+ "Diese Nachricht löschen?": "¿Eliminar este mensaje?"
 }

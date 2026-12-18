@@ -139,6 +139,25 @@ export function installDemo() {
         messages[id] = [];
         return { id };
       }
+      case "POST /chat/settings": {
+        const c = chats.find((x) => x.id === b.chat);
+        if (c) {
+          if (typeof b.pinned === "boolean") c.pinned = b.pinned;
+          if (typeof b.muted === "boolean") c.muted = b.muted;
+          if (b.unread === true) c.markedUnread = true;
+          if (b.unread === false) ((c.markedUnread = false), (c.unread = 0));
+          if (b.hidden === true) chats.splice(chats.indexOf(c), 1);
+        }
+        seq++;
+        return { ok: true };
+      }
+      case "POST /chat/clear":
+      case "POST /chat/leave": {
+        const i = chats.findIndex((x) => x.id === b.chat);
+        if (i >= 0) chats.splice(i, 1);
+        seq++;
+        return { ok: true };
+      }
       case "GET /calendar":
         return { events: [{ subject: "Projekt-Jour-fixe", start: now + 1800, end: now + 5400, meetUrl: "https://mail.mirranet.de/meet/join/demo-room-token" }] };
       case "GET /call":

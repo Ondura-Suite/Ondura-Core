@@ -4970,5 +4970,14 @@
  "Sie haben {0} blockiert.": "Zablokovali jste {0}.",
  "{0} ({1}) aus einer anderen Organisation möchte mit Ihnen chatten. Wenn Sie antworten, nehmen Sie die Anfrage an.": "{0} ({1}) z jiné organizace s vámi chce chatovat. Odpovědí žádost přijmete.",
  "{0} aus einer anderen Organisation möchte mit Ihnen chatten": "{0} z jiné organizace s vámi chce chatovat",
- "{0} hat die Kontaktanfrage abgelehnt oder nimmt keine Nachrichten an.": "{0} odmítl(a) žádost o kontakt nebo nepřijímá zprávy."
+ "{0} hat die Kontaktanfrage abgelehnt oder nimmt keine Nachrichten an.": "{0} odmítl(a) žádost o kontakt nebo nepřijímá zprávy.",
+ "pin\u0004Lösen": "Odepnout",
+ "Stummgeschaltet": "Ztlumeno",
+ "Chat löschen": "Odstranit chat",
+ "Text kopieren": "Kopírovat text",
+ "E-Mail-Adresse kopieren": "Kopírovat e-mailovou adresu",
+ "Profil anzeigen": "Zobrazit profil",
+ "Diese Unterhaltung verlassen? Sie sehen ihre Nachrichten dann nicht mehr.": "Opustit tuto konverzaci? Její zprávy už neuvidíte.",
+ "Diesen Chat löschen? Die bisherigen Nachrichten verschwinden für Sie; die anderen behalten sie.": "Odstranit tento chat? Dosavadní zprávy zmizí pro vás; ostatní si je ponechají.",
+ "Diese Nachricht löschen?": "Odstranit tuto zprávu?"
 }

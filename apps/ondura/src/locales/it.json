@@ -4970,5 +4970,14 @@
  "Sie haben {0} blockiert.": "Ha bloccato {0}.",
  "{0} ({1}) aus einer anderen Organisation möchte mit Ihnen chatten. Wenn Sie antworten, nehmen Sie die Anfrage an.": "{0} ({1}) di un'altra organizzazione vuole chattare con lei. Rispondendo accetta la richiesta.",
  "{0} aus einer anderen Organisation möchte mit Ihnen chatten": "{0} di un'altra organizzazione vuole chattare con lei",
- "{0} hat die Kontaktanfrage abgelehnt oder nimmt keine Nachrichten an.": "{0} ha rifiutato la richiesta di contatto o non accetta messaggi."
+ "{0} hat die Kontaktanfrage abgelehnt oder nimmt keine Nachrichten an.": "{0} ha rifiutato la richiesta di contatto o non accetta messaggi.",
+ "pin\u0004Lösen": "Rimuovi",
+ "Stummgeschaltet": "Notifiche disattivate",
+ "Chat löschen": "Elimina chat",
+ "Text kopieren": "Copia testo",
+ "E-Mail-Adresse kopieren": "Copia indirizzo e-mail",
+ "Profil anzeigen": "Visualizza profilo",
+ "Diese Unterhaltung verlassen? Sie sehen ihre Nachrichten dann nicht mehr.": "Uscire da questa conversazione? Non vedrà più i suoi messaggi.",
+ "Diesen Chat löschen? Die bisherigen Nachrichten verschwinden für Sie; die anderen behalten sie.": "Eliminare questa chat? I messaggi finora scompaiono per lei; gli altri li conservano.",
+ "Diese Nachricht löschen?": "Eliminare questo messaggio?"
 }

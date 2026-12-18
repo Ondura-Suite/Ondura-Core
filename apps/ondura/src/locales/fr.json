@@ -4970,5 +4970,14 @@
  "Sie haben {0} blockiert.": "Vous avez bloqué {0}.",
  "{0} ({1}) aus einer anderen Organisation möchte mit Ihnen chatten. Wenn Sie antworten, nehmen Sie die Anfrage an.": "{0} ({1}) d'une autre organisation souhaite discuter avec vous. Si vous répondez, vous acceptez la demande.",
  "{0} aus einer anderen Organisation möchte mit Ihnen chatten": "{0} d'une autre organisation souhaite discuter avec vous",
- "{0} hat die Kontaktanfrage abgelehnt oder nimmt keine Nachrichten an.": "{0} a refusé la demande de contact ou n'accepte pas de messages."
+ "{0} hat die Kontaktanfrage abgelehnt oder nimmt keine Nachrichten an.": "{0} a refusé la demande de contact ou n'accepte pas de messages.",
+ "pin\u0004Lösen": "Détacher",
+ "Stummgeschaltet": "Notifications désactivées",
+ "Chat löschen": "Supprimer la conversation",
+ "Text kopieren": "Copier le texte",
+ "E-Mail-Adresse kopieren": "Copier l'adresse e-mail",
+ "Profil anzeigen": "Afficher le profil",
+ "Diese Unterhaltung verlassen? Sie sehen ihre Nachrichten dann nicht mehr.": "Quitter cette conversation ? Vous ne verrez plus ses messages.",
+ "Diesen Chat löschen? Die bisherigen Nachrichten verschwinden für Sie; die anderen behalten sie.": "Supprimer cette conversation ? Les messages existants disparaissent pour vous ; les autres les conservent.",
+ "Diese Nachricht löschen?": "Supprimer ce message ?"
 }

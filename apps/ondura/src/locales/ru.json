@@ -4970,5 +4970,14 @@
  "Sie haben {0} blockiert.": "Вы заблокировали {0}.",
  "{0} ({1}) aus einer anderen Organisation möchte mit Ihnen chatten. Wenn Sie antworten, nehmen Sie die Anfrage an.": "{0} ({1}) из другой организации хочет пообщаться с вами. Ответив, вы примете запрос.",
  "{0} aus einer anderen Organisation möchte mit Ihnen chatten": "{0} из другой организации хочет пообщаться с вами",
- "{0} hat die Kontaktanfrage abgelehnt oder nimmt keine Nachrichten an.": "{0} отклонил(а) запрос на контакт или не принимает сообщения."
+ "{0} hat die Kontaktanfrage abgelehnt oder nimmt keine Nachrichten an.": "{0} отклонил(а) запрос на контакт или не принимает сообщения.",
+ "pin\u0004Lösen": "Открепить",
+ "Stummgeschaltet": "Без уведомлений",
+ "Chat löschen": "Удалить чат",
+ "Text kopieren": "Копировать текст",
+ "E-Mail-Adresse kopieren": "Копировать адрес эл. почты",
+ "Profil anzeigen": "Показать профиль",
+ "Diese Unterhaltung verlassen? Sie sehen ihre Nachrichten dann nicht mehr.": "Покинуть эту беседу? Вы больше не увидите её сообщения.",
+ "Diesen Chat löschen? Die bisherigen Nachrichten verschwinden für Sie; die anderen behalten sie.": "Удалить этот чат? Прежние сообщения исчезнут у вас; у остальных они останутся.",
+ "Diese Nachricht löschen?": "Удалить это сообщение?"
 }

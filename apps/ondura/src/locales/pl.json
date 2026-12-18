@@ -4970,5 +4970,14 @@
  "Sie haben {0} blockiert.": "Zablokowano {0}.",
  "{0} ({1}) aus einer anderen Organisation möchte mit Ihnen chatten. Wenn Sie antworten, nehmen Sie die Anfrage an.": "{0} ({1}) z innej organizacji chce z Tobą porozmawiać. Odpowiedź oznacza akceptację prośby.",
  "{0} aus einer anderen Organisation möchte mit Ihnen chatten": "{0} z innej organizacji chce z Tobą porozmawiać",
- "{0} hat die Kontaktanfrage abgelehnt oder nimmt keine Nachrichten an.": "{0} odrzucił(a) prośbę o kontakt lub nie przyjmuje wiadomości."
+ "{0} hat die Kontaktanfrage abgelehnt oder nimmt keine Nachrichten an.": "{0} odrzucił(a) prośbę o kontakt lub nie przyjmuje wiadomości.",
+ "pin\u0004Lösen": "Odepnij",
+ "Stummgeschaltet": "Wyciszono",
+ "Chat löschen": "Usuń czat",
+ "Text kopieren": "Kopiuj tekst",
+ "E-Mail-Adresse kopieren": "Kopiuj adres e-mail",
+ "Profil anzeigen": "Wyświetl profil",
+ "Diese Unterhaltung verlassen? Sie sehen ihre Nachrichten dann nicht mehr.": "Opuścić tę rozmowę? Nie zobaczysz już jej wiadomości.",
+ "Diesen Chat löschen? Die bisherigen Nachrichten verschwinden für Sie; die anderen behalten sie.": "Usunąć ten czat? Dotychczasowe wiadomości znikną dla Ciebie; pozostali je zachowają.",
+ "Diese Nachricht löschen?": "Usunąć tę wiadomość?"
 }
