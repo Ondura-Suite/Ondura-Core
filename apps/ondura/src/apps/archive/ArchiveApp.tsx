@@ -37,18 +37,25 @@ import {
   ArrowUpload20Regular,
   Archive20Regular,
   BrainCircuit20Regular,
+  Calendar20Regular,
   Checkmark20Regular,
   Delete20Regular,
   Dismiss12Regular,
   Dismiss20Regular,
+  DocumentCopy16Regular,
+  DocumentCopy20Regular,
   DocumentMultiple20Regular,
+  Edit20Regular,
   Edit16Regular,
   Info16Regular,
   MailInbox20Regular,
   PersonDelete20Regular,
   Share20Regular,
+  Person20Regular,
   Sparkle12Filled,
+  Sparkle20Regular,
   Tag20Regular,
+  TagDismiss20Regular,
 } from "@fluentui/react-icons";
 import { errorMessage, isTauri } from "../../lib/api";
 import { LOCALE, tl, tlc } from "../../lib/i18n";
@@ -62,8 +69,8 @@ import { splashDone } from "../../shell/splash";
 import { CloudSignInDialog } from "../../shell/cloud";
 import { FileIcon } from "../../shell/fileIcon";
 import { DropOverlay, useFileDrop } from "../../shell/fileDrop";
-import { openContextMenu } from "../../shell/contextMenu";
-import { archiveApi, type Algorithm, type Archive, type ArchiveApi, type Auto, type Doc, type Kind, type Label, type Learning, type Share } from "./api";
+import { openContextMenu, type MenuEntry } from "../../shell/contextMenu";
+import { archiveApi, type Algorithm, type Archive, type ArchiveApi, type Auto, type Bulk, type Doc, type Kind, type Label, type Learning, type Share } from "./api";
 import { installArchiveDemo } from "./demo";
 
 const COLOR = "#8b5e34";
@@ -92,7 +99,7 @@ const ALGO_HINT: Record<Algorithm, () => string> = {
   none: () => tl("Nur von Hand."),
 };
 
-type View = "inbox" | "all" | "trash" | "shared";
+type View = "inbox" | "all" | "dups" | "trash" | "shared";
 type Sort = "created" | "added" | "title" | "asn" | "correspondent";
 
 const useStyles = makeStyles({
@@ -129,6 +136,8 @@ const useStyles = makeStyles({
   chipX: { border: "none", background: "none", color: "inherit", cursor: "pointer", padding: 0, display: "inline-flex" },
   auto: { display: "inline-flex", alignItems: "center", gap: "2px", fontSize: "11px", fontWeight: tokens.fontWeightSemibold, color: tokens.colorPaletteMarigoldForeground2 },
   empty: { padding: "60px 20px", textAlign: "center", color: tokens.colorNeutralForeground3, display: "flex", flexDirection: "column", alignItems: "center", gap: "10px" },
+  dup: { display: "inline-flex", alignItems: "center", gap: "3px", fontSize: tokens.fontSizeBase100, fontWeight: tokens.fontWeightSemibold, color: tokens.colorPaletteRedForeground1 },
+  dupNote: { display: "flex", alignItems: "center", flexWrap: "wrap", gap: "8px", padding: "10px 12px", borderRadius: tokens.borderRadiusLarge, backgroundColor: tokens.colorPaletteRedBackground1 },
   selBar: { position: "absolute", left: "14px", right: "14px", bottom: "12px", display: "flex", alignItems: "center", gap: "8px", padding: "8px 12px", borderRadius: tokens.borderRadiusXLarge, backgroundColor: tokens.colorNeutralBackground1, boxShadow: tokens.shadow16 },
   doc: { borderLeft: `1px solid ${tokens.colorNeutralStroke2}`, backgroundColor: tokens.colorNeutralBackground1, display: "flex", flexDirection: "column", minWidth: 0, minHeight: 0 },
   docHead: { display: "flex", alignItems: "center", gap: "4px", padding: "6px 8px", borderBottom: `1px solid ${tokens.colorNeutralStroke2}` },
@@ -232,6 +241,8 @@ function ArchiveMain({ account }: { account: OnduraAccount }) {
   const [sel, setSel] = useState<Set<number>>(new Set());
   const [openId, setOpenId] = useState<number | null>(null);
   const [busy, setBusy] = useState<string | null>(null);
+  const [lastCk, setLastCk] = useState<number | null>(null);
+  const [askDate, setAskDate] = useState(false);
   const [dialog, setDialog] = useState<null | { kind: "labels" } | { kind: "label"; label: Partial<Label> & { kind: Kind } } | { kind: "learning" } | { kind: "share"; doc: number; title: string }>(null);
   const fileInput = useRef<HTMLInputElement>(null);
 
@@ -256,19 +267,28 @@ function ArchiveMain({ account }: { account: OnduraAccount }) {
   const loadLabels = useCallback(() => api.labels(owner).then((r) => setLabels(r.labels), (e) => setError(errorMessage(e))), [api, owner]);
 
   const query = useMemo(
-    () => ({ archive: owner, q, sort, asc, inbox: view === "inbox", trash: view === "trash", correspondent: filter.correspondent, type: filter.type, tags: filter.tags }),
+    () => ({ archive: owner, q, sort, asc, inbox: view === "inbox", trash: view === "trash", dups: view === "dups", correspondent: filter.correspondent, type: filter.type, tags: filter.tags }),
     [owner, q, sort, asc, view, filter],
   );
+  // A reload of the same list keeps as many rows as were shown, so it
+  // doesn't shrink (and jump) under the reader.
+  const shown = useRef({ key: "", count: 0 });
   const loadDocs = useCallback(
     async (more = false) => {
+      const key = JSON.stringify(query) + view;
+      if (shown.current.key !== key) shown.current = { key, count: 0 };
       try {
         if (view === "shared") {
           const r = await api.sharedDocs();
           setDocs(r.docs);
           setTotal(r.total);
         } else {
-          const r = await api.docs({ ...query, offset: more ? (docs?.length ?? 0) : 0, limit: PAGE });
-          setDocs((d) => (more ? [...(d ?? []), ...r.docs] : r.docs));
+          const r = await api.docs({ ...query, offset: more ? (docs?.length ?? 0) : 0, limit: more ? PAGE : Math.min(500, Math.max(PAGE, shown.current.count)) });
+          setDocs((d) => {
+            const next = more ? [...(d ?? []), ...r.docs] : r.docs;
+            shown.current.count = next.length;
+            return next;
+          });
           setTotal(r.total);
         }
         setError(null);
@@ -289,6 +309,12 @@ function ArchiveMain({ account }: { account: OnduraAccount }) {
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [query, view]);
   useEffect(() => setSel(new Set()), [query, view]);
+  // What was selected and is no longer listed drops out of the selection.
+  useEffect(() => {
+    if (!docs) return;
+    const ids = new Set(docs.map((d) => d.id));
+    setSel((old) => ([...old].every((id) => ids.has(id)) ? old : new Set([...old].filter((id) => ids.has(id)))));
+  }, [docs]);
 
   const refresh = useCallback(() => {
     void loadDocs(false);
@@ -311,16 +337,15 @@ function ArchiveMain({ account }: { account: OnduraAccount }) {
       for (const [i, f] of files.entries()) {
         setBusy(tl("Lege {0} von {1} ab…", i + 1, files.length));
         try {
-          await api.upload(owner, f);
+          const d = await api.upload(owner, f);
           ok++;
+          if (d.dupOf) known++;
         } catch (e) {
-          const m = errorMessage(e);
-          if (/already|schon|409/i.test(m)) known++;
-          else notify(f.name, m, "error");
+          notify(f.name, errorMessage(e), "error");
         }
       }
       setBusy(null);
-      notify(tl("{0} abgelegt", ok), known ? tl("{0} schon im Archiv", known) : undefined, ok ? "success" : "info");
+      notify(tl("{0} abgelegt", ok), known ? tl("davon {0} Duplikate", known) : undefined, ok ? "success" : "info");
       if (view !== "inbox" && view !== "all") setView("inbox");
       refresh();
     },
@@ -328,24 +353,56 @@ function ArchiveMain({ account }: { account: OnduraAccount }) {
   );
   const drop = useFileDrop((files) => void upload(files), canWrite && view !== "shared");
 
-  const toggle = (id: number) =>
+  // Shift-click selects everything between it and the box clicked before.
+  const toggle = (id: number, range: boolean) => {
     setSel((old) => {
       const n = new Set(old);
-      if (n.has(id)) n.delete(id);
-      else n.add(id);
+      const on = !n.has(id);
+      const order = docs?.map((d) => d.id) ?? [];
+      const a = lastCk === null ? -1 : order.indexOf(lastCk);
+      const b = order.indexOf(id);
+      const span = range && a >= 0 && b >= 0 ? order.slice(Math.min(a, b), Math.max(a, b) + 1) : [id];
+      for (const x of span) {
+        if (on) n.add(x);
+        else n.delete(x);
+      }
       return n;
     });
+    setLastCk(id);
+  };
 
-  const bulk = async (b: { done?: boolean; delete?: boolean }) => {
+  /** One change for all selected documents; `keep` leaves them selected for the next one. */
+  const bulk = async (b: Omit<Bulk, "ids">, keep = false) => {
     if (b.delete && !confirm(tl("{0} Dokumente in den Papierkorb verschieben?", sel.size))) return;
+    if (b.purge && !confirm(tl("{0} Dokumente endgültig löschen? Das kann nicht rückgängig gemacht werden.", sel.size))) return;
     try {
-      await api.bulk({ ids: [...sel], ...b });
-      setSel(new Set());
-      if (openId && sel.has(openId) && b.delete) setOpenId(null);
+      const r = await api.bulk({ ids: [...sel], ...b });
+      if (!keep) setSel(new Set());
+      if (openId && sel.has(openId) && (b.delete || b.restore || b.purge)) setOpenId(null);
+      notify(tl("{0} geändert", r.changed), undefined, "success");
       refresh();
+      setPaneTick((t) => t + 1);
     } catch (e) {
       notify(tl("Das hat nicht geklappt"), errorMessage(e), "error");
     }
+  };
+  const [paneTick, setPaneTick] = useState(0);
+  const pickLabel = (k: Kind, run: (id: number) => void, only?: Label[]): MenuEntry[] => [
+    ...(k !== "tag" ? [{ label: tl("Keiner"), icon: <Dismiss20Regular />, onClick: () => run(0) }] : []),
+    ...(only ?? ofKind(k).filter((l) => !l.inbox)).map((l) => ({ label: l.name, onClick: () => run(l.id) })),
+  ];
+  const editMenu = (e: { clientX: number; clientY: number; preventDefault: () => void }) => {
+    const carried = new Set(docs?.filter((d) => sel.has(d.id)).flatMap((d) => d.tags));
+    const has = ofKind("tag").filter((l) => carried.has(l.id) && !l.inbox);
+    openContextMenu(e, [
+      { label: tl("Korrespondent"), icon: <Person20Regular />, items: pickLabel("correspondent", (id) => void bulk({ correspondent: id }, true)) },
+      { label: tl("Dokumenttyp"), icon: <DocumentMultiple20Regular />, items: pickLabel("type", (id) => void bulk({ type: id }, true)) },
+      { label: tl("Tag hinzufügen"), icon: <Tag20Regular />, items: pickLabel("tag", (id) => void bulk({ addTags: [id] }, true)) },
+      has.length > 0 && { label: tl("Tag entfernen"), icon: <TagDismiss20Regular />, items: pickLabel("tag", (id) => void bulk({ removeTags: [id] }, true), has) },
+      { label: tl("Datum setzen…"), icon: <Calendar20Regular />, onClick: () => setAskDate(true) },
+      view !== "inbox" && "divider",
+      view !== "inbox" && { label: tl("Zurück in den Posteingang"), icon: <MailInbox20Regular />, onClick: () => void bulk({ inbox: true }) },
+    ]);
   };
 
   const pickFilter = (k: Kind, id: number) =>
@@ -367,7 +424,7 @@ function ArchiveMain({ account }: { account: OnduraAccount }) {
     }
   };
 
-  const title = view === "inbox" ? tl("Posteingang") : view === "trash" ? tl("Papierkorb") : view === "shared" ? tl("Mit mir geteilt") : tl("Alle Dokumente");
+  const title = view === "inbox" ? tl("Posteingang") : view === "dups" ? tl("Duplikate") : view === "trash" ? tl("Papierkorb") : view === "shared" ? tl("Mit mir geteilt") : tl("Alle Dokumente");
   const navItem = (key: View, icon: ReactNode, label: string, count?: number) => (
     <button
       className={mergeClasses(s.navItem, view === key && !filtered && s.navOn)}
@@ -496,6 +553,7 @@ function ArchiveMain({ account }: { account: OnduraAccount }) {
             {navItem("inbox", <MailInbox20Regular />, tl("Posteingang"), arch?.inbox)}
             {navItem("all", <DocumentMultiple20Regular />, tl("Alle Dokumente"), arch?.docs)}
             {owner === account.userId && sharedCount > 0 && navItem("shared", <Share20Regular />, tl("Mit mir geteilt"), sharedCount)}
+            {(arch?.dups || view === "dups") && navItem("dups", <DocumentCopy20Regular />, tl("Duplikate"), arch?.dups)}
             {canWrite && navItem("trash", <Delete20Regular />, tl("Papierkorb"))}
           </div>
           {group("correspondent")}
@@ -540,6 +598,24 @@ function ArchiveMain({ account }: { account: OnduraAccount }) {
                 </Tooltip>
               </>
             )}
+            {view === "dups" && canWrite && (docs?.length ?? 0) > 0 && (
+              <Button
+                icon={<Delete20Regular />}
+                onClick={async () => {
+                  if (!confirm(tl("{0} Duplikate in den Papierkorb verschieben? Die älteste Kopie jeder Datei bleibt.", total))) return;
+                  try {
+                    const r = await api.deleteDuplicates(owner);
+                    notify(tl("{0} in den Papierkorb verschoben", r.removed), undefined, "success");
+                    setOpenId(null);
+                  } catch (e) {
+                    notify(tl("Das hat nicht geklappt"), errorMessage(e), "error");
+                  }
+                  refresh();
+                }}
+              >
+                {tl("Duplikate löschen")}
+              </Button>
+            )}
             {view === "trash" && role === "owner" && (docs?.length ?? 0) > 0 && (
               <Button
                 icon={<Delete20Regular />}
@@ -553,6 +629,9 @@ function ArchiveMain({ account }: { account: OnduraAccount }) {
               </Button>
             )}
           </div>
+          {view === "dups" && (docs?.length ?? 0) > 0 && (
+            <div className={s.hint}>{tl("Diese Dateien sind mehrfach im Archiv. Die älteste Kopie steht nicht in der Liste und bleibt, wenn Sie die Duplikate löschen.")}</div>
+          )}
           {view === "inbox" && <div className={s.hint}>{tl("Neue Dokumente warten hier. Prüfen Sie die Zuordnung und klicken Sie auf „Erledigt“: Daraus lernt das Archiv.")}</div>}
           {filtered && (
             <div className={s.chips}>
@@ -580,8 +659,8 @@ function ArchiveMain({ account }: { account: OnduraAccount }) {
             ) : docs.length === 0 ? (
               <div className={s.empty}>
                 <Archive20Regular style={{ fontSize: 40, width: 40, height: 40 }} />
-                <Text>{view === "inbox" && !filtered && !q ? tl("Der Posteingang ist leer. Alles ist abgelegt.") : tl("Noch keine Dokumente.")}</Text>
-                {canWrite && view !== "shared" && <Text size={200}>{tl("Dateien hierher ziehen oder mit „Dokumente hinzufügen“ ablegen.")}</Text>}
+                <Text>{view === "inbox" && !filtered && !q ? tl("Der Posteingang ist leer. Alles ist abgelegt.") : view === "dups" ? tl("Keine Duplikate.") : tl("Noch keine Dokumente.")}</Text>
+                {canWrite && view !== "shared" && view !== "dups" && <Text size={200}>{tl("Dateien hierher ziehen oder mit „Dokumente hinzufügen“ ablegen.")}</Text>}
               </div>
             ) : (
               docs.map((d) => (
@@ -593,7 +672,7 @@ function ArchiveMain({ account }: { account: OnduraAccount }) {
                   open={openId === d.id}
                   selected={sel.has(d.id)}
                   selectable={canWrite && view !== "shared"}
-                  onToggle={() => toggle(d.id)}
+                  onToggle={(range) => toggle(d.id, range)}
                   onOpen={() => setOpenId(d.id)}
                 />
               ))
@@ -607,26 +686,56 @@ function ArchiveMain({ account }: { account: OnduraAccount }) {
           {sel.size > 0 && (
             <div className={s.selBar}>
               <Text weight="semibold">{tl("{0} ausgewählt", sel.size)}</Text>
+              {docs && docs.some((d) => !sel.has(d.id)) && (
+                <Button size="small" appearance="transparent" onClick={() => setSel(new Set(docs.map((d) => d.id)))}>
+                  {tl("Alle auswählen")}
+                </Button>
+              )}
               <div style={{ flex: 1 }} />
-              {view !== "trash" && (
-                <Button icon={<Checkmark20Regular />} onClick={() => void bulk({ done: true })}>
-                  {tl("Erledigt")}
-                </Button>
+              {view === "trash" ? (
+                <>
+                  <Button icon={<ArrowUndo20Regular />} onClick={() => void bulk({ restore: true })}>
+                    {tl("Wiederherstellen")}
+                  </Button>
+                  {role === "owner" && (
+                    <Button icon={<Delete20Regular />} onClick={() => void bulk({ purge: true })}>
+                      {tl("Endgültig löschen")}
+                    </Button>
+                  )}
+                </>
+              ) : (
+                <>
+                  <Button appearance="primary" icon={<Checkmark20Regular />} onClick={() => void bulk({ done: true })}>
+                    {tl("Erledigt")}
+                  </Button>
+                  <Tooltip content={tl("Neu zuordnen")} relationship="label">
+                    <Button icon={<Sparkle20Regular />} onClick={() => void bulk({ reassign: true }, true)}>
+                      {openId === null && tl("Neu zuordnen")}
+                    </Button>
+                  </Tooltip>
+                  <Tooltip content={tl("Bearbeiten")} relationship="label">
+                    <Button icon={<Edit20Regular />} onClick={editMenu}>
+                      {openId === null && tl("Bearbeiten")}
+                    </Button>
+                  </Tooltip>
+                  <Tooltip content={tl("Löschen")} relationship="label">
+                    <Button icon={<Delete20Regular />} onClick={() => void bulk({ delete: true })} />
+                  </Tooltip>
+                </>
               )}
-              {view !== "trash" && (
-                <Button icon={<Delete20Regular />} onClick={() => void bulk({ delete: true })}>
-                  {tl("Löschen")}
-                </Button>
-              )}
-              <Button appearance="subtle" icon={<Dismiss20Regular />} onClick={() => setSel(new Set())} />
+              <Tooltip content={tl("Auswahl aufheben")} relationship="label">
+                <Button appearance="subtle" icon={<Dismiss20Regular />} onClick={() => setSel(new Set())} />
+              </Tooltip>
             </div>
           )}
+          {askDate && <DateDialog onClose={(v) => (setAskDate(false), v !== null && void bulk({ created: v }, true))} />}
         </main>
 
         {openId !== null && (
           <DocPane
-            key={openId}
+            key={`${openId}-${paneTick}`}
             id={openId}
+            onOpen={setOpenId}
             api={api}
             labels={labels}
             onClose={() => setOpenId(null)}
@@ -696,7 +805,7 @@ function Chip({ label, onRemove }: { label: Pick<Label, "name" | "color">; onRem
   );
 }
 
-function DocRow({ doc, account, byId, open, selected, selectable, onToggle, onOpen }: { doc: Doc; account: OnduraAccount; byId: Map<number, Label>; open: boolean; selected: boolean; selectable: boolean; onToggle: () => void; onOpen: () => void }) {
+function DocRow({ doc, account, byId, open, selected, selectable, onToggle, onOpen }: { doc: Doc; account: OnduraAccount; byId: Map<number, Label>; open: boolean; selected: boolean; selectable: boolean; onToggle: (range: boolean) => void; onOpen: () => void }) {
   const s = useStyles();
   const auto = autoOf(doc);
   const name = (id: number) => (id ? byId.get(id)?.name : undefined) ?? (doc.names ? (id === doc.correspondent ? doc.names.correspondent?.name : doc.names.type?.name) : undefined);
@@ -706,13 +815,30 @@ function DocRow({ doc, account, byId, open, selected, selectable, onToggle, onOp
   const automatic = inInbox && (auto.correspondent || auto.type || auto.tags?.length);
   return (
     <div className={mergeClasses(s.row, (open || selected) && s.rowOn)} onClick={onOpen}>
-      {selectable && <Checkbox checked={selected} onClick={(e) => e.stopPropagation()} onChange={onToggle} />}
+      {selectable && (
+        <Checkbox
+          checked={selected}
+          onClick={(e) => {
+            e.stopPropagation();
+            e.preventDefault();
+            onToggle(e.shiftKey);
+          }}
+        />
+      )}
       <Thumb account={account} doc={doc} />
       <div className={s.rowMain}>
         <span className={s.rowTitle}>{doc.title || doc.fileName}</span>
         {meta && <span className={s.rowMeta}>{meta}</span>}
         <span className={s.tags}>
           {doc.state !== "ready" && <span className={s.auto}>{tl("wird gelesen")}</span>}
+          {doc.dupOf ? (
+            <Tooltip content={tl("Dieselbe Datei ist schon im Archiv")} relationship="label">
+              <span className={s.dup}>
+                <DocumentCopy16Regular />
+                {tl("Duplikat")}
+              </span>
+            </Tooltip>
+          ) : null}
           {automatic ? (
             <Tooltip content={tl("Automatisch zugeordnet, bitte prüfen")} relationship="label">
               <span className={s.auto}>
@@ -733,7 +859,7 @@ function DocRow({ doc, account, byId, open, selected, selectable, onToggle, onOp
 
 // ------------------------------------------------------------ document --
 
-function DocPane({ id, api, labels, onClose, onChanged, onNewLabel, onShare }: { id: number; api: ArchiveApi; labels: Label[]; onClose: () => void; onChanged: () => void; onNewLabel: (k: Kind) => void; onShare: (d: Doc) => void }) {
+function DocPane({ id, api, labels, onOpen, onClose, onChanged, onNewLabel, onShare }: { id: number; api: ArchiveApi; labels: Label[]; onOpen: (id: number) => void; onClose: () => void; onChanged: () => void; onNewLabel: (k: Kind) => void; onShare: (d: Doc) => void }) {
   const s = useStyles();
   const notify = useNotify();
   const [doc, setDoc] = useState<Doc | null>(null);
@@ -898,6 +1024,20 @@ function DocPane({ id, api, labels, onClose, onChanged, onNewLabel, onShare }: {
           )}
         </div>
         <div className={s.fields}>
+          {doc.dupOf ? (
+            <div className={s.dupNote}>
+              <DocumentCopy20Regular />
+              <Text style={{ flex: 1, minWidth: 160 }}>{tl("Diese Datei ist schon im Archiv. Sie können diese Kopie löschen.")}</Text>
+              <Button size="small" onClick={() => onOpen(doc.dupOf!)}>
+                {tl("Original öffnen")}
+              </Button>
+              {write && !doc.deleted && (
+                <Button size="small" icon={<Delete20Regular />} onClick={() => void act(() => api.remove(doc.id), true)}>
+                  {tl("Löschen")}
+                </Button>
+              )}
+            </div>
+          ) : null}
           {inInbox && full && (
             <div className={s.inbox}>
               <MailInbox20Regular />
@@ -1004,6 +1144,26 @@ function DocPane({ id, api, labels, onClose, onChanged, onNewLabel, onShare }: {
 }
 
 // ------------------------------------------------------------- dialogs --
+
+/** Asks for one date (for many documents); null when cancelled. */
+function DateDialog({ onClose }: { onClose: (v: string | null) => void }) {
+  const [v, setV] = useState("");
+  return (
+    <Shell
+      title={tl("Datum setzen")}
+      onClose={() => onClose(null)}
+      actions={
+        <Button appearance="primary" onClick={() => onClose(v)}>
+          {tl("Speichern")}
+        </Button>
+      }
+    >
+      <Field label={tl("Datum des Dokuments")} hint={tl("Leer lassen, um das Datum zu entfernen.")}>
+        <Input type="date" value={v} onChange={(_, d) => setV(d.value)} />
+      </Field>
+    </Shell>
+  );
+}
 
 function Shell({ title, onClose, children, actions, wide }: { title: string; onClose: () => void; children: ReactNode; actions?: ReactNode; wide?: boolean }) {
   return (

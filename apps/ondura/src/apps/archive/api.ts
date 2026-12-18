@@ -51,6 +51,8 @@ export interface Doc {
   auto: Auto | "";
   source: "upload" | "files" | "mail" | string;
   deleted: number;
+  /** The same file is in the archive already, as this older document: this one is a duplicate. */
+  dupOf?: number;
   role: Role;
   preview: boolean;
   // Only from `doc`:
@@ -69,6 +71,8 @@ export interface Archive {
   role: Role;
   docs: number;
   inbox: number;
+  /** Duplicates in the archive. */
+  dups?: number;
 }
 
 export interface Share {
@@ -107,6 +111,8 @@ export interface Query {
   tags?: number[];
   inbox?: boolean;
   trash?: boolean;
+  /** Only duplicates. */
+  dups?: boolean;
   sort?: "created" | "added" | "title" | "asn" | "correspondent";
   asc?: boolean;
   offset?: number;
@@ -136,6 +142,24 @@ export interface LabelChange {
   inbox?: boolean;
 }
 
+/** One change for many documents. */
+export interface Bulk {
+  ids: number[];
+  done?: boolean;
+  /** Back into the inbox. */
+  inbox?: boolean;
+  reassign?: boolean;
+  delete?: boolean;
+  restore?: boolean;
+  purge?: boolean;
+  addTags?: number[];
+  removeTags?: number[];
+  correspondent?: number;
+  type?: number;
+  /** YYYY-MM-DD, or "" to clear. */
+  created?: string;
+}
+
 export function archiveApi(key: string) {
   const get = <T,>(path: string, query: Record<string, string | number | undefined> = {}) => onduraApi<T>(key, "GET", path, query);
   const post = <T,>(path: string, body: unknown) => onduraApi<T>(key, "POST", path, "", body);
@@ -150,6 +174,7 @@ export function archiveApi(key: string) {
         tags: q.tags?.length ? q.tags.join(",") : undefined,
         inbox: q.inbox ? 1 : undefined,
         trash: q.trash ? 1 : undefined,
+        dups: q.dups ? 1 : undefined,
         sort: q.sort,
         asc: q.asc ? 1 : undefined,
         offset: q.offset,
@@ -163,7 +188,9 @@ export function archiveApi(key: string) {
     purge: (id: number) => post("/dms/doc/purge", { id }),
     emptyTrash: (archive: number) => post("/dms/trash/empty", { archive }),
     reassign: (id: number) => post<Doc>("/dms/doc/reassign", { id }),
-    bulk: (b: { ids: number[]; done?: boolean; delete?: boolean; addTags?: number[]; removeTags?: number[]; correspondent?: number; type?: number }) => post<{ changed: number }>("/dms/bulk", b),
+    bulk: (b: Bulk) => post<{ changed: number }>("/dms/bulk", b),
+    /** Duplicates to the bin; the oldest copy of each file stays. */
+    deleteDuplicates: (archive: number) => post<{ removed: number }>("/dms/duplicates/delete", { archive }),
     /** The archive's labels; one's own archive gets its starter set the first time. */
     labels: (archive: number) => get<{ labels: Label[]; role: Role }>("/dms/labels", { archive, lang: LANG }),
     saveLabel: (l: LabelChange) => post<{ label: Label }>("/dms/label", l),

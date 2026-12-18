@@ -33,6 +33,7 @@ const docs: Doc[] = [
   doc(4, "Stromrechnung November", "2026-11-03", 2, 10, [21], { asn: 12 }),
   doc(5, "Mietvertrag Wohnung", "2021-06-01", 0, 12, [23], { asn: 3, note: "Original im Ordner Haus" }),
   doc(6, "Stromrechnung Oktober", "2026-10-04", 2, 10, [21], { asn: 11 }),
+  doc(7, "Scan_0001", "2026-10-04", 2, 10, [1, 21], { dupOf: 6 }),
 ];
 const content = (d: Doc) => `${d.title}\n\nMusterstadt, ${d.created}\n\nSehr geehrte Damen und Herren,\nanbei erhalten Sie die Unterlagen.`;
 
@@ -44,10 +45,11 @@ export function installArchiveDemo() {
     const b = json(body);
     const q = new URLSearchParams(query);
     if (path === "/dms/archives")
-      return { archives: [{ ownerId: 1, ownerName: "Niklas Linz", ownerEmail: "niklas@mirranet.de", role: "owner", docs: docs.filter((d) => !d.deleted).length, inbox: docs.filter((d) => !d.deleted && d.tags.includes(1)).length }], sharedDocs: 0, ocr: true, preview: true };
+      return { archives: [{ ownerId: 1, ownerName: "Niklas Linz", ownerEmail: "niklas@mirranet.de", role: "owner", docs: docs.filter((d) => !d.deleted).length, inbox: docs.filter((d) => !d.deleted && d.tags.includes(1)).length, dups: docs.filter((d) => !d.deleted && d.dupOf).length }], sharedDocs: 0, ocr: true, preview: true };
     if (path === "/dms/docs") {
       let list = docs.filter((d) => (q.get("trash") ? d.deleted : !d.deleted));
       if (q.get("inbox")) list = list.filter((d) => d.tags.includes(1));
+      if (q.get("dups")) list = list.filter((d) => d.dupOf);
       const word = (q.get("q") || "").toLowerCase();
       if (word) list = list.filter((d) => d.title.toLowerCase().includes(word));
       for (const k of ["correspondent", "type"] as const) if (q.get(k)) list = list.filter((d) => d[k] === Number(q.get(k)));
@@ -68,9 +70,21 @@ export function installArchiveDemo() {
     if (path === "/dms/bulk") {
       for (const d of docs.filter((x) => (b.ids as number[]).includes(x.id))) {
         if (b.delete) d.deleted = now;
+        if (b.restore) d.deleted = 0;
         if (b.done) d.tags = d.tags.filter((t) => t !== 1);
+        if (b.inbox && !d.tags.includes(1)) d.tags = [1, ...d.tags];
+        if (typeof b.correspondent === "number") d.correspondent = b.correspondent;
+        if (typeof b.type === "number") d.type = b.type;
+        if (typeof b.created === "string") d.created = b.created;
+        for (const t of (b.addTags as number[] | undefined) ?? []) if (!d.tags.includes(t)) d.tags.push(t);
+        d.tags = d.tags.filter((t) => !((b.removeTags as number[] | undefined) ?? []).includes(t));
       }
       return { changed: (b.ids as number[]).length };
+    }
+    if (path === "/dms/duplicates/delete") {
+      const dups = docs.filter((d) => !d.deleted && d.dupOf);
+      for (const d of dups) d.deleted = now;
+      return { removed: dups.length };
     }
     if (path === "/dms/labels") return { labels: counted(), role: "owner" };
     if (path === "/dms/label") {
