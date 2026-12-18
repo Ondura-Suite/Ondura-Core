@@ -1,6 +1,6 @@
 import { useEffect, useState } from "react";
 import { splashDone } from "../../shell/splash";
-import { Badge, Text, makeStyles, tokens } from "@fluentui/react-components";
+import { Badge, Text, Tooltip, makeStyles, tokens } from "@fluentui/react-components";
 import { AppTile, SUITE_APPS, suiteApp } from "../../suite";
 import { api } from "../../lib/api";
 import { SuiteHeader } from "../../shell/SuiteHeader";
@@ -10,27 +10,38 @@ import { RecentCard } from "./RecentCard";
 
 const useStyles = makeStyles({
   root: { height: "100vh", display: "flex", flexDirection: "column", backgroundColor: tokens.colorNeutralBackground2 },
-  main: { flex: 1, overflow: "auto", padding: "40px 48px" },
-  hello: { fontSize: tokens.fontSizeHero800, fontWeight: tokens.fontWeightSemibold, marginBottom: "24px", display: "block" },
-  grid: { display: "grid", gridTemplateColumns: "repeat(auto-fill, minmax(220px, 1fr))", gap: "16px", maxWidth: "1100px" },
+  main: { flex: 1, overflow: "auto", padding: "28px 40px" },
+  hello: { fontSize: tokens.fontSizeHero700, fontWeight: tokens.fontWeightSemibold, marginBottom: "16px", display: "block" },
+  // Office-like app row: small tiles with logo and short name; the
+  // description shows as a tooltip so the start page stays compact and the
+  // recent files are visible without scrolling.
+  grid: { display: "grid", gridTemplateColumns: "repeat(auto-fill, minmax(96px, 1fr))", gap: "8px", maxWidth: "1100px" },
   card: {
+    position: "relative",
     display: "flex",
+    flexDirection: "column",
     alignItems: "center",
-    gap: "14px",
-    padding: "16px",
+    gap: "8px",
+    padding: "14px 6px 10px",
     borderRadius: tokens.borderRadiusLarge,
-    border: `1px solid ${tokens.colorNeutralStroke2}`,
-    backgroundColor: tokens.colorNeutralBackground1,
-    boxShadow: tokens.shadow2,
+    border: "1px solid transparent",
+    backgroundColor: "transparent",
     cursor: "pointer",
-    textAlign: "left",
     fontFamily: "inherit",
     color: tokens.colorNeutralForeground1,
-    ":hover": { boxShadow: tokens.shadow8 },
-    ":disabled": { cursor: "default", opacity: 0.7, boxShadow: "none" },
+    ":hover": { backgroundColor: tokens.colorNeutralBackground1, border: `1px solid ${tokens.colorNeutralStroke2}`, boxShadow: tokens.shadow4 },
+    ":focus-visible": { outline: `2px solid ${tokens.colorStrokeFocus2}`, outlineOffset: "-2px" },
+    ":disabled": { cursor: "default", opacity: 0.6, boxShadow: "none" },
   },
-  name: { fontWeight: tokens.fontWeightSemibold, fontSize: tokens.fontSizeBase400, display: "block" },
-  desc: { color: tokens.colorNeutralForeground3, fontSize: tokens.fontSizeBase200 },
+  name: {
+    fontSize: tokens.fontSizeBase300,
+    lineHeight: tokens.lineHeightBase300,
+    maxWidth: "100%",
+    overflow: "hidden",
+    textOverflow: "ellipsis",
+    whiteSpace: "nowrap",
+  },
+  soon: { position: "absolute", top: "4px", right: "4px" },
   center: {
     flex: 1,
     display: "flex",
@@ -61,18 +72,15 @@ export function Launcher() {
         <WelcomeCard />
         <div className={s.grid}>
           {apps.map((app) => (
-            <button key={app.id} className={s.card} disabled={!app.available} onClick={() => api.openApp(app.id)}>
-              <AppTile app={app} size={44} />
-              <span>
-                <span className={s.name}>{app.name}</span>
-                <span className={s.desc}>{app.description}</span>
+            <Tooltip key={app.id} relationship="description" withArrow content={`${app.name}: ${app.description}`}>
+              <button className={s.card} disabled={!app.available} onClick={() => api.openApp(app.id)} aria-label={app.name}>
+                <AppTile app={app} size={40} />
+                <span className={s.name}>{app.short}</span>
                 {!app.available && (
-                  <div style={{ marginTop: 6 }}>
-                    <Badge appearance="tint" color="informative" size="small">{tl("In Entwicklung")}</Badge>
-                  </div>
+                  <Badge className={s.soon} appearance="tint" color="informative" size="extra-small" title={tl("In Entwicklung")} />
                 )}
-              </span>
-            </button>
+              </button>
+            </Tooltip>
           ))}
         </div>
         <RecentCard />
