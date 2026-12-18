@@ -5141,5 +5141,10 @@
  "presence\u0004Im Anruf": "Aramada",
  "presence\u0004In einer Besprechung": "Toplantıda",
  "{0} hat die Besprechung gestartet": "{0} toplantıyı başlattı",
- "Antwort schreiben …": "Yanıt yaz …"
+ "Antwort schreiben …": "Yanıt yaz …",
+ "Rauschunterdrückung": "Gürültü engelleme",
+ "Filtert Hintergrundgeräusche heraus und lässt etwas Raumklang.": "Arka plan gürültüsünü süzer ve biraz oda sesi bırakır.",
+ "Das Mikrofon wird unverändert gesendet, gut für Musik.": "Mikrofon değiştirilmeden gönderilir, müzik için iyidir.",
+ "Unterdrückt gleichmäßige Geräusche wie Lüfter oder Klimaanlage.": "Fan veya klima gibi sürekli gürültüleri bastırır.",
+ "Unterdrückt alles außer Ihrer Stimme, auch Tippen und Stimmen im Hintergrund.": "Klavye sesi ve arka plandaki konuşmalar dahil sesiniz dışındaki her şeyi bastırır."
 }

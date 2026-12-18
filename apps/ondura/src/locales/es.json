@@ -5141,5 +5141,10 @@
  "presence\u0004Im Anruf": "En una llamada",
  "presence\u0004In einer Besprechung": "En una reunión",
  "{0} hat die Besprechung gestartet": "{0} ha iniciado la reunión",
- "Antwort schreiben …": "Escribe una respuesta …"
+ "Antwort schreiben …": "Escribe una respuesta …",
+ "Rauschunterdrückung": "Supresión de ruido",
+ "Filtert Hintergrundgeräusche heraus und lässt etwas Raumklang.": "Filtra el ruido de fondo y conserva algo del sonido de la sala.",
+ "Das Mikrofon wird unverändert gesendet, gut für Musik.": "El micrófono se envía sin cambios, ideal para música.",
+ "Unterdrückt gleichmäßige Geräusche wie Lüfter oder Klimaanlage.": "Suprime ruidos constantes como ventiladores o aire acondicionado.",
+ "Unterdrückt alles außer Ihrer Stimme, auch Tippen und Stimmen im Hintergrund.": "Suprime todo excepto tu voz, incluidos el tecleo y las voces de fondo."
 }

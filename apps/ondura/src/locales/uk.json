@@ -5141,5 +5141,10 @@
  "presence\u0004Im Anruf": "Під час дзвінка",
  "presence\u0004In einer Besprechung": "На нараді",
  "{0} hat die Besprechung gestartet": "{0} розпочав(-ла) зустріч",
- "Antwort schreiben …": "Написати відповідь …"
+ "Antwort schreiben …": "Написати відповідь …",
+ "Rauschunterdrückung": "Шумозаглушення",
+ "Filtert Hintergrundgeräusche heraus und lässt etwas Raumklang.": "Відфільтровує фоновий шум, зберігаючи трохи звучання кімнати.",
+ "Das Mikrofon wird unverändert gesendet, gut für Musik.": "Звук мікрофона передається без змін, підходить для музики.",
+ "Unterdrückt gleichmäßige Geräusche wie Lüfter oder Klimaanlage.": "Заглушує постійний шум, як-от вентилятор чи кондиціонер.",
+ "Unterdrückt alles außer Ihrer Stimme, auch Tippen und Stimmen im Hintergrund.": "Заглушує все, крім вашого голосу, зокрема стукіт клавіш і голоси на фоні."
 }

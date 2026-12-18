@@ -1,23 +1,31 @@
 // The microphone, camera and speaker used in calls (Teams' device settings),
 // remembered on this computer. An empty id means the system's default.
+// `noise` is the noise suppression (see denoise.ts).
+
+import { engineSuppression, NOISE_MODES, type NoiseMode } from "./denoise";
 
 export interface DeviceChoice {
   mic: string;
   cam: string;
   speaker: string;
+  noise: NoiseMode;
 }
 
 const KEY = "ondura.meet.devices";
 
+const NONE: DeviceChoice = { mic: "", cam: "", speaker: "", noise: "auto" };
+
 export function devices(): DeviceChoice {
   try {
-    return { mic: "", cam: "", speaker: "", ...JSON.parse(localStorage.getItem(KEY) ?? "{}") };
+    const d: DeviceChoice = { ...NONE, ...JSON.parse(localStorage.getItem(KEY) ?? "{}") };
+    if (!NOISE_MODES.includes(d.noise)) d.noise = "auto";
+    return d;
   } catch {
-    return { mic: "", cam: "", speaker: "" };
+    return { ...NONE };
   }
 }
 
-export function rememberDevice(kind: keyof DeviceChoice, id: string) {
+export function rememberDevice<K extends keyof DeviceChoice>(kind: K, id: DeviceChoice[K]) {
   try {
     localStorage.setItem(KEY, JSON.stringify({ ...devices(), [kind]: id }));
   } catch {
@@ -27,8 +35,8 @@ export function rememberDevice(kind: keyof DeviceChoice, id: string) {
 
 /** Constraints for the microphone (the chosen one if it is still there). */
 export function audioConstraints(): MediaTrackConstraints {
-  const id = devices().mic;
-  return { echoCancellation: true, noiseSuppression: true, ...(id ? { deviceId: { ideal: id } } : {}) };
+  const { mic: id, noise } = devices();
+  return { echoCancellation: true, noiseSuppression: engineSuppression(noise), ...(id ? { deviceId: { ideal: id } } : {}) };
 }
 
 export function videoConstraints(): MediaTrackConstraints {

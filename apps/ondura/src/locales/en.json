@@ -5141,5 +5141,10 @@
  "presence\u0004Im Anruf": "In a call",
  "presence\u0004In einer Besprechung": "In a meeting",
  "{0} hat die Besprechung gestartet": "{0} started the meeting",
- "Antwort schreiben …": "Write a reply …"
+ "Antwort schreiben …": "Write a reply …",
+ "Rauschunterdrückung": "Noise suppression",
+ "Filtert Hintergrundgeräusche heraus und lässt etwas Raumklang.": "Filters out background noise and keeps a little room sound.",
+ "Das Mikrofon wird unverändert gesendet, gut für Musik.": "The microphone is sent unchanged, good for music.",
+ "Unterdrückt gleichmäßige Geräusche wie Lüfter oder Klimaanlage.": "Suppresses steady noise such as fans or air conditioning.",
+ "Unterdrückt alles außer Ihrer Stimme, auch Tippen und Stimmen im Hintergrund.": "Suppresses everything but your voice, including typing and voices in the background."
 }

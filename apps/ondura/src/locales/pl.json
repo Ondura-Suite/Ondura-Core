@@ -5141,5 +5141,10 @@
  "presence\u0004Im Anruf": "W trakcie połączenia",
  "presence\u0004In einer Besprechung": "Na spotkaniu",
  "{0} hat die Besprechung gestartet": "{0} rozpoczął(-ęła) spotkanie",
- "Antwort schreiben …": "Napisz odpowiedź …"
+ "Antwort schreiben …": "Napisz odpowiedź …",
+ "Rauschunterdrückung": "Tłumienie szumów",
+ "Filtert Hintergrundgeräusche heraus und lässt etwas Raumklang.": "Odfiltrowuje hałas w tle i zostawia trochę brzmienia pomieszczenia.",
+ "Das Mikrofon wird unverändert gesendet, gut für Musik.": "Mikrofon jest przesyłany bez zmian, dobre do muzyki.",
+ "Unterdrückt gleichmäßige Geräusche wie Lüfter oder Klimaanlage.": "Tłumi stały hałas, np. wentylator lub klimatyzację.",
+ "Unterdrückt alles außer Ihrer Stimme, auch Tippen und Stimmen im Hintergrund.": "Tłumi wszystko oprócz twojego głosu, także pisanie na klawiaturze i głosy w tle."
 }

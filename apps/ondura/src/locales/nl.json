@@ -5141,5 +5141,10 @@
  "presence\u0004Im Anruf": "In een gesprek",
  "presence\u0004In einer Besprechung": "In een vergadering",
  "{0} hat die Besprechung gestartet": "{0} is de vergadering begonnen",
- "Antwort schreiben …": "Schrijf een antwoord …"
+ "Antwort schreiben …": "Schrijf een antwoord …",
+ "Rauschunterdrückung": "Ruisonderdrukking",
+ "Filtert Hintergrundgeräusche heraus und lässt etwas Raumklang.": "Filtert achtergrondgeluid weg en laat wat ruimteklank over.",
+ "Das Mikrofon wird unverändert gesendet, gut für Musik.": "De microfoon wordt ongewijzigd verzonden, goed voor muziek.",
+ "Unterdrückt gleichmäßige Geräusche wie Lüfter oder Klimaanlage.": "Onderdrukt constant geluid zoals ventilatoren of airconditioning.",
+ "Unterdrückt alles außer Ihrer Stimme, auch Tippen und Stimmen im Hintergrund.": "Onderdrukt alles behalve je stem, ook typen en stemmen op de achtergrond."
 }

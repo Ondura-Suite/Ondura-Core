@@ -5141,5 +5141,10 @@
  "presence\u0004Im Anruf": "En communication",
  "presence\u0004In einer Besprechung": "En réunion",
  "{0} hat die Besprechung gestartet": "{0} a démarré la réunion",
- "Antwort schreiben …": "Écrire une réponse …"
+ "Antwort schreiben …": "Écrire une réponse …",
+ "Rauschunterdrückung": "Suppression du bruit",
+ "Filtert Hintergrundgeräusche heraus und lässt etwas Raumklang.": "Filtre les bruits de fond en gardant un peu l'ambiance de la pièce.",
+ "Das Mikrofon wird unverändert gesendet, gut für Musik.": "Le microphone est envoyé tel quel, idéal pour la musique.",
+ "Unterdrückt gleichmäßige Geräusche wie Lüfter oder Klimaanlage.": "Supprime les bruits constants comme un ventilateur ou la climatisation.",
+ "Unterdrückt alles außer Ihrer Stimme, auch Tippen und Stimmen im Hintergrund.": "Supprime tout sauf votre voix, y compris la frappe et les voix en arrière-plan."
 }

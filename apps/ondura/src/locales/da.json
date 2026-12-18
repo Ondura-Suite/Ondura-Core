@@ -5141,5 +5141,10 @@
  "presence\u0004Im Anruf": "I et opkald",
  "presence\u0004In einer Besprechung": "I et møde",
  "{0} hat die Besprechung gestartet": "{0} har startet mødet",
- "Antwort schreiben …": "Skriv et svar …"
+ "Antwort schreiben …": "Skriv et svar …",
+ "Rauschunterdrückung": "Støjdæmpning",
+ "Filtert Hintergrundgeräusche heraus und lässt etwas Raumklang.": "Filtrerer baggrundsstøj fra og bevarer lidt rumklang.",
+ "Das Mikrofon wird unverändert gesendet, gut für Musik.": "Mikrofonen sendes uændret, godt til musik.",
+ "Unterdrückt gleichmäßige Geräusche wie Lüfter oder Klimaanlage.": "Dæmper konstant støj som blæsere eller aircondition.",
+ "Unterdrückt alles außer Ihrer Stimme, auch Tippen und Stimmen im Hintergrund.": "Dæmper alt undtagen din stemme, også tastning og stemmer i baggrunden."
 }

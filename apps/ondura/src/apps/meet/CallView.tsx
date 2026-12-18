@@ -70,6 +70,7 @@ import { api } from "../../lib/api";
 import { saveFile } from "../../lib/files";
 import { CallRecorder } from "./record";
 import { PersonAvatar } from "../mail/personPhoto";
+import { NOISE_MODES, type NoiseMode } from "./denoise";
 import { canChooseSpeaker, devices, listDevices } from "./devices";
 import { LANG, tl } from "../../lib/i18n";
 import { errorMessage, isTauri } from "../../lib/api";
@@ -300,10 +301,42 @@ function DeviceSettings({ call, onError }: { call: CallSession; onError: (e: unk
       </PopoverTrigger>
       <PopoverSurface style={{ width: 320, display: "flex", flexDirection: "column", gap: 10 }}>
         {pick("audioinput", tl("Mikrofon"), (id) => call.setMic(id))}
+        <NoiseSetting call={call} onError={onError} />
         {canChooseSpeaker && pick("audiooutput", tl("Lautsprecher"), (id) => call.setSpeaker(id))}
         {pick("videoinput", tl("Kamera"), (id) => call.setCamera(id))}
       </PopoverSurface>
     </Popover>
+  );
+}
+
+/** Noise suppression of one's own microphone (Teams' Auto / Off / Low / High). */
+function NoiseSetting({ call, onError }: { call: CallSession; onError: (e: unknown) => void }) {
+  const [mode, setMode] = useState<NoiseMode>(() => devices().noise);
+  const names: Record<NoiseMode, string> = { auto: tl("Automatisch"), off: tl("Aus"), low: tl("Niedrig"), high: tl("Hoch") };
+  const hints: Record<NoiseMode, string> = {
+    auto: tl("Filtert Hintergrundgeräusche heraus und lässt etwas Raumklang."),
+    off: tl("Das Mikrofon wird unverändert gesendet, gut für Musik."),
+    low: tl("Unterdrückt gleichmäßige Geräusche wie Lüfter oder Klimaanlage."),
+    high: tl("Unterdrückt alles außer Ihrer Stimme, auch Tippen und Stimmen im Hintergrund."),
+  };
+  return (
+    <Field label={tl("Rauschunterdrückung")} hint={hints[mode]}>
+      <Dropdown
+        value={names[mode]}
+        selectedOptions={[mode]}
+        onOptionSelect={(_, d) => {
+          const m = d.optionValue as NoiseMode;
+          setMode(m);
+          call.setNoise(m).catch(onError);
+        }}
+      >
+        {NOISE_MODES.map((m) => (
+          <Option key={m} value={m}>
+            {names[m]}
+          </Option>
+        ))}
+      </Dropdown>
+    </Field>
   );
 }
 

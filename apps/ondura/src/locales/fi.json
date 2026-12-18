@@ -5141,5 +5141,10 @@
  "presence\u0004Im Anruf": "Puhelussa",
  "presence\u0004In einer Besprechung": "Kokouksessa",
  "{0} hat die Besprechung gestartet": "{0} aloitti kokouksen",
- "Antwort schreiben …": "Kirjoita vastaus …"
+ "Antwort schreiben …": "Kirjoita vastaus …",
+ "Rauschunterdrückung": "Kohinanvaimennus",
+ "Filtert Hintergrundgeräusche heraus und lässt etwas Raumklang.": "Suodattaa taustamelun ja jättää hieman huoneen ääntä.",
+ "Das Mikrofon wird unverändert gesendet, gut für Musik.": "Mikrofonin ääni lähetetään muuttamattomana, hyvä musiikille.",
+ "Unterdrückt gleichmäßige Geräusche wie Lüfter oder Klimaanlage.": "Vaimentaa tasaista melua, kuten tuulettimia tai ilmastointia.",
+ "Unterdrückt alles außer Ihrer Stimme, auch Tippen und Stimmen im Hintergrund.": "Vaimentaa kaiken paitsi äänesi, myös näppäilyn ja taustalla puhuvat äänet."
 }

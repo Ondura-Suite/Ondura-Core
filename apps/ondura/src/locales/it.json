@@ -5141,5 +5141,10 @@
  "presence\u0004Im Anruf": "In una chiamata",
  "presence\u0004In einer Besprechung": "In una riunione",
  "{0} hat die Besprechung gestartet": "{0} ha avviato la riunione",
- "Antwort schreiben …": "Scrivi una risposta …"
+ "Antwort schreiben …": "Scrivi una risposta …",
+ "Rauschunterdrückung": "Soppressione del rumore",
+ "Filtert Hintergrundgeräusche heraus und lässt etwas Raumklang.": "Filtra i rumori di fondo e mantiene un po' di suono ambiente.",
+ "Das Mikrofon wird unverändert gesendet, gut für Musik.": "Il microfono viene inviato senza modifiche, ideale per la musica.",
+ "Unterdrückt gleichmäßige Geräusche wie Lüfter oder Klimaanlage.": "Sopprime i rumori costanti come ventole o aria condizionata.",
+ "Unterdrückt alles außer Ihrer Stimme, auch Tippen und Stimmen im Hintergrund.": "Sopprime tutto tranne la tua voce, anche la digitazione e le voci in sottofondo."
 }

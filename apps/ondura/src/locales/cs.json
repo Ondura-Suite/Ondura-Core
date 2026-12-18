@@ -5141,5 +5141,10 @@
  "presence\u0004Im Anruf": "Při hovoru",
  "presence\u0004In einer Besprechung": "Na schůzce",
  "{0} hat die Besprechung gestartet": "{0} zahájil(a) schůzku",
- "Antwort schreiben …": "Napsat odpověď …"
+ "Antwort schreiben …": "Napsat odpověď …",
+ "Rauschunterdrückung": "Potlačení šumu",
+ "Filtert Hintergrundgeräusche heraus und lässt etwas Raumklang.": "Odfiltruje hluk v pozadí a ponechá trochu zvuku místnosti.",
+ "Das Mikrofon wird unverändert gesendet, gut für Musik.": "Mikrofon se odesílá beze změn, vhodné pro hudbu.",
+ "Unterdrückt gleichmäßige Geräusche wie Lüfter oder Klimaanlage.": "Potlačí stálý hluk, jako je ventilátor nebo klimatizace.",
+ "Unterdrückt alles außer Ihrer Stimme, auch Tippen und Stimmen im Hintergrund.": "Potlačí vše kromě vašeho hlasu, včetně psaní na klávesnici a hlasů v pozadí."
 }

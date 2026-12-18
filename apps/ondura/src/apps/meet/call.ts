@@ -19,6 +19,7 @@
 
 import { tl } from "../../lib/i18n";
 import { BlurredCamera } from "./blur";
+import { cleanMic, type NoiseMode } from "./denoise";
 import { audioConstraints, devices, rememberDevice, videoConstraints } from "./devices";
 import type { Call, MeetApi } from "./api";
 
@@ -217,6 +218,15 @@ export class CallSession {
     if (!local) {
       await api.leaveCall(call.id).catch(() => {});
       throw new Error("nomic");
+    }
+    // The microphone goes out with the noise taken out (as set in the device settings).
+    const raw = local.getAudioTracks()[0];
+    if (raw) {
+      const clean = await cleanMic(raw, devices().noise);
+      if (clean !== raw) {
+        local.removeTrack(raw);
+        local.addTrack(clean);
+      }
     }
     const s = new CallSession(api, call, me, local, ice, title, room, changed);
     if (!mic) local.getAudioTracks().forEach((t) => (t.enabled = false));
@@ -533,9 +543,20 @@ export class CallSession {
   /** Switches to another microphone (muted stays muted). */
   async setMic(deviceId: string) {
     rememberDevice("mic", deviceId);
+    await this.renewMic();
+  }
+
+  /** Changes the noise suppression (applies at once). */
+  async setNoise(mode: NoiseMode) {
+    rememberDevice("noise", mode);
+    await this.renewMic();
+  }
+
+  /** Opens the microphone again with the current device settings. */
+  private async renewMic() {
     const old = this.local.getAudioTracks()[0];
     const s = await navigator.mediaDevices.getUserMedia({ audio: audioConstraints() });
-    const track = s.getAudioTracks()[0];
+    const track = await cleanMic(s.getAudioTracks()[0], devices().noise);
     track.enabled = old ? old.enabled : true;
     if (old) {
       this.local.removeTrack(old);

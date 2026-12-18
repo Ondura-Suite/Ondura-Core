@@ -5141,5 +5141,10 @@
  "presence\u0004Im Anruf": "Во время звонка",
  "presence\u0004In einer Besprechung": "На собрании",
  "{0} hat die Besprechung gestartet": "{0} начал(а) встречу",
- "Antwort schreiben …": "Написать ответ …"
+ "Antwort schreiben …": "Написать ответ …",
+ "Rauschunterdrückung": "Шумоподавление",
+ "Filtert Hintergrundgeräusche heraus und lässt etwas Raumklang.": "Отфильтровывает фоновый шум, сохраняя немного звучания комнаты.",
+ "Das Mikrofon wird unverändert gesendet, gut für Musik.": "Звук микрофона передаётся без изменений, подходит для музыки.",
+ "Unterdrückt gleichmäßige Geräusche wie Lüfter oder Klimaanlage.": "Подавляет постоянный шум, например вентилятор или кондиционер.",
+ "Unterdrückt alles außer Ihrer Stimme, auch Tippen und Stimmen im Hintergrund.": "Подавляет всё, кроме вашего голоса, включая стук клавиш и голоса на фоне."
 }
