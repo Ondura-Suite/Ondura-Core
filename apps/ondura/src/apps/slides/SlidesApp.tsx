@@ -42,6 +42,7 @@ import { FindReplaceDialog, HeaderFooterSlidesDialog, AnimationPane, OutlineView
 import { FieldsDialog } from "../text/insertTools";
 import { CoachDialog, type CoachReport, DesignerPane, IconsDialog, PrintLayoutPicker, PrintPages, type PrintLayout, SlideCommentsPane, iconPng, inkShape } from "./slidesExtras";
 import { stepZoom, useWheelZoom } from "../../shell/wheelZoom";
+import { ZoomResetButton } from "../../shell/zoomReset";
 
 const COLOR = "#c43e1c";
 
@@ -2092,6 +2093,7 @@ function SlidesEditor() {
         <Button size="small" appearance="transparent" style={{ marginLeft: "auto", minWidth: 0, padding: 0, fontSize: 12 }} disabled={slideZoom === 1} title={tl("An Fenster anpassen")} onClick={() => setSlideZoom(1)}>
           {Math.round(scale * 100)} %
         </Button>
+        <ZoomResetButton disabled={slideZoom === 1} onClick={() => setSlideZoom(1)} />
       </StatusBar>
 
       <FindReplaceDialog

@@ -65,6 +65,7 @@ import { type CopiedFormat, DateTimeDialog, FieldsDialog, THEME_COLORS, THEME_FO
 import { IconsDialog, iconPng } from "../slides/slidesExtras";
 import { ChartDataDialog, sampleChart } from "../slides/objects";
 import type { Chart } from "../chart/ChartView";
+import { ZoomResetButton } from "../../shell/zoomReset";
 
 const COLOR = "#2b5bd7";
 const PANE_W = 290;
@@ -2070,6 +2071,7 @@ export function TextApp() {
           <Button size="small" appearance="transparent" style={{ minWidth: 44, padding: 0, fontSize: 12 }} onClick={() => fitZoom(1)}>
             {Math.round(zoom * 100)} %
           </Button>
+          <ZoomResetButton disabled={zoom === 1} onClick={() => fitZoom(1)} />
         </span>
       </StatusBar>
 

@@ -59,6 +59,7 @@ import { STENCILS, ShapeSvg, ShapeText, StencilIcon } from "./shapes";
 import { parseDrawio, toDrawio } from "./drawio";
 import { TEMPLATES, blankDiagram } from "./templates";
 import { stepZoom, useWheelZoom } from "../../shell/wheelZoom";
+import { ZoomResetButton } from "../../shell/zoomReset";
 
 const COLOR = "#4f52b2";
 const GRID = 10;
@@ -552,11 +553,12 @@ export function DiagramApp() {
     commit((pg) => ({ ...pg, shapes: pg.shapes.map((x) => (at.has(x.id) ? (axis === "h" ? { ...x, x: at.get(x.id)! } : { ...x, y: at.get(x.id)! }) : x)) }));
   };
 
-  const fit = () => {
+  /** Shows the whole page; `max` 1 is the zoom a diagram opens with (never enlarged). */
+  const fit = (max = 2) => {
     const el = scroller.current;
     if (!el) return;
     const b = pageBounds(page);
-    const z = Math.max(0.2, Math.min(2, Math.min((el.clientWidth - 80) / Math.max(200, b.w), (el.clientHeight - 80) / Math.max(150, b.h))));
+    const z = Math.max(0.2, Math.min(max, Math.min((el.clientWidth - 80) / Math.max(200, b.w), (el.clientHeight - 80) / Math.max(150, b.h))));
     setZoom(Math.round(z * 100) / 100);
   };
 
@@ -1019,7 +1021,7 @@ export function DiagramApp() {
       content: (
         <>
           <RibbonGroup label={tl("Zoom")}>
-            <BigButton icon={<ZoomFit24Regular />} label={tl("Einpassen")} onClick={fit} />
+            <BigButton icon={<ZoomFit24Regular />} label={tl("Einpassen")} onClick={() => fit()} />
             <Rows>
               <Row>
                 <SmallButton icon={<ZoomIn24Regular />} label={tl("Vergrößern")} onClick={() => setZoom((z) => Math.min(4, z * 1.2))} />
@@ -1367,6 +1369,7 @@ export function DiagramApp() {
         <span>{tl("{0} Formen, {1} Verbinder", page.shapes.length, page.edges.length)}</span>
         <span style={{ flex: 1 }} />
         <span>{Math.round(zoom * 100)} %</span>
+        <ZoomResetButton onClick={() => fit(1)} />
       </StatusBar>
       {unsaved.dialog}
       {printing &&

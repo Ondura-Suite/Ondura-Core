@@ -15,6 +15,7 @@ import { DEFAULT_SETTINGS, listPrinters, loadPrintSettings, pageRectOnSheet, par
 import { errorMessage } from "../lib/api";
 import { useNotify } from "./notify";
 import { stepZoom, useWheelZoom } from "./wheelZoom";
+import { ZoomResetButton } from "./zoomReset";
 
 /** What an app offers to the print view. */
 export interface PrintSupport {
@@ -312,6 +313,7 @@ export function PrintView({ support, documentName }: { support: PrintSupport; do
             {zoom} %
           </Text>
           <Slider min={50} max={300} step={10} value={zoom} onChange={(_, d) => setZoom(d.value)} style={{ width: 140 }} aria-label={tl("Zoom")} />
+          <ZoomResetButton disabled={zoom === 100} onClick={() => setZoom(100)} />
         </div>
       </div>
     </div>

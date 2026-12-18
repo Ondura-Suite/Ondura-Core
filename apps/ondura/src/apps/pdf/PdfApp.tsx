@@ -73,6 +73,7 @@ import { DigitalSignDialog, OcrDialog, type OcrChoice, PageNumbersDialog, Protec
 import { samplePdf } from "./sample";
 import "./pdf.css";
 import { stepZoom, useWheelZoom } from "../../shell/wheelZoom";
+import { ZoomResetButton } from "../../shell/zoomReset";
 
 const COLOR = "#c4314b";
 const { AnnotationEditorType: ED, AnnotationEditorParamsType: PARAM } = pdfjsLib;
@@ -692,10 +693,12 @@ export function PdfApp() {
     v.updateScale({ drawingDelay: 400, scaleFactor: target / v.currentScale, origin: at ? [at.clientX, at.clientY] : undefined });
   });
 
-  /** Zoom from the status bar (1 = 100 %). */
-  const setPdfZoom = (z: number) => {
+  /** Zoom from the status bar (1 = 100 %); "auto" is the zoom a PDF opens with. */
+  const setPdfZoom = (z: number | "auto") => {
     const v = viewer.current;
-    if (v?.pdfDocument) v.currentScale = Math.max(0.25, Math.min(5, z));
+    if (!v?.pdfDocument) return;
+    if (z === "auto") v.currentScaleValue = "auto";
+    else v.currentScale = Math.max(0.25, Math.min(5, z));
   };
 
   const runFind = (query: string, previous = false, again = false) =>
@@ -1621,6 +1624,7 @@ export function PdfApp() {
             <Button size="small" appearance="transparent" style={{ minWidth: 44, padding: 0, fontSize: 12 }} onClick={() => setPdfZoom(1)}>
               {Math.round(scale * 100)} %
             </Button>
+            <ZoomResetButton onClick={() => setPdfZoom("auto")} />
           </span>
         )}
       </StatusBar>

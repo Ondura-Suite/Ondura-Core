@@ -96,6 +96,7 @@ import { QueryDialog, type Table as QueryTable, runQuery } from "./dataQuery";
 import { ShapeDialog } from "../text/textExtras";
 import type { ShapeAttrs } from "../text/layout";
 import { stepZoom, useWheelZoom } from "../../shell/wheelZoom";
+import { ZoomResetButton } from "../../shell/zoomReset";
 
 const COLOR = "#107c41";
 
@@ -3134,6 +3135,7 @@ export function SheetsApp() {
           <Button size="small" appearance="transparent" style={{ minWidth: 44, padding: 0, fontSize: 12 }} onClick={() => setZoom(1)}>
             {Math.round(zoom * 100)} %
           </Button>
+          <ZoomResetButton disabled={zoom === 1} onClick={() => setZoom(1)} />
         </span>
       </StatusBar>
 
