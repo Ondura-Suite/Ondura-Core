@@ -20,6 +20,7 @@ mod autoconfig;
 mod legal;
 mod look;
 mod macos;
+mod call_popup;
 mod call_sound;
 mod meet_bg;
 mod commands;
@@ -257,6 +258,10 @@ pub fn run() -> i32 {
             ondura_account::ondura_upload,
             ondura_account::ondura_notify,
             meet_bg::meet_presence,
+            call_popup::meet_ring_answer,
+            call_popup::meet_ring_decline,
+            call_popup::meet_ring_dismiss,
+            call_popup::meet_take_answer,
             meet_bg::meet_set_presence,
             meet_bg::meet_background,
             meet_bg::meet_set_background,

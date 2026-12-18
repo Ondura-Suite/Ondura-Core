@@ -4,6 +4,8 @@
 // window and on the person's other devices.
 
 import { useCallback, useEffect, useMemo, useRef, useState, type MouseEvent as ReactMouseEvent, type ReactNode } from "react";
+import { invoke } from "@tauri-apps/api/core";
+import { listen } from "@tauri-apps/api/event";
 import {
   Avatar,
   Badge,
@@ -411,7 +413,11 @@ function Meet({ account, notify }: { account: OnduraAccount; notify: ReturnType<
 
   // ---------------------------------------------- calls, typing, reading --
   const stopRing = useRef<(() => void) | null>(null);
+  // Calls answered in the call window in the corner of the screen
+  // (call_popup.rs): they don't ring here any more.
+  const answering = useRef(new Set<number>());
   const showRing = useCallback((r: { call: number; chat: number; name: string; video: boolean }) => {
+    if (answering.current.has(r.call)) return;
     stopRing.current?.();
     stopRing.current = callSound("ring", 0.8);
     setRinging(r);
@@ -596,18 +602,41 @@ function Meet({ account, notify }: { account: OnduraAccount; notify: ReturnType<
       report(e);
     }
   };
-  const answer = async (video: boolean) => {
-    const r = ringing;
-    hideRing();
-    if (!r) return;
+  const answerCall = async (r: { call: number; chat: number; name: string }, video: boolean) => {
     try {
       const j = await api.joinCall(r.call);
-      const chat = chats?.find((c) => c.id === r.chat);
+      const chat = chatsRef.current?.find((c) => c.id === r.chat);
       await enter(j.call, video, chat ? chatTitle(chat, me, tl("Unterhaltung")) : r.name, null);
     } catch (e) {
       report(e);
     }
   };
+  const answer = async (video: boolean) => {
+    const r = ringing;
+    hideRing();
+    if (r) await answerCall(r, video);
+  };
+  // Answered in the call window in the corner of the screen: this window
+  // was opened or brought to the front for it and joins the call (a call
+  // running here ends first).
+  const answerRef = useRef(answerCall);
+  answerRef.current = answerCall;
+  useEffect(() => {
+    if (!isTauri) return;
+    const take = () =>
+      void invoke<{ call: number; chat: number; name: string; video: boolean } | null>("meet_take_answer")
+        .then(async (r) => {
+          if (!r) return;
+          answering.current.add(r.call);
+          setRinging((x) => (x?.call === r.call ? (stopRing.current?.(), null) : x));
+          if (callRef.current) await leaveCall();
+          await answerRef.current(r, r.video);
+        })
+        .catch(report);
+    take();
+    const off = listen("meet-answer", take);
+    return () => void off.then((f) => f());
+  }, [leaveCall, report]);
   const decline = async () => {
     const r = ringing;
     hideRing();

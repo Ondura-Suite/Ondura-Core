@@ -334,5 +334,6 @@
  "Ondura Meet beenden": "Выйти из Ondura Meet",
  "{0} ungelesen": "Непрочитанных: {0}",
  "Videoanruf": "Видеозвонок",
- "Anruf": "Звонок"
+ "Anruf": "Звонок",
+ "Eingehender Anruf": "Входящий звонок"
 }

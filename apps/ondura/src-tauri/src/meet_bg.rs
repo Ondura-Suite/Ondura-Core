@@ -1,7 +1,8 @@
 //! Ondura Meet in the background: while an Ondura account is signed in,
 //! the Meet process keeps running without a window (like Ondura Mail in the
-//! tray), so new messages and calls arrive as system notifications (calls
-//! ringing with the ring tone, see call_sound.rs) and the
+//! tray), so new messages arrive as system notifications, calls in a
+//! window of their own in the corner of the screen (call_popup.rs, ringing
+//! with the ring tone, see call_sound.rs) and the
 //! others see one's presence (available, busy, away, offline).
 //!
 //! The process watches the primary Ondura account's server with the same
@@ -65,7 +66,7 @@ fn wake() -> &'static Notify {
 static STARTED: AtomicBool = AtomicBool::new(false);
 
 /// The account Meet uses: the primary Ondura account.
-fn primary() -> Option<OnduraAccount> {
+pub(crate) fn primary() -> Option<OnduraAccount> {
     ondura_account::accounts().into_iter().next()
 }
 
@@ -382,6 +383,7 @@ async fn watch_calls(app: AppHandle) {
                     let call = s["call"].as_i64().unwrap_or(0);
                     if s["kind"] == "ring-end" || s["kind"] == "ended" {
                         crate::call_sound::stop(call);
+                        crate::call_popup::hide(&app, call);
                     }
                     if s["kind"] != "ring" {
                         continue;
@@ -390,13 +392,20 @@ async fn watch_calls(app: AppHandle) {
                     if app.get_webview_window("meet").is_none() {
                         crate::call_sound::ring(&app, call);
                     }
-                    if !notifications_on(&app) || meet_in_front(&app) {
+                    // The Meet window in front shows the call itself.
+                    if meet_in_front(&app) {
                         continue;
                     }
-                    let name = s["name"].as_str().or(s["data"]["name"].as_str()).unwrap_or("").to_string();
-                    let what = if s["data"]["video"] == true { ondura_i18n::tr!("Videoanruf") } else { ondura_i18n::tr!("Anruf") };
-                    crate::notify::show(&app, if name.is_empty() { &what } else { &name }, &what, crate::notify::Target::App("meet"));
-                    // A click opens Meet; the window shows the call ringing.
+                    // Otherwise the call window in the corner of the screen.
+                    let mut ring = crate::call_popup::Ring::from_signal(s);
+                    crate::call_popup::complete(&req, &mut ring, s["from"].as_i64().unwrap_or(0)).await;
+                    if let Err(e) = crate::call_popup::show(&app, ring.clone()) {
+                        warn!(error = %e, "Meet: call window unavailable");
+                        if notifications_on(&app) {
+                            let what = if ring.video { ondura_i18n::tr!("Videoanruf") } else { ondura_i18n::tr!("Anruf") };
+                            crate::notify::show(&app, if ring.name.is_empty() { &what } else { &ring.name }, &what, crate::notify::Target::App("meet"));
+                        }
+                    }
                 }
             }
             Err(_) => {

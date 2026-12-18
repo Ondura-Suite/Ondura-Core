@@ -24,6 +24,7 @@ const NotesApp = lazy(() => import("./apps/notes/NotesApp").then((m) => ({ defau
 const PlannerApp = lazy(() => import("./apps/planner/PlannerApp").then((m) => ({ default: m.PlannerApp })));
 const DiagramApp = lazy(() => import("./apps/diagram/DiagramApp").then((m) => ({ default: m.DiagramApp })));
 const MeetApp = lazy(() => import("./apps/meet/MeetApp").then((m) => ({ default: m.MeetApp })));
+const RingWindow = lazy(() => import("./apps/meet/RingWindow").then((m) => ({ default: m.RingWindow })));
 const SitesApp = lazy(() => import("./apps/sites/SitesApp").then((m) => ({ default: m.SitesApp })));
 const DriveApp = lazy(() => import("./apps/drive/DriveApp").then((m) => ({ default: m.DriveApp })));
 const FormsApp = lazy(() => import("./apps/forms/FormsApp").then((m) => ({ default: m.FormsApp })));
@@ -208,6 +209,14 @@ function Root() {
       page = (
         <Suspense fallback={null}>
           <MeetApp />
+        </Suspense>
+      );
+      break;
+    case "meet-ring":
+      // A call coming in, in the corner of the screen (call_popup.rs).
+      page = (
+        <Suspense fallback={null}>
+          <RingWindow />
         </Suspense>
       );
       break;
