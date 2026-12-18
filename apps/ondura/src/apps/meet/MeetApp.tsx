@@ -467,10 +467,14 @@ function Meet({ account, notify }: { account: OnduraAccount; notify: ReturnType<
         cur.announce(sig.from, String(sig.data.text ?? ""), tl("Moderation"));
       } else if (sig.kind === "rooms-open") cur.setRoomsLive(true);
       else if (sig.kind === "rooms-closed") cur.setRoomsLive(false);
-      else if (sig.kind === "joined") cur.joined(sig.from, sig.name ?? "", !!sig.data.attendee);
-      else if (sig.kind === "left") {
-        cur.drop(sig.from);
+      else if (sig.kind === "joined") {
         const chat = chatsRef.current?.find((c) => c.id === cur.chat);
+        if (chat?.kind !== "direct" && !sig.data.attendee) callSound("joined", 0.8, true);
+        cur.joined(sig.from, sig.name ?? "", !!sig.data.attendee);
+      } else if (sig.kind === "left") {
+        const chat = chatsRef.current?.find((c) => c.id === cur.chat);
+        if (chat?.kind !== "direct" && !cur.attendees.has(sig.from)) callSound("left", 0.8, true);
+        cur.drop(sig.from);
         if (chat?.kind === "direct") void leaveCall(tl("Anruf beendet"));
       } else if (sig.kind === "declined") {
         notify(tl("Anruf abgelehnt"), cur.names[sig.from] ?? "");
@@ -541,6 +545,8 @@ function Meet({ account, notify }: { account: OnduraAccount; notify: ReturnType<
         const session = await CallSession.enter(api, c, me, video, title, room, () => redraw((n) => n + 1), true, !!webinar?.attendee);
         if (webinar) session.webinar = { qa: webinar.qa, presenter: webinar.presenter };
         setCall(session);
+        // Entering a meeting or a call already running (one's own new call rings instead).
+        if (room || session.answered) callSound("join", 0.8, true);
       } catch (e) {
         const m = (e as Error).message;
         report(m === "nomic" ? tl("Ohne Mikrofon kann Ondura nicht telefonieren. Bitte den Zugriff auf das Mikrofon erlauben.") : m === "unsupported" ? tl("Anrufe werden hier nicht unterstützt.") : e);

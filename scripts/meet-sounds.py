@@ -5,6 +5,9 @@
 #                 marimba an octave below, a short rising figure, then rest
 #   ringback.wav  outgoing call while the other side rings: a warm, quiet
 #                 swell of an open fifth
+#   join.wav      entering a meeting or a running call: three rising bubbles
+#   joined.wav    someone else comes into a meeting or group call
+#   left.wav      someone leaves it
 #
 #   pip install numpy scipy
 #   python3 scripts/meet-sounds.py [more output folders …]
@@ -14,7 +17,7 @@
 # carries the same files (crates/server/src/webmail/sounds/): pass that
 # folder as an argument to update both.
 #
-# Each file is exactly one loop: the reverb tail is folded onto the start so
+# The two ringing sounds are exactly one loop each: the reverb tail is folded onto the start so
 # it loops without a gap. Everything sits low and warm (little above 2 kHz);
 # rendered at 44.1 kHz, stored at 22.05 kHz stereo.
 import os, sys, wave
@@ -115,3 +118,20 @@ L = 3.2; b = np.zeros((int((L + 6) * SR), 2))
 place(b, 0.0, pad(["A3", "E4"], 1.6, rise=0.18, tau=0.4), 0.9)
 place(b, 0.05, blip("E4", tau=0.25), 0.15)
 write("ringback.wav", master(reverb(b, wet=0.3), L, -11))
+
+def once(name, build, length, peak):
+    """A sound played once: hall, filters, a faded end."""
+    b = np.zeros((int((length + 3) * SR), 2)); build(b)
+    x = reverb(b, wet=0.3)
+    x = sosfilt(butter(2, 60 / (SR / 2), btype="high", output="sos"), x, axis=0)
+    x = sosfilt(butter(2, 4200 / (SR / 2), output="sos"), x, axis=0)[: int((length + 1.5) * SR)]
+    k = int(0.4 * SR); x[-k:] *= np.linspace(1, 0, k)[:, None] ** 2
+    write(name, x / np.abs(x).max() * 10 ** (peak / 20))
+
+def join(b):
+    for i, note in enumerate(["A4", "C#5", "E5"]):
+        place(b, i * 0.1, blip(note, tau=0.14, glide=0.03), 0.45, pan=-0.3 + 0.3 * i)
+        place(b, i * 0.1, marimba(note[:-1] + str(int(note[-1]) - 1), soft=0.4), 0.18)
+once("join.wav", join, 1.0, -4)
+once("joined.wav", lambda b: (place(b, 0, blip("E4", tau=0.1, glide=0.03), 0.5), place(b, 0.11, blip("A4", tau=0.16, glide=0.03), 0.5)), 0.6, -9)
+once("left.wav", lambda b: (place(b, 0, blip("A4", tau=0.1), 0.5), place(b, 0.11, blip("E4", tau=0.16), 0.5)), 0.6, -9)
