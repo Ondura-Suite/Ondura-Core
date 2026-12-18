@@ -90,6 +90,7 @@ import { PollCard, PollDialog } from "./polls";
 import { askConfirm, ConfirmHost } from "./confirm";
 import { WebinarsDialog } from "./webinar";
 import { CallSession } from "./call";
+import { callSound } from "./sounds";
 import { CallView } from "./CallView";
 import { installDemo } from "./demo";
 import { RecipientInput } from "../mail/RecipientInput";
@@ -179,38 +180,6 @@ function dayLabel(unix: number) {
 function shortWhen(unix: number) {
   const d = new Date(unix * 1000);
   return d.toDateString() === new Date().toDateString() ? time(unix) : d.toLocaleDateString(LOCALE, { day: "2-digit", month: "2-digit" });
-}
-
-/** A short ring tone (two beeps every two seconds) until stopped. */
-function ringTone(): () => void {
-  try {
-    const ctx = new AudioContext();
-    let on = true;
-    const beep = () => {
-      if (!on) return;
-      [0, 0.28].forEach((d, i) => {
-        const o = ctx.createOscillator();
-        const g = ctx.createGain();
-        const at = ctx.currentTime + d;
-        o.frequency.value = i ? 659 : 523;
-        g.gain.setValueAtTime(0.0001, at);
-        g.gain.exponentialRampToValueAtTime(0.12, at + 0.03);
-        g.gain.exponentialRampToValueAtTime(0.0001, at + 0.25);
-        o.connect(g).connect(ctx.destination);
-        o.start(at);
-        o.stop(at + 0.26);
-      });
-    };
-    beep();
-    const iv = setInterval(beep, 2200);
-    return () => {
-      on = false;
-      clearInterval(iv);
-      void ctx.close().catch(() => {});
-    };
-  } catch {
-    return () => {};
-  }
 }
 
 /** Text with links and @mentions marked. */
@@ -444,7 +413,7 @@ function Meet({ account, notify }: { account: OnduraAccount; notify: ReturnType<
   const stopRing = useRef<(() => void) | null>(null);
   const showRing = useCallback((r: { call: number; chat: number; name: string; video: boolean }) => {
     stopRing.current?.();
-    stopRing.current = ringTone();
+    stopRing.current = callSound("ring", 0.8);
     setRinging(r);
     setTimeout(() => setRinging((x) => (x?.call === r.call ? (stopRing.current?.(), null) : x)), 45_000);
   }, []);

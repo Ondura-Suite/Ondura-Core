@@ -19,6 +19,7 @@ mod appdata;
 mod autoconfig;
 mod legal;
 mod macos;
+mod call_sound;
 mod meet_bg;
 mod commands;
 mod pim_commands;

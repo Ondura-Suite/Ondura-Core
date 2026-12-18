@@ -1,6 +1,7 @@
 //! Ondura Meet in the background: while an Ondura account is signed in,
 //! the Meet process keeps running without a window (like Ondura Mail in the
-//! tray), so new messages and calls arrive as system notifications and the
+//! tray), so new messages and calls arrive as system notifications (calls
+//! ringing with the ring tone, see call_sound.rs) and the
 //! others see one's presence (available, busy, away, offline).
 //!
 //! The process watches the primary Ondura account's server with the same
@@ -378,7 +379,18 @@ async fn watch_calls(app: AppHandle) {
             Ok(v) => {
                 seq = v["seq"].as_i64().unwrap_or(seq);
                 for s in v["signals"].as_array().into_iter().flatten() {
-                    if s["kind"] != "ring" || !notifications_on(&app) || meet_in_front(&app) {
+                    let call = s["call"].as_i64().unwrap_or(0);
+                    if s["kind"] == "ring-end" || s["kind"] == "ended" {
+                        crate::call_sound::stop(call);
+                    }
+                    if s["kind"] != "ring" {
+                        continue;
+                    }
+                    // Without a Meet window it rings here (a window rings itself).
+                    if app.get_webview_window("meet").is_none() {
+                        crate::call_sound::ring(&app, call);
+                    }
+                    if !notifications_on(&app) || meet_in_front(&app) {
                         continue;
                     }
                     let name = s["name"].as_str().or(s["data"]["name"].as_str()).unwrap_or("").to_string();
