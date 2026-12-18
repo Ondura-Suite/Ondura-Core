@@ -14,12 +14,12 @@ use std::time::Duration;
 
 use serde::{Deserialize, Serialize};
 use serde_json::{Value, json};
-use tauri::{AppHandle, Emitter, Manager, PhysicalPosition, Position, WebviewUrl, WebviewWindowBuilder};
+use tauri::{AppHandle, Emitter, Manager, WebviewUrl, WebviewWindowBuilder};
 use tracing::warn;
 
 use crate::ondura_account::{self, Request};
 
-const LABEL: &str = "meet-ring";
+pub const LABEL: &str = "meet-ring";
 /// Size of the window in logical pixels.
 const SIZE: (f64, f64) = (420.0, 128.0);
 /// Rings stop by themselves after this long, like on the server.
@@ -91,16 +91,8 @@ pub fn show(app: &AppHandle, ring: Ring) -> tauri::Result<()> {
     if let Ok(icon) = tauri::image::Image::from_bytes(include_bytes!("../icons/apps/meet.png")) {
         let _ = window.set_icon(icon);
     }
-    // Bottom right corner of the main screen, above the taskbar.
-    if let Some(m) = window.primary_monitor().ok().flatten().or_else(|| window.current_monitor().ok().flatten()) {
-        let scale = m.scale_factor();
-        let area = m.work_area();
-        let (pw, ph) = (SIZE.0 * scale, SIZE.1 * scale);
-        let margin = 16.0 * scale;
-        let x = area.position.x as f64 + area.size.width as f64 - pw - margin;
-        let y = area.position.y as f64 + area.size.height as f64 - ph - margin;
-        let _ = window.set_position(Position::Physical(PhysicalPosition::new(x as i32, y as i32)));
-    }
+    // Bottom right corner of the main screen, notices above it.
+    crate::meet_notice::layout(app);
     window.show()?;
     let _ = window.set_always_on_top(true);
     // Gone by itself once the call can't ring any more.
@@ -120,6 +112,8 @@ pub fn hide(app: &AppHandle, call: i64) {
         if let Some(w) = app.get_webview_window(LABEL) {
             let _ = w.destroy();
         }
+        drop(shown);
+        crate::meet_notice::layout(app);
     }
 }
 
@@ -134,13 +128,19 @@ pub fn meet_ring_answer(app: AppHandle, call: i64, video: bool) -> Result<(), St
     let Some(ring) = shown_call(call) else { return Ok(()) };
     crate::call_sound::stop(call);
     hide(&app, call);
+    hand_to_meet(&app, ring, video)
+}
+
+/// The Meet window opens (or comes to the front) and joins `ring`'s call
+/// (a meeting through its room), with video or without.
+pub fn hand_to_meet(app: &AppHandle, ring: Ring, video: bool) -> Result<(), String> {
     *ANSWER.lock().unwrap_or_else(|e| e.into_inner()) = Some((ring, video));
     match app.get_webview_window("meet") {
         Some(w) => {
             crate::windows::bring_to_front(&w);
             let _ = app.emit_to("meet", "meet-answer", ());
         }
-        None => crate::windows::open_app_window(&app, "meet").map_err(|e| e.to_string())?,
+        None => crate::windows::open_app_window(app, "meet").map_err(|e| e.to_string())?,
     }
     Ok(())
 }

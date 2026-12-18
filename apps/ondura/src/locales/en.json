@@ -5139,5 +5139,7 @@
  "Als Kacheln anzeigen": "Show as cards",
  "Als Liste anzeigen": "Show as list",
  "presence\u0004Im Anruf": "In a call",
- "presence\u0004In einer Besprechung": "In a meeting"
+ "presence\u0004In einer Besprechung": "In a meeting",
+ "{0} hat die Besprechung gestartet": "{0} started the meeting",
+ "Antwort schreiben …": "Write a reply …"
 }

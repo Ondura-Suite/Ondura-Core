@@ -698,6 +698,21 @@ function Meet({ account, notify }: { account: OnduraAccount; notify: ReturnType<
     const off = listen("meet-answer", take);
     return () => void off.then((f) => f());
   }, [leaveCall, report]);
+  // A notice in the corner of the screen was clicked: its conversation.
+  useEffect(() => {
+    if (!isTauri) return;
+    const take = () =>
+      void invoke<number | null>("meet_take_chat")
+        .then((id) => {
+          if (!id) return;
+          setCurrent(id);
+          void loadChats().catch(() => {});
+        })
+        .catch(() => {});
+    take();
+    const off = listen("meet-open-chat", take);
+    return () => void off.then((f) => f());
+  }, [loadChats]);
   const decline = async () => {
     const r = ringing;
     hideRing();

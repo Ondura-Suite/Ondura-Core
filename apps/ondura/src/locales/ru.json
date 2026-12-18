@@ -5139,5 +5139,7 @@
  "Als Kacheln anzeigen": "Показать плитками",
  "Als Liste anzeigen": "Показать списком",
  "presence\u0004Im Anruf": "Во время звонка",
- "presence\u0004In einer Besprechung": "На собрании"
+ "presence\u0004In einer Besprechung": "На собрании",
+ "{0} hat die Besprechung gestartet": "{0} начал(а) встречу",
+ "Antwort schreiben …": "Написать ответ …"
 }

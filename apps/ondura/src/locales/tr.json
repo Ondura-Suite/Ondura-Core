@@ -5139,5 +5139,7 @@
  "Als Kacheln anzeigen": "Kart olarak göster",
  "Als Liste anzeigen": "Liste olarak göster",
  "presence\u0004Im Anruf": "Aramada",
- "presence\u0004In einer Besprechung": "Toplantıda"
+ "presence\u0004In einer Besprechung": "Toplantıda",
+ "{0} hat die Besprechung gestartet": "{0} toplantıyı başlattı",
+ "Antwort schreiben …": "Yanıt yaz …"
 }

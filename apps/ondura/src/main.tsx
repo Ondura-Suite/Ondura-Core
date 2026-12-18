@@ -25,6 +25,7 @@ const PlannerApp = lazy(() => import("./apps/planner/PlannerApp").then((m) => ({
 const DiagramApp = lazy(() => import("./apps/diagram/DiagramApp").then((m) => ({ default: m.DiagramApp })));
 const MeetApp = lazy(() => import("./apps/meet/MeetApp").then((m) => ({ default: m.MeetApp })));
 const RingWindow = lazy(() => import("./apps/meet/RingWindow").then((m) => ({ default: m.RingWindow })));
+const NoticeWindow = lazy(() => import("./apps/meet/NoticeWindow").then((m) => ({ default: m.NoticeWindow })));
 const ShareBar = lazy(() => import("./apps/meet/ShareBar").then((m) => ({ default: m.ShareBar })));
 const SitesApp = lazy(() => import("./apps/sites/SitesApp").then((m) => ({ default: m.SitesApp })));
 const DriveApp = lazy(() => import("./apps/drive/DriveApp").then((m) => ({ default: m.DriveApp })));
@@ -227,6 +228,14 @@ function Root() {
       page = (
         <Suspense fallback={null}>
           <ShareBar />
+        </Suspense>
+      );
+      break;
+    case "meet-note":
+      // A new message or a meeting that started, in the corner of the screen (meet_notice.rs).
+      page = (
+        <Suspense fallback={null}>
+          <NoticeWindow />
         </Suspense>
       );
       break;

@@ -5139,5 +5139,7 @@
  "Als Kacheln anzeigen": "Zobrazit jako dlaždice",
  "Als Liste anzeigen": "Zobrazit jako seznam",
  "presence\u0004Im Anruf": "Při hovoru",
- "presence\u0004In einer Besprechung": "Na schůzce"
+ "presence\u0004In einer Besprechung": "Na schůzce",
+ "{0} hat die Besprechung gestartet": "{0} zahájil(a) schůzku",
+ "Antwort schreiben …": "Napsat odpověď …"
 }

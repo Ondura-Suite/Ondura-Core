@@ -5139,5 +5139,7 @@
  "Als Kacheln anzeigen": "Afficher en vignettes",
  "Als Liste anzeigen": "Afficher en liste",
  "presence\u0004Im Anruf": "En communication",
- "presence\u0004In einer Besprechung": "En réunion"
+ "presence\u0004In einer Besprechung": "En réunion",
+ "{0} hat die Besprechung gestartet": "{0} a démarré la réunion",
+ "Antwort schreiben …": "Écrire une réponse …"
 }

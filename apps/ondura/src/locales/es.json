@@ -5139,5 +5139,7 @@
  "Als Kacheln anzeigen": "Ver como tarjetas",
  "Als Liste anzeigen": "Ver como lista",
  "presence\u0004Im Anruf": "En una llamada",
- "presence\u0004In einer Besprechung": "En una reunión"
+ "presence\u0004In einer Besprechung": "En una reunión",
+ "{0} hat die Besprechung gestartet": "{0} ha iniciado la reunión",
+ "Antwort schreiben …": "Escribe una respuesta …"
 }

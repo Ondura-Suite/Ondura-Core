@@ -24,6 +24,7 @@ mod call_popup;
 mod call_sound;
 mod share_bar;
 mod meet_bg;
+mod meet_notice;
 mod commands;
 mod pim_commands;
 mod recovery;
@@ -263,6 +264,12 @@ pub fn run() -> i32 {
             call_popup::meet_ring_decline,
             call_popup::meet_ring_dismiss,
             call_popup::meet_take_answer,
+            meet_notice::meet_note_close,
+            meet_notice::meet_note_height,
+            meet_notice::meet_note_open,
+            meet_notice::meet_note_reply,
+            meet_notice::meet_note_join,
+            meet_notice::meet_take_chat,
             share_bar::meet_share_bar,
             share_bar::meet_share_action,
             meet_bg::meet_set_presence,

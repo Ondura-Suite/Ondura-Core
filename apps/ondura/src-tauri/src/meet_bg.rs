@@ -217,6 +217,8 @@ struct ChatState {
     kind: String,
     last_author: String,
     last_user: i64,
+    /// The address of whoever wrote the newest message (for the picture).
+    last_email: String,
     last_text: String,
     /// Muted by the account: no notifications.
     muted: bool,
@@ -241,6 +243,7 @@ fn chat_states(v: &Value) -> HashMap<i64, ChatState> {
                 kind,
                 last_author: last["author"].as_str().unwrap_or("").to_string(),
                 last_user: last["userId"].as_i64().unwrap_or(0),
+                last_email: c["members"].as_array().into_iter().flatten().find(|m| m["userId"].as_i64().is_some_and(|u| u != 0 && Some(u) == last["userId"].as_i64())).and_then(|m| m["email"].as_str()).unwrap_or("").to_string(),
                 last_text: text,
                 muted: c["muted"].as_bool().unwrap_or(false),
             },
@@ -272,10 +275,10 @@ fn mentions(text: &str, acc: &OnduraAccount) -> bool {
     [first, local, email].iter().filter(|w| !w.is_empty()).any(|w| t.contains(&format!("@{w}")))
 }
 
-/// Notifications for what is new between two lists: a conversation with
-/// more unread messages whose newest is from someone else (channels only
-/// when it mentions the account). `(title, text)` each.
-fn news(before: &HashMap<i64, ChatState>, after: &HashMap<i64, ChatState>, me: i64, acc: &OnduraAccount) -> Vec<(String, String)> {
+/// Notices for what is new between two lists: a conversation with more
+/// unread messages whose newest is from someone else (channels only when
+/// it mentions the account).
+fn news(before: &HashMap<i64, ChatState>, after: &HashMap<i64, ChatState>, me: i64, acc: &OnduraAccount) -> Vec<crate::meet_notice::Notice> {
     let mut out = Vec::new();
     let mut ids: Vec<&i64> = after.keys().collect();
     ids.sort();
@@ -288,8 +291,9 @@ fn news(before: &HashMap<i64, ChatState>, after: &HashMap<i64, ChatState>, me: i
         if c.kind == "channel" && !mentions(&c.last_text, acc) {
             continue;
         }
-        let title = if c.kind == "direct" || c.title.is_empty() { c.last_author.clone() } else { format!("{} · {}", c.last_author, c.title) };
-        out.push((title, c.last_text.chars().take(200).collect()));
+        let title = if c.kind == "direct" { "" } else { c.title.as_str() };
+        let text: String = c.last_text.chars().take(300).collect();
+        out.push(crate::meet_notice::Notice::message(*id, &c.last_author, &c.last_email, title, &text));
     }
     out
 }
@@ -338,8 +342,13 @@ async fn watch_chats(app: AppHandle) {
                     && notifications_on(&app)
                     && !meet_in_front(&app)
                 {
-                    for (title, body) in news(before, &after, me, &a) {
-                        crate::notify::show(&app, &title, &body, crate::notify::Target::App("meet"));
+                    for n in news(before, &after, me, &a) {
+                        // In the corner of the screen; the system's notification if that fails.
+                        let (title, body) = (if n.title.is_empty() { n.name.clone() } else { format!("{} · {}", n.name, n.title) }, n.text.clone());
+                        if let Err(e) = crate::meet_notice::show(&app, n) {
+                            warn!(error = %e, "Meet: notice window unavailable");
+                            crate::notify::show(&app, &title, &body, crate::notify::Target::App("meet"));
+                        }
                     }
                 }
                 known = Some((a.key.clone(), after));
@@ -384,6 +393,20 @@ async fn watch_calls(app: AppHandle) {
                     if s["kind"] == "ring-end" || s["kind"] == "ended" {
                         crate::call_sound::stop(call);
                         crate::call_popup::hide(&app, call);
+                    }
+                    if s["kind"] == "ended" {
+                        crate::meet_notice::meeting_ended(&app, call);
+                    }
+                    // A meeting started (or a call in a channel or large group):
+                    // a notice with "Join", unless the Meet window is in front.
+                    if s["kind"] == "started" {
+                        if notifications_on(&app) && !meet_in_front(&app) {
+                            let n = crate::meet_notice::Notice::started(s);
+                            if let Err(e) = crate::meet_notice::show(&app, n) {
+                                warn!(error = %e, "Meet: notice window unavailable");
+                            }
+                        }
+                        continue;
                     }
                     if s["kind"] != "ring" {
                         continue;
@@ -686,13 +709,14 @@ mod tests {
         let a = acc();
         let before = chat_states(&list(0, 2, "direct", "Hallo"));
         let after = chat_states(&list(1, 2, "direct", "Hallo"));
-        assert_eq!(news(&before, &after, 1, &a), vec![("Anna Berg".to_string(), "Hallo".to_string())]);
+        let n = news(&before, &after, 1, &a);
+        assert_eq!((n.len(), n[0].chat, n[0].name.as_str(), n[0].email.as_str(), n[0].title.as_str(), n[0].text.as_str()), (1, 7, "Anna Berg", "anna@example.com", "", "Hallo"));
         // Nothing new, or my own message.
         assert!(news(&after, &after, 1, &a).is_empty());
         assert!(news(&before, &chat_states(&list(1, 1, "direct", "x")), 1, &a).is_empty());
         // Groups name the conversation.
         let g = news(&chat_states(&list(0, 2, "group", "")), &chat_states(&list(2, 2, "group", "Wer kommt?")), 1, &a);
-        assert_eq!(g[0].0, "Anna Berg · Team");
+        assert_eq!((g[0].name.as_str(), g[0].title.as_str()), ("Anna Berg", "Team"));
         // Channels only when mentioned.
         assert!(news(&HashMap::new(), &chat_states(&list(1, 2, "channel", "Neuigkeiten")), 1, &a).is_empty());
         assert_eq!(news(&HashMap::new(), &chat_states(&list(1, 2, "channel", "@niklas schau mal")), 1, &a).len(), 1);

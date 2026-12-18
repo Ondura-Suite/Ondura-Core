@@ -5139,5 +5139,7 @@
  "Als Kacheln anzeigen": "Mostra come schede",
  "Als Liste anzeigen": "Mostra come elenco",
  "presence\u0004Im Anruf": "In una chiamata",
- "presence\u0004In einer Besprechung": "In una riunione"
+ "presence\u0004In einer Besprechung": "In una riunione",
+ "{0} hat die Besprechung gestartet": "{0} ha avviato la riunione",
+ "Antwort schreiben …": "Scrivi una risposta …"
 }

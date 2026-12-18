@@ -5,7 +5,7 @@
   var w = window;
   var hash = (location.hash.replace(/^#\/?/, "").split("/")[0] || w.__ONDURA_APP__ || "home");
   // The small windows of a call (coming in, screen sharing bar) show at once, without a start screen.
-  if (hash === "meet-ring" || hash === "meet-share") return;
+  if (hash === "meet-ring" || hash === "meet-share" || hash === "meet-note") return;
   var mailApp = ["mail", "calendar", "contacts", "tasks", "message"].indexOf(hash) >= 0;
   var dark = false;
   var lang = "de";

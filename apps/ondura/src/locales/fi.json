@@ -5139,5 +5139,7 @@
  "Als Kacheln anzeigen": "Näytä kortteina",
  "Als Liste anzeigen": "Näytä luettelona",
  "presence\u0004Im Anruf": "Puhelussa",
- "presence\u0004In einer Besprechung": "Kokouksessa"
+ "presence\u0004In einer Besprechung": "Kokouksessa",
+ "{0} hat die Besprechung gestartet": "{0} aloitti kokouksen",
+ "Antwort schreiben …": "Kirjoita vastaus …"
 }

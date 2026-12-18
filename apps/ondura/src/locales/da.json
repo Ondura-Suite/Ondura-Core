@@ -5139,5 +5139,7 @@
  "Als Kacheln anzeigen": "Vis som kort",
  "Als Liste anzeigen": "Vis som liste",
  "presence\u0004Im Anruf": "I et opkald",
- "presence\u0004In einer Besprechung": "I et møde"
+ "presence\u0004In einer Besprechung": "I et møde",
+ "{0} hat die Besprechung gestartet": "{0} har startet mødet",
+ "Antwort schreiben …": "Skriv et svar …"
 }

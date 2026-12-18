@@ -5139,5 +5139,7 @@
  "Als Kacheln anzeigen": "Pokaż jako kafelki",
  "Als Liste anzeigen": "Pokaż jako listę",
  "presence\u0004Im Anruf": "W trakcie połączenia",
- "presence\u0004In einer Besprechung": "Na spotkaniu"
+ "presence\u0004In einer Besprechung": "Na spotkaniu",
+ "{0} hat die Besprechung gestartet": "{0} rozpoczął(-ęła) spotkanie",
+ "Antwort schreiben …": "Napisz odpowiedź …"
 }
