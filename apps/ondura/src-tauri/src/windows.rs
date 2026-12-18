@@ -532,7 +532,7 @@ pub fn open_drive_panel(app: &AppHandle, near: Option<tauri::Rect>) -> tauri::Re
     // A click on the tray icon while the panel is open closes it: the press
     // already hid it (a click outside), so the release must not open it again.
     #[cfg(windows)]
-    if near.is_some() && panel::just_hidden() {
+    if near.as_ref().is_some_and(panel::just_hidden) {
         return Ok(());
     }
     let window = match app.get_webview_window("drive") {
@@ -605,31 +605,45 @@ mod panel {
 
     /// Right after showing, losing the foreground is the shell, not the user.
     const GRACE: Duration = Duration::from_millis(700);
-    /// A tray click this soon after the panel was hidden by its own press closes it.
-    const TOGGLE: Duration = Duration::from_millis(500);
+    /// A tray click this soon after the panel was hidden by a press on the
+    /// tray icon itself closes it.
+    const TOGGLE: Duration = Duration::from_millis(600);
 
     struct State {
         shown: Option<Instant>,
-        hidden: Option<Instant>,
+        /// Counts the shows, so the watcher notices a show it slept through.
+        generation: u64,
+        /// When and where (cursor, physical pixels) a press outside hid the panel.
+        hidden: Option<(Instant, POINT)>,
     }
-    static STATE: Mutex<State> = Mutex::new(State { shown: None, hidden: None });
+    static STATE: Mutex<State> = Mutex::new(State { shown: None, generation: 0, hidden: None });
 
     pub fn shown() {
         if let Ok(mut s) = STATE.lock() {
             s.shown = Some(Instant::now());
+            s.generation += 1;
             s.hidden = None;
         }
     }
 
-    pub fn just_hidden() -> bool {
-        STATE.lock().ok().and_then(|s| s.hidden).is_some_and(|t| t.elapsed() < TOGGLE)
+    /// The panel was hidden just now by the press of this very click on the
+    /// tray icon (`icon`): the release must not open it again. Only that one
+    /// release is held back (the mark is used up), and a press anywhere else
+    /// does not count, so the next click on the icon opens the panel even
+    /// while it is still fading out.
+    pub fn just_hidden(icon: &tauri::Rect) -> bool {
+        let Some((at, p)) = STATE.lock().ok().and_then(|mut s| s.hidden.take()) else { return false };
+        let pos = icon.position.to_physical::<f64>(1.0);
+        let size = icon.size.to_physical::<f64>(1.0);
+        let (x, y) = (f64::from(p.x), f64::from(p.y));
+        at.elapsed() < TOGGLE && x >= pos.x - 2.0 && y >= pos.y - 2.0 && x <= pos.x + size.width + 2.0 && y <= pos.y + size.height + 2.0
     }
 
-    fn hide(win: &tauri::WebviewWindow) {
+    fn hide(win: &tauri::WebviewWindow, press: Option<POINT>) {
         let _ = win.hide();
         if let Ok(mut s) = STATE.lock() {
             s.shown = None;
-            s.hidden = Some(Instant::now());
+            s.hidden = press.map(|p| (Instant::now(), p));
         }
     }
 
@@ -646,24 +660,25 @@ mod panel {
         [VK_LBUTTON, VK_RBUTTON, VK_MBUTTON].iter().any(|&k| unsafe { GetAsyncKeyState(k as i32) } as u16 & 0x8001 != 0)
     }
 
-    fn cursor_inside(win: &tauri::WebviewWindow) -> bool {
-        let (Ok(pos), Ok(size)) = (win.outer_position(), win.outer_size()) else { return true };
+    /// The cursor when it is outside the panel.
+    fn cursor_outside(win: &tauri::WebviewWindow) -> Option<POINT> {
+        let (Ok(pos), Ok(size)) = (win.outer_position(), win.outer_size()) else { return None };
         let mut p = POINT { x: 0, y: 0 };
         // SAFETY: writes the cursor position into p.
         if unsafe { GetCursorPos(&mut p) } == 0 {
-            return true;
+            return None;
         }
-        p.x >= pos.x && p.y >= pos.y && p.x < pos.x + size.width as i32 && p.y < pos.y + size.height as i32
+        let inside = p.x >= pos.x && p.y >= pos.y && p.x < pos.x + size.width as i32 && p.y < pos.y + size.height as i32;
+        (!inside).then_some(p)
     }
 
     pub fn watch(win: tauri::WebviewWindow) {
         std::thread::spawn(move || {
             let mut had_focus = false;
-            let mut was_open = false;
+            let mut seen = 0u64;
             loop {
-                let shown = STATE.lock().ok().and_then(|s| s.shown);
+                let (shown, generation) = STATE.lock().map(|s| (s.shown, s.generation)).unwrap_or((None, 0));
                 let Some(shown) = shown else {
-                    was_open = false;
                     std::thread::sleep(Duration::from_millis(100));
                     continue;
                 };
@@ -680,22 +695,22 @@ mod panel {
                     Ok(false) => continue,
                     Ok(true) => {}
                 }
-                if !was_open {
+                if seen != generation {
                     // Shown just now: forget presses from before (the tray click).
-                    was_open = true;
+                    seen = generation;
                     had_focus = false;
                     let _ = pressed();
                     continue;
                 }
                 let ours = foreground_is_ours();
-                if pressed() && !cursor_inside(&win) {
-                    hide(&win);
+                if let Some(p) = pressed().then(|| cursor_outside(&win)).flatten() {
+                    hide(&win, Some(p));
                 } else if ours {
                     had_focus = true;
                 } else if shown.elapsed() < GRACE {
                     let _ = win.set_focus();
                 } else if had_focus {
-                    hide(&win);
+                    hide(&win, None);
                 }
             }
         });
