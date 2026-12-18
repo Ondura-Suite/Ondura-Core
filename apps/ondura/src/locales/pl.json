@@ -4985,5 +4985,6 @@
  "Die Nachricht wird für alle in der Unterhaltung gelöscht.": "Wiadomość zostanie usunięta dla wszystkich w rozmowie.",
  "Verlassen": "Opuść",
  "Datei senden (bis {0} MB)": "Wyślij plik (do {0} MB)",
- "Dateien können höchstens {0} MB groß sein.": "Pliki mogą mieć najwyżej {0} MB."
+ "Dateien können höchstens {0} MB groß sein.": "Pliki mogą mieć najwyżej {0} MB.",
+ "Serverversion {0}": "Wersja serwera {0}"
 }

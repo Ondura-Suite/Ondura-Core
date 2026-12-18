@@ -4985,5 +4985,6 @@
  "Die Nachricht wird für alle in der Unterhaltung gelöscht.": "Le message est supprimé pour tous les participants.",
  "Verlassen": "Quitter",
  "Datei senden (bis {0} MB)": "Envoyer un fichier (jusqu'à {0} Mo)",
- "Dateien können höchstens {0} MB groß sein.": "Les fichiers peuvent faire au plus {0} Mo."
+ "Dateien können höchstens {0} MB groß sein.": "Les fichiers peuvent faire au plus {0} Mo.",
+ "Serverversion {0}": "Version du serveur {0}"
 }

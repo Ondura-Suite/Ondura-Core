@@ -4985,5 +4985,6 @@
  "Die Nachricht wird für alle in der Unterhaltung gelöscht.": "A mensagem é eliminada para todos na conversa.",
  "Verlassen": "Sair",
  "Datei senden (bis {0} MB)": "Enviar um ficheiro (até {0} MB)",
- "Dateien können höchstens {0} MB groß sein.": "Os ficheiros podem ter no máximo {0} MB."
+ "Dateien können höchstens {0} MB groß sein.": "Os ficheiros podem ter no máximo {0} MB.",
+ "Serverversion {0}": "Versão do servidor {0}"
 }

@@ -4985,5 +4985,6 @@
  "Die Nachricht wird für alle in der Unterhaltung gelöscht.": "Viesti poistetaan kaikilta keskustelussa.",
  "Verlassen": "Poistu",
  "Datei senden (bis {0} MB)": "Lähetä tiedosto (enintään {0} Mt)",
- "Dateien können höchstens {0} MB groß sein.": "Tiedostot voivat olla enintään {0} Mt."
+ "Dateien können höchstens {0} MB groß sein.": "Tiedostot voivat olla enintään {0} Mt.",
+ "Serverversion {0}": "Palvelimen versio {0}"
 }

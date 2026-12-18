@@ -4985,5 +4985,6 @@
  "Die Nachricht wird für alle in der Unterhaltung gelöscht.": "Zpráva bude odstraněna pro všechny v konverzaci.",
  "Verlassen": "Opustit",
  "Datei senden (bis {0} MB)": "Odeslat soubor (až {0} MB)",
- "Dateien können höchstens {0} MB groß sein.": "Soubory mohou mít nejvýše {0} MB."
+ "Dateien können höchstens {0} MB groß sein.": "Soubory mohou mít nejvýše {0} MB.",
+ "Serverversion {0}": "Verze serveru {0}"
 }

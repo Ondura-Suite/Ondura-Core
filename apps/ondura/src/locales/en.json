@@ -4985,5 +4985,6 @@
  "Die Nachricht wird für alle in der Unterhaltung gelöscht.": "The message is deleted for everyone in the conversation.",
  "Verlassen": "Leave",
  "Datei senden (bis {0} MB)": "Send a file (up to {0} MB)",
- "Dateien können höchstens {0} MB groß sein.": "Files can be at most {0} MB."
+ "Dateien können höchstens {0} MB groß sein.": "Files can be at most {0} MB.",
+ "Serverversion {0}": "Server version {0}"
 }

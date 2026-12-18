@@ -4985,5 +4985,6 @@
  "Die Nachricht wird für alle in der Unterhaltung gelöscht.": "Повідомлення буде видалено для всіх учасників розмови.",
  "Verlassen": "Покинути",
  "Datei senden (bis {0} MB)": "Надіслати файл (до {0} МБ)",
- "Dateien können höchstens {0} MB groß sein.": "Файли можуть бути не більше {0} МБ."
+ "Dateien können höchstens {0} MB groß sein.": "Файли можуть бути не більше {0} МБ.",
+ "Serverversion {0}": "Версія сервера {0}"
 }

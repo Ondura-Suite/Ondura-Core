@@ -4985,5 +4985,6 @@
  "Die Nachricht wird für alle in der Unterhaltung gelöscht.": "Meddelandet tas bort för alla i konversationen.",
  "Verlassen": "Lämna",
  "Datei senden (bis {0} MB)": "Skicka en fil (upp till {0} MB)",
- "Dateien können höchstens {0} MB groß sein.": "Filer får vara högst {0} MB."
+ "Dateien können höchstens {0} MB groß sein.": "Filer får vara högst {0} MB.",
+ "Serverversion {0}": "Serverversion {0}"
 }

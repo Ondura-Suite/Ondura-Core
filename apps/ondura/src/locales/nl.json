@@ -4985,5 +4985,6 @@
  "Die Nachricht wird für alle in der Unterhaltung gelöscht.": "Het bericht wordt voor iedereen in het gesprek verwijderd.",
  "Verlassen": "Verlaten",
  "Datei senden (bis {0} MB)": "Een bestand verzenden (tot {0} MB)",
- "Dateien können höchstens {0} MB groß sein.": "Bestanden mogen hoogstens {0} MB zijn."
+ "Dateien können höchstens {0} MB groß sein.": "Bestanden mogen hoogstens {0} MB zijn.",
+ "Serverversion {0}": "Serverversie {0}"
 }

@@ -4985,5 +4985,6 @@
  "Die Nachricht wird für alle in der Unterhaltung gelöscht.": "Beskeden slettes for alle i samtalen.",
  "Verlassen": "Forlad",
  "Datei senden (bis {0} MB)": "Send en fil (op til {0} MB)",
- "Dateien können höchstens {0} MB groß sein.": "Filer må højst være {0} MB."
+ "Dateien können höchstens {0} MB groß sein.": "Filer må højst være {0} MB.",
+ "Serverversion {0}": "Serverversion {0}"
 }

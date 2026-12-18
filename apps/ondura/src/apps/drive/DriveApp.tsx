@@ -84,7 +84,7 @@ import { SuiteHeader } from "../../shell/SuiteHeader";
 import { splashDone } from "../../shell/splash";
 import { CloudSignInDialog } from "../../shell/cloud";
 import { DRIVE_TOOL, DriveTool } from "./DriveVersions";
-import { errorMessage, isTauri } from "../../lib/api";
+import { api, errorMessage, isTauri } from "../../lib/api";
 import { LOCALE, tl } from "../../lib/i18n";
 import { onduraAccounts, type OnduraAccount } from "../../lib/ondura";
 import { formatSize } from "../../lib/cloud";
@@ -1359,9 +1359,21 @@ function AccountPage({ info, account, onSave, onError }: { info: DriveInfo; acco
 function AboutPage({ account }: { account: OnduraAccount }) {
   const s = useStyles();
   const [version, setVersion] = useState<string | null>(null);
+  const [serverVersion, setServerVersion] = useState<string | null>(null);
   useEffect(() => {
     if (isTauri) void import("@tauri-apps/api/app").then(({ getVersion }) => getVersion().then(setVersion));
   }, []);
+  useEffect(() => {
+    let live = true;
+    setServerVersion(null);
+    api
+      .detectOnduraServer(account.server)
+      .then((s) => live && setServerVersion(s.version || null))
+      .catch(() => {});
+    return () => {
+      live = false;
+    };
+  }, [account.server]);
   return (
     <div className={s.row} style={{ padding: "20px" }}>
       <img src="/drive.svg" alt="" width={48} height={48} />
@@ -1375,6 +1387,11 @@ function AboutPage({ account }: { account: OnduraAccount }) {
         <Text size={200} className={s.muted}>
           {tl("Verbunden mit {0}", account.server.replace(/^https?:\/\//, ""))}
         </Text>
+        {serverVersion && (
+          <Text size={200} className={s.muted}>
+            {tl("Serverversion {0}", serverVersion)}
+          </Text>
+        )}
       </div>
     </div>
   );
