@@ -528,6 +528,12 @@ fn open_drive_tool(app: &AppHandle, kind: &str, path: &str, title: &str) -> taur
 pub fn open_drive_panel(app: &AppHandle, near: Option<tauri::Rect>) -> tauri::Result<()> {
     use tauri::{PhysicalPosition, Position};
     let (w, h) = (380.0_f64, 600.0_f64);
+    // A click on the tray icon while the panel is open closes it: the press
+    // already hid it (a click outside), so the release must not open it again.
+    #[cfg(windows)]
+    if near.is_some() && panel::just_hidden() {
+        return Ok(());
+    }
     let window = match app.get_webview_window("drive") {
         Some(win) => win,
         None => {
@@ -543,24 +549,8 @@ pub fn open_drive_panel(app: &AppHandle, near: Option<tauri::Rect>) -> tauri::Re
                 .build()?;
             watch_zoom(&win);
             set_app_identity(&win, "drive", "Ondura Drive");
-            if cfg!(windows) {
-                let hide = win.clone();
-                win.on_window_event(move |e| {
-                    if let tauri::WindowEvent::Focused(false) = e {
-                        // Right after the first show, the new WebView2 and the
-                        // taskbar (still handling the tray click) take the
-                        // focus once, so the panel lost it at once and closed
-                        // again: a blur that soon after showing takes the
-                        // focus back instead of hiding.
-                        let fresh = PANEL_SHOWN.lock().ok().and_then(|t| *t).is_some_and(|t| t.elapsed() < PANEL_BLUR_GRACE);
-                        if fresh {
-                            let _ = hide.set_focus();
-                        } else {
-                            let _ = hide.hide();
-                        }
-                    }
-                });
-            }
+            #[cfg(windows)]
+            panel::watch(win.clone());
             win
         }
     };
@@ -590,18 +580,126 @@ pub fn open_drive_panel(app: &AppHandle, near: Option<tauri::Rect>) -> tauri::Re
         };
         let _ = window.set_position(Position::Physical(PhysicalPosition::new(x as i32, y as i32)));
     }
-    if let Ok(mut t) = PANEL_SHOWN.lock() {
-        *t = Some(std::time::Instant::now());
-    }
+    #[cfg(windows)]
+    panel::shown();
     window.show()?;
     window.unminimize()?;
     window.set_focus()
 }
 
-/// When the Drive panel was last shown (Windows hides it when it loses focus).
-static PANEL_SHOWN: std::sync::Mutex<Option<std::time::Instant>> = std::sync::Mutex::new(None);
-/// Blurs this soon after showing are not the user clicking elsewhere.
-const PANEL_BLUR_GRACE: std::time::Duration = std::time::Duration::from_millis(700);
+/// Closing the Drive panel on Windows. Focus events alone were not enough:
+/// the panel often never became the foreground window (a click on the
+/// desktop or the taskbar then sent no blur and it stayed open), and right
+/// after the first show the new WebView2 and the taskbar took the focus once.
+/// A thread watches instead while the panel is visible: a mouse press outside
+/// it, or another program in the foreground after the panel had it, hides it.
+#[cfg(windows)]
+mod panel {
+    use std::sync::Mutex;
+    use std::time::{Duration, Instant};
+
+    use windows_sys::Win32::Foundation::POINT;
+    use windows_sys::Win32::UI::Input::KeyboardAndMouse::{GetAsyncKeyState, VK_LBUTTON, VK_MBUTTON, VK_RBUTTON};
+    use windows_sys::Win32::UI::WindowsAndMessaging::{GetCursorPos, GetForegroundWindow, GetWindowThreadProcessId};
+
+    /// Right after showing, losing the foreground is the shell, not the user.
+    const GRACE: Duration = Duration::from_millis(700);
+    /// A tray click this soon after the panel was hidden by its own press closes it.
+    const TOGGLE: Duration = Duration::from_millis(500);
+
+    struct State {
+        shown: Option<Instant>,
+        hidden: Option<Instant>,
+    }
+    static STATE: Mutex<State> = Mutex::new(State { shown: None, hidden: None });
+
+    pub fn shown() {
+        if let Ok(mut s) = STATE.lock() {
+            s.shown = Some(Instant::now());
+            s.hidden = None;
+        }
+    }
+
+    pub fn just_hidden() -> bool {
+        STATE.lock().ok().and_then(|s| s.hidden).is_some_and(|t| t.elapsed() < TOGGLE)
+    }
+
+    fn hide(win: &tauri::WebviewWindow) {
+        let _ = win.hide();
+        if let Ok(mut s) = STATE.lock() {
+            s.shown = None;
+            s.hidden = Some(Instant::now());
+        }
+    }
+
+    fn foreground_is_ours() -> bool {
+        let mut pid = 0u32;
+        // SAFETY: plain Win32 calls; a null window gives pid 0.
+        unsafe { GetWindowThreadProcessId(GetForegroundWindow(), &mut pid) };
+        pid == std::process::id()
+    }
+
+    /// A mouse button went down since the last look (bit 0) or is held (bit 15).
+    fn pressed() -> bool {
+        // SAFETY: GetAsyncKeyState only reads the key state.
+        [VK_LBUTTON, VK_RBUTTON, VK_MBUTTON].iter().any(|&k| unsafe { GetAsyncKeyState(k as i32) } as u16 & 0x8001 != 0)
+    }
+
+    fn cursor_inside(win: &tauri::WebviewWindow) -> bool {
+        let (Ok(pos), Ok(size)) = (win.outer_position(), win.outer_size()) else { return true };
+        let mut p = POINT { x: 0, y: 0 };
+        // SAFETY: writes the cursor position into p.
+        if unsafe { GetCursorPos(&mut p) } == 0 {
+            return true;
+        }
+        p.x >= pos.x && p.y >= pos.y && p.x < pos.x + size.width as i32 && p.y < pos.y + size.height as i32
+    }
+
+    pub fn watch(win: tauri::WebviewWindow) {
+        std::thread::spawn(move || {
+            let mut had_focus = false;
+            let mut was_open = false;
+            loop {
+                let shown = STATE.lock().ok().and_then(|s| s.shown);
+                let Some(shown) = shown else {
+                    was_open = false;
+                    std::thread::sleep(Duration::from_millis(100));
+                    continue;
+                };
+                std::thread::sleep(Duration::from_millis(30));
+                match win.is_visible() {
+                    Err(_) => break, // the window is gone
+                    Ok(false) if shown.elapsed() > GRACE => {
+                        // Hidden some other way.
+                        if let Ok(mut s) = STATE.lock() {
+                            s.shown = None;
+                        }
+                        continue;
+                    }
+                    Ok(false) => continue,
+                    Ok(true) => {}
+                }
+                if !was_open {
+                    // Shown just now: forget presses from before (the tray click).
+                    was_open = true;
+                    had_focus = false;
+                    let _ = pressed();
+                    continue;
+                }
+                let ours = foreground_is_ours();
+                if pressed() && !cursor_inside(&win) {
+                    hide(&win);
+                } else if ours {
+                    had_focus = true;
+                } else if shown.elapsed() < GRACE {
+                    let _ = win.set_focus();
+                } else if had_focus {
+                    hide(&win);
+                }
+            }
+        });
+    }
+}
 
 /// Window size (logical pixels) that fits the screen the pointer is on. A
 /// window larger than the work area (a laptop with 150 % scaling has about
