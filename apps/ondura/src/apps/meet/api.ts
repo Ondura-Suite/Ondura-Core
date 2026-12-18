@@ -54,8 +54,8 @@ export interface Message {
 
 export interface Chat {
   id: number;
-  /** `direct` (two people), `group` or `channel` (of a site). */
-  kind: "direct" | "group" | "channel";
+  /** `direct` (two people), `group`, `channel` (of a site) or `meeting` (the chat of a meeting link). */
+  kind: "direct" | "group" | "channel" | "meeting";
   name: string;
   createdBy: number;
   created: number;
@@ -71,6 +71,34 @@ export interface Chat {
   site?: { id: number; name: string };
   /** A conversation with someone on another Ondura server (federation). */
   external?: External | null;
+  /** The meeting link of a meeting's chat. */
+  meeting?: MeetingLink | null;
+}
+
+export interface MeetingLink {
+  url: string;
+  token: string;
+  title: string;
+}
+
+/** A GIF found at GIPHY (through the server). */
+export interface Gif {
+  id: string;
+  title: string;
+  width: number;
+  height: number;
+}
+
+/** A calendar event as the server's calendar list gives it. */
+export interface CalEvent {
+  id: number;
+  subject: string;
+  start: number;
+  end: number;
+  allDay?: boolean;
+  location?: string;
+  meetUrl?: string;
+  cancelled?: boolean;
 }
 
 /** The server's chat rules (Admin Center → Settings → Meet); the server enforces them. */
@@ -207,7 +235,14 @@ export function meetApi(key: string) {
     /** Status of people and one's own (`/presence`, see presence.tsx). */
     presence: (users: number[]) => call<{ me: { status: "online" | "busy" | "away" | "offline" | ""; choice: "auto" | "busy" | "away" | "offline" }; people: Record<string, "online" | "busy" | "away" | "offline"> }>("GET", "/presence", { users: users.join(",") }),
     setPresence: (status: string) => call<{ me: { status: "online" | "busy" | "away" | "offline" | ""; choice: "auto" | "busy" | "away" | "offline" } }>("POST", "/presence", {}, { status, idle: false }),
-    chat: (id: number, before?: number) => call<{ chat: Chat; members: Member[]; messages: Message[]; more: boolean; external?: External | null }>("GET", "/chat", { id, before }),
+    chat: (id: number, before?: number) => call<{ chat: Chat; members: Member[]; messages: Message[]; more: boolean; external?: External | null; meeting?: MeetingLink | null }>("GET", "/chat", { id, before }),
+    /** Everything sent as a file (or, with `pictures`, the pictures and GIFs), newest first. */
+    files: (chat: number, pictures: boolean, before?: number) => call<{ files: Message[]; more: boolean }>("GET", "/chat/files", { chat, pictures: pictures ? 1 : undefined, before }),
+    gifSearch: (q: string, offset: number, lang: string) => call<{ enabled: boolean; search: boolean; gifs: Gif[]; next?: number }>("GET", "/chat/gif/search", { q, offset, lang }),
+    gifPreview: (id: string) => onduraBlob(key, `/chat/gif/preview/${id}`, "image/gif"),
+    sendGif: (chat: number, id: string, title: string, text: string) => call<{ message: Message }>("POST", "/chat/gif", {}, { chat, id, title, text }),
+    events: (from: number, to: number) => call<{ events?: CalEvent[] }>("GET", "/calendar", { from, to }).then((r) => r.events ?? []),
+    saveEvent: (event: Record<string, unknown>) => call<{ id: number }>("POST", "/event", {}, { event }),
     open: (emails: string[], name: string) => call<{ id: number }>("POST", "/chat", {}, emails.length === 1 && !name ? { email: emails[0] } : { emails, name }),
     send: (chat: number, body: string, replyTo?: number) => call<{ message: Message }>("POST", "/chat/message", {}, { chat, body, reply_to: replyTo ?? null }),
     edit: (id: number, body: string) => call("POST", "/chat/message/edit", {}, { id, body }),
@@ -285,6 +320,7 @@ export function meetingToken(link: string): string | null {
 /** Title of a conversation as the signed-in person sees it. */
 export function chatTitle(c: Chat, me: number, noName: string): string {
   if (c.kind === "channel") return c.name || noName;
+  if (c.kind === "meeting") return c.name || noName;
   if (c.kind === "group")
     return (
       c.name ||

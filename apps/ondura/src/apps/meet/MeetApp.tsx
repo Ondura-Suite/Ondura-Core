@@ -47,7 +47,6 @@ import {
   Poll20Regular,
   Presenter20Regular,
   Call20Regular,
-  ChatAdd20Regular,
   ChatMultiple24Regular,
   Delete16Regular,
   Dismiss16Regular,
@@ -73,6 +72,19 @@ import {
   Video20Regular,
   VideoAdd20Regular,
   VideoPerson24Regular,
+  Calendar20Regular,
+  Checkmark16Regular,
+  ChevronDown12Regular,
+  ChevronDown16Regular,
+  ChevronRight12Regular,
+  Compose20Regular,
+  Dismiss12Regular,
+  Filter16Regular,
+  Image20Regular,
+  Add20Regular,
+  Search16Regular,
+  Info16Regular,
+  Search20Regular,
 } from "@fluentui/react-icons";
 import { SuiteHeader } from "../../shell/SuiteHeader";
 import { MeetSearch, ProfileDialog } from "./people";
@@ -87,7 +99,7 @@ import { LOCALE, tl, tlc } from "../../lib/i18n";
 import { openContextMenu, writeClipboardText, type MenuEntry } from "../../shell/contextMenu";
 import { JOIN_MEETING_KEY, OPEN_CHAT_KEY, onduraAccounts, onduraDownloadTo, type OnduraAccount } from "../../lib/ondura";
 import { formatSize } from "../../lib/cloud";
-import { chatTitle, mayChange, meetApi, meetingToken, REACTIONS, type MeetRules, type Call, type Chat, type ChatFile, type MeetApi, type Meeting, type Message, type Signal } from "./api";
+import { chatTitle, mayChange, meetApi, meetingToken, REACTIONS, type MeetRules, type Call, type Chat, type ChatFile, type MeetApi, type Message, type Signal } from "./api";
 import { PollCard, PollDialog } from "./polls";
 import { askConfirm, ConfirmHost } from "./confirm";
 import { WebinarsDialog } from "./webinar";
@@ -95,9 +107,13 @@ import { CallSession } from "./call";
 import { callSound } from "./sounds";
 import { CallView } from "./CallView";
 import { installDemo } from "./demo";
+import { ChatFilesTab, EmojiButton, GifButton, MeetCalendar, MeetRail, type MeetSection } from "./layout";
 import { RecipientInput } from "../mail/RecipientInput";
 import { addressesIn, suggestOnduraPeople } from "../../lib/onduraPeople";
 import { FileIcon } from "../../shell/fileIcon";
+
+/** One colour for all four borders (Griffel takes no borderColor shorthand). */
+const bc = (c: string) => ({ borderTopColor: c, borderRightColor: c, borderBottomColor: c, borderLeftColor: c });
 
 const useStyles = makeStyles({
   // A name or picture that opens the person's profile.
@@ -111,13 +127,19 @@ const useStyles = makeStyles({
   search: { margin: "0 12px 8px" },
   scroll: { flex: 1, overflowY: "auto" },
   section: { padding: "10px 16px 4px", fontSize: tokens.fontSizeBase200, color: tokens.colorNeutralForeground3, fontWeight: tokens.fontWeightSemibold },
+  sectionHead: { display: "flex", alignItems: "center", gap: "6px", width: "100%", border: "none", background: "transparent", color: tokens.colorNeutralForeground2, fontFamily: "inherit", fontSize: tokens.fontSizeBase300, padding: "8px 12px 4px", cursor: "pointer", textAlign: "left" },
+  chips: { display: "flex", alignItems: "center", gap: "6px", padding: "0 8px 6px 14px", flexWrap: "wrap" },
+  chip: { display: "inline-flex", alignItems: "center", gap: "4px", border: `1px solid ${tokens.colorNeutralStroke1}`, background: "transparent", color: tokens.colorNeutralForeground1, borderRadius: "999px", padding: "2px 10px", fontFamily: "inherit", fontSize: tokens.fontSizeBase200, cursor: "pointer", ":hover": bc(tokens.colorBrandStroke1) },
+  chipOn: { backgroundColor: tokens.colorBrandBackground, ...bc(tokens.colorBrandBackground), color: tokens.colorNeutralForegroundOnBrand, ":hover": bc(tokens.colorBrandBackground) },
   meeting: { display: "flex", alignItems: "center", gap: "8px", padding: "6px 12px 6px 16px" },
   item: {
     display: "flex",
     gap: "10px",
     alignItems: "center",
-    width: "100%",
-    padding: "10px 12px 10px 16px",
+    width: "calc(100% - 12px)",
+    margin: "1px 6px",
+    borderRadius: tokens.borderRadiusMedium,
+    padding: "8px 10px",
     border: "none",
     background: "transparent",
     textAlign: "left",
@@ -158,7 +180,7 @@ const useStyles = makeStyles({
   seen: { alignSelf: "flex-end", fontSize: tokens.fontSizeBase100, color: tokens.colorNeutralForeground3, marginTop: "2px" },
   typing: { padding: "0 24px 4px", height: "18px", fontSize: tokens.fontSizeBase200, color: tokens.colorNeutralForeground3 },
   composer: { padding: "8px 16px 14px", backgroundColor: tokens.colorNeutralBackground2 },
-  composeBox: { display: "flex", alignItems: "flex-end", gap: "6px", padding: "6px", borderRadius: tokens.borderRadiusLarge, border: `1px solid ${tokens.colorNeutralStroke1}`, backgroundColor: tokens.colorNeutralBackground1 },
+  composeBox: { display: "flex", alignItems: "flex-end", gap: "2px", padding: "4px 6px", borderRadius: tokens.borderRadiusLarge, border: `1px solid ${tokens.colorNeutralStroke1}`, backgroundColor: tokens.colorNeutralBackground1 },
   replyBar: { display: "flex", alignItems: "center", gap: "8px", padding: "4px 8px", marginBottom: "6px", borderLeft: `3px solid ${tokens.colorBrandStroke1}`, fontSize: tokens.fontSizeBase200 },
   empty: { flex: 1, display: "flex", flexDirection: "column", alignItems: "center", justifyContent: "center", gap: "12px", padding: "24px", textAlign: "center", color: tokens.colorNeutralForeground2 },
   ring: { position: "fixed", top: "56px", right: "20px", zIndex: 1100, width: "340px", display: "flex", alignItems: "center", gap: "12px", padding: "14px", borderRadius: "12px", backgroundColor: tokens.colorNeutralBackground1, boxShadow: tokens.shadow28 },
@@ -166,8 +188,38 @@ const useStyles = makeStyles({
   ok: { backgroundColor: "#13a10e", color: "#fff", ":hover": { backgroundColor: "#0e8a0b", color: "#fff" } },
   no: { backgroundColor: "#c4314b", color: "#fff", ":hover": { backgroundColor: "#a5283f", color: "#fff" } },
   extBar: { display: "flex", alignItems: "center", gap: "8px", padding: "8px 16px", backgroundColor: tokens.colorNeutralBackground3, fontSize: tokens.fontSizeBase200, borderBottom: `1px solid ${tokens.colorNeutralStroke2}` },
+  headTabs: { flexShrink: 0, marginLeft: "8px" },
+  headName: { flex: "0 1 auto", maxWidth: "40%" },
+  headSep: { width: "1px", height: "20px", margin: "0 2px", backgroundColor: tokens.colorNeutralStroke2, alignSelf: "center", flexShrink: 0 },
+  findBar: { display: "flex", alignItems: "center", gap: "8px", padding: "6px 16px", borderBottom: `1px solid ${tokens.colorNeutralStroke2}`, backgroundColor: tokens.colorNeutralBackground1 },
+  composeText: {
+    flex: 1,
+    alignSelf: "center",
+    resize: "none",
+    border: "none",
+    outline: "none",
+    background: "transparent",
+    color: tokens.colorNeutralForeground1,
+    fontFamily: "inherit",
+    fontSize: tokens.fontSizeBase300,
+    lineHeight: "20px",
+    padding: "6px 8px",
+    maxHeight: "150px",
+    "::placeholder": { color: tokens.colorNeutralForeground4 },
+  },
   callBanner: { display: "flex", alignItems: "center", gap: "8px", padding: "6px 16px", backgroundColor: tokens.colorBrandBackground2, fontSize: tokens.fontSizeBase200 },
 });
+
+/** The quick filters of the chat list. */
+type ChatFilter = "unread" | "meeting" | "direct" | "group" | "channel" | "muted";
+const CHAT_FILTERS: Record<ChatFilter, () => string> = {
+  unread: () => tl("Ungelesen"),
+  meeting: () => tl("Besprechungschats"),
+  direct: () => tl("Einzelchats"),
+  group: () => tl("Gruppenchats"),
+  channel: () => tl("Kanäle"),
+  muted: () => tl("Stummgeschaltet"),
+};
 
 const time = (unix: number) => new Date(unix * 1000).toLocaleTimeString(LOCALE, { hour: "2-digit", minute: "2-digit" });
 const dayOf = (unix: number) => new Date(unix * 1000).toDateString();
@@ -295,8 +347,23 @@ function Meet({ account, notify }: { account: OnduraAccount; notify: ReturnType<
   const [messages, setMessages] = useState<Message[]>([]);
   const [more, setMore] = useState(false);
   const [filter, setFilter] = useState("");
-  const [kinds, setKinds] = useState<"all" | "chats" | "teams">("all");
-  const [meetings, setMeetings] = useState<Meeting[]>([]);
+  // The chat list's quick filter (Unread, Meeting chats; more behind the arrow).
+  const [chip, setChip] = useState<ChatFilter | null>(null);
+  const [findOpen, setFindOpen] = useState(false);
+  const [section, setSection] = useState<MeetSection>(() => (sessionStorage.getItem("ondura.meet.section") === "calendar" ? "calendar" : "chat"));
+  useEffect(() => sessionStorage.setItem("ondura.meet.section", section), [section]);
+  const [folded, setFolded] = useState<Record<string, boolean>>(() => {
+    try {
+      return JSON.parse(localStorage.getItem("ondura.meet.folded") ?? "{}") as Record<string, boolean>;
+    } catch {
+      return {};
+    }
+  });
+  const fold = (k: string) => setFolded((f) => {
+    const n = { ...f, [k]: !f[k] };
+    localStorage.setItem("ondura.meet.folded", JSON.stringify(n));
+    return n;
+  });
   const [typing, setTyping] = useState<Record<number, Record<number, { name: string; at: number }>>>({});
   const [ringing, setRinging] = useState<{ call: number; chat: number; name: string; video: boolean } | null>(null);
   const [call, setCall] = useState<CallSession | null>(null);
@@ -393,17 +460,6 @@ function Meet({ account, notify }: { account: OnduraAccount; notify: ReturnType<
     const onFocus = () => currentRef.current && void api.read(currentRef.current).catch(() => {});
     window.addEventListener("focus", onFocus);
     return () => window.removeEventListener("focus", onFocus);
-  }, [api]);
-
-  useEffect(() => {
-    const load = () =>
-      void api
-        .todaysMeetings()
-        .then(setMeetings)
-        .catch(() => setMeetings([]));
-    load();
-    const t = setInterval(load, 5 * 60_000);
-    return () => clearInterval(t);
   }, [api]);
 
   const unread = chats?.reduce((n, c) => n + (c.unread || (c.markedUnread ? 1 : 0)), 0) ?? 0;
@@ -711,13 +767,17 @@ function Meet({ account, notify }: { account: OnduraAccount; notify: ReturnType<
 
   // ------------------------------------------------------------- view --
   const chat = chats?.find((c) => c.id === current) ?? null;
-  const hasChannels = (chats ?? []).some((c) => c.kind === "channel");
-  const listView = hasChannels ? kinds : "all";
-  const matching = (chats ?? []).filter((c) => (!filter.trim() || chatTitle(c, me, "").toLowerCase().includes(filter.trim().toLowerCase()) || (c.site?.name ?? "").toLowerCase().includes(filter.trim().toLowerCase())) && (listView === "all" || (listView === "teams") === (c.kind === "channel")));
-  // Pinned conversations first, under a heading of their own (like Teams).
-  const pinnedChats = listView === "teams" ? [] : matching.filter((c) => c.pinned);
-  const shown = listView === "teams" ? matching : [...pinnedChats, ...matching.filter((c) => !c.pinned)];
-  const pinnedHead = pinnedChats.length > 0 && pinnedChats.length < shown.length ? { head: tl("Angeheftet"), key: "pinned", before: pinnedChats[0].id, after: shown[pinnedChats.length].id } : null;
+  const q = filter.trim().toLowerCase();
+  const matching = (chats ?? []).filter(
+    (c) =>
+      (!q || chatTitle(c, me, "").toLowerCase().includes(q) || (c.site?.name ?? "").toLowerCase().includes(q) || c.members.some((m) => m.email.toLowerCase().includes(q))) &&
+      (!chip || (chip === "unread" ? c.unread > 0 || !!c.markedUnread : chip === "muted" ? !!c.muted : c.kind === chip)),
+  );
+  // Favorites (pinned) and Chats, each under a heading that folds (like Teams).
+  const sections: { key: string; head: string; list: Chat[] }[] = [
+    { key: "fav", head: tl("Favoriten"), list: matching.filter((c) => c.pinned) },
+    { key: "chats", head: tl("Chats"), list: matching.filter((c) => !c.pinned) },
+  ].filter((x) => x.list.length > 0);
 
   // What a right-click on a conversation in the list offers (like Teams).
   const chatMenu = (c: Chat): MenuEntry[] => {
@@ -764,7 +824,6 @@ function Meet({ account, notify }: { account: OnduraAccount; notify: ReturnType<
     ];
   };
   // Teams: the channels grouped by their site.
-  const teams = [...new Map(shown.filter((c) => c.kind === "channel").map((c) => [c.site?.id ?? 0, c.site?.name ?? tl("Kanäle")])).entries()].sort((a, b) => a[1].localeCompare(b[1]));
   const myName = account.name;
   // Presence of the people in one-to-one conversations and the open one.
   const presenceIds = useMemo(
@@ -773,60 +832,127 @@ function Meet({ account, notify }: { account: OnduraAccount; notify: ReturnType<
   );
   const presence = usePresence(api, presenceIds);
   const typingNames = current ? Object.values(typing[current] ?? {}).map((p) => p.name) : [];
+  const chips: ChatFilter[] = ["unread", "meeting", ...(chip && chip !== "unread" && chip !== "meeting" ? [chip] : [])];
+
+  const row = (c: Chat) => {
+    const title = chatTitle(c, me, tl("Unterhaltung"));
+    const preview = c.last ? `${c.last.userId === me ? tl("Sie: ") : c.kind !== "direct" ? `${c.last.author.split(" ")[0]}: ` : ""}${c.last.deleted ? tl("Nachricht gelöscht") : c.last.body || c.last.file?.name || ""}` : "";
+    const other = c.kind === "direct" ? c.members.find((m) => m.userId !== me) : undefined;
+    return (
+      <button key={c.id} className={mergeClasses(s.item, c.id === current && s.active)} onClick={() => setCurrent(c.id)} onContextMenu={(e) => openContextMenu(e, chatMenu(c))}>
+        {c.kind === "direct" ? (
+          <PersonAvatar email={other?.email} name={title} size={36} badge={presenceBadge(presence.people[other?.userId ?? 0])} />
+        ) : c.kind === "meeting" ? (
+          <Avatar icon={<Calendar20Regular />} size={36} color="brand" shape="square" aria-label={title} />
+        ) : (
+          <Avatar name={c.kind === "channel" ? `# ${title}` : title} size={36} color="colorful" shape="square" />
+        )}
+        <span className={s.itemText}>
+          <span className={s.itemTop}>
+            <Text className={mergeClasses(s.ellipsis, (c.unread > 0 || c.markedUnread) && s.unread)} style={{ flex: 1 }}>
+              {c.kind === "channel" ? `# ${title}` : title}
+            </Text>
+            {c.muted && (
+              <Tooltip content={tl("Stummgeschaltet")} relationship="label">
+                <AlertOff16Regular className={s.muted} style={{ fontSize: 12, flexShrink: 0 }} />
+              </Tooltip>
+            )}
+            {c.external && (
+              <Badge appearance="tint" color={c.external.state === "pending_in" ? "warning" : "informative"} size="small">
+                {c.external.state === "pending_in" ? tl("Anfrage") : tl("Extern")}
+              </Badge>
+            )}
+            {c.last && <span className={s.muted}>{shortWhen(c.last.created)}</span>}
+          </span>
+          <span className={s.itemTop}>
+            <span className={mergeClasses(s.muted, s.ellipsis, (c.unread > 0 || c.markedUnread) && s.unread)} style={{ flex: 1 }}>
+              {c.kind === "channel" && c.site ? `${c.site.name} · ${preview}` : preview}
+            </span>
+            {c.unread > 0 ? <CounterBadge count={c.unread} size="small" /> : c.markedUnread && <CounterBadge dot size="small" />}
+          </span>
+        </span>
+      </button>
+    );
+  };
 
   return (
     <div className={s.root}>
       <SuiteHeader
         appName={tl("Meet")}
         logo="/meet.svg"
-        center={<MeetSearch accountKey={account.key} chats={(chats ?? []).map((c) => ({ id: c.id, title: chatTitle(c, me, tl("Unterhaltung")) }))} onPerson={setProfile} onChat={setCurrent} onExternal={(e) => void chatWith(e)} />}
+        center={<MeetSearch accountKey={account.key} chats={(chats ?? []).map((c) => ({ id: c.id, title: chatTitle(c, me, tl("Unterhaltung")) }))} onPerson={setProfile} onChat={(id) => (setSection("chat"), setCurrent(id))} onExternal={(e) => (setSection("chat"), void chatWith(e))} />}
       />
       <div className={s.main}>
+        <MeetRail
+          section={section}
+          unread={unread}
+          onSection={setSection}
+          me={presence.supported ? <PresencePicker me={presence.me} onChoose={presence.choose} report={report} account={{ email: account.email, name: account.name }} /> : null}
+        />
+        {section === "calendar" ? (
+          <MeetCalendar api={api} busy={!!call} onJoin={(url) => void joinRoom(url, true).catch(report)} onMeetNow={() => void newMeeting()} report={report} />
+        ) : (
+          <>
         <nav className={s.list} aria-label={tl("Unterhaltungen")}>
           <div className={s.listHead}>
-            {presence.supported && <PresencePicker me={presence.me} onChoose={presence.choose} report={report} />}
-            <span className={s.listTitle}>{tl("Chats")}</span>
-            <Tooltip content={tl("Besprechung beitreten")} relationship="label">
-              <Button appearance="subtle" icon={<VideoPerson24Regular />} onClick={() => setJoinMeeting(true)} />
+            <span className={s.listTitle}>{tl("Chat")}</span>
+            <Tooltip content={tl("Unterhaltungen suchen")} relationship="label">
+              <Button appearance={findOpen ? "secondary" : "subtle"} icon={<Search20Regular />} onClick={() => (setFindOpen(!findOpen), findOpen && setFilter(""))} />
             </Tooltip>
-            <Tooltip content={tl("Jetzt besprechen (Link kopieren)")} relationship="label">
-              <Button appearance="subtle" icon={<VideoAdd20Regular />} onClick={() => void newMeeting()} disabled={!!call} />
-            </Tooltip>
-            <Tooltip content={tl("Webinare")} relationship="label">
-              <Button appearance="subtle" icon={<Presenter20Regular />} onClick={() => setWebinars(true)} />
-            </Tooltip>
+            <Menu>
+              <MenuTrigger disableButtonEnhancement>
+                <Tooltip content={tl("Besprechung")} relationship="label">
+                  <Button appearance="subtle" icon={<Video20Regular />} />
+                </Tooltip>
+              </MenuTrigger>
+              <MenuPopover>
+                <MenuList>
+                  <MenuItem icon={<VideoAdd20Regular />} disabled={!!call} onClick={() => void newMeeting()}>
+                    {tl("Jetzt besprechen")}
+                  </MenuItem>
+                  <MenuItem icon={<VideoPerson24Regular />} onClick={() => setJoinMeeting(true)}>
+                    {tl("Besprechung beitreten")}
+                  </MenuItem>
+                  <MenuItem icon={<Calendar20Regular />} onClick={() => setSection("calendar")}>
+                    {tl("Besprechung planen")}
+                  </MenuItem>
+                  <MenuItem icon={<Presenter20Regular />} onClick={() => setWebinars(true)}>
+                    {tl("Webinare")}
+                  </MenuItem>
+                </MenuList>
+              </MenuPopover>
+            </Menu>
             <Tooltip content={tl("Neue Unterhaltung")} relationship="label">
-              <Button appearance="subtle" icon={<ChatAdd20Regular />} onClick={() => setNewChat(true)} />
+              <Button appearance="subtle" icon={<Compose20Regular />} onClick={() => setNewChat(true)} />
             </Tooltip>
           </div>
-          <Input className={s.search} value={filter} onChange={(_, d) => setFilter(d.value)} placeholder={tl("Unterhaltungen suchen")} />
-          {hasChannels && (
-            <TabList size="small" selectedValue={kinds} onTabSelect={(_, d) => setKinds(d.value as typeof kinds)} style={{ padding: "0 8px 4px" }}>
-              <Tab value="all">{tl("Alle")}</Tab>
-              <Tab value="chats">{tl("Chats")}</Tab>
-              <Tab value="teams">{tl("Kanäle")}</Tab>
-            </TabList>
-          )}
+          {findOpen && <Input className={s.search} value={filter} onChange={(_, d) => setFilter(d.value)} placeholder={tl("Unterhaltungen suchen")} contentBefore={<Search16Regular />} autoFocus />}
+          <div className={s.chips}>
+            {chips.map((k) => (
+              <button key={k} className={mergeClasses(s.chip, chip === k && s.chipOn)} onClick={() => setChip(chip === k ? null : k)}>
+                {CHAT_FILTERS[k]()}
+                {chip === k && k !== "unread" && k !== "meeting" && <Dismiss12Regular />}
+              </button>
+            ))}
+            <span style={{ flex: 1 }} />
+            <Menu>
+              <MenuTrigger disableButtonEnhancement>
+                <Tooltip content={tl("Weitere Filter")} relationship="label">
+                  <Button size="small" appearance="subtle" icon={<ChevronDown16Regular />} />
+                </Tooltip>
+              </MenuTrigger>
+              <MenuPopover>
+                <MenuList>
+                  {(Object.keys(CHAT_FILTERS) as ChatFilter[]).map((k) => (
+                    <MenuItem key={k} icon={chip === k ? <Checkmark16Regular /> : <Filter16Regular />} onClick={() => setChip(chip === k ? null : k)}>
+                      {CHAT_FILTERS[k]()}
+                    </MenuItem>
+                  ))}
+                </MenuList>
+              </MenuPopover>
+            </Menu>
+          </div>
           <div className={s.scroll}>
-            {meetings.length > 0 && (
-              <>
-                <div className={s.section}>{tl("Besprechungen heute")}</div>
-                {meetings.map((m) => (
-                  <div key={m.meetUrl + m.start} className={s.meeting}>
-                    <Text className={s.muted} style={{ width: 40 }}>
-                      {time(m.start)}
-                    </Text>
-                    <Text truncate wrap={false} style={{ flex: 1, minWidth: 0 }}>
-                      {m.subject || tl("Besprechung")}
-                    </Text>
-                    <Button size="small" appearance={m.start - Date.now() / 1000 < 600 ? "primary" : "secondary"} disabled={!!call} onClick={() => void joinRoom(m.meetUrl, true).catch(report)}>
-                      {tl("Teilnehmen")}
-                    </Button>
-                  </div>
-                ))}
-                {listView !== "teams" && <div className={s.section}>{tl("Unterhaltungen")}</div>}
-              </>
-            )}
             {chats === null && <Spinner size="small" style={{ marginTop: 24 }} />}
             {error && (
               <MessageBar intent="warning" style={{ margin: 12 }}>
@@ -838,54 +964,15 @@ function Meet({ account, notify }: { account: OnduraAccount; notify: ReturnType<
                 {tl("Noch keine Unterhaltungen. Beginnen Sie eine mit „Neue Unterhaltung“.")}
               </Text>
             )}
-            {(listView === "teams"
-              ? teams.flatMap(([id, name]) => [{ head: name, key: `t${id}` }, ...shown.filter((c) => (c.site?.id ?? 0) === id)])
-              : pinnedHead
-                ? shown.flatMap((c) => (c.id === pinnedHead.before ? [{ head: pinnedHead.head, key: pinnedHead.key }, c] : c.id === pinnedHead.after ? [{ head: tl("Chats"), key: "rest" }, c] : [c]))
-                : shown
-            ).map((c) => {
-              if ("head" in c)
-                return (
-                  <div key={c.key} className={s.section}>
-                    {c.head}
-                  </div>
-                );
-              const title = chatTitle(c, me, tl("Unterhaltung"));
-              const preview = c.last ? `${c.last.userId === me ? tl("Sie: ") : c.kind !== "direct" ? `${c.last.author.split(" ")[0]}: ` : ""}${c.last.deleted ? tl("Nachricht gelöscht") : c.last.body || c.last.file?.name || ""}` : "";
-              return (
-                <button key={c.id} className={mergeClasses(s.item, c.id === current && s.active)} onClick={() => setCurrent(c.id)} onContextMenu={(e) => openContextMenu(e, chatMenu(c))}>
-                  {c.kind === "direct" ? (
-                    <PersonAvatar email={c.members.find((m) => m.userId !== me)?.email} name={title} size={36} badge={presenceBadge(presence.people[c.members.find((m) => m.userId !== me)?.userId ?? 0])} />
-                  ) : (
-                    <Avatar name={c.kind === "channel" ? `# ${title}` : title} size={36} color="colorful" shape="square" />
-                  )}
-                  <span className={s.itemText}>
-                    <span className={s.itemTop}>
-                      <Text className={mergeClasses(s.ellipsis, (c.unread > 0 || c.markedUnread) && s.unread)} style={{ flex: 1 }}>
-                        {c.kind === "channel" ? `# ${title}` : title}
-                      </Text>
-                      {c.muted && (
-                        <Tooltip content={tl("Stummgeschaltet")} relationship="label">
-                          <AlertOff16Regular className={s.muted} style={{ fontSize: 12, flexShrink: 0 }} />
-                        </Tooltip>
-                      )}
-                      {c.external && (
-                        <Badge appearance="tint" color={c.external.state === "pending_in" ? "warning" : "informative"} size="small">
-                          {c.external.state === "pending_in" ? tl("Anfrage") : tl("Extern")}
-                        </Badge>
-                      )}
-                      {c.last && <span className={s.muted}>{shortWhen(c.last.created)}</span>}
-                    </span>
-                    <span className={s.itemTop}>
-                      <span className={mergeClasses(s.muted, s.ellipsis, (c.unread > 0 || c.markedUnread) && s.unread)} style={{ flex: 1 }}>
-                        {c.kind === "channel" && c.site && listView !== "teams" ? `${c.site.name} · ${preview}` : preview}
-                      </span>
-                      {c.unread > 0 ? <CounterBadge count={c.unread} size="small" /> : c.markedUnread && <CounterBadge dot size="small" />}
-                    </span>
-                  </span>
+            {sections.map((x) => (
+              <div key={x.key}>
+                <button className={s.sectionHead} onClick={() => fold(x.key)} aria-expanded={!folded[x.key]}>
+                  {folded[x.key] ? <ChevronRight12Regular /> : <ChevronDown12Regular />}
+                  {x.head}
                 </button>
-              );
-            })}
+                {!folded[x.key] && x.list.map(row)}
+              </div>
+            ))}
           </div>
         </nav>
         {chat ? (
@@ -913,6 +1000,13 @@ function Meet({ account, notify }: { account: OnduraAccount; notify: ReturnType<
             onPerson={setProfile}
             presence={presence.people}
             rules={rules}
+            menu={chatMenu(chat)}
+            onRoom={(url) => void joinRoom(url, true).catch(report)}
+            onGroup={async (emails) => {
+              const r = await api.open(emails, "");
+              await loadChats();
+              setCurrent(r.id);
+            }}
             report={report}
           />
         ) : (
@@ -920,6 +1014,8 @@ function Meet({ account, notify }: { account: OnduraAccount; notify: ReturnType<
             <ChatMultiple24Regular style={{ fontSize: 48 }} />
             <Text>{chats?.length ? tl("Wählen Sie eine Unterhaltung aus.") : tl("Schreiben Sie den Personen Ihres Ondura Servers, rufen Sie sie an oder starten Sie eine Besprechung.")}</Text>
           </div>
+        )}
+          </>
         )}
       </div>
       {ringing && (
@@ -1015,10 +1111,19 @@ function Conversation(p: {
   presence: Record<string, Presence>;
   /** The server's chat rules. */
   rules: Partial<MeetRules>;
+  /** The conversation's own menu (the same as a right-click in the list). */
+  menu: MenuEntry[];
+  /** Joins a meeting room by its link (meeting chats). */
+  onRoom: (url: string) => void;
+  /** Starts a new group with these people (adding someone to a one-to-one chat). */
+  onGroup: (emails: string[]) => Promise<void>;
   report: (e: unknown) => void;
 }) {
   const s = useStyles();
   const { api, chat, me } = p;
+  const [tab, setTab] = useState<"chat" | "files" | "photos">("chat");
+  const [find, setFind] = useState<string | null>(null);
+  const [extHidden, setExtHidden] = useState(() => localStorage.getItem(`ondura.extNote.${chat.id}`) === "1");
   const title = chatTitle(chat, me, tl("Unterhaltung"));
   const [text, setText] = useState(() => sessionStorage.getItem(`ondura.meet.draft.${chat.id}`) ?? "");
   const [reply, setReply] = useState<Message | null>(null);
@@ -1035,6 +1140,18 @@ function Conversation(p: {
   const list = useRef<HTMLDivElement>(null);
   const input = useRef<HTMLTextAreaElement>(null);
   const fileInput = useRef<HTMLInputElement>(null);
+  const imageInput = useRef<HTMLInputElement>(null);
+  /** Puts text (an emoji) where the caret is. */
+  const insert = (t: string) => {
+    const el = input.current;
+    const a = el?.selectionStart ?? text.length;
+    const b = el?.selectionEnd ?? text.length;
+    setText(text.slice(0, a) + t + text.slice(b));
+    setTimeout(() => {
+      el?.focus();
+      el?.setSelectionRange(a + t.length, a + t.length);
+    }, 0);
+  };
   const lastTyping = useRef(0);
   const stick = useRef(true);
   useEffect(() => sessionStorage.setItem(`ondura.meet.draft.${chat.id}`, text), [chat.id, text]);
@@ -1300,8 +1417,10 @@ function Conversation(p: {
 
   let prev: Message | null = null;
   const items: ReactNode[] = [];
+  const q = (find ?? "").trim().toLowerCase();
   for (const m of p.messages) {
     if (inThread(m)) continue;
+    if (q && !`${m.body} ${m.file?.name ?? ""} ${m.author}`.toLowerCase().includes(q)) continue;
     if (!prev || dayOf(prev.created) !== dayOf(m.created))
       items.push(
         <div key={`d${m.id}`} className={s.day}>
@@ -1320,7 +1439,7 @@ function Conversation(p: {
   }
 
   const others = chat.members.filter((m) => m.userId !== me);
-  const subtitle = ext ? `${ext.address} · ${tl("Aus einer anderen Organisation ({0})", ext.domain)}` : chat.kind === "channel" ? (chat.site ? tl("Kanal in {0}", chat.site.name) : tl("Kanal")) : chat.kind === "group" ? tl("{0} Personen", chat.members.length) : [presenceLabel(p.presence[others[0]?.userId ?? 0]), others[0]?.email ?? ""].filter(Boolean).join(" · ");
+  const subtitle = ext ? `${ext.address} · ${tl("Aus einer anderen Organisation ({0})", ext.domain)}` : chat.kind === "channel" ? (chat.site ? tl("Kanal in {0}", chat.site.name) : tl("Kanal")) : chat.kind === "meeting" ? `${tl("Besprechungschat")} · ${tl("{0} Personen", chat.members.length)}` : chat.kind === "group" ? tl("{0} Personen", chat.members.length) : [presenceLabel(p.presence[others[0]?.userId ?? 0]), others[0]?.email ?? ""].filter(Boolean).join(" · ");
   return (
     <section className={s.pane} aria-label={title}>
       <div className={s.paneHead}>
@@ -1331,9 +1450,9 @@ function Conversation(p: {
             <PersonAvatar email={others[0].email} name={title} size={36} badge={presenceBadge(p.presence[others[0].userId])} />
           </button>
         ) : (
-          <Avatar name={title} size={36} color="colorful" shape={chat.kind === "direct" ? "circular" : "square"} />
+          <Avatar name={chat.kind === "meeting" ? undefined : title} aria-label={title} size={36} color={chat.kind === "meeting" ? "brand" : "colorful"} icon={chat.kind === "meeting" ? <Calendar20Regular /> : undefined} shape={chat.kind === "direct" ? "circular" : "square"} />
         )}
-        <span className={s.paneTitle}>
+        <span className={mergeClasses(s.paneTitle, s.headName)}>
           {ext ? (
             <span style={{ display: "flex", alignItems: "center", gap: 6, minWidth: 0 }}>
               <Text weight="semibold" size={400} truncate wrap={false}>
@@ -1360,7 +1479,18 @@ function Conversation(p: {
             {subtitle}
           </Text>
         </span>
-        {!ext && (
+        <TabList size="small" selectedValue={tab} onTabSelect={(_, d) => setTab(d.value as typeof tab)} className={s.headTabs}>
+          <Tab value="chat">{tl("Chat")}</Tab>
+          {!ext && <Tab value="files">{tl("Dateien")}</Tab>}
+          {!ext && <Tab value="photos">{tl("Fotos")}</Tab>}
+        </TabList>
+        <span style={{ flex: 1 }} />
+        {chat.meeting && (
+          <Button appearance="primary" size="small" icon={<Video20Regular />} disabled={p.inCall} onClick={() => p.onRoom(chat.meeting!.url)}>
+            {tl("Teilnehmen")}
+          </Button>
+        )}
+        {!ext && !chat.meeting && (
           <>
             <Tooltip content={tl("Videoanruf")} relationship="label">
               <Button appearance="subtle" icon={<Video20Regular />} disabled={p.inCall} onClick={() => p.onCall(true)} />
@@ -1370,31 +1500,36 @@ function Conversation(p: {
             </Tooltip>
           </>
         )}
-        {chat.kind === "group" && (
+        {!ext && chat.kind !== "channel" && (
           <Tooltip content={tl("Personen hinzufügen")} relationship="label">
             <Button appearance="subtle" icon={<PersonAdd20Regular />} onClick={() => setAdd("")} />
           </Tooltip>
         )}
-        {chat.kind === "group" && (
-          <Menu>
-            <MenuTrigger disableButtonEnhancement>
-              <Button appearance="subtle" icon={<MoreHorizontal20Regular />} aria-label={tl("Weitere Optionen")} />
-            </MenuTrigger>
-            <MenuPopover>
-              <MenuList>
-                <MenuItem icon={<Rename16Regular />} onClick={() => setRename(chat.name)}>
-                  {tl("Umbenennen")}
-                </MenuItem>
-                <MenuItem icon={<DoorArrowLeft16Regular />} onClick={() => void api.leave(chat.id).then(p.onLeft, p.report)}>
-                  {tl("Unterhaltung verlassen")}
-                </MenuItem>
-              </MenuList>
-            </MenuPopover>
-          </Menu>
-        )}
+        <span className={s.headSep} />
+        <Tooltip content={tl("In diesem Chat suchen")} relationship="label">
+          <Button appearance={find !== null ? "secondary" : "subtle"} icon={<Search20Regular />} onClick={() => (setTab("chat"), setFind(find === null ? "" : null))} />
+        </Tooltip>
+        <Tooltip content={tl("Weitere Optionen")} relationship="label">
+          <Button
+            appearance="subtle"
+            icon={<MoreHorizontal20Regular />}
+            onClick={(e) => {
+              const r = e.currentTarget.getBoundingClientRect();
+              openContextMenu(
+                { clientX: r.left, clientY: r.bottom + 4, preventDefault: () => {} },
+                [
+                  chat.kind === "group" && { label: tl("Umbenennen"), icon: <Rename16Regular />, onClick: () => setRename(chat.name) },
+                  chat.meeting && { label: tl("Besprechungslink kopieren"), icon: <Link16Regular />, onClick: () => copy(chat.meeting!.url) },
+                  ...p.menu.filter((x) => !(x && x !== "divider" && x.label === tl("Öffnen"))),
+                ],
+              );
+            }}
+          />
+        </Tooltip>
       </div>
-      {ext && (
+      {ext && !(extHidden && ext.state === "accepted") && (
         <div className={s.extBar}>
+          <Info16Regular />
           <span style={{ flex: 1 }}>
             {ext.state === "pending_in"
               ? tl("{0} ({1}) aus einer anderen Organisation möchte mit Ihnen chatten. Wenn Sie antworten, nehmen Sie die Anfrage an.", ext.name || ext.address, ext.domain)
@@ -1426,6 +1561,31 @@ function Conversation(p: {
               {tl("Freigeben")}
             </Button>
           )}
+          {ext.state === "accepted" && (
+            <Button
+              size="small"
+              appearance="subtle"
+              icon={<Dismiss16Regular />}
+              aria-label={tl("Schließen")}
+              onClick={() => (localStorage.setItem(`ondura.extNote.${chat.id}`, "1"), setExtHidden(true))}
+            />
+          )}
+        </div>
+      )}
+      {find !== null && tab === "chat" && (
+        <div className={s.findBar}>
+          <Input
+            autoFocus
+            size="small"
+            contentBefore={<Search16Regular />}
+            value={find}
+            placeholder={tl("In diesem Chat suchen")}
+            style={{ flex: 1 }}
+            onChange={(_, d) => setFind(d.value)}
+            onKeyDown={(e) => e.key === "Escape" && setFind(null)}
+          />
+          {q && <Text size={200} className={s.muted}>{tl("{0} Treffer", items.filter((x) => (x as { key?: string })?.key && !String((x as { key?: string }).key).startsWith("d") && (x as { key?: string }).key !== "seen").length)}</Text>}
+          <Button size="small" appearance="subtle" icon={<Dismiss16Regular />} aria-label={tl("Schließen")} onClick={() => setFind(null)} />
         </div>
       )}
       {p.activeCall && !p.inCall && p.activeCall.members.length > 0 && (
@@ -1437,6 +1597,10 @@ function Conversation(p: {
           </Button>
         </div>
       )}
+      {tab !== "chat" ? (
+        <ChatFilesTab api={api} chat={chat.id} pictures={tab === "photos"} onPicture={p.onPicture} onSave={(f) => void saveFile(f)} report={p.report} />
+      ) : (
+      <>
       <div
         className={s.messages}
         style={thread !== null ? { paddingRight: 404 } : undefined}
@@ -1464,20 +1628,6 @@ function Conversation(p: {
           </div>
         )}
         <div className={s.composeBox}>
-          {!ext && (
-            <>
-              {p.rules.allowPolls !== false && (
-                <Tooltip content={tl("Umfrage")} relationship="label">
-                  <Button appearance="subtle" icon={<Poll20Regular />} disabled={sending || !!editing} onClick={() => setPollOpen(true)} />
-                </Tooltip>
-              )}
-              {p.rules.allowFiles !== false && (
-                <Tooltip content={tl("Datei senden (bis {0} MB)", p.rules.maxFileMb || 25)} relationship="label">
-                  <Button appearance="subtle" icon={<Attach20Regular />} disabled={sending || !!editing} onClick={() => fileInput.current?.click()} />
-                </Tooltip>
-              )}
-            </>
-          )}
           <input
             ref={fileInput}
             type="file"
@@ -1488,25 +1638,35 @@ function Conversation(p: {
               if (f) void sendFile(f);
             }}
           />
-          <Textarea
+          <input
+            ref={imageInput}
+            type="file"
+            accept="image/*"
+            hidden
+            onChange={(e) => {
+              const f = e.target.files?.[0];
+              e.target.value = "";
+              if (f) void sendFile(f);
+            }}
+          />
+          <textarea
             ref={input}
             value={text}
-            resize="none"
-            appearance="filled-lighter"
-            style={{ flex: 1, minHeight: 36, maxHeight: 160 }}
-            textarea={{ style: { maxHeight: 150 } }}
-            placeholder={tl("Nachricht an {0}", title)}
-            onChange={(_, d) => {
-              setText(d.value);
+            rows={Math.min(6, Math.max(1, text.split("\n").length))}
+            className={s.composeText}
+            placeholder={tl("Nachricht eingeben")}
+            onChange={(e) => {
+              const v = e.target.value;
+              setText(v);
               const now = Date.now();
-              if (d.value && now - lastTyping.current > 3000) {
+              if (v && now - lastTyping.current > 3000) {
                 lastTyping.current = now;
                 void api.typing(chat.id).catch(() => {});
               }
             }}
             onPaste={(e) => {
               const f = [...e.clipboardData.files][0];
-              if (f && !ext) {
+              if (f && !ext && p.rules.allowFiles !== false) {
                 e.preventDefault();
                 void sendFile(f);
               }
@@ -1522,11 +1682,64 @@ function Conversation(p: {
               }
             }}
           />
+          <EmojiButton onPick={insert} />
+          {!ext && p.rules.allowFiles !== false && (
+            <>
+              <Tooltip content={tl("Datei senden (bis {0} MB)", p.rules.maxFileMb || 25)} relationship="label">
+                <Button appearance="subtle" icon={<Attach20Regular />} disabled={sending || !!editing} onClick={() => fileInput.current?.click()} />
+              </Tooltip>
+              <Tooltip content={tl("Bild senden")} relationship="label">
+                <Button appearance="subtle" icon={<Image20Regular />} disabled={sending || !!editing} onClick={() => imageInput.current?.click()} />
+              </Tooltip>
+              <GifButton
+                api={api}
+                chat={chat.id}
+                disabled={sending || !!editing}
+                takeText={() => {
+                  const t = text.trim();
+                  setText("");
+                  return t;
+                }}
+                sendFile={(f) => void sendFile(f)}
+                onSent={() => ((stick.current = true), p.onChanged())}
+                report={p.report}
+              />
+            </>
+          )}
+          {!ext && (
+            <Menu positioning="above-end">
+              <MenuTrigger disableButtonEnhancement>
+                <Tooltip content={tl("Aktionen und Apps")} relationship="label">
+                  <Button appearance="subtle" icon={<Add20Regular />} disabled={sending || !!editing} />
+                </Tooltip>
+              </MenuTrigger>
+              <MenuPopover>
+                <MenuList>
+                  {p.rules.allowPolls !== false && (
+                    <MenuItem icon={<Poll20Regular />} onClick={() => setPollOpen(true)}>
+                      {tl("Umfrage")}
+                    </MenuItem>
+                  )}
+                  {p.rules.allowFiles !== false && (
+                    <MenuItem icon={<Attach20Regular />} onClick={() => fileInput.current?.click()}>
+                      {tl("Datei anhängen")}
+                    </MenuItem>
+                  )}
+                  <MenuItem icon={<Video20Regular />} disabled={p.inCall} onClick={() => (chat.meeting ? p.onRoom(chat.meeting.url) : p.onCall(true))}>
+                    {tl("Jetzt besprechen")}
+                  </MenuItem>
+                </MenuList>
+              </MenuPopover>
+            </Menu>
+          )}
+          <span className={s.headSep} />
           <Tooltip content={tl("Senden")} relationship="label">
             <Button appearance="subtle" icon={sending ? <Spinner size="extra-tiny" /> : <Send20Filled />} disabled={!text.trim() || sending} onClick={() => void send()} />
           </Tooltip>
         </div>
       </div>
+      </>
+      )}
       {thread !== null && byId.has(thread) && (
         <aside className={s.thread} aria-label={tl("Unterhaltung")}>
           <div className={s.threadHead}>
@@ -1593,7 +1806,7 @@ function Conversation(p: {
           <DialogBody>
             <DialogTitle>{tl("Personen hinzufügen")}</DialogTitle>
             <DialogContent>
-              <Field label={tl("E-Mail-Adresse")} hint={tl("Neue Personen sehen die Nachrichten ab jetzt.")}>
+              <Field label={tl("E-Mail-Adresse")} hint={chat.kind === "direct" ? tl("Dafür wird ein neuer Gruppenchat begonnen.") : tl("Neue Personen sehen die Nachrichten ab jetzt.")}>
                 <RecipientInput value={add ?? ""} onChange={setAdd} suggest={(q) => suggestOnduraPeople(p.api.key, q)} minChars={1} appearance="outline" autoFocus placeholder={tl("Name oder Adresse")} />
               </Field>
             </DialogContent>
@@ -1604,7 +1817,13 @@ function Conversation(p: {
                 disabled={!add?.includes("@")}
                 onClick={async () => {
                   try {
-                    for (const e of addressesIn(add ?? "")) await api.addMember(chat.id, e);
+                    const emails = addressesIn(add ?? "");
+                    if (chat.kind === "direct") {
+                      setAdd(null);
+                      await p.onGroup([...others.map((m) => m.email), ...emails]);
+                      return;
+                    }
+                    for (const e of emails) await api.addMember(chat.id, e);
                     setAdd(null);
                     p.onChanged();
                   } catch (e) {

@@ -11,6 +11,7 @@ import { listen } from "@tauri-apps/api/event";
 import { isTauri } from "../../lib/api";
 import { tl, tlc } from "../../lib/i18n";
 import type { MeetApi } from "./api";
+import { PersonAvatar } from "../mail/personPhoto";
 
 export type Presence = "online" | "busy" | "away" | "offline";
 export type Choice = "auto" | "busy" | "away" | "offline";
@@ -107,7 +108,7 @@ export function usePresence(api: MeetApi, ids: number[]) {
 
 /** One's own status with a menu to choose another (and, on the desktop,
  * whether Meet keeps running in the background). */
-export function PresencePicker({ me, onChoose, report }: { me: Me | null; onChoose: (c: Choice) => Promise<void>; report: (e: unknown) => void }) {
+export function PresencePicker({ me, onChoose, report, account }: { me: Me | null; onChoose: (c: Choice) => Promise<void>; report: (e: unknown) => void; account?: { email: string; name: string } }) {
   const [background, setBackground] = useState<boolean | null>(null);
   useEffect(() => {
     if (isTauri) void invoke<boolean>("meet_background").then(setBackground, () => setBackground(null));
@@ -133,7 +134,13 @@ export function PresencePicker({ me, onChoose, report }: { me: Me | null; onChoo
     >
       <MenuTrigger disableButtonEnhancement>
         <Tooltip content={`${tl("Ihr Status")}: ${presenceLabel(me?.status || undefined)}`} relationship="label">
-          <Button appearance="subtle" icon={<PresenceBadge size="small" status={badgeOf(me?.status || undefined) ?? "unknown"} />} />
+          {account ? (
+            <Button appearance="transparent" style={{ minWidth: 0, padding: 4, borderRadius: "50%" }} aria-label={tl("Ihr Status")}>
+              <PersonAvatar email={account.email} name={account.name || account.email} size={32} badge={{ status: badgeOf(me?.status || undefined) ?? "unknown" }} />
+            </Button>
+          ) : (
+            <Button appearance="subtle" icon={<PresenceBadge size="small" status={badgeOf(me?.status || undefined) ?? "unknown"} />} />
+          )}
         </Tooltip>
       </MenuTrigger>
       <MenuPopover>

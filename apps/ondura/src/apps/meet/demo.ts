@@ -21,13 +21,16 @@ const messages: Record<number, Message[]> = {
     msg(2, people.sophie, 86_400 + 3000, "@Niklas kannst du die Freigaben für die Bibliothek prüfen?"),
     msg(2, people.me, 3600, "Mache ich heute Nachmittag."),
     msg(2, people.max, 900, "Hier ist das Protokoll vom Umzug.", { file: { id: 9, name: "Umzug-Protokoll.pdf", contentType: "application/pdf", size: 184_320 } }),
+    msg(2, people.sophie, 700, "", { file: { id: 10, name: "Serverraum.xlsx", contentType: "application/vnd.openxmlformats-officedocument.spreadsheetml.sheet", size: 48_210 } }),
   ],
+  4: [msg(4, people.max, 1500, "Agenda: Release 1.0, Support-Zeiten, Urlaub."), msg(4, people.sophie, 1200, "Ich bringe die Zahlen aus dem Helpdesk mit.")],
 };
 messages[2].push(msg(2, people.sophie, 600, "📊 Wann machen wir die Wartung?", { poll: { question: "Wann machen wir die Wartung?", opts: ["Samstag früh", "Sonntag", "Montagabend"], multi: false, anon: false, closed: false, counts: [2, 0, 1], voters: 3, mine: [], who: [[3, 4], [], [2]] } }));
 people.anna.lastRead = messages[1][1].id;
 const chats: Chat[] = [
   { id: 1, kind: "direct", name: "", createdBy: ME, created: now - 90_000, members: [people.me, people.anna], last: null, unread: 1 },
   { id: 2, kind: "group", name: "IT-Team", createdBy: 3, created: now - 900_000, members: [people.me, people.max, people.sophie], last: null, unread: 2 },
+  { id: 4, kind: "meeting", name: "Wochenplanung", createdBy: 3, created: now - 3600, members: [people.me, people.max, people.sophie], last: null, unread: 0, meeting: { url: "https://mail.mirranet.de/meet/join/demo-room-token", token: "demo-room-token", title: "Wochenplanung" } },
   { id: 3, kind: "channel", name: "Allgemein", createdBy: 3, created: now - 900_000, members: [people.me, people.max, people.sophie, people.anna], last: null, unread: 0, site: { id: 1, name: "MirraNET" } },
 ];
 {
@@ -158,8 +161,27 @@ export function installDemo() {
         seq++;
         return { ok: true };
       }
-      case "GET /calendar":
-        return { events: [{ subject: "Projekt-Jour-fixe", start: now + 1800, end: now + 5400, meetUrl: "https://mail.mirranet.de/meet/join/demo-room-token" }] };
+      case "GET /calendar": {
+        const day = new Date();
+        day.setHours(0, 0, 0, 0);
+        const at = (d: number, h: number) => Math.floor(day.getTime() / 1000) + d * 86_400 + h * 3600;
+        const url = "https://mail.mirranet.de/meet/join/demo-room-token";
+        return {
+          events: [
+            { subject: "Projekt-Jour-fixe", start: now + 1800, end: now + 5400, meetUrl: url },
+            { subject: "Wochenplanung", start: at(1, 9), end: at(1, 10), meetUrl: url },
+            { subject: "Kundentermin Kiel", start: at(-1, 14), end: at(-1, 15.5), location: "Kiel" },
+            { subject: "Release-Besprechung", start: at(2, 11), end: at(2, 12), meetUrl: url },
+          ],
+        };
+      }
+      case "GET /chat/files": {
+        const pictures = q.get("pictures") === "1";
+        const files = (messages[Number(q.get("chat"))] ?? []).filter((m) => m.file && m.file.contentType.startsWith("image/") === pictures).reverse();
+        return { files: structuredClone(files), more: false };
+      }
+      case "GET /chat/gif/search":
+        return { enabled: true, search: false, gifs: [], next: 0 };
       case "GET /call":
         return { call: null };
       case "GET /meet/webinars":
