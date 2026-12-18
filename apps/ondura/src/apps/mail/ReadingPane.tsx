@@ -133,7 +133,9 @@ function MailFrame({ detail, allowRemote }: { detail: MessageDetail; allowRemote
   const onLoad = () => {
     const doc = frame.current?.contentDocument;
     if (!doc) return;
-    const measure = () => setHeight(Math.max(120, doc.documentElement.scrollHeight + 4));
+    // Mails that set html/body to 100 % height would otherwise scroll inside
+    // the frame: measure the body's content too.
+    const measure = () => setHeight(Math.max(120, doc.documentElement.scrollHeight, doc.body ? doc.body.scrollHeight + doc.body.getBoundingClientRect().top : 0) + 4);
     measure();
     const bg = mailBackdrop(doc);
     if (bg) { doc.documentElement.style.background = bg; doc.body.style.background = bg; }

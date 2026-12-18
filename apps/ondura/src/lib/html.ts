@@ -57,11 +57,12 @@ function linkify(escaped: string): string {
 }
 
 /**
- * The background a mail paints behind its content, if it brings its own: the
- * colour of the body (bgcolor or style) or of a wrapper that spans (nearly) the
- * whole width, found by walking down the widest child. Newsletters often set a
- * dark colour on an outer table only, so our white body padding would show as
- * a white frame around them. Returns null when the mail keeps the default.
+ * The background a mail paints behind its content, if it brings its own, so
+ * our padding around it can take that colour instead of showing a white frame.
+ * Looks at the body (bgcolor, inline style or the mail's own stylesheet) and
+ * at what is painted just inside the left and right edges of the content:
+ * newsletters often colour only an outer table. Returns null when the edges
+ * stay white or transparent (a centred card on white keeps the white paper).
  */
 export function mailBackdrop(doc: Document): string | null {
   const win = doc.defaultView;
@@ -73,28 +74,41 @@ export function mailBackdrop(doc: Document): string | null {
     const parts = m[1].split(/[\s,/]+/).filter(Boolean);
     return parts.length < 4 || parseFloat(parts[3]) > 0.9;
   };
+  const isWhite = (c: string) => /^rgba?\(\s*255[\s,]+255[\s,]+255[\s,)\/]/.test(c);
   const attr = body.getAttribute("bgcolor");
   if (attr) {
     const probe = doc.createElement("span");
     probe.style.color = attr;
     if (probe.style.color) return probe.style.color;
   }
-  const bodyBg = body.style.backgroundColor || body.style.background;
-  if (bodyBg) return win.getComputedStyle(body).backgroundColor;
-  const width = body.clientWidth;
-  let el: Element | null = body;
-  for (let depth = 0; el && depth < 8; depth++) {
-    if (el !== body) {
+  const bodyBg = win.getComputedStyle(body).backgroundColor;
+  if (opaque(bodyBg) && !isWhite(bodyBg)) return bodyBg;
+  // What is painted at a point: the first opaque background from there up.
+  const paintedAt = (x: number, y: number): string | null => {
+    let el = doc.elementFromPoint(x, y);
+    while (el && el !== body && el !== doc.documentElement) {
       const bg = win.getComputedStyle(el).backgroundColor;
-      if (opaque(bg)) return el.getBoundingClientRect().width >= width * 0.9 ? bg : null;
+      if (opaque(bg)) return bg;
+      el = el.parentElement;
     }
-    let widest: Element | null = null;
-    let best = 0;
-    for (const kid of Array.from(el.children)) {
-      const r = kid.getBoundingClientRect();
-      if (r.height > 0 && r.width > best) { best = r.width; widest = kid; }
+    return null;
+  };
+  const cs = win.getComputedStyle(body);
+  const r = body.getBoundingClientRect();
+  const left = r.left + parseFloat(cs.paddingLeft) + parseFloat(cs.borderLeftWidth) + 2;
+  const right = r.right - parseFloat(cs.paddingRight) - parseFloat(cs.borderRightWidth) - 3;
+  const top = r.top + parseFloat(cs.paddingTop) + parseFloat(cs.borderTopWidth);
+  const bottom = Math.min(win.innerHeight, r.bottom - parseFloat(cs.paddingBottom)) - 3;
+  if (right <= left || bottom <= top) return null;
+  const ys = [top + 4, top + (bottom - top) / 2, bottom].filter((y) => y > top && y <= bottom);
+  let found: string | null = null;
+  for (const y of ys) {
+    for (const x of [left, right]) {
+      const bg = paintedAt(x, y);
+      if (!bg || isWhite(bg)) return null;
+      if (found && found !== bg) return null;
+      found = bg;
     }
-    el = best >= width * 0.9 ? widest : null;
   }
-  return null;
+  return found;
 }
