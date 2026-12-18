@@ -5137,5 +5137,7 @@
  "{0} wird angerufen …": "Dzwonienie do: {0} …",
  "Namen oder Adressen von Personen Ihres Ondura Servers. Bei ihnen klingelt es.": "Imiona lub adresy osób z Twojego serwera Ondura. U nich zadzwoni.",
  "Als Kacheln anzeigen": "Pokaż jako kafelki",
- "Als Liste anzeigen": "Pokaż jako listę"
+ "Als Liste anzeigen": "Pokaż jako listę",
+ "presence\u0004Im Anruf": "W trakcie połączenia",
+ "presence\u0004In einer Besprechung": "Na spotkaniu"
 }

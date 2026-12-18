@@ -237,7 +237,7 @@ export function meetApi(key: string) {
     /** Returns when something changed (or after 25 s). */
     waitChats: (seq: number) => call<{ seq: number }>("GET", "/chat/wait", { seq }),
     /** Status of people and one's own (`/presence`, see presence.tsx). */
-    presence: (users: number[]) => call<{ me: { status: "online" | "busy" | "away" | "offline" | ""; choice: "auto" | "busy" | "away" | "offline" }; people: Record<string, "online" | "busy" | "away" | "offline"> }>("GET", "/presence", { users: users.join(",") }),
+    presence: (users: number[]) => call<{ me: { status: "online" | "busy" | "away" | "offline" | ""; choice: "auto" | "busy" | "away" | "offline"; detail?: string }; people: Record<string, "online" | "busy" | "away" | "offline">; details?: Record<string, string> }>("GET", "/presence", { users: users.join(",") }),
     setPresence: (status: string) => call<{ me: { status: "online" | "busy" | "away" | "offline" | ""; choice: "auto" | "busy" | "away" | "offline" } }>("POST", "/presence", {}, { status, idle: false }),
     chat: (id: number, before?: number) => call<{ chat: Chat; members: Member[]; messages: Message[]; more: boolean; external?: External | null; meeting?: MeetingLink | null }>("GET", "/chat", { id, before }),
     /** Everything sent as a file (or, with `pictures`, the pictures and GIFs), newest first. */

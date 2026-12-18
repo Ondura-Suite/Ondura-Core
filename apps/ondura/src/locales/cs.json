@@ -5137,5 +5137,7 @@
  "{0} wird angerufen …": "Volá se {0} …",
  "Namen oder Adressen von Personen Ihres Ondura Servers. Bei ihnen klingelt es.": "Jména nebo adresy lidí na vašem serveru Ondura. Začne jim zvonit.",
  "Als Kacheln anzeigen": "Zobrazit jako dlaždice",
- "Als Liste anzeigen": "Zobrazit jako seznam"
+ "Als Liste anzeigen": "Zobrazit jako seznam",
+ "presence\u0004Im Anruf": "Při hovoru",
+ "presence\u0004In einer Besprechung": "Na schůzce"
 }

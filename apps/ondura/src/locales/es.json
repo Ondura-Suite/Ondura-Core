@@ -5137,5 +5137,7 @@
  "{0} wird angerufen …": "Llamando a {0} …",
  "Namen oder Adressen von Personen Ihres Ondura Servers. Bei ihnen klingelt es.": "Nombres o direcciones de personas de su servidor Ondura. Les sonará la llamada.",
  "Als Kacheln anzeigen": "Ver como tarjetas",
- "Als Liste anzeigen": "Ver como lista"
+ "Als Liste anzeigen": "Ver como lista",
+ "presence\u0004Im Anruf": "En una llamada",
+ "presence\u0004In einer Besprechung": "En una reunión"
 }

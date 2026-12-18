@@ -47,7 +47,9 @@ const sync = () => {
 };
 const forever = () => new Promise(() => {});
 // Presence of the demo people (one's own is chosen in the window).
-const presence: Record<string, string> = { "2": "online", "3": "busy", "4": "away" };
+const presence: Record<string, string> = { "2": "busy", "3": "busy", "4": "away" };
+// What busy means (Max is in a call, Anna in a meeting).
+const details: Record<string, string> = { "2": "meeting", "3": "call" };
 let myChoice = "auto";
 const myStatus = () => (myChoice === "auto" ? "online" : myChoice);
 
@@ -74,7 +76,7 @@ export function installDemo() {
         return { chat: c, members: c.members, messages: structuredClone(messages[id] ?? []), more: false };
       }
       case "GET /presence":
-        return { me: { status: myStatus(), choice: myChoice }, people: Object.fromEntries((q.get("users") ?? "").split(",").filter(Boolean).map((id) => [id, presence[id] ?? "offline"])) };
+        return { me: { status: myStatus(), choice: myChoice }, people: Object.fromEntries((q.get("users") ?? "").split(",").filter(Boolean).map((id) => [id, presence[id] ?? "offline"])), details: Object.fromEntries((q.get("users") ?? "").split(",").filter((id) => details[id]).map((id) => [id, details[id]])) };
       case "POST /presence":
         if (typeof b.status === "string") myChoice = b.status;
         return { me: { status: myStatus(), choice: myChoice }, people: {} };

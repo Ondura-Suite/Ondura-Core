@@ -31,6 +31,7 @@ import { onduraDirectory, matchRank, type OnduraPerson } from "../../lib/onduraP
 import { PersonAvatar } from "../mail/personPhoto";
 import { tl } from "../../lib/i18n";
 import { meetApi, type FedLookup } from "./api";
+import { PresenceLine, presenceBadge, usePersonPresence } from "./presence";
 
 /** What the directory tells about a person (more than the type names). */
 export type DirPerson = OnduraPerson & { phone?: string; mobile?: string; manager?: string };
@@ -102,6 +103,7 @@ const useStyles = makeStyles({
   top: { display: "flex", gap: "20px", alignItems: "center", padding: "26px 28px 12px", position: "relative" },
   close: { position: "absolute", top: "10px", right: "10px" },
   name: { fontSize: tokens.fontSizeHero700, fontWeight: tokens.fontWeightBold, lineHeight: tokens.lineHeightHero700 },
+  presence: { display: "flex", alignItems: "center", gap: "6px", fontSize: tokens.fontSizeBase300, margin: "2px 0 4px" },
   acts: { display: "flex", gap: "2px", marginTop: "8px", marginLeft: "-6px" },
   tabs: { padding: "0 20px", borderBottom: `1px solid ${tokens.colorNeutralStroke2}` },
   body: { padding: "16px 28px 28px", overflowY: "auto", display: "flex", flexDirection: "column", gap: "12px" },
@@ -337,6 +339,7 @@ export function ProfileDialog({
   const manager = byMail(p.manager);
   const reports = (dir ?? []).filter((x) => x.manager?.toLowerCase() === low);
   const self = low === myEmail.toLowerCase();
+  const pres = usePersonPresence(p.id || undefined, p.email);
   const mail = () => {
     const url = `mailto:${p.email}`;
     void import("../../lib/api").then(({ api }) => api.openExternal(url)).catch(() => window.open(url));
@@ -405,9 +408,10 @@ export function ProfileDialog({
           <div className={s.card}>
             <div className={s.top}>
               <Button className={s.close} appearance="subtle" icon={<Dismiss20Regular />} aria-label={tl("Schließen")} onClick={onClose} />
-              <PersonAvatar email={p.email} name={p.name} size={96} />
+              <PersonAvatar email={p.email} name={p.name} size={96} badge={presenceBadge(pres.status)} />
               <div style={{ minWidth: 0 }}>
                 <div className={s.name}>{p.name || p.email}</div>
+                {p.id > 0 && <PresenceLine id={p.id} email={p.email} className={s.presence} />}
                 <Text className={s.key}>{[p.title, p.department].filter(Boolean).join(" · ") || p.email}</Text>
                 <div className={s.acts}>
                   {!self && act(tl("Chat"), <Chat20Regular />, () => onChat(p.email))}

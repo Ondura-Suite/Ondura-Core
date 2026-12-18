@@ -88,7 +88,7 @@ import {
 } from "@fluentui/react-icons";
 import { SuiteHeader } from "../../shell/SuiteHeader";
 import { MeetSearch, ProfileDialog } from "./people";
-import { PresencePicker, presenceBadge, presenceLabel, usePresence, type Presence } from "./presence";
+import { PersonCardContext, PersonHover, PresencePicker, presenceBadge, presenceLabel, usePresence, type PersonCardHost, type Presence } from "./presence";
 import { PersonAvatar } from "../mail/personPhoto";
 import { splashDone } from "../../shell/splash";
 import { useNotify } from "../../shell/notify";
@@ -849,7 +849,9 @@ function Meet({ account, notify }: { account: OnduraAccount; notify: ReturnType<
     return (
       <button key={c.id} className={mergeClasses(s.item, c.id === current && s.active)} onClick={() => setCurrent(c.id)} onContextMenu={(e) => openContextMenu(e, chatMenu(c))}>
         {c.kind === "direct" ? (
-          <PersonAvatar email={other?.email} name={title} size={36} badge={presenceBadge(presence.people[other?.userId ?? 0])} />
+          <PersonHover email={other?.email} name={title}>
+            <PersonAvatar email={other?.email} name={title} size={36} badge={presenceBadge(presence.people[other?.userId ?? 0])} />
+          </PersonHover>
         ) : c.kind === "meeting" ? (
           <Avatar icon={<Calendar20Regular />} size={36} color="brand" shape="square" aria-label={title} />
         ) : (
@@ -883,7 +885,20 @@ function Meet({ account, notify }: { account: OnduraAccount; notify: ReturnType<
     );
   };
 
+  const cardHost: PersonCardHost = {
+    accountKey: account.key,
+    myEmail: account.email,
+    people: presence.people,
+    details: presence.details,
+    me: presence.me,
+    watch: presence.watch,
+    onChat: (e) => void chatWith(e),
+    onCall: (e, video) => void callPerson(e, video),
+    onProfile: setProfile,
+  };
+
   return (
+    <PersonCardContext.Provider value={presence.supported ? cardHost : null}>
     <div className={s.root}>
       <SuiteHeader
         appName={tl("Meet")}
@@ -1007,6 +1022,7 @@ function Meet({ account, notify }: { account: OnduraAccount; notify: ReturnType<
             onPicture={setViewer}
             onPerson={setProfile}
             presence={presence.people}
+            presenceDetails={presence.details}
             rules={rules}
             menu={chatMenu(chat)}
             onRoom={(url) => void joinRoom(url, true).catch(report)}
@@ -1094,6 +1110,7 @@ function Meet({ account, notify }: { account: OnduraAccount; notify: ReturnType<
         <DialogSurface style={{ maxWidth: "90vw", padding: 8 }}>{viewer && <img src={viewer} alt="" style={{ maxWidth: "calc(90vw - 16px)", maxHeight: "85vh", display: "block" }} onClick={() => setViewer(null)} />}</DialogSurface>
       </Dialog>
     </div>
+    </PersonCardContext.Provider>
   );
 }
 
@@ -1117,6 +1134,8 @@ function Conversation(p: {
   onPerson: (email: string) => void;
   /** Status of people by id (presence.tsx). */
   presence: Record<string, Presence>;
+  /** What busy means for them (`call`, `meeting`). */
+  presenceDetails: Record<string, string>;
   /** The server's chat rules. */
   rules: Partial<MeetRules>;
   /** The conversation's own menu (the same as a right-click in the list). */
@@ -1302,7 +1321,9 @@ function Conversation(p: {
           {!mine &&
             (head ? (
               <button className={s.personBtn} onClick={() => authorEmail(m) && p.onPerson(authorEmail(m)!)} aria-label={m.author}>
-                <PersonAvatar email={authorEmail(m)} name={m.author} size={32} />
+                <PersonHover email={authorEmail(m)} name={m.author}>
+                  <PersonAvatar email={authorEmail(m)} name={m.author} size={32} />
+                </PersonHover>
               </button>
             ) : (
               <span style={{ width: 32, flexShrink: 0 }} />
@@ -1447,7 +1468,7 @@ function Conversation(p: {
   }
 
   const others = chat.members.filter((m) => m.userId !== me);
-  const subtitle = ext ? `${ext.address} · ${tl("Aus einer anderen Organisation ({0})", ext.domain)}` : chat.kind === "channel" ? (chat.site ? tl("Kanal in {0}", chat.site.name) : tl("Kanal")) : chat.kind === "meeting" ? `${tl("Besprechungschat")} · ${tl("{0} Personen", chat.members.length)}` : chat.kind === "group" ? tl("{0} Personen", chat.members.length) : [presenceLabel(p.presence[others[0]?.userId ?? 0]), others[0]?.email ?? ""].filter(Boolean).join(" · ");
+  const subtitle = ext ? `${ext.address} · ${tl("Aus einer anderen Organisation ({0})", ext.domain)}` : chat.kind === "channel" ? (chat.site ? tl("Kanal in {0}", chat.site.name) : tl("Kanal")) : chat.kind === "meeting" ? `${tl("Besprechungschat")} · ${tl("{0} Personen", chat.members.length)}` : chat.kind === "group" ? tl("{0} Personen", chat.members.length) : [presenceLabel(p.presence[others[0]?.userId ?? 0], p.presenceDetails[others[0]?.userId ?? 0]), others[0]?.email ?? ""].filter(Boolean).join(" · ");
   return (
     <section className={s.pane} aria-label={title}>
       <div className={s.paneHead}>
@@ -1455,7 +1476,9 @@ function Conversation(p: {
           <PersonAvatar email={ext.address} name={title} size={36} />
         ) : chat.kind === "direct" && others[0] ? (
           <button className={s.personBtn} onClick={() => p.onPerson(others[0].email)} aria-label={title}>
-            <PersonAvatar email={others[0].email} name={title} size={36} badge={presenceBadge(p.presence[others[0].userId])} />
+            <PersonHover email={others[0].email} name={title}>
+              <PersonAvatar email={others[0].email} name={title} size={36} badge={presenceBadge(p.presence[others[0].userId])} />
+            </PersonHover>
           </button>
         ) : (
           <Avatar name={chat.kind === "meeting" ? undefined : title} aria-label={title} size={36} color={chat.kind === "meeting" ? "brand" : "colorful"} icon={chat.kind === "meeting" ? <Calendar20Regular /> : undefined} shape={chat.kind === "direct" ? "circular" : "square"} />

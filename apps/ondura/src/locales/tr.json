@@ -5137,5 +5137,7 @@
  "{0} wird angerufen …": "{0} aranıyor …",
  "Namen oder Adressen von Personen Ihres Ondura Servers. Bei ihnen klingelt es.": "Ondura sunucunuzdaki kişilerin adları veya adresleri. Onlarda çalar.",
  "Als Kacheln anzeigen": "Kart olarak göster",
- "Als Liste anzeigen": "Liste olarak göster"
+ "Als Liste anzeigen": "Liste olarak göster",
+ "presence\u0004Im Anruf": "Aramada",
+ "presence\u0004In einer Besprechung": "Toplantıda"
 }

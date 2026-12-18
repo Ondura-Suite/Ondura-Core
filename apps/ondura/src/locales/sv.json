@@ -5137,5 +5137,7 @@
  "{0} wird angerufen …": "Ringer {0} …",
  "Namen oder Adressen von Personen Ihres Ondura Servers. Bei ihnen klingelt es.": "Namn eller adresser till personer på din Ondura-server. Det ringer hos dem.",
  "Als Kacheln anzeigen": "Visa som kort",
- "Als Liste anzeigen": "Visa som lista"
+ "Als Liste anzeigen": "Visa som lista",
+ "presence\u0004Im Anruf": "I ett samtal",
+ "presence\u0004In einer Besprechung": "I ett möte"
 }

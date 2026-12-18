@@ -5137,5 +5137,7 @@
  "{0} wird angerufen …": "Calling {0} …",
  "Namen oder Adressen von Personen Ihres Ondura Servers. Bei ihnen klingelt es.": "Names or addresses of people on your Ondura server. Their phone or computer rings.",
  "Als Kacheln anzeigen": "Show as cards",
- "Als Liste anzeigen": "Show as list"
+ "Als Liste anzeigen": "Show as list",
+ "presence\u0004Im Anruf": "In a call",
+ "presence\u0004In einer Besprechung": "In a meeting"
 }
