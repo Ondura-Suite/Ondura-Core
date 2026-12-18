@@ -26,6 +26,8 @@ pub enum Message {
     /// Another app added accounts (an Ondura sign-in brings its mailbox):
     /// Ondura Mail picks them up without a restart.
     AccountsChanged,
+    /// The look (light/dark, accent colour) changed in another app.
+    Look { theme: String, accent: String },
     /// An update is being installed: quit and start again. With a version,
     /// once that version is in place (Windows, the installer runs after
     /// quitting); without, right away (the new version is already there).

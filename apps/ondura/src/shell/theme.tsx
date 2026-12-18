@@ -201,5 +201,10 @@ export function saveAccent(id: string) {
 
 export const accentColor = (id: string) => ACCENTS.find((a) => a.id === id)?.color ?? SUITE_COLOR;
 
+/** Whether a look was chosen on this computer (not the defaults). */
+export function hasOwnLook(): boolean {
+  return read(KEY) !== null || read(ACCENT_KEY) !== null;
+}
+
 /** Storage keys other windows watch to follow a change. */
 export const THEME_KEYS = [KEY, ACCENT_KEY];

@@ -7,6 +7,7 @@ import { isMailModule, suiteApp } from "./suite";
 import { ComingSoon, Launcher } from "./apps/launcher/Launcher";
 import { THEME_KEYS, ThemeModeContext, accentColor, loadAccent, loadThemeChoice, saveAccent, saveThemeChoice, systemMode, themeFor, type ThemeChoice, type ThemeMode, type ThemeState } from "./shell/theme";
 import { glassStyleHooks } from "./shell/glassHooks";
+import { announceLook, onLookAnnounced, pullLook, pushLook, type Look } from "./shell/lookSync";
 import { TOASTER_ID } from "./shell/notify";
 import { ContextMenuHost } from "./shell/contextMenu";
 import { PasswordPromptHost } from "./shell/password";
@@ -49,8 +50,12 @@ function useRoute(): string[] {
   return route;
 }
 
-/** Apps that carry their own colour through the whole UI. */
-const OWN_COLOR = new Set(["text", "sheets", "slides", "pdf", "notes", "planner", "diagram", "forms", "meet", "drive", "sites"]);
+/**
+ * Apps that carry their own colour through the whole UI: the editors, whose
+ * colour says what kind of document is open. Mail, Meet, Drive, Sites and
+ * the start page use the accent colour chosen in the settings.
+ */
+const OWN_COLOR = new Set(["text", "sheets", "slides", "pdf", "notes", "planner", "diagram", "forms"]);
 
 function Root() {
   const [choice, setChoiceState] = useState<ThemeChoice>(loadThemeChoice);
@@ -73,6 +78,38 @@ function Root() {
       window.removeEventListener("storage", onStorage);
     };
   }, []);
+  // The look of the Ondura account (shell/lookSync.ts): taken over at the
+  // start, when the window comes to the front, every minute while it has
+  // the focus and after a sign-in; changes of the other apps' windows.
+  useEffect(() => {
+    const current = (): Look => ({ choice: loadThemeChoice(), accent: loadAccent() });
+    const apply = (l: Look) => {
+      saveThemeChoice(l.choice);
+      saveAccent(l.accent);
+      setChoiceState(l.choice);
+      setAccentState(l.accent);
+    };
+    const pull = (force = false) => void pullLook(current, apply, force);
+    const onFocus = () => pull();
+    const onVisible = () => !document.hidden && pull();
+    const onAccounts = () => pull(true);
+    const onStorage = (e: StorageEvent) => e.key === "ondura.accounts.changed" && pull(true);
+    const off = onLookAnnounced(apply);
+    pull(true);
+    window.addEventListener("focus", onFocus);
+    document.addEventListener("visibilitychange", onVisible);
+    window.addEventListener("ondura-accounts-changed", onAccounts);
+    window.addEventListener("storage", onStorage);
+    const timer = window.setInterval(() => document.hasFocus() && pull(), 60_000);
+    return () => {
+      off();
+      window.removeEventListener("focus", onFocus);
+      document.removeEventListener("visibilitychange", onVisible);
+      window.removeEventListener("ondura-accounts-changed", onAccounts);
+      window.removeEventListener("storage", onStorage);
+      window.clearInterval(timer);
+    };
+  }, []);
   const [route0, sub] = useRoute();
   // Calendar, contacts and tasks live inside Ondura Mail (old links: `#/calendar`).
   const route = isMailModule(route0) ? "mail" : route0;
@@ -82,9 +119,15 @@ function Root() {
   const accent = OWN_COLOR.has(route) ? (suiteApp(route)?.color ?? suiteColor) : suiteColor;
   const module = isMailModule(route0) && route0 !== "mail" ? route0 : sub;
   const ctx = useMemo<ThemeState>(() => {
+    // A choice made here: to the other apps and to the Ondura account.
+    const chosen = (l: Look) => {
+      announceLook(l);
+      void pushLook(l);
+    };
     const setChoice = (c: ThemeChoice) => {
       saveThemeChoice(c);
       setChoiceState(c);
+      chosen({ choice: c, accent: accentId });
     };
     return {
       mode,
@@ -95,6 +138,7 @@ function Root() {
       setAccent: (id: string) => {
         saveAccent(id);
         setAccentState(id);
+        chosen({ choice, accent: id });
       },
     };
   }, [mode, choice, accentId]);

@@ -18,6 +18,7 @@ mod drive_cloud;
 mod appdata;
 mod autoconfig;
 mod legal;
+mod look;
 mod macos;
 mod call_sound;
 mod meet_bg;
@@ -245,6 +246,7 @@ pub fn run() -> i32 {
             commands::get_auto_reply,
             smime::smime_identities,
             ondura_account::ondura_accounts,
+            look::look_changed,
             ondura_account::ondura_sign_in,
             ondura_account::ondura_sign_in_browser,
             ondura_account::ondura_sign_out,
@@ -523,6 +525,7 @@ fn on_message(handle: &AppHandle, message: instance::Message) {
             pick_up_accounts(&h);
             meet_bg::accounts_changed(&h);
         }
+        instance::Message::Look { theme, accent } => look::received(&h, theme, accent),
         instance::Message::Restart { version } => update::restart_for_update(&h, version.as_deref()),
     });
 }

@@ -6,6 +6,7 @@
 // tray icon (`__ONDURA_PANEL__`).
 
 import { useEffect, useState, type ReactNode } from "react";
+import { AppearancePicker } from "../../shell/appearance";
 import {
   Button,
   Checkbox,
@@ -37,6 +38,7 @@ import {
 import {
   Alert20Regular,
   ArrowSwap16Regular,
+  Color20Regular,
   ArrowSync20Regular,
   CheckmarkCircle16Filled,
   ChevronDown20Regular,
@@ -654,7 +656,7 @@ export function DriveApp() {
   return DRIVE_TOOL && DRIVE_TOOL.kind !== "settings" ? <DriveTool kind={DRIVE_TOOL.kind} path={DRIVE_TOOL.path} /> : <DriveMain />;
 }
 
-type Page = "overview" | "sync" | "account" | "notices" | "about";
+type Page = "overview" | "sync" | "account" | "notices" | "look" | "about";
 
 function DriveMain() {
   const s = useStyles();
@@ -836,6 +838,7 @@ function DriveMain() {
     ["sync", ArrowSync20Regular, tl("Synchronisieren und sichern")],
     ["account", Person20Regular, tl("Konto")],
     ["notices", Alert20Regular, tl("Benachrichtigungen")],
+    ["look", Color20Regular, tl("Darstellung")],
     ["about", Info20Regular, tl("Info")],
   ];
   const title = pages.find(([p]) => p === page)?.[2];
@@ -864,6 +867,11 @@ function DriveMain() {
           <SettingRow icon={<Alert20Regular />} title={tl("Benachrichtigungen")} description={tl("Benachrichtigen, wenn etwas mit mir geteilt wird, ich erwähnt werde oder eine Aufgabe bekomme")}>
             <Switch checked={config.notices ?? true} aria-label={tl("Benachrichtigungen")} onChange={(_, d) => void save({ ...config, notices: d.checked })} />
           </SettingRow>
+        )}
+        {page === "look" && (
+          <div style={{ display: "flex", flexDirection: "column", gap: 16 }}>
+            <AppearancePicker />
+          </div>
         )}
         {page === "about" && <AboutPage account={account} />}
       </main>

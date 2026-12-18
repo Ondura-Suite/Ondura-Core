@@ -198,7 +198,9 @@ A new language needs a catalog file per part (`src/locales/<code>.json` is picke
 
 ## Appearance
 
-*Hilfe › Darstellung* and the Mail settings choose light, dark or the system's mode (`ondura.theme`, absent = system) and one of six accent colours for Ondura Mail and the shell (`ondura.accent`, absent = blue; `ACCENTS` in `src/shell/theme.tsx`, the same six as the web app). The office apps keep their own colours. Open windows follow a change through the `storage` event.
+*Hilfe › Darstellung*, the Mail settings and Ondura Drive's settings (*Darstellung*) choose light, dark or the system's mode (`ondura.theme`, absent = system) and one of six accent colours (`ondura.accent`, absent = blue; `ACCENTS` in `src/shell/theme.tsx`, the same six as the web app). Mail, Meet, Drive, Sites and the start page use the accent colour; the editors (Text, Tabellen, Präsentation, PDF, Notizen, Planer, Diagramme, Formulare) keep their own colours (`OWN_COLOR` in `src/main.tsx`). Light/dark applies everywhere.
+
+With an Ondura account signed in, the look is the account's (`src/shell/lookSync.ts`), shared with the web app both ways: windows ask the server (`GET /api/v1/look`, older servers `/settings`; `""` = the organization's default) at the start, when they come to the front, every minute while focused and after a sign-in, and send a change made here with `POST /settings { theme, accent }`. An unsent change (offline) is marked (`ondura.look.pending`) and sent before the server's look is taken over again. The first time an account whose look was never chosen meets this computer (`ondura.look.account`), the local choice goes to the account. Windows of one process follow through the `storage` event; the other apps' processes get the change through the Rust side (`look_changed` → `instance::Message::Look` → event `ondura-look`, `src-tauri/src/look.rs`).
 
 ## Licenses
 
