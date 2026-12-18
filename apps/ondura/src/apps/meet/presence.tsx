@@ -10,24 +10,38 @@
 // with that status and quick actions (PersonHover).
 
 import { createContext, useCallback, useContext, useEffect, useMemo, useRef, useState } from "react";
-import { Button, Link, Menu, MenuDivider, MenuItemCheckbox, MenuItemRadio, MenuList, MenuPopover, MenuTrigger, Popover, PopoverSurface, PopoverTrigger, PresenceBadge, Text, Tooltip, makeStyles, tokens, type PresenceBadgeStatus } from "@fluentui/react-components";
-import { Call20Regular, Chat20Regular, Mail20Regular, Video20Regular } from "@fluentui/react-icons";
+import { Button, Checkbox, Dialog, DialogActions, DialogBody, DialogContent, DialogSurface, DialogTitle, Dropdown, Field, Input, Link, Menu, MenuItem, Option, Textarea, mergeClasses, MenuDivider, MenuItemCheckbox, MenuItemRadio, MenuList, MenuPopover, MenuTrigger, Popover, PopoverSurface, PopoverTrigger, PresenceBadge, Text, Tooltip, makeStyles, tokens, type PresenceBadgeStatus } from "@fluentui/react-components";
+import { ArrowReset20Regular, CalendarCancel16Regular, Call20Regular, Chat20Regular, Clock20Regular, Comment16Regular, CommentNote20Regular, Delete20Regular, Mail20Regular, Video20Regular } from "@fluentui/react-icons";
 import { onduraDirectory, type OnduraPerson } from "../../lib/onduraPeople";
 import { invoke } from "@tauri-apps/api/core";
 import { listen } from "@tauri-apps/api/event";
 import { isTauri } from "../../lib/api";
-import { tl, tlc } from "../../lib/i18n";
+import { LOCALE, tl, tlc } from "../../lib/i18n";
 import type { MeetApi } from "./api";
 import { PersonAvatar } from "../mail/personPhoto";
 
-export type Presence = "online" | "busy" | "away" | "offline";
-export type Choice = "auto" | "busy" | "away" | "offline";
+export type Presence = "online" | "busy" | "dnd" | "brb" | "away" | "offline";
+export type Choice = "auto" | "busy" | "dnd" | "brb" | "away" | "offline";
+
+/** A status message ("Statusmeldung"), like Teams. */
+export interface StatusNote {
+  text: string;
+  /** Unix seconds when it is cleared (0 = never). */
+  until: number;
+  /** Shown to people who write to one. */
+  show: boolean;
+}
 
 export interface Me {
   status: Presence | "";
   choice: Choice;
   /** What busy means (`call`, `meeting`), from newer servers. */
   detail?: string;
+  /** When the chosen status ends (Unix seconds, 0 = never). */
+  until?: number;
+  note?: StatusNote | null;
+  /** One's own out-of-office text while it is on. */
+  oof?: string | null;
 }
 
 /** The badge Fluent draws for a status. */
@@ -37,6 +51,9 @@ export function badgeOf(status: string | undefined): PresenceBadgeStatus | undef
       return "available";
     case "busy":
       return "busy";
+    case "dnd":
+      return "do-not-disturb";
+    case "brb":
     case "away":
       return "away";
     case "offline":
@@ -54,6 +71,10 @@ export function presenceLabel(status: string | undefined, detail?: string): stri
       return tlc("presence", "Verfügbar");
     case "busy":
       return tlc("presence", "Beschäftigt");
+    case "dnd":
+      return tlc("presence", "Nicht stören");
+    case "brb":
+      return tlc("presence", "Bin gleich zurück");
     case "away":
       return tlc("presence", "Abwesend");
     case "offline":
@@ -64,9 +85,9 @@ export function presenceLabel(status: string | undefined, detail?: string): stri
 }
 
 /** Avatar `badge` prop for someone's status (none while unknown). */
-export function presenceBadge(status: string | undefined) {
+export function presenceBadge(status: string | undefined, oof?: boolean) {
   const b = badgeOf(status);
-  return b ? { status: b, outOfOffice: false } : undefined;
+  return b ? { status: b, outOfOffice: !!oof } : undefined;
 }
 
 const POLL = 30_000;
@@ -75,6 +96,8 @@ const POLL = 30_000;
 export function usePresence(api: MeetApi, ids: number[]) {
   const [people, setPeople] = useState<Record<string, Presence>>({});
   const [details, setDetails] = useState<Record<string, string>>({});
+  const [notes, setNotes] = useState<Record<string, StatusNote>>({});
+  const [oof, setOof] = useState<Record<string, string>>({});
   const [me, setMe] = useState<Me | null>(null);
   const [supported, setSupported] = useState(true);
   // People shown outside the chats (profile, hover card), kept asked about.
@@ -89,6 +112,8 @@ export function usePresence(api: MeetApi, ids: number[]) {
       const r = await api.presence(key ? key.split(",").map(Number) : []);
       setPeople(r.people ?? {});
       setDetails(r.details ?? {});
+      setNotes(r.notes ?? {});
+      setOof(r.oof ?? {});
       setMe(r.me);
       setSupported(true);
     } catch {
@@ -115,13 +140,20 @@ export function usePresence(api: MeetApi, ids: number[]) {
   }, [load]);
 
   const choose = useCallback(
-    async (status: Choice) => {
-      const r: Me = isTauri ? await invoke<Me>("meet_set_presence", { status }) : (await api.setPresence(status)).me;
+    async (status: Choice, until = 0) => {
+      const r: Me = isTauri ? await invoke<Me>("meet_set_presence", { status, until }) : (await api.setPresence({ status, until })).me;
       setMe(r);
     },
     [api],
   );
-  return { people, details, me, supported, choose, watch };
+  const setNote = useCallback(
+    async (note: StatusNote) => {
+      const r: Me = isTauri ? await invoke<Me>("meet_set_presence", { note }) : (await api.setPresence({ note })).me;
+      setMe(r);
+    },
+    [api],
+  );
+  return { people, details, notes, oof, me, supported, choose, setNote, watch };
 }
 
 /** What the hover card and the profile need from the Meet window. */
@@ -130,6 +162,9 @@ export interface PersonCardHost {
   myEmail: string;
   people: Record<string, Presence>;
   details: Record<string, string>;
+  /** Status messages and out-of-office notes by person id. */
+  notes: Record<string, StatusNote>;
+  oof: Record<string, string>;
   me: Me | null;
   /** Keep asking for this person's status. */
   watch: (id: number) => void;
@@ -209,6 +244,7 @@ function PersonCard({ email, name, host, close }: { email: string; name?: string
           <div className={s.muted}>{email}</div>
         </div>
       </div>
+      <PersonNotes id={p?.id} self={self} />
       <div className={s.acts}>
         {!self && p && act(tl("Chat"), <Chat20Regular />, () => host.onChat(email))}
         {!self && p && act(tl("Videoanruf"), <Video20Regular />, () => host.onCall(email, true))}
@@ -221,6 +257,71 @@ function PersonCard({ email, name, host, close }: { email: string; name?: string
         </div>
       )}
     </>
+  );
+}
+
+/** Someone's status message and out-of-office note (hover card, profile). */
+export function PersonNotes({ id, self }: { id?: number; self?: boolean }) {
+  const host = useContext(PersonCardContext);
+  const s = useNoteStyles();
+  if (!host) return null;
+  const note = self ? host.me?.note : id ? host.notes[id] : undefined;
+  const oof = self ? host.me?.oof : id ? host.oof[id] : undefined;
+  if (!note?.text && !oof) return null;
+  return (
+    <div className={s.notes}>
+      {oof && (
+        <div className={mergeClasses(s.note, s.oof)}>
+          <CalendarCancel16Regular />
+          <span>
+            <b>{tlc("presence", "Außer Haus")}</b>
+            {oof.trim() ? `: ${oof.trim()}` : ""}
+          </span>
+        </div>
+      )}
+      {note?.text && (
+        <div className={s.note}>
+          <Comment16Regular />
+          <span>{note.text}</span>
+        </div>
+      )}
+    </div>
+  );
+}
+
+const useNoteStyles = makeStyles({
+  notes: { display: "flex", flexDirection: "column", gap: "4px", margin: "10px 0 0" },
+  note: { display: "flex", gap: "6px", alignItems: "flex-start", fontSize: tokens.fontSizeBase200, padding: "6px 8px", borderRadius: tokens.borderRadiusMedium, backgroundColor: tokens.colorNeutralBackground3, whiteSpace: "pre-wrap", wordBreak: "break-word", "& svg": { flexShrink: 0, marginTop: "1px", color: tokens.colorBrandForeground1 } },
+  oof: { backgroundColor: tokens.colorPaletteMarigoldBackground1, "& svg": { color: tokens.colorPaletteMarigoldForeground2 } },
+  banner: { display: "flex", gap: "8px", alignItems: "center", margin: "0 24px 6px", padding: "6px 10px", borderRadius: tokens.borderRadiusMedium, backgroundColor: tokens.colorNeutralBackground3, fontSize: tokens.fontSizeBase300, "& svg": { flexShrink: 0, color: tokens.colorBrandForeground1 } },
+});
+
+/** In a chat with someone: their status message (when they show it to
+ * people who write to them) or their out-of-office note, above the box. */
+export function ChatStatusNote({ id, name }: { id?: number; name: string }) {
+  const host = useContext(PersonCardContext);
+  const s = useNoteStyles();
+  if (!host || !id) return null;
+  const oof = host.oof[id];
+  const note = host.notes[id];
+  if (oof)
+    return (
+      <div className={mergeClasses(s.banner, s.oof)}>
+        <CalendarCancel16Regular />
+        <span>
+          <b>{name}</b> {tlc("presence", "ist außer Haus")}
+          {oof.trim() ? `: ${oof.trim()}` : ""}
+        </span>
+      </div>
+    );
+  if (!note?.show || !note.text) return null;
+  return (
+    <div className={s.banner}>
+      <Comment16Regular />
+      <span>
+        <b>{name}:</b> {note.text}
+      </span>
+    </div>
   );
 }
 
@@ -252,65 +353,262 @@ export function PersonHover({ email, name, children }: { email?: string; name?: 
   );
 }
 
-/** One's own status with a menu to choose another (and, on the desktop,
- * whether Meet keeps running in the background). */
-export function PresencePicker({ me, onChoose, report, account }: { me: Me | null; onChoose: (c: Choice) => Promise<void>; report: (e: unknown) => void; account?: { email: string; name: string } }) {
+/** "Reset status after" / "Clear status message after": a preset or a day and time. */
+const DURATIONS: [string, () => string][] = [
+  ["1800", () => tlc("presence", "30 Minuten")],
+  ["3600", () => tlc("presence", "1 Stunde")],
+  ["7200", () => tlc("presence", "2 Stunden")],
+  ["today", () => tlc("presence", "Heute")],
+  ["week", () => tlc("presence", "Diese Woche")],
+  ["custom", () => tlc("presence", "Benutzerdefiniert")],
+];
+const NOTE_DURATIONS: [string, () => string][] = [
+  ["0", () => tlc("presence", "Nie")],
+  ["3600", () => tlc("presence", "1 Stunde")],
+  ["14400", () => tlc("presence", "4 Stunden")],
+  ["today", () => tlc("presence", "Heute")],
+  ["week", () => tlc("presence", "Diese Woche")],
+  ["custom", () => tlc("presence", "Benutzerdefiniert")],
+];
+const pad = (n: number) => String(n).padStart(2, "0");
+const isoDay = (d: Date) => `${d.getFullYear()}-${pad(d.getMonth() + 1)}-${pad(d.getDate())}`;
+/** Unix seconds for a choice (0 = no end, -1 = invalid). */
+export function untilOf(v: string, day: string, time: string): number {
+  const now = new Date();
+  if (/^\d+$/.test(v)) return v === "0" ? 0 : Math.floor(Date.now() / 1000) + Number(v);
+  if (v === "today") return Math.floor(new Date(now.getFullYear(), now.getMonth(), now.getDate(), 23, 59, 59).getTime() / 1000);
+  if (v === "week") {
+    const end = new Date(now.getFullYear(), now.getMonth(), now.getDate() + (6 - ((now.getDay() + 6) % 7)), 23, 59, 59);
+    return Math.floor(end.getTime() / 1000);
+  }
+  if (v === "custom") {
+    const x = new Date(`${day}T${time || "17:00"}`);
+    return isNaN(x.getTime()) ? -1 : Math.floor(x.getTime() / 1000);
+  }
+  return 0;
+}
+export const whenText = (ts: number) => {
+  const d = new Date(ts * 1000);
+  return d.toLocaleString(LOCALE, d.toDateString() === new Date().toDateString() ? { hour: "2-digit", minute: "2-digit" } : { weekday: "short", day: "numeric", month: "short", hour: "2-digit", minute: "2-digit" });
+};
+
+function WhenPicker({ label, options, value, onChange, day, time, setDay, setTime, keep }: { label: string; options: [string, () => string][]; value: string; onChange: (v: string) => void; day: string; time: string; setDay: (v: string) => void; setTime: (v: string) => void; keep?: number }) {
+  const names = Object.fromEntries(options.map(([v, l]) => [v, l()]));
+  if (keep) names.keep = whenText(keep);
+  return (
+    <>
+      <Field label={label}>
+        <Dropdown value={names[value] ?? ""} selectedOptions={[value]} onOptionSelect={(_, d) => onChange(d.optionValue ?? "0")}>
+          {keep ? <Option value="keep">{names.keep}</Option> : null}
+          {options.map(([v]) => (
+            <Option key={v} value={v}>
+              {names[v]}
+            </Option>
+          ))}
+        </Dropdown>
+      </Field>
+      {value === "custom" && (
+        <div style={{ display: "flex", gap: 8 }}>
+          <Input type="date" value={day} min={isoDay(new Date())} onChange={(_, d) => setDay(d.value)} style={{ flex: 1 }} />
+          <Input type="time" value={time} onChange={(_, d) => setTime(d.value)} style={{ width: 130 }} />
+        </div>
+      )}
+    </>
+  );
+}
+
+const STATUS_CHOICES: [Choice, Presence, () => string][] = [
+  ["busy", "busy", () => tlc("presence", "Beschäftigt")],
+  ["dnd", "dnd", () => tlc("presence", "Nicht stören")],
+  ["brb", "brb", () => tlc("presence", "Bin gleich zurück")],
+  ["away", "away", () => tlc("presence", "Als abwesend anzeigen")],
+  ["offline", "offline", () => tlc("presence", "Als offline anzeigen")],
+];
+
+/** "Dauer": a status that resets itself after a while, like Teams. */
+export function StatusDurationDialog({ me, onClose, onSave }: { me: Me | null; onClose: () => void; onSave: (c: Choice, until: number) => Promise<void> }) {
+  const [status, setStatus] = useState<Choice>(me?.choice && me.choice !== "auto" ? me.choice : "busy");
+  const [when, setWhen] = useState("3600");
+  const [day, setDay] = useState(() => isoDay(new Date()));
+  const [time, setTime] = useState("17:00");
+  const [err, setErr] = useState("");
+  const names = Object.fromEntries(STATUS_CHOICES.map(([c, , l]) => [c, l()]));
+  const save = async () => {
+    const until = untilOf(when, day, time);
+    if (until < 0 || (until > 0 && until <= Date.now() / 1000 + 30)) return setErr(tlc("presence", "Wählen Sie einen Zeitpunkt in der Zukunft."));
+    await onSave(status, until);
+    onClose();
+  };
+  return (
+    <Dialog open onOpenChange={(_, d) => !d.open && onClose()}>
+      <DialogSurface style={{ maxWidth: 420 }}>
+        <DialogBody>
+          <DialogTitle>{tlc("presence", "Dauer")}</DialogTitle>
+          <DialogContent style={{ display: "flex", flexDirection: "column", gap: 12 }}>
+            <Field label={tlc("presence", "Status")}>
+              <Dropdown value={names[status]} selectedOptions={[status]} onOptionSelect={(_, d) => setStatus((d.optionValue as Choice) ?? "busy")}>
+                {STATUS_CHOICES.map(([c, p, l]) => (
+                  <Option key={c} value={c} text={l()}>
+                    <PresenceBadge size="small" status={badgeOf(p)!} style={{ marginRight: 8 }} />
+                    {l()}
+                  </Option>
+                ))}
+              </Dropdown>
+            </Field>
+            <WhenPicker label={tlc("presence", "Status zurücksetzen nach")} options={DURATIONS} value={when} onChange={(v) => (setWhen(v), setErr(""))} day={day} time={time} setDay={setDay} setTime={setTime} />
+            {err && <Text style={{ color: tokens.colorPaletteRedForeground1 }}>{err}</Text>}
+          </DialogContent>
+          <DialogActions>
+            <Button onClick={onClose}>{tl("Abbrechen")}</Button>
+            <Button appearance="primary" onClick={() => void save()}>
+              {tl("Fertig")}
+            </Button>
+          </DialogActions>
+        </DialogBody>
+      </DialogSurface>
+    </Dialog>
+  );
+}
+
+/** "Statusmeldung festlegen": a message others see on one's card and,
+ * if wanted, when they write to one. */
+export function StatusNoteDialog({ me, onClose, onSave }: { me: Me | null; onClose: () => void; onSave: (n: StatusNote) => Promise<void> }) {
+  const cur = me?.note ?? null;
+  const [text, setText] = useState(cur?.text ?? "");
+  const [show, setShow] = useState(!!cur?.show);
+  const [when, setWhen] = useState(cur?.until ? "keep" : "0");
+  const [day, setDay] = useState(() => isoDay(new Date()));
+  const [time, setTime] = useState("17:00");
+  const [err, setErr] = useState("");
+  const save = async () => {
+    const until = when === "keep" ? (cur?.until ?? 0) : untilOf(when, day, time);
+    if (until < 0 || (until > 0 && until <= Date.now() / 1000 + 30)) return setErr(tlc("presence", "Wählen Sie einen Zeitpunkt in der Zukunft."));
+    await onSave({ text: text.trim(), until, show });
+    onClose();
+  };
+  return (
+    <Dialog open onOpenChange={(_, d) => !d.open && onClose()}>
+      <DialogSurface style={{ maxWidth: 460 }}>
+        <DialogBody>
+          <DialogTitle>{tlc("presence", "Statusmeldung festlegen")}</DialogTitle>
+          <DialogContent style={{ display: "flex", flexDirection: "column", gap: 12 }}>
+            <Field hint={`${text.length}/280`}>
+              <Textarea value={text} maxLength={280} rows={3} resize="vertical" placeholder={tlc("presence", "Statusmeldung eingeben")} onChange={(_, d) => setText(d.value)} autoFocus />
+            </Field>
+            <Checkbox checked={show} onChange={(_, d) => setShow(!!d.checked)} label={tlc("presence", "Anzeigen, wenn mir jemand schreibt")} />
+            <WhenPicker label={tlc("presence", "Statusmeldung löschen nach")} options={NOTE_DURATIONS} value={when} onChange={(v) => (setWhen(v), setErr(""))} day={day} time={time} setDay={setDay} setTime={setTime} keep={cur?.until || undefined} />
+            {err && <Text style={{ color: tokens.colorPaletteRedForeground1 }}>{err}</Text>}
+          </DialogContent>
+          <DialogActions>
+            {cur?.text && (
+              <Button style={{ marginRight: "auto" }} icon={<Delete20Regular />} onClick={() => void onSave({ text: "", until: 0, show: false }).then(onClose)}>
+                {tlc("presence", "Statusmeldung löschen")}
+              </Button>
+            )}
+            <Button onClick={onClose}>{tl("Abbrechen")}</Button>
+            <Button appearance="primary" onClick={() => void save()}>
+              {tl("Fertig")}
+            </Button>
+          </DialogActions>
+        </DialogBody>
+      </DialogSurface>
+    </Dialog>
+  );
+}
+
+/** One's own status with a menu to choose another, how long it lasts and a
+ * status message (and, on the desktop, whether Meet keeps running in the
+ * background), like Teams. */
+export function PresencePicker({ me, onChoose, onNote, report, account }: { me: Me | null; onChoose: (c: Choice, until?: number) => Promise<void>; onNote: (n: StatusNote) => Promise<void>; report: (e: unknown) => void; account?: { email: string; name: string } }) {
   const [background, setBackground] = useState<boolean | null>(null);
+  const [dialog, setDialog] = useState<"duration" | "note" | null>(null);
   useEffect(() => {
     if (isTauri) void invoke<boolean>("meet_background").then(setBackground, () => setBackground(null));
   }, []);
   const choice = me?.choice ?? "auto";
   const checked = { status: [choice], ...(background !== null ? { options: background ? ["background"] : [] } : {}) };
-  const items: [Choice, Presence, string][] = [
-    ["auto", "online", tlc("presence", "Verfügbar")],
-    ["busy", "busy", tlc("presence", "Beschäftigt")],
-    ["away", "away", tlc("presence", "Abwesend")],
-    ["offline", "offline", tlc("presence", "Als offline anzeigen")],
-  ];
+  const items: [Choice, Presence, string][] = [["auto", "online", tlc("presence", "Verfügbar")], ...STATUS_CHOICES.map(([c, p, l]) => [c, p, l()] as [Choice, Presence, string])];
+  const status = presenceLabel(me?.status || undefined, me?.detail);
+  const tip = [`${tl("Ihr Status")}: ${status}`, me?.until ? tlc("presence", "bis {0}", whenText(me.until)) : "", me?.note?.text ?? ""].filter(Boolean).join(" · ");
   return (
-    <Menu
-      checkedValues={checked}
-      onCheckedValueChange={(_, d) => {
-        if (d.name === "status" && d.checkedItems[0]) void onChoose(d.checkedItems[0] as Choice).catch(report);
-        if (d.name === "options") {
-          const on = d.checkedItems.includes("background");
-          void invoke<boolean>("meet_set_background", { on }).then(setBackground, report);
-        }
-      }}
-    >
-      <MenuTrigger disableButtonEnhancement>
-        <Tooltip content={`${tl("Ihr Status")}: ${presenceLabel(me?.status || undefined, me?.detail)}`} relationship="label">
-          {account ? (
-            <Button appearance="transparent" style={{ minWidth: 0, padding: 4, borderRadius: "50%" }} aria-label={tl("Ihr Status")}>
-              <PersonAvatar email={account.email} name={account.name || account.email} size={32} badge={{ status: badgeOf(me?.status || undefined) ?? "unknown" }} />
-            </Button>
-          ) : (
-            <Button appearance="subtle" icon={<PresenceBadge size="small" status={badgeOf(me?.status || undefined) ?? "unknown"} />} />
-          )}
-        </Tooltip>
-      </MenuTrigger>
-      <MenuPopover>
-        <MenuList>
-          <Text size={200} weight="semibold" style={{ display: "block", padding: "6px 10px 2px" }}>
-            {tl("Ihr Status")}
-          </Text>
-          {items.map(([value, status, label]) => (
-            <MenuItemRadio key={value} name="status" value={value} icon={<PresenceBadge size="small" status={badgeOf(status)!} />}>
-              {label}
-            </MenuItemRadio>
-          ))}
-          {background !== null && (
-            <>
-              <MenuDivider />
-              <MenuItemCheckbox name="options" value="background">
-                <Tooltip content={tl("Ondura Meet läuft im Hintergrund weiter, wenn das Fenster geschlossen ist.")} relationship="description">
-                  <span>{tl("Im Hintergrund ausführen")}</span>
-                </Tooltip>
-              </MenuItemCheckbox>
-            </>
-          )}
-        </MenuList>
-      </MenuPopover>
-    </Menu>
+    <>
+      <Menu
+        checkedValues={checked}
+        onCheckedValueChange={(_, d) => {
+          if (d.name === "status" && d.checkedItems[0]) void onChoose(d.checkedItems[0] as Choice).catch(report);
+          if (d.name === "options") {
+            const on = d.checkedItems.includes("background");
+            void invoke<boolean>("meet_set_background", { on }).then(setBackground, report);
+          }
+        }}
+      >
+        <MenuTrigger disableButtonEnhancement>
+          <Tooltip content={tip} relationship="label">
+            {account ? (
+              <Button appearance="transparent" style={{ minWidth: 0, padding: 4, borderRadius: "50%" }} aria-label={tl("Ihr Status")}>
+                <PersonAvatar email={account.email} name={account.name || account.email} size={32} badge={{ status: badgeOf(me?.status || undefined) ?? "unknown", outOfOffice: !!me?.oof }} />
+              </Button>
+            ) : (
+              <Button appearance="subtle" icon={<PresenceBadge size="small" status={badgeOf(me?.status || undefined) ?? "unknown"} />} />
+            )}
+          </Tooltip>
+        </MenuTrigger>
+        <MenuPopover>
+          <MenuList>
+            {account && (
+              <div style={{ display: "flex", gap: 10, alignItems: "center", padding: "8px 10px 6px", maxWidth: 280 }}>
+                <PersonAvatar email={account.email} name={account.name || account.email} size={40} badge={{ status: badgeOf(me?.status || undefined) ?? "unknown", outOfOffice: !!me?.oof }} />
+                <div style={{ minWidth: 0 }}>
+                  <Text weight="semibold" block truncate wrap={false}>
+                    {account.name || account.email}
+                  </Text>
+                  <Text size={200} block>
+                    {status}
+                    {me?.until ? ` · ${tlc("presence", "bis {0}", whenText(me.until))}` : ""}
+                  </Text>
+                </div>
+              </div>
+            )}
+            {me?.note?.text && <Text size={200} style={{ display: "block", padding: "0 10px 6px", maxWidth: 260, whiteSpace: "pre-wrap", color: tokens.colorNeutralForeground3 }}>{me.note.text}</Text>}
+            <MenuDivider />
+            {items.map(([value, st, label]) => (
+              <MenuItemRadio key={value} name="status" value={value} icon={<PresenceBadge size="small" status={badgeOf(st)!} />}>
+                {label}
+              </MenuItemRadio>
+            ))}
+            <MenuDivider />
+            <MenuItem icon={<Clock20Regular />} onClick={() => setDialog("duration")}>
+              {tlc("presence", "Dauer")}
+            </MenuItem>
+            {choice !== "auto" && (
+              <MenuItem icon={<ArrowReset20Regular />} onClick={() => void onChoose("auto").catch(report)}>
+                {tlc("presence", "Status zurücksetzen")}
+              </MenuItem>
+            )}
+            <MenuDivider />
+            <MenuItem icon={<CommentNote20Regular />} onClick={() => setDialog("note")}>
+              {me?.note?.text ? tlc("presence", "Statusmeldung bearbeiten") : tlc("presence", "Statusmeldung festlegen")}
+            </MenuItem>
+            {me?.note?.text && (
+              <MenuItem icon={<Delete20Regular />} onClick={() => void onNote({ text: "", until: 0, show: false }).catch(report)}>
+                {tlc("presence", "Statusmeldung löschen")}
+              </MenuItem>
+            )}
+            {background !== null && (
+              <>
+                <MenuDivider />
+                <MenuItemCheckbox name="options" value="background">
+                  <Tooltip content={tl("Ondura Meet läuft im Hintergrund weiter, wenn das Fenster geschlossen ist.")} relationship="description">
+                    <span>{tl("Im Hintergrund ausführen")}</span>
+                  </Tooltip>
+                </MenuItemCheckbox>
+              </>
+            )}
+          </MenuList>
+        </MenuPopover>
+      </Menu>
+      {dialog === "duration" && <StatusDurationDialog me={me} onClose={() => setDialog(null)} onSave={(c, until) => onChoose(c, until).catch(report)} />}
+      {dialog === "note" && <StatusNoteDialog me={me} onClose={() => setDialog(null)} onSave={(n) => onNote(n).catch(report)} />}
+    </>
   );
 }

@@ -335,5 +335,8 @@
  "{0} ungelesen": "{0} unread",
  "Videoanruf": "Video call",
  "Anruf": "Call",
- "Eingehender Anruf": "Incoming call"
+ "Eingehender Anruf": "Incoming call",
+ "Nicht stören": "Do not disturb",
+ "Bin gleich zurück": "Be right back",
+ "Als abwesend anzeigen": "Appear away"
 }

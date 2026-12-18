@@ -297,6 +297,52 @@ export interface Question {
   at: number;
 }
 
+export type PresenceStatus = "online" | "busy" | "dnd" | "brb" | "away" | "offline";
+export interface PresenceMe {
+  status: PresenceStatus | "";
+  choice: "auto" | "busy" | "dnd" | "brb" | "away" | "offline";
+  detail?: string;
+  until?: number;
+  note?: { text: string; until: number; show: boolean } | null;
+  oof?: string | null;
+}
+
+/** One notice of the activity feed (`/activity`). */
+export interface ActivityItem {
+  id: number;
+  kind: string;
+  actor: string;
+  actorEmail?: string;
+  subject: string;
+  detail: string;
+  /** Where it leads in the web app (`/meet/<chat>` for Meet). */
+  link: string;
+  created: number;
+  read: boolean;
+}
+
+/** One call in the history (`/call/history`). */
+export interface CallEntry {
+  id: number;
+  callId: number;
+  chatId: number;
+  outgoing: boolean;
+  video: boolean;
+  started: number;
+  /** When one took part (0 = never). */
+  answered: number;
+  ended: number;
+  declined: boolean;
+  missed: boolean;
+  chat: { kind: string; name: string; people: { userId: number; name: string; email: string }[] };
+}
+
+export interface SpeedDial {
+  email: string;
+  name: string;
+  userId: number;
+}
+
 export const REACTIONS = ["👍", "❤️", "😂", "😮", "😢", "🙏"];
 
 /** Most people in a call (every two connect directly). */
@@ -310,8 +356,18 @@ export function meetApi(key: string) {
     /** Returns when something changed (or after 25 s). */
     waitChats: (seq: number) => call<{ seq: number }>("GET", "/chat/wait", { seq }),
     /** Status of people and one's own (`/presence`, see presence.tsx). */
-    presence: (users: number[]) => call<{ me: { status: "online" | "busy" | "away" | "offline" | ""; choice: "auto" | "busy" | "away" | "offline"; detail?: string }; people: Record<string, "online" | "busy" | "away" | "offline">; details?: Record<string, string> }>("GET", "/presence", { users: users.join(",") }),
-    setPresence: (status: string) => call<{ me: { status: "online" | "busy" | "away" | "offline" | ""; choice: "auto" | "busy" | "away" | "offline" } }>("POST", "/presence", {}, { status, idle: false }),
+    presence: (users: number[]) => call<{ me: PresenceMe; people: Record<string, PresenceStatus>; details?: Record<string, string>; notes?: Record<string, { text: string; until: number; show: boolean }>; oof?: Record<string, string> }>("GET", "/presence", { users: users.join(",") }),
+    /** A status (optionally until a time) and/or a status message. */
+    setPresence: (o: { status?: string; until?: number; note?: { text: string; until: number; show: boolean } }) => call<{ me: PresenceMe }>("POST", "/presence", {}, { ...o, idle: false }),
+    /** The activity feed (mentions, replies, reactions, missed calls …). */
+    activity: () => call<{ items: ActivityItem[]; unread: number }>("GET", "/activity"),
+    /** Marks one notice (or, without `id`, all) as read. */
+    activityRead: (id?: number) => call("POST", "/activity/read", {}, id ? { id } : {}),
+    callHistory: (before?: number) => call<{ calls: CallEntry[]; more: boolean }>("GET", "/call/history", { before }),
+    /** Removes one call from the history, or (without `id`) all of them. */
+    forgetCalls: (id?: number) => call("POST", "/call/history/delete", {}, id ? { id } : {}),
+    speedDial: () => call<{ people: SpeedDial[] }>("GET", "/call/speeddial"),
+    setSpeedDial: (email: string, on: boolean) => call<{ people: SpeedDial[] }>("POST", "/call/speeddial", {}, { email, on }),
     chat: (id: number, before?: number) => call<{ chat: Chat; members: Member[]; messages: Message[]; more: boolean; external?: External | null; meeting?: MeetingLink | null; pins?: Pin[]; picture?: string; scheduled?: ScheduledMessage[] }>("GET", "/chat", { id, before }),
     /** Everything sent as a file (or, with `pictures`, the pictures and GIFs), newest first. */
     files: (chat: number, pictures: boolean, before?: number) => call<{ files: Message[]; more: boolean }>("GET", "/chat/files", { chat, pictures: pictures ? 1 : undefined, before }),

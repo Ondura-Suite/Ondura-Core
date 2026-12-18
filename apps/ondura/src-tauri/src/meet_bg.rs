@@ -39,7 +39,7 @@ const IDLE_AFTER: Duration = Duration::from_secs(5 * 60);
 /// How often presence is reported (the server counts 150 s without a report as offline).
 const BEAT: Duration = Duration::from_secs(60);
 /// The statuses one can choose (`auto` follows the activity).
-pub const CHOICES: [&str; 4] = ["auto", "busy", "away", "offline"];
+pub const CHOICES: [&str; 6] = ["auto", "busy", "dnd", "brb", "away", "offline"];
 
 #[derive(Default)]
 struct Shown {
@@ -226,6 +226,8 @@ struct ChatState {
     mentions_only: bool,
     /// The newest message as sent (formatted text keeps its mentions).
     last_raw: String,
+    /// The newest message is urgent (it gets through "Do not disturb").
+    urgent: bool,
 }
 
 fn chat_states(v: &Value) -> HashMap<i64, ChatState> {
@@ -248,6 +250,7 @@ fn chat_states(v: &Value) -> HashMap<i64, ChatState> {
                 unread: c["unread"].as_i64().unwrap_or(0),
                 title: chat_title(c, me, &kind),
                 kind,
+                urgent: last["importance"].as_i64() == Some(2),
                 last_author: last["author"].as_str().unwrap_or("").to_string(),
                 last_user: last["userId"].as_i64().unwrap_or(0),
                 last_email: c["members"].as_array().into_iter().flatten().find(|m| m["userId"].as_i64().is_some_and(|u| u != 0 && Some(u) == last["userId"].as_i64())).and_then(|m| m["email"].as_str()).unwrap_or("").to_string(),
@@ -316,7 +319,7 @@ fn mentions(text: &str, acc: &OnduraAccount) -> bool {
 /// Notices for what is new between two lists: a conversation with more
 /// unread messages whose newest is from someone else (channels only when
 /// it mentions the account).
-fn news(before: &HashMap<i64, ChatState>, after: &HashMap<i64, ChatState>, me: i64, acc: &OnduraAccount) -> Vec<crate::meet_notice::Notice> {
+fn news(before: &HashMap<i64, ChatState>, after: &HashMap<i64, ChatState>, me: i64, acc: &OnduraAccount, dnd: bool) -> Vec<crate::meet_notice::Notice> {
     let mut out = Vec::new();
     let mut ids: Vec<&i64> = after.keys().collect();
     ids.sort();
@@ -324,6 +327,10 @@ fn news(before: &HashMap<i64, ChatState>, after: &HashMap<i64, ChatState>, me: i
         let c = &after[id];
         let old = before.get(id).map(|o| o.unread).unwrap_or(0);
         if c.unread <= old || c.last_user == me || c.last_user == 0 || c.muted {
+            continue;
+        }
+        // "Do not disturb": only urgent messages come through, like Teams.
+        if dnd && !c.urgent {
             continue;
         }
         if (c.kind == "channel" || c.mentions_only) && !mentions(&c.last_raw, acc) && !mentions(&c.last_text, acc) {
@@ -380,7 +387,8 @@ async fn watch_chats(app: AppHandle) {
                     && notifications_on(&app)
                     && !meet_in_front(&app)
                 {
-                    for n in news(before, &after, me, &a) {
+                    let dnd = shown().choice == "dnd";
+                    for n in news(before, &after, me, &a, dnd) {
                         // In the corner of the screen; the system's notification if that fails.
                         let (title, body) = (if n.title.is_empty() { n.name.clone() } else { format!("{} · {}", n.name, n.title) }, n.text.clone());
                         if let Err(e) = crate::meet_notice::show(&app, n) {
@@ -450,7 +458,8 @@ async fn watch_calls(app: AppHandle) {
                         continue;
                     }
                     // Without a Meet window it rings here (a window rings itself).
-                    if app.get_webview_window("meet").is_none() {
+                    // "Do not disturb": the call shows, but nothing rings.
+                    if app.get_webview_window("meet").is_none() && shown().choice != "dnd" {
                         crate::call_sound::ring(&app, call);
                     }
                     // The Meet window in front shows the call itself.
@@ -588,13 +597,23 @@ pub fn meet_presence() -> Value {
     json!({ "status": s.status, "choice": s.choice, "supported": s.presence })
 }
 
-/// Chooses the own status (`auto`, `busy`, `away`, `offline`).
+/// Chooses the own status (`auto`, `busy`, `dnd`, `brb`, `away`,
+/// `offline`), optionally until a time (`until`, Unix seconds, 0 = no end),
+/// and/or sets the status message (`note` = `{ text, until, show }`).
 #[tauri::command]
-pub async fn meet_set_presence(app: AppHandle, status: String) -> CmdResult<Value> {
-    if !CHOICES.contains(&status.as_str()) {
-        return Err(format!("unknown status {status}"));
+pub async fn meet_set_presence(app: AppHandle, status: Option<String>, until: Option<i64>, note: Option<Value>) -> CmdResult<Value> {
+    let mut body = json!({ "idle": idle_now() });
+    if let Some(status) = status.filter(|s| !s.is_empty()) {
+        if !CHOICES.contains(&status.as_str()) {
+            return Err(format!("unknown status {status}"));
+        }
+        body["status"] = json!(status);
+        body["until"] = json!(until.unwrap_or(0));
     }
-    let r = beat(&app, json!({ "status": status, "idle": idle_now() })).await?;
+    if let Some(note) = note {
+        body["note"] = note;
+    }
+    let r = beat(&app, body).await?;
     Ok(r["me"].clone())
 }
 
@@ -633,6 +652,8 @@ fn status_label(status: &str) -> String {
     match status {
         "online" => tr!("Verfügbar"),
         "busy" => tr!("Beschäftigt"),
+        "dnd" => tr!("Nicht stören"),
+        "brb" => tr!("Bin gleich zurück"),
         "away" => tr!("Abwesend"),
         "offline" => tr!("Offline"),
         _ => String::new(),
@@ -651,12 +672,14 @@ pub fn tray_menu(app: &AppHandle) -> tauri::Result<Menu<tauri::Wry>> {
     let item = |id: &str, label: String| CheckMenuItem::with_id(app, format!("presence:{id}"), label, presence, presence && (choice == id || (id == "auto" && choice.is_empty())), None::<&str>);
     let auto = item("auto", tr!("Verfügbar"))?;
     let busy = item("busy", tr!("Beschäftigt"))?;
-    let away = item("away", tr!("Abwesend"))?;
+    let dnd = item("dnd", tr!("Nicht stören"))?;
+    let brb = item("brb", tr!("Bin gleich zurück"))?;
+    let away = item("away", tr!("Als abwesend anzeigen"))?;
     let offline = item("offline", tr!("Als offline anzeigen"))?;
     let sep2 = PredefinedMenuItem::separator(app)?;
     let background = CheckMenuItem::with_id(app, "background", tr!("Im Hintergrund ausführen"), true, enabled(), None::<&str>)?;
     let quit = MenuItem::with_id(app, "quit", tr!("Ondura Meet beenden"), true, None::<&str>)?;
-    Menu::with_items(app, &[&open, &sep1, &auto, &busy, &away, &offline, &sep2, &background, &quit])
+    Menu::with_items(app, &[&open, &sep1, &auto, &busy, &dnd, &brb, &away, &offline, &sep2, &background, &quit])
 }
 
 fn build_tray(app: &AppHandle) -> tauri::Result<()> {
@@ -675,7 +698,7 @@ fn build_tray(app: &AppHandle) -> tauri::Result<()> {
                 let status = id.trim_start_matches("presence:").to_string();
                 let h = app.clone();
                 tauri::async_runtime::spawn(async move {
-                    if let Err(e) = meet_set_presence(h.clone(), status).await {
+                    if let Err(e) = meet_set_presence(h.clone(), Some(status), None, None).await {
                         warn!(error = %e, "could not change the presence");
                         refresh_tray(&h);
                     }
@@ -707,6 +730,8 @@ pub fn refresh_tray(app: &AppHandle) {
     let bytes: &[u8] = match status.as_str() {
         "online" => include_bytes!("../icons/tray/meet-online.png"),
         "busy" => include_bytes!("../icons/tray/meet-busy.png"),
+        "dnd" => include_bytes!("../icons/tray/meet-dnd.png"),
+        "brb" => include_bytes!("../icons/tray/meet-brb.png"),
         "away" => include_bytes!("../icons/tray/meet-away.png"),
         "offline" => include_bytes!("../icons/tray/meet-offline.png"),
         _ => include_bytes!("../icons/tray/meet.png"),
@@ -747,28 +772,34 @@ mod tests {
         let a = acc();
         let before = chat_states(&list(0, 2, "direct", "Hallo"));
         let after = chat_states(&list(1, 2, "direct", "Hallo"));
-        let n = news(&before, &after, 1, &a);
+        let n = news(&before, &after, 1, &a, false);
         assert_eq!((n.len(), n[0].chat, n[0].name.as_str(), n[0].email.as_str(), n[0].title.as_str(), n[0].text.as_str()), (1, 7, "Anna Berg", "anna@example.com", "", "Hallo"));
         // Nothing new, or my own message.
-        assert!(news(&after, &after, 1, &a).is_empty());
-        assert!(news(&before, &chat_states(&list(1, 1, "direct", "x")), 1, &a).is_empty());
+        assert!(news(&after, &after, 1, &a, false).is_empty());
+        assert!(news(&before, &chat_states(&list(1, 1, "direct", "x")), 1, &a, false).is_empty());
         // Groups name the conversation.
-        let g = news(&chat_states(&list(0, 2, "group", "")), &chat_states(&list(2, 2, "group", "Wer kommt?")), 1, &a);
+        let g = news(&chat_states(&list(0, 2, "group", "")), &chat_states(&list(2, 2, "group", "Wer kommt?")), 1, &a, false);
         assert_eq!((g[0].name.as_str(), g[0].title.as_str()), ("Anna Berg", "Team"));
         // Channels only when mentioned.
-        assert!(news(&HashMap::new(), &chat_states(&list(1, 2, "channel", "Neuigkeiten")), 1, &a).is_empty());
-        assert_eq!(news(&HashMap::new(), &chat_states(&list(1, 2, "channel", "@niklas schau mal")), 1, &a).len(), 1);
+        assert!(news(&HashMap::new(), &chat_states(&list(1, 2, "channel", "Neuigkeiten")), 1, &a, false).is_empty());
+        assert_eq!(news(&HashMap::new(), &chat_states(&list(1, 2, "channel", "@niklas schau mal")), 1, &a, false).len(), 1);
         // Muted conversations stay quiet.
         let mut muted = list(1, 2, "direct", "Hallo");
         muted["chats"][0]["muted"] = json!(true);
-        assert!(news(&before, &chat_states(&muted), 1, &a).is_empty());
+        assert!(news(&before, &chat_states(&muted), 1, &a, false).is_empty());
         // "Only @mentions": quiet unless the account is mentioned.
         let mut only = list(1, 2, "group", "Wer kommt?");
         only["chats"][0]["notify"] = json!(1);
-        assert!(news(&HashMap::new(), &chat_states(&only), 1, &a).is_empty());
+        assert!(news(&HashMap::new(), &chat_states(&only), 1, &a, false).is_empty());
+        // "Do not disturb" lets only urgent messages through.
+        let quiet = chat_states(&list(1, 2, "direct", "Hallo"));
+        assert!(news(&HashMap::new(), &quiet, 1, &a, true).is_empty());
+        let mut urgent = list(1, 2, "direct", "Server ist down");
+        urgent["chats"][0]["last"]["importance"] = json!(2);
+        assert_eq!(news(&HashMap::new(), &chat_states(&urgent), 1, &a, true).len(), 1);
         only["chats"][0]["last"]["body"] = json!("@[Niklas Linz](niklas@example.com) kommst du?");
         only["chats"][0]["last"]["fmt"] = json!(true);
-        let n = news(&HashMap::new(), &chat_states(&only), 1, &a);
+        let n = news(&HashMap::new(), &chat_states(&only), 1, &a, false);
         assert_eq!(n.len(), 1);
     }
 

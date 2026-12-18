@@ -335,5 +335,8 @@
  "{0} ungelesen": "Непрочитанных: {0}",
  "Videoanruf": "Видеозвонок",
  "Anruf": "Звонок",
- "Eingehender Anruf": "Входящий звонок"
+ "Eingehender Anruf": "Входящий звонок",
+ "Nicht stören": "Не беспокоить",
+ "Bin gleich zurück": "Скоро вернусь",
+ "Als abwesend anzeigen": "Показывать как «Нет на месте»"
 }

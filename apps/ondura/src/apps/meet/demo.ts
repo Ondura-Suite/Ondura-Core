@@ -67,7 +67,29 @@ const presence: Record<string, string> = { "2": "busy", "3": "busy", "4": "away"
 // What busy means (Max is in a call, Anna in a meeting).
 const details: Record<string, string> = { "2": "meeting", "3": "call" };
 let myChoice = "auto";
+let myUntil = 0;
+let myNote: { text: string; until: number; show: boolean } | null = null;
 const myStatus = () => (myChoice === "auto" ? "online" : myChoice);
+const meNow = () => ({ status: myStatus(), choice: myChoice, until: myUntil, note: myNote, oof: null });
+// Status messages and an out-of-office note of the demo people.
+const notes: Record<string, { text: string; until: number; show: boolean }> = { "2": { text: "Heute im Kundentermin, ich antworte ab 15 Uhr.", until: 0, show: true } };
+const oof: Record<string, string> = { "4": "Bis Montag im Urlaub. In dringenden Fällen bitte Max Schmidt fragen." };
+// The activity feed and the call history.
+const activity = [
+  { id: 6, kind: "call_missed", actor: "Anna Becker", actorEmail: "anna@mirranet.de", subject: "", detail: "", link: "/meet/1", created: now - 420, read: false },
+  { id: 5, kind: "chat_reaction", actor: "Max Schmidt", actorEmail: "max@mirranet.de", subject: "IT-Team", detail: "👍 Mache ich heute Nachmittag.", link: "/meet/2", created: now - 1500, read: false },
+  { id: 4, kind: "chat_reply", actor: "Max Schmidt", actorEmail: "max@mirranet.de", subject: "Allgemein", detail: "Nur etwa 10 Minuten, gegen 8:30.", link: "/meet/3", created: now - 3600, read: false },
+  { id: 3, kind: "chat_mention", actor: "Max Schmidt", actorEmail: "max@mirranet.de", subject: "IT-Team", detail: "Wartung am Samstag ab 8 Uhr: … @Niklas Linz bitte die Freigaben vorher prüfen.", link: "/meet/2", created: now - 5000, read: true },
+  { id: 2, kind: "chat_mention", actor: "Sophie Berger", actorEmail: "sophie@mirranet.de", subject: "IT-Team", detail: "@Niklas kannst du die Freigaben für die Bibliothek prüfen?", link: "/meet/2", created: now - 86_400 - 3000, read: true },
+];
+const who = (p: { userId: number; name: string; email: string }) => ({ userId: p.userId, name: p.name, email: p.email });
+let calls = [
+  { id: 4, callId: 14, chatId: 1, outgoing: false, video: false, started: now - 420, answered: 0, ended: now - 380, declined: false, missed: true, chat: { kind: "direct", name: "", people: [who(people.anna)] } },
+  { id: 3, callId: 13, chatId: 2, outgoing: true, video: true, started: now - 7200, answered: now - 7190, ended: now - 5400, declined: false, missed: false, chat: { kind: "group", name: "IT-Team", people: [who(people.max), who(people.sophie)] } },
+  { id: 2, callId: 12, chatId: 1, outgoing: true, video: false, started: now - 86_400, answered: now - 86_390, ended: now - 86_100, declined: false, missed: false, chat: { kind: "direct", name: "", people: [who(people.anna)] } },
+  { id: 1, callId: 11, chatId: 1, outgoing: false, video: false, started: now - 2 * 86_400, answered: now - 2 * 86_400 + 5, ended: now - 2 * 86_400 + 900, declined: false, missed: false, chat: { kind: "direct", name: "", people: [who(people.anna)] } },
+];
+let speed = [who(people.anna), who(people.max)].map((p) => ({ email: p.email, name: p.name, userId: p.userId }));
 
 export function installDemo() {
   sync();
@@ -92,10 +114,30 @@ export function installDemo() {
         return { chat: c, members: c.members, messages: structuredClone(messages[id] ?? []).map((m) => ({ ...m, saved: saved.has(m.id) })), more: false, pins: structuredClone(pins[id] ?? []), picture: c.picture, scheduled: scheduled.filter((x) => x.chatId === id) };
       }
       case "GET /presence":
-        return { me: { status: myStatus(), choice: myChoice }, people: Object.fromEntries((q.get("users") ?? "").split(",").filter(Boolean).map((id) => [id, presence[id] ?? "offline"])), details: Object.fromEntries((q.get("users") ?? "").split(",").filter((id) => details[id]).map((id) => [id, details[id]])) };
+        return { me: meNow(), people: Object.fromEntries((q.get("users") ?? "").split(",").filter(Boolean).map((id) => [id, presence[id] ?? "offline"])), details: Object.fromEntries((q.get("users") ?? "").split(",").filter((id) => details[id]).map((id) => [id, details[id]])), notes, oof };
       case "POST /presence":
-        if (typeof b.status === "string") myChoice = b.status;
-        return { me: { status: myStatus(), choice: myChoice }, people: {} };
+        if (typeof b.status === "string") (myChoice = b.status), (myUntil = Number(b.until ?? 0));
+        if (b.note) myNote = (b.note as { text: string }).text ? (b.note as typeof myNote) : null;
+        return { me: meNow(), people: {} };
+      case "GET /activity":
+        return { items: activity, unread: activity.filter((a) => !a.read).length };
+      case "POST /activity/read":
+        for (const a of activity) if (!b.id || a.id === b.id) a.read = true;
+        return { ok: true };
+      case "GET /call/history":
+        return { calls, more: false };
+      case "POST /call/history/delete":
+        calls = b.id ? calls.filter((c) => c.id !== b.id) : [];
+        return { ok: true };
+      case "GET /call/speeddial":
+        return { people: speed };
+      case "POST /call/speeddial": {
+        const e = String(b.email);
+        const p = Object.values(people).find((x) => x.email === e);
+        speed = speed.filter((x) => x.email !== e);
+        if (b.on && p) speed.push({ email: p.email, name: p.name, userId: p.userId });
+        return { people: speed };
+      }
       case "GET /chat/wait":
       case "GET /call/wait":
         // The first call answers right away; later ones wait forever.

@@ -27,6 +27,10 @@ import {
   tokens,
 } from "@fluentui/react-components";
 import {
+  Alert24Filled,
+  Alert24Regular,
+  Call24Filled,
+  Call24Regular,
   ArrowDownload16Regular,
   ArrowUpload16Regular,
   Calendar24Filled,
@@ -121,21 +125,37 @@ const useStyles = makeStyles({
 
 // ------------------------------------------------------------------ rail --
 
-export type MeetSection = "chat" | "calendar";
+export type MeetSection = "activity" | "chat" | "calendar" | "calls";
 
-export function MeetRail({ section, unread, onSection, me }: { section: MeetSection; unread: number; onSection: (s: MeetSection) => void; me: ReactNode }) {
+export function MeetRail({ section, unread, activity, onSection, me }: { section: MeetSection; unread: number; activity: number; onSection: (s: MeetSection) => void; me: ReactNode }) {
   const s = useStyles();
-  const item = (id: MeetSection, label: string, on: ReactNode, off: ReactNode, badge?: number) => (
-    <button className={mergeClasses(s.railBtn, section === id && s.railOn)} onClick={() => onSection(id)} aria-pressed={section === id}>
-      {section === id ? on : off}
-      <span>{label}</span>
-      {!!badge && <CounterBadge className={s.railBadge} count={badge} size="small" color="danger" overflowCount={99} />}
-    </button>
+  const item = (id: MeetSection, label: string, key: string, on: ReactNode, off: ReactNode, badge?: number) => (
+    <Tooltip content={`${label} (${tl("Strg")}+${key})`} relationship="description" positioning="after">
+      <button className={mergeClasses(s.railBtn, section === id && s.railOn)} onClick={() => onSection(id)} aria-pressed={section === id}>
+        {section === id ? on : off}
+        <span>{label}</span>
+        {!!badge && <CounterBadge className={s.railBadge} count={badge} size="small" color="danger" overflowCount={99} />}
+      </button>
+    </Tooltip>
   );
+  // Ctrl+1 activity, Ctrl+2 chat, Ctrl+4 calendar, Ctrl+5 calls, as in Teams.
+  useEffect(() => {
+    const key = (e: KeyboardEvent) => {
+      if (!(e.ctrlKey || e.metaKey) || e.altKey || e.shiftKey) return;
+      const to = ({ "1": "activity", "2": "chat", "4": "calendar", "5": "calls" } as Record<string, MeetSection>)[e.key];
+      if (!to) return;
+      e.preventDefault();
+      onSection(to);
+    };
+    window.addEventListener("keydown", key);
+    return () => window.removeEventListener("keydown", key);
+  }, [onSection]);
   return (
     <nav className={s.rail} aria-label={tl("Meet")}>
-      {item("chat", tl("Chat"), <Chat24Filled />, <Chat24Regular />, unread)}
-      {item("calendar", tl("Kalender"), <Calendar24Filled />, <Calendar24Regular />)}
+      {item("activity", tl("Aktivität"), "1", <Alert24Filled />, <Alert24Regular />, activity)}
+      {item("chat", tl("Chat"), "2", <Chat24Filled />, <Chat24Regular />, unread)}
+      {item("calendar", tl("Kalender"), "4", <Calendar24Filled />, <Calendar24Regular />)}
+      {item("calls", tl("Anrufe"), "5", <Call24Filled />, <Call24Regular />)}
       <span style={{ flex: 1 }} />
       {me}
     </nav>

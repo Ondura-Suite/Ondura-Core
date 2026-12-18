@@ -335,5 +335,8 @@
  "{0} ungelesen": "{0} ulæste",
  "Videoanruf": "Videoopkald",
  "Anruf": "Opkald",
- "Eingehender Anruf": "Indgående opkald"
+ "Eingehender Anruf": "Indgående opkald",
+ "Nicht stören": "Forstyr ikke",
+ "Bin gleich zurück": "Er straks tilbage",
+ "Als abwesend anzeigen": "Vis som væk"
 }

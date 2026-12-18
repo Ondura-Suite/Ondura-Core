@@ -103,7 +103,7 @@ import {
 } from "@fluentui/react-icons";
 import { SuiteHeader } from "../../shell/SuiteHeader";
 import { MeetSearch, ProfileDialog } from "./people";
-import { PersonCardContext, PersonHover, PresencePicker, presenceBadge, presenceLabel, usePresence, type PersonCardHost, type Presence } from "./presence";
+import { ChatStatusNote, PersonCardContext, PersonHover, PresencePicker, presenceBadge, presenceLabel, usePresence, type PersonCardHost, type Presence } from "./presence";
 import { PersonAvatar } from "../mail/personPhoto";
 import { splashDone } from "../../shell/splash";
 import { useNotify } from "../../shell/notify";
@@ -126,6 +126,7 @@ import { callSound } from "./sounds";
 import { CallView } from "./CallView";
 import { installDemo } from "./demo";
 import { ChatFilesTab, EmojiButton, GifButton, MeetCalendar, MeetRail, type MeetSection } from "./layout";
+import { MeetActivity, MeetCalls, useMeetActivity } from "./activity";
 import { RecipientInput } from "../mail/RecipientInput";
 import { addressesIn, suggestOnduraPeople } from "../../lib/onduraPeople";
 import { FileIcon } from "../../shell/fileIcon";
@@ -459,7 +460,10 @@ function Meet({ account, notify, only }: { account: OnduraAccount; notify: Retur
   // The chat list's quick filter (Unread, Meeting chats; more behind the arrow).
   const [chip, setChip] = useState<ChatFilter | null>(null);
   const [findOpen, setFindOpen] = useState(false);
-  const [section, setSection] = useState<MeetSection>(() => (sessionStorage.getItem("ondura.meet.section") === "calendar" ? "calendar" : "chat"));
+  const [section, setSection] = useState<MeetSection>(() => {
+    const v = sessionStorage.getItem("ondura.meet.section");
+    return v === "calendar" || v === "activity" || v === "calls" ? v : "chat";
+  });
   useEffect(() => sessionStorage.setItem("ondura.meet.section", section), [section]);
   const [folded, setFolded] = useState<Record<string, boolean>>(() => {
     try {
@@ -765,6 +769,14 @@ function Meet({ account, notify, only }: { account: OnduraAccount; notify: Retur
       return null;
     }
   };
+  const callChat = async (id: number, video: boolean) => {
+    try {
+      const r = await api.chat(id);
+      await startCall(r.chat, video);
+    } catch (e) {
+      report(e);
+    }
+  };
   const callPerson = async (email: string, video: boolean) => {
     const id = await chatWith(email);
     if (!id) return;
@@ -1001,6 +1013,7 @@ function Meet({ account, notify, only }: { account: OnduraAccount; notify: Retur
     [chats, current, me],
   );
   const presence = usePresence(api, presenceIds);
+  const feed = useMeetActivity(api, !only);
   const typingNames = current ? Object.values(typing[current] ?? {}).map((p) => p.name) : [];
   const chips: ChatFilter[] = ["unread", "meeting", ...(chip && chip !== "unread" && chip !== "meeting" ? [chip] : [])];
 
@@ -1055,6 +1068,8 @@ function Meet({ account, notify, only }: { account: OnduraAccount; notify: Retur
     myEmail: account.email,
     people: presence.people,
     details: presence.details,
+    notes: presence.notes,
+    oof: presence.oof,
     me: presence.me,
     watch: presence.watch,
     onChat: (e) => void chatWith(e),
@@ -1074,11 +1089,34 @@ function Meet({ account, notify, only }: { account: OnduraAccount; notify: Retur
         {!only && <MeetRail
           section={section}
           unread={unread}
+          activity={feed.unread}
           onSection={setSection}
-          me={presence.supported ? <PresencePicker me={presence.me} onChoose={presence.choose} report={report} account={{ email: account.email, name: account.name }} /> : null}
+          me={presence.supported ? <PresencePicker me={presence.me} onChoose={presence.choose} onNote={presence.setNote} report={report} account={{ email: account.email, name: account.name }} /> : null}
         />}
         {section === "calendar" && !only ? (
           <MeetCalendar api={api} busy={!!call} onJoin={(url) => void joinRoom(url, true).catch(report)} onMeetNow={() => void newMeeting()} report={report} />
+        ) : section === "activity" && !only ? (
+          <MeetActivity
+            api={api}
+            feed={feed}
+            onOpenChat={(id) => (setSection("chat"), setSavedOpen(false), setCurrent(id))}
+            onCallBack={(id) => void callChat(id, false)}
+            report={report}
+          />
+        ) : section === "calls" && !only ? (
+          <MeetCalls
+            api={api}
+            people={presence.people}
+            oof={presence.oof}
+            busy={!!call}
+            watch={presence.watch}
+            onCallChat={(id, video) => void callChat(id, video)}
+            onCallPerson={(e, video) => void callPerson(e, video)}
+            onChatPerson={(e) => (setSection("chat"), void chatWith(e))}
+            onOpenChat={(id) => (setSection("chat"), setSavedOpen(false), setCurrent(id))}
+            onProfile={setProfile}
+            report={report}
+          />
         ) : (
           <>
         {!only && <nav className={s.list} aria-label={tl("Unterhaltungen")}>
@@ -2075,6 +2113,10 @@ function Conversation(p: {
           onDelete={(m) => void api.reschedule(m.id, { at: 0 }).then(p.onChanged, p.report)}
         />
       )}
+      {chat.kind === "direct" && !ext && (() => {
+        const o = chat.members.find((m) => m.userId !== p.me);
+        return o ? <ChatStatusNote id={o.userId} name={o.name || o.email} /> : null;
+      })()}
       <div className={s.typing}>{p.typing.length > 0 && (p.typing.length === 1 ? tl("{0} schreibt …", p.typing[0]) : tl("{0} schreiben …", p.typing.join(", ")))}</div>
       <div className={s.composer}>
         {(reply || editing) && (

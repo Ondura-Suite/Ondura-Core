@@ -335,5 +335,8 @@
  "{0} ungelesen": "{0} olästa",
  "Videoanruf": "Videosamtal",
  "Anruf": "Samtal",
- "Eingehender Anruf": "Inkommande samtal"
+ "Eingehender Anruf": "Inkommande samtal",
+ "Nicht stören": "Stör ej",
+ "Bin gleich zurück": "Strax tillbaka",
+ "Als abwesend anzeigen": "Visa som borta"
 }

@@ -143,11 +143,13 @@ BADGES = {
              '<path d="M49 42.5v8" stroke="#fff" stroke-width="3.4" stroke-linecap="round"/><circle cx="49" cy="55.6" r="2" fill="#fff"/>',
     # Ondura Meet's presence: a dot in the lower corner, cut free from the bubble
     "online": '<circle cx="51" cy="51" r="11" fill="#13a10e"/>',
-    "busy": '<circle cx="51" cy="51" r="11" fill="#d13438"/><path d="M45.5 51h11" stroke="#fff" stroke-width="3.4" stroke-linecap="round"/>',
+    "busy": '<circle cx="51" cy="51" r="11" fill="#d13438"/>',
+    "dnd": '<circle cx="51" cy="51" r="11" fill="#d13438"/><path d="M45.5 51h11" stroke="#fff" stroke-width="3.4" stroke-linecap="round"/>',
+    "brb": '<circle cx="51" cy="51" r="11" fill="#eaa300"/><path d="M51 45.5V51l3.5 2.5" fill="none" stroke="#fff" stroke-width="3" stroke-linecap="round" stroke-linejoin="round"/>',
     "away": '<circle cx="51" cy="51" r="11" fill="#eaa300"/><path d="M51 45.5V51l3.5 2.5" fill="none" stroke="#fff" stroke-width="3" stroke-linecap="round" stroke-linejoin="round"/>',
     "offline": '<circle cx="51" cy="51" r="9" fill="#fff" stroke="#8a8886" stroke-width="3.4"/>',
 }
-PRESENCE = ("online", "busy", "away", "offline")
+PRESENCE = ("online", "busy", "dnd", "brb", "away", "offline")
 PRESENCE_MASK = '\n    <mask id="p"><rect width="64" height="64" fill="#fff"/><circle cx="51" cy="51" r="14.5" fill="#000"/></mask>'
 
 def tray_icon(name, color, file, badge=None, grey=False):

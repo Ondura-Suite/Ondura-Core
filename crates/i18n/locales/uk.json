@@ -335,5 +335,8 @@
  "{0} ungelesen": "Непрочитаних: {0}",
  "Videoanruf": "Відеодзвінок",
  "Anruf": "Дзвінок",
- "Eingehender Anruf": "Вхідний виклик"
+ "Eingehender Anruf": "Вхідний виклик",
+ "Nicht stören": "Не турбувати",
+ "Bin gleich zurück": "Скоро повернуся",
+ "Als abwesend anzeigen": "Показувати як «Немає на місці»"
 }

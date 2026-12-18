@@ -335,5 +335,8 @@
  "{0} ungelesen": "{0} lukematonta",
  "Videoanruf": "Videopuhelu",
  "Anruf": "Puhelu",
- "Eingehender Anruf": "Saapuva puhelu"
+ "Eingehender Anruf": "Saapuva puhelu",
+ "Nicht stören": "Älä häiritse",
+ "Bin gleich zurück": "Palaan pian",
+ "Als abwesend anzeigen": "Näytä poissa"
 }
