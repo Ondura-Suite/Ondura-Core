@@ -95,7 +95,7 @@ import { CommentsPane, ConsolidateDialog, FindReplaceDialog, type FindOptions, N
 import { QueryDialog, type Table as QueryTable, runQuery } from "./dataQuery";
 import { ShapeDialog } from "../text/textExtras";
 import type { ShapeAttrs } from "../text/layout";
-import { useWheelZoom } from "../../shell/wheelZoom";
+import { stepZoom, useWheelZoom } from "../../shell/wheelZoom";
 
 const COLOR = "#107c41";
 
@@ -226,7 +226,7 @@ export function SheetsApp() {
   const [xDialog, setXDialog] = useState<null | "rowHeight" | "colWidth" | "moveCopy" | "goTo" | "customSort" | "fillSeries" | "createNames" | "advancedFilter" | "subtotal" | "forecast" | "stats" | "icons" | "wordart" | "signature" | "spelling">(null);
   const gridWrap = useRef<HTMLDivElement>(null);
   // Ctrl + wheel zooms (shell/wheelZoom.ts), within the status bar slider's range.
-  useWheelZoom(gridWrap, (factor) => setZoom((z) => Math.max(0.3, Math.min(3, z * factor))));
+  useWheelZoom(gridWrap, (steps) => setZoom((z) => stepZoom(z, steps, 0.3, 3)));
   /** Double-click in the page layout view: edit the cell in the normal view. */
   const pendingEdit = useRef(false);
   /** Book of the last calculation (manual calculation keeps it until F9). */

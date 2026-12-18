@@ -41,7 +41,7 @@ import { SheetSpellingDialog } from "../sheets/spelling";
 import { FindReplaceDialog, HeaderFooterSlidesDialog, AnimationPane, OutlineView, SorterView, NotesPageView, caseText, wordArtShape, applyHeaderFooter, headerFooterOf, guessLayout, replaceInShape } from "./ribbonTools";
 import { FieldsDialog } from "../text/insertTools";
 import { CoachDialog, type CoachReport, DesignerPane, IconsDialog, PrintLayoutPicker, PrintPages, type PrintLayout, SlideCommentsPane, iconPng, inkShape } from "./slidesExtras";
-import { useWheelZoom } from "../../shell/wheelZoom";
+import { stepZoom, useWheelZoom } from "../../shell/wheelZoom";
 
 const COLOR = "#c43e1c";
 
@@ -264,11 +264,12 @@ function SlidesEditor() {
   const fit = Math.max(0.1, Math.min((canvasSize.w - 64) / pres.width, (canvasSize.h - 48) / pres.height));
   const scale = fit * slideZoom;
   const zoomAnchor = useRef<{ x: number; y: number; cx: number; cy: number } | null>(null);
-  useWheelZoom(canvasRef, (factor, at) => {
+  useWheelZoom(canvasRef, (steps, at) => {
     const el = canvasRef.current;
     const st = stageRef.current;
     if (!el || !st) return;
-    const next = Math.max(0.25, Math.min(5, slideZoom * factor));
+    // In whole tens of the % shown, not of the fit.
+    const next = Math.max(0.25, Math.min(5, stepZoom(scale, steps, 0.1, 5) / fit));
     if (next === slideZoom) return;
     const r = el.getBoundingClientRect();
     const sr = st.getBoundingClientRect();

@@ -9,7 +9,7 @@
 
 import { removeTemp, runPrintJob, tempFile, type PrintJob } from "../../lib/print";
 import { useCallback, useEffect, useMemo, useRef, useState } from "react";
-import { Button, Input, MessageBar, MessageBarActions, MessageBarBody, Spinner, Text, Tooltip, makeStyles, mergeClasses, tokens } from "@fluentui/react-components";
+import { Button, Input, MessageBar, MessageBarActions, MessageBarBody, Slider, Spinner, Text, Tooltip, makeStyles, mergeClasses, tokens } from "@fluentui/react-components";
 import {
   ArrowAutofitWidth24Regular,
   ArrowExportLtr24Regular,
@@ -72,7 +72,7 @@ import { embedSignature, findSignatures, pdfDate, prepareSignature, type FoundSi
 import { DigitalSignDialog, OcrDialog, type OcrChoice, PageNumbersDialog, ProtectDialog, SignaturePadDialog, SplitDialog, WatermarkDialog, certName, savedSignature, type DigitalSignRequest } from "./pdfDialogs";
 import { samplePdf } from "./sample";
 import "./pdf.css";
-import { useWheelZoom } from "../../shell/wheelZoom";
+import { stepZoom, useWheelZoom } from "../../shell/wheelZoom";
 
 const COLOR = "#c4314b";
 const { AnnotationEditorType: ED, AnnotationEditorParamsType: PARAM } = pdfjsLib;
@@ -684,20 +684,19 @@ export function PdfApp() {
   };
 
   // Ctrl + wheel zooms around the pointer (shell/wheelZoom.ts).
-  // The viewer zooms in steps of 1 %: small touchpad steps add up first.
-  const wheelZoom = useRef(1);
-  useWheelZoom(container, (factor, at) => {
+  useWheelZoom(container, (steps, at) => {
     const v = viewer.current;
     if (!v?.pdfDocument) return;
-    wheelZoom.current *= factor;
-    const target = Math.max(0.25, Math.min(5, Math.round(v.currentScale * wheelZoom.current * 100) / 100));
-    if (Math.abs(target - v.currentScale) < 0.005) {
-      if (target === 0.25 || target === 5) wheelZoom.current = 1;
-      return;
-    }
-    wheelZoom.current = 1;
+    const target = stepZoom(v.currentScale, steps, 0.25, 5);
+    if (Math.abs(target - v.currentScale) < 0.005) return;
     v.updateScale({ drawingDelay: 400, scaleFactor: target / v.currentScale, origin: at ? [at.clientX, at.clientY] : undefined });
   });
+
+  /** Zoom from the status bar (1 = 100 %). */
+  const setPdfZoom = (z: number) => {
+    const v = viewer.current;
+    if (v?.pdfDocument) v.currentScale = Math.max(0.25, Math.min(5, z));
+  };
 
   const runFind = (query: string, previous = false, again = false) =>
     eventBus.current?.dispatch("find", { source: null, type: again ? "again" : "", query, caseSensitive: false, entireWord: false, highlightAll: true, findPrevious: previous, matchDiacritics: false });
@@ -1609,7 +1608,21 @@ export function PdfApp() {
             <ShieldCheckmark24Regular style={{ width: 14, height: 14 }} /> {tl("{0} Signatur(en)", signatures.length)}
           </span>
         )}
-        <span style={{ marginLeft: "auto" }}>{bytes ? `${Math.round(scale * 100)} %` : ""}</span>
+        {bytes && (
+          // Zoom like in Text: − / slider / +, the % sets 100 % again.
+          <span style={{ marginLeft: "auto", display: "flex", alignItems: "center", gap: 6 }}>
+            <Button size="small" appearance="transparent" style={{ minWidth: 20, padding: 0 }} aria-label={tl("Verkleinern")} onClick={() => setPdfZoom(stepZoom(scale, -1, 0.25, 5))}>
+              −
+            </Button>
+            <Slider size="small" min={25} max={500} value={Math.round(scale * 100)} onChange={(_, d) => setPdfZoom(d.value / 100)} style={{ width: 120, minWidth: 0 }} aria-label={tl("Zoom")} />
+            <Button size="small" appearance="transparent" style={{ minWidth: 20, padding: 0 }} aria-label={tl("Vergrößern")} onClick={() => setPdfZoom(stepZoom(scale, 1, 0.25, 5))}>
+              +
+            </Button>
+            <Button size="small" appearance="transparent" style={{ minWidth: 44, padding: 0, fontSize: 12 }} onClick={() => setPdfZoom(1)}>
+              {Math.round(scale * 100)} %
+            </Button>
+          </span>
+        )}
       </StatusBar>
 
       {backstage && (

@@ -10,7 +10,7 @@ import { Button, Checkbox, Input, Slider, Spinner, Text, makeStyles, tokens } fr
 import { ArrowDown16Regular, ArrowUp16Regular, Dismiss16Regular } from "@fluentui/react-icons";
 import { SuiteHeader } from "../../shell/SuiteHeader";
 import { DocumentTitle, useCloudAutoSave } from "../../shell/cloud";
-import { useWheelZoom } from "../../shell/wheelZoom";
+import { stepZoom, useWheelZoom } from "../../shell/wheelZoom";
 import { Backstage, type BackstageStart, DocumentInfo, StatusBar, useUnsavedPrompt } from "../../shell/office";
 import { buildTextTemplate, textTemplates } from "./startPage";
 import { useNotify } from "../../shell/notify";
@@ -1204,11 +1204,11 @@ export function TextApp() {
   const zoomRef = useRef(zoom);
   zoomRef.current = zoom;
   const zoomAnchor = useRef<{ x: number; y: number; cx: number; cy: number } | null>(null);
-  useWheelZoom(canvas, (factor, at) => {
+  useWheelZoom(canvas, (steps, at) => {
     const el = canvas.current;
     if (!el) return;
     const old = zoomRef.current;
-    const next = Math.max(0.2, Math.min(5, old * factor));
+    const next = stepZoom(old, steps, 0.2, 5);
     if (next === old) return;
     const r = el.getBoundingClientRect();
     const cx = at ? at.clientX - r.left : el.clientWidth / 2;

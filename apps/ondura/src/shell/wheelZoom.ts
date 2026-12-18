@@ -19,20 +19,38 @@ import { isTauri } from "../lib/api";
  * the host turns that zoom back and sends it as event `ondura-zoom` (the
  * factor), and it zooms the document instead (src-tauri/src/windows.rs).
  */
-export type WheelZoom = (factor: number, at: { clientX: number; clientY: number } | null) => void;
+export type WheelZoom = (steps: number, at: { clientX: number; clientY: number } | null) => void;
 
 type Entry = { el: RefObject<HTMLElement | null>; zoom: { current: WheelZoom } };
 const entries = new Set<Entry>();
 /** When the page last zoomed from a wheel itself (the host's event is then a duplicate). */
 let lastWheel = 0;
+/** Small touchpad steps add up to a whole zoom step. */
+let pending = 0;
 
 /**
- * Zoom factor of one wheel event. A touchpad sends many small steps, a
- * mouse wheel about 100 per notch (about 20 % per notch).
+ * Zoom steps of one wheel event: one per mouse wheel notch (some 100 px,
+ * more or less with the display scaling), touchpad steps added up.
+ * Positive zooms in.
  */
-export function wheelFactor(e: WheelEvent): number {
-  const step = e.deltaMode === 1 ? e.deltaY * 33 : e.deltaMode === 2 ? e.deltaY * 400 : e.deltaY;
-  return Math.exp(-step * 0.002);
+function wheelSteps(e: WheelEvent): number {
+  const px = e.deltaMode === 1 ? e.deltaY * 33 : e.deltaMode === 2 ? e.deltaY * 400 : e.deltaY;
+  if (Math.abs(px) >= 50) return (pending = 0), -Math.sign(px);
+  pending += px;
+  if (Math.abs(pending) < 50) return 0;
+  const steps = -Math.sign(pending);
+  pending = 0;
+  return steps;
+}
+
+/**
+ * The zoom `steps` 10 % steps away from `zoom` (1 = 100 %), like Office: it
+ * lands on whole tens (101 % goes to 110 % or 100 %), between min and max.
+ */
+export function stepZoom(zoom: number, steps: number, min: number, max: number): number {
+  const tens = zoom * 10;
+  const base = steps > 0 ? Math.floor(tens + 1e-6) : Math.ceil(tens - 1e-6);
+  return Math.max(min, Math.min(max, (base + steps) / 10));
 }
 
 /** The element `el` zooms its document with Ctrl + wheel through `zoom`. */
@@ -57,11 +75,13 @@ export function guardWheelZoom() {
       if (!e.ctrlKey) return;
       e.preventDefault();
       lastWheel = Date.now();
+      const steps = wheelSteps(e);
+      if (!steps) return;
       const target = e.target as Node | null;
       for (const entry of entries) {
         const el = entry.el.current;
         if (el && target && el.contains(target)) {
-          entry.zoom.current(wheelFactor(e), { clientX: e.clientX, clientY: e.clientY });
+          entry.zoom.current(steps, { clientX: e.clientX, clientY: e.clientY });
           return;
         }
       }
@@ -75,7 +95,7 @@ export function guardWheelZoom() {
       if (!(factor > 0) || factor === 1 || Date.now() - lastWheel < 500) return;
       for (const entry of entries) {
         if (entry.el.current?.isConnected) {
-          entry.zoom.current(factor, null);
+          entry.zoom.current(Math.sign(factor - 1) * Math.max(1, Math.round(Math.abs(Math.log(factor)) / Math.log(1.1))), null);
           return;
         }
       }
