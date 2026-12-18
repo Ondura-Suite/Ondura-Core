@@ -1,7 +1,7 @@
 // Demo data of Ondura Meet for the browser preview (no Ondura Server).
 
 import { setOnduraMock } from "../../lib/ondura";
-import type { Chat, Message } from "./api";
+import type { Chat, Message, Pin } from "./api";
 
 const ME = 1;
 const now = Math.floor(Date.now() / 1000);
@@ -26,6 +26,15 @@ const messages: Record<number, Message[]> = {
   4: [msg(4, people.max, 1500, "Agenda: Release 1.0, Support-Zeiten, Urlaub."), msg(4, people.sophie, 1200, "Ich bringe die Zahlen aus dem Helpdesk mit.")],
 };
 messages[2].push(msg(2, people.sophie, 600, "📊 Wann machen wir die Wartung?", { poll: { question: "Wann machen wir die Wartung?", opts: ["Samstag früh", "Sonntag", "Montagabend"], multi: false, anon: false, closed: false, counts: [2, 0, 1], voters: 3, mine: [], who: [[3, 4], [], [2]] } }));
+// Formatted, important and urgent messages, a forward and a pin (Teams-like).
+messages[2].push(
+  msg(2, people.max, 500, "**Wartung am Samstag** ab 8 Uhr:\n- Mailserver etwa *10 Minuten* weg\n- Dateien bleiben erreichbar\n\n@[Niklas Linz](niklas@mirranet.de) bitte die __Freigaben__ vorher prüfen.", { fmt: true, importance: 1 }),
+  msg(2, people.sophie, 400, "Der Drucker im 2. OG ist ausgefallen, bitte sofort melden, wer ihn braucht!", { importance: 2 }),
+  msg(2, people.anna, 300, "Sieht gut aus 🎉", { fmt: true, forward: { author: "Jonas Weber", created: now - 7200, chat: "Entwicklung", text: "Release 1.0 ist **fertig** und liegt auf dem Server.", fmt: true }, reactions: [{ emoji: "👍", users: [3, 4] }, { emoji: "🎉", users: [ME] }] }),
+);
+const pins: Record<number, Pin[]> = { 2: [{ message: messages[2][0], by: "Max Schmidt", at: now - 3000 }] };
+const saved = new Set<number>([messages[2][1].id]);
+const allMessages = () => Object.values(messages).flat();
 people.anna.lastRead = messages[1][1].id;
 const chats: Chat[] = [
   { id: 1, kind: "direct", name: "", createdBy: ME, created: now - 90_000, members: [people.me, people.anna], last: null, unread: 1 },
@@ -73,7 +82,7 @@ export function installDemo() {
         const id = Number(q.get("id"));
         const c = chats.find((x) => x.id === id)!;
         c.unread = 0;
-        return { chat: c, members: c.members, messages: structuredClone(messages[id] ?? []), more: false };
+        return { chat: c, members: c.members, messages: structuredClone(messages[id] ?? []).map((m) => ({ ...m, saved: saved.has(m.id) })), more: false, pins: structuredClone(pins[id] ?? []) };
       }
       case "GET /presence":
         return { me: { status: myStatus(), choice: myChoice }, people: Object.fromEntries((q.get("users") ?? "").split(",").filter(Boolean).map((id) => [id, presence[id] ?? "offline"])), details: Object.fromEntries((q.get("users") ?? "").split(",").filter((id) => details[id]).map((id) => [id, details[id]])) };
@@ -85,7 +94,7 @@ export function installDemo() {
         // The first call answers right away; later ones wait forever.
         return Number(q.get("seq") ?? q.get("after")) < 0 ? { seq, signals: [], ringing: [] } : forever();
       case "POST /chat/message": {
-        const m = msg(Number(b.chat), people.me, 0, String(b.body));
+        const m = msg(Number(b.chat), people.me, 0, String(b.body), { fmt: !!b.fmt, importance: Number(b.importance) || 0 });
         if (b.reply_to) {
           const r = messages[Number(b.chat)].find((x) => x.id === b.reply_to);
           if (r) m.reply = { id: r.id, author: r.author, text: r.body.slice(0, 200), deleted: false, file: !!r.file };
@@ -133,10 +142,46 @@ export function installDemo() {
         for (const list of Object.values(messages))
           for (const m of list)
             if (m.id === b.id) {
-              if (path.endsWith("delete")) m.deleted = true;
-              else ((m.body = String(b.body)), (m.edited = now));
+              if (path.endsWith("delete")) ((m.deleted = true), (m.edited = Math.floor(Date.now() / 1000)));
+              else ((m.body = String(b.body)), (m.edited = now), b.fmt !== undefined && (m.fmt = !!b.fmt));
             }
         return { ok: true };
+      case "POST /chat/message/restore":
+        for (const m of allMessages()) if (m.id === b.id) m.deleted = false;
+        seq++;
+        return { ok: true };
+      case "POST /chat/save":
+        if (b.on) saved.add(Number(b.id));
+        else saved.delete(Number(b.id));
+        return { ok: true };
+      case "GET /chat/saved":
+        return {
+          saved: allMessages()
+            .filter((m) => saved.has(m.id))
+            .map((m) => {
+              const c = chats.find((x) => x.id === m.chatId);
+              return { message: { ...m, saved: true }, chat: c ? { id: c.id, kind: c.kind, name: c.name, members: c.members } : null, savedAt: now };
+            }),
+        };
+      case "POST /chat/pin": {
+        const m = allMessages().find((x) => x.id === b.id);
+        if (m) {
+          const list = (pins[m.chatId] ??= []).filter((x) => x.message.id !== m.id);
+          pins[m.chatId] = b.on ? [{ message: m, by: people.me.name, at: now }, ...list].slice(0, 3) : list;
+        }
+        seq++;
+        return { ok: true };
+      }
+      case "POST /chat/forward": {
+        const src = allMessages().find((x) => x.id === b.id)!;
+        const sent = (b.chats as number[]).map((chat) => {
+          const m = msg(chat, people.me, 0, String(b.comment ?? ""), { fmt: true, forward: { author: src.author, created: src.created, chat: chats.find((c) => c.id === src.chatId)?.name ?? "", text: src.forward?.text ?? src.body, fmt: !!src.fmt } });
+          (messages[chat] ??= []).push(m);
+          return { chat, id: m.id };
+        });
+        seq++;
+        return { sent };
+      }
       case "POST /chat": {
         const id = Math.max(...chats.map((c) => c.id)) + 1;
         const emails = (b.emails as string[] | undefined) ?? [String(b.email)];

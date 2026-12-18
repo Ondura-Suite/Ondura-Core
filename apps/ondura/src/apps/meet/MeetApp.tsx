@@ -27,9 +27,6 @@ import {
   MenuTrigger,
   MessageBar,
   MessageBarBody,
-  Popover,
-  PopoverSurface,
-  PopoverTrigger,
   Spinner,
   Text,
   Textarea,
@@ -78,13 +75,26 @@ import {
   ChevronDown16Regular,
   ChevronRight12Regular,
   Compose20Regular,
-  Dismiss12Regular,
   Filter16Regular,
   Image20Regular,
   Add20Regular,
   Search16Regular,
   Info16Regular,
   Search20Regular,
+  ArrowForward16Regular,
+  CheckmarkCircle12Regular,
+  Eye12Regular,
+  AlertUrgent16Regular,
+  Bookmark16Filled,
+  Bookmark16Regular,
+  Bookmark20Regular,
+  EmojiAdd16Regular,
+  Important16Regular,
+  Mail16Regular,
+  MoreHorizontal16Regular,
+  Pin16Filled,
+  TaskListSquareLtr16Regular,
+  TextEditStyle20Regular,
 } from "@fluentui/react-icons";
 import { SuiteHeader } from "../../shell/SuiteHeader";
 import { MeetSearch, ProfileDialog } from "./people";
@@ -99,7 +109,10 @@ import { LOCALE, tl, tlc } from "../../lib/i18n";
 import { openContextMenu, writeClipboardText, type MenuEntry } from "../../shell/contextMenu";
 import { JOIN_MEETING_KEY, OPEN_CHAT_KEY, onduraAccounts, onduraDownloadTo, type OnduraAccount } from "../../lib/ondura";
 import { formatSize } from "../../lib/cloud";
-import { chatTitle, mayChange, meetApi, meetingToken, REACTIONS, type MeetRules, type Call, type Chat, type ChatFile, type MeetApi, type Message, type Signal } from "./api";
+import { chatTitle, mayChange, meetApi, meetingToken, REACTIONS, UNDO_DELETE_SECS, type MeetRules, type Call, type Chat, type ChatFile, type MeetApi, type Message, type Pin, type Saved, type Signal } from "./api";
+import { chatMdEscape, chatMdHtml, chatMdPlain, chatMsgText } from "./chatfmt";
+import { FormatBar, RichComposer, type RichHandle } from "./RichComposer";
+import { pim, newTask } from "../../lib/pim";
 import { PollCard, PollDialog } from "./polls";
 import { askConfirm, ConfirmHost } from "./confirm";
 import { WebinarsDialog } from "./webinar";
@@ -128,7 +141,7 @@ const useStyles = makeStyles({
   scroll: { flex: 1, overflowY: "auto" },
   section: { padding: "10px 16px 4px", fontSize: tokens.fontSizeBase200, color: tokens.colorNeutralForeground3, fontWeight: tokens.fontWeightSemibold },
   sectionHead: { display: "flex", alignItems: "center", gap: "6px", width: "100%", border: "none", background: "transparent", color: tokens.colorNeutralForeground2, fontFamily: "inherit", fontSize: tokens.fontSizeBase300, padding: "8px 12px 4px", cursor: "pointer", textAlign: "left" },
-  chips: { display: "flex", alignItems: "center", gap: "6px", padding: "0 8px 6px 14px", flexWrap: "wrap" },
+  chips: { display: "flex", alignItems: "center", gap: "6px", padding: "0 8px 6px 14px", flexWrap: "nowrap", overflow: "hidden" },
   chip: { display: "inline-flex", alignItems: "center", gap: "4px", border: `1px solid ${tokens.colorNeutralStroke1}`, background: "transparent", color: tokens.colorNeutralForeground1, borderRadius: "999px", padding: "2px 10px", fontFamily: "inherit", fontSize: tokens.fontSizeBase200, cursor: "pointer", ":hover": bc(tokens.colorBrandStroke1) },
   chipOn: { backgroundColor: tokens.colorBrandBackground, ...bc(tokens.colorBrandBackground), color: tokens.colorNeutralForegroundOnBrand, ":hover": bc(tokens.colorBrandBackground) },
   meeting: { display: "flex", alignItems: "center", gap: "8px", padding: "6px 12px 6px 16px" },
@@ -162,12 +175,48 @@ const useStyles = makeStyles({
   paneTitle: { flex: 1, minWidth: 0, display: "flex", flexDirection: "column" },
   messages: { flex: 1, overflowY: "auto", padding: "12px 24px", display: "flex", flexDirection: "column", gap: "2px" },
   day: { alignSelf: "center", margin: "12px 0 6px", fontSize: tokens.fontSizeBase200, color: tokens.colorNeutralForeground3 },
-  row: { display: "flex", gap: "10px", alignItems: "flex-start", maxWidth: "760px", position: "relative", ":hover > .meet-actions": { opacity: 1 } },
+  row: { display: "flex", gap: "10px", alignItems: "flex-start", maxWidth: "760px", position: "relative", ":hover .meet-actions": { opacity: 1, pointerEvents: "auto" } },
   mine: { alignSelf: "flex-end", flexDirection: "row-reverse" },
-  bubble: { padding: "8px 12px", borderRadius: "10px", backgroundColor: tokens.colorNeutralBackground1, boxShadow: tokens.shadow2, minWidth: 0, maxWidth: "100%", wordBreak: "break-word" },
+  bubble: { position: "relative", padding: "8px 12px", borderRadius: "10px", backgroundColor: tokens.colorNeutralBackground1, boxShadow: tokens.shadow2, minWidth: 0, maxWidth: "100%", wordBreak: "break-word" },
   bubbleMine: { backgroundColor: tokens.colorBrandBackground2 },
   meta: { display: "flex", gap: "8px", fontSize: tokens.fontSizeBase200, color: tokens.colorNeutralForeground3, marginBottom: "2px" },
   text: { whiteSpace: "pre-wrap", lineHeight: "1.45" },
+  rich: {
+    lineHeight: "1.45",
+    overflowWrap: "anywhere",
+    "& p": { margin: 0 },
+    "& p + p": { marginTop: "6px" },
+    "& h3, & h4, & h5": { margin: "4px 0 2px" },
+    "& ul, & ol": { margin: "2px 0", paddingLeft: "22px" },
+    "& blockquote": { margin: "4px 0", padding: "0 10px", borderLeft: `3px solid ${tokens.colorNeutralStroke1}`, color: tokens.colorNeutralForeground2 },
+    "& code": { fontFamily: tokens.fontFamilyMonospace, fontSize: "0.92em", backgroundColor: tokens.colorNeutralBackground3, borderRadius: "3px", padding: "0 3px" },
+    "& pre": { margin: "4px 0", padding: "8px 10px", borderRadius: "6px", backgroundColor: tokens.colorNeutralBackground3, overflowX: "auto" },
+    "& pre code": { backgroundColor: "transparent", padding: 0 },
+    "& hr": { border: "none", borderTop: `1px solid ${tokens.colorNeutralStroke2}`, margin: "6px 0" },
+    "& a": { color: tokens.colorBrandForegroundLink },
+    "& .chatat": { color: tokens.colorBrandForeground1, fontWeight: tokens.fontWeightSemibold, cursor: "pointer" },
+    "& .chatat.me": { backgroundColor: tokens.colorPaletteYellowBackground2, color: tokens.colorNeutralForeground1, borderRadius: "3px", padding: "0 2px" },
+  },
+  importance: { display: "flex", alignItems: "center", gap: "4px", fontSize: tokens.fontSizeBase100, fontWeight: tokens.fontWeightBold, letterSpacing: "0.04em", marginBottom: "2px" },
+  important: { color: tokens.colorPaletteDarkOrangeForeground1 },
+  urgent: { color: tokens.colorPaletteRedForeground1 },
+  bubbleImportant: { boxShadow: `inset 3px 0 0 ${tokens.colorPaletteDarkOrangeBorderActive}, ${tokens.shadow2}` },
+  bubbleUrgent: { boxShadow: `inset 3px 0 0 ${tokens.colorPaletteRedBorderActive}, ${tokens.shadow2}` },
+  forward: { borderLeft: `3px solid ${tokens.colorNeutralStroke1}`, padding: "2px 10px", margin: "2px 0 4px", fontSize: tokens.fontSizeBase300 },
+  forwardHead: { display: "flex", alignItems: "center", gap: "4px", fontSize: tokens.fontSizeBase200, color: tokens.colorNeutralForeground3, marginBottom: "2px" },
+  undo: { border: "none", background: "none", padding: 0, marginLeft: "6px", color: tokens.colorBrandForegroundLink, cursor: "pointer", font: "inherit", ":hover": { textDecorationLine: "underline" } },
+  status: { display: "inline-flex", alignItems: "center", gap: "2px", color: tokens.colorNeutralForeground3 },
+  pins: { display: "flex", alignItems: "center", gap: "8px", padding: "6px 16px", borderBottom: `1px solid ${tokens.colorNeutralStroke2}`, backgroundColor: tokens.colorNeutralBackground1, fontSize: tokens.fontSizeBase200, cursor: "pointer" },
+  pinBars: { display: "flex", flexDirection: "column", gap: "2px", alignSelf: "stretch", justifyContent: "center" },
+  pinBar: { width: "3px", flex: 1, maxHeight: "14px", borderRadius: "2px", backgroundColor: tokens.colorNeutralStroke1 },
+  pinBarOn: { backgroundColor: tokens.colorBrandBackground },
+  composeWrap: { borderRadius: tokens.borderRadiusLarge, border: `1px solid ${tokens.colorNeutralStroke1}`, backgroundColor: tokens.colorNeutralBackground1, ":focus-within": { borderBottomColor: tokens.colorBrandStroke1 } },
+  composeLine: { display: "flex", alignItems: "flex-end", gap: "2px", padding: "4px 6px" },
+  composeImp: { display: "flex", alignItems: "center", gap: "6px", padding: "4px 10px 0", fontSize: tokens.fontSizeBase200, fontWeight: tokens.fontWeightSemibold },
+  saved: { flex: 1, overflowY: "auto", padding: "8px 16px" },
+  savedRow: { display: "flex", gap: "10px", alignItems: "flex-start", padding: "10px 8px", borderRadius: tokens.borderRadiusMedium, cursor: "pointer", ":hover": { backgroundColor: tokens.colorSubtleBackgroundHover } },
+  fwdList: { maxHeight: "220px", overflowY: "auto", display: "flex", flexDirection: "column", gap: "2px", marginTop: "6px" },
+  fwdRow: { display: "flex", alignItems: "center", gap: "8px", padding: "4px 6px", borderRadius: tokens.borderRadiusMedium },
   mention: { backgroundColor: tokens.colorPaletteYellowBackground2, borderRadius: "3px", padding: "0 2px" },
   deleted: { fontStyle: "italic", color: tokens.colorNeutralForeground3 },
   quote: { borderLeft: `3px solid ${tokens.colorBrandStroke1}`, padding: "2px 8px", marginBottom: "4px", fontSize: tokens.fontSizeBase200, color: tokens.colorNeutralForeground2, cursor: "pointer", backgroundColor: tokens.colorNeutralBackground3, borderRadius: "4px" },
@@ -176,7 +225,23 @@ const useStyles = makeStyles({
   reactions: { display: "flex", gap: "4px", marginTop: "4px", flexWrap: "wrap" },
   reaction: { border: `1px solid ${tokens.colorNeutralStroke2}`, borderRadius: "10px", padding: "0 6px", backgroundColor: tokens.colorNeutralBackground1, cursor: "pointer", fontSize: tokens.fontSizeBase200, fontFamily: "inherit" },
   reactionMine: { border: `1px solid ${tokens.colorBrandStroke1}`, backgroundColor: tokens.colorBrandBackground2 },
-  actions: { opacity: 0, transition: "opacity 0.1s", display: "flex", alignSelf: "center", gap: "2px", ":focus-within": { opacity: 1 } },
+  actions: {
+    opacity: 0,
+    pointerEvents: "none",
+    transition: "opacity 0.1s",
+    position: "absolute",
+    top: "-14px",
+    right: "8px",
+    zIndex: 2,
+    display: "flex",
+    alignItems: "center",
+    gap: "0",
+    padding: "2px",
+    borderRadius: tokens.borderRadiusMedium,
+    backgroundColor: tokens.colorNeutralBackground1,
+    boxShadow: tokens.shadow8,
+    ":focus-within": { opacity: 1, pointerEvents: "auto" },
+  },
   seen: { alignSelf: "flex-end", fontSize: tokens.fontSizeBase100, color: tokens.colorNeutralForeground3, marginTop: "2px" },
   typing: { padding: "0 24px 4px", height: "18px", fontSize: tokens.fontSizeBase200, color: tokens.colorNeutralForeground3 },
   composer: { padding: "8px 16px 14px", backgroundColor: tokens.colorNeutralBackground2 },
@@ -222,6 +287,35 @@ const CHAT_FILTERS: Record<ChatFilter, () => string> = {
   channel: () => tl("Kanäle"),
   muted: () => tl("Stummgeschaltet"),
 };
+
+/** The unsent text of a conversation (formatted text), kept on this computer. */
+export function chatDraft(id: number): string {
+  try {
+    return localStorage.getItem(`ondura.meetDraft.${id}`) ?? "";
+  } catch {
+    return "";
+  }
+}
+function setChatDraft(id: number, md: string) {
+  try {
+    if (md.trim()) localStorage.setItem(`ondura.meetDraft.${id}`, md);
+    else localStorage.removeItem(`ondura.meetDraft.${id}`);
+  } catch {
+    /* storage unavailable */
+  }
+}
+/** Names of the quick reactions (their tooltips). */
+const REACTION_NAMES: Record<string, () => string> = {
+  "👍": () => tl("Gefällt mir"),
+  "❤️": () => tl("Herz"),
+  "😂": () => tl("Lachen"),
+  "😮": () => tl("Überrascht"),
+  "😢": () => tl("Traurig"),
+  "🙏": () => tl("Danke"),
+};
+const reactionName = (e: string) => REACTION_NAMES[e]?.() ?? e;
+/** More reactions in a message's menu. */
+const MORE_REACTIONS = ["👏", "🎉", "🔥", "✅", "👀", "💯", "😍", "🤔"];
 
 const time = (unix: number) => new Date(unix * 1000).toLocaleTimeString(LOCALE, { hour: "2-digit", minute: "2-digit" });
 const dayOf = (unix: number) => new Date(unix * 1000).toDateString();
@@ -347,7 +441,11 @@ function Meet({ account, notify }: { account: OnduraAccount; notify: ReturnType<
     return Number.isFinite(v) && v > 0 ? v : null;
   });
   const [messages, setMessages] = useState<Message[]>([]);
+  const [pins, setPins] = useState<Pin[]>([]);
   const [more, setMore] = useState(false);
+  // Saved messages open instead of a conversation; jump = message to show.
+  const [savedOpen, setSavedOpen] = useState(false);
+  const [jump, setJump] = useState<number | null>(null);
   const [filter, setFilter] = useState("");
   // The chat list's quick filter (Unread, Meeting chats; more behind the arrow).
   const [chip, setChip] = useState<ChatFilter | null>(null);
@@ -402,6 +500,7 @@ function Meet({ account, notify }: { account: OnduraAccount; notify: ReturnType<
       const r = await api.chat(id);
       if (currentRef.current !== id) return;
       setMessages(r.messages);
+      setPins(r.pins ?? []);
       setMore(r.more);
       setChats((list) => list?.map((c) => (c.id === id ? { ...c, members: r.members, external: r.external ?? c.external, unread: 0, markedUnread: false } : c)) ?? list);
       if (document.hasFocus()) void api.read(id).catch(() => {});
@@ -450,6 +549,7 @@ function Meet({ account, notify }: { account: OnduraAccount; notify: ReturnType<
     if (!current) return;
     sessionStorage.setItem("ondura.meet.chat", String(current));
     setMessages([]);
+    setPins([]);
     void loadCurrent(current).catch(report);
     void api
       .activeCall(current)
@@ -781,6 +881,22 @@ function Meet({ account, notify }: { account: OnduraAccount; notify: ReturnType<
     }
   };
 
+  // Teams: "Create task" from a message, in the account's task list.
+  const messageToTask = async (m: Message, c: Chat) => {
+    try {
+      const lists = (await pim.collections()).filter((x) => x.kind === "tasks" && !x.readOnly);
+      const target = lists.find((x) => x.isDefault) ?? lists[0];
+      if (!target) return notify(tl("Keine beschreibbare Aufgabenliste"), undefined, "warning");
+      const text = chatMsgText(m) || m.file?.name || m.forward?.text || "";
+      const t = newTask(target.id, text.split("\n")[0].slice(0, 120) || tl("Aus dem Chat"));
+      t.notes = `${text}\n\n— ${m.author}, ${new Date(m.created * 1000).toLocaleString(LOCALE)} (${chatTitle(c, me, tl("Unterhaltung"))})`;
+      await pim.saveTask(target.id, t);
+      notify(tl("Aufgabe erstellt"), t.title);
+    } catch (e) {
+      report(e);
+    }
+  };
+
   // Leaving the window ends the call.
   useEffect(() => {
     const bye = () => void callRef.current?.leave();
@@ -859,10 +975,15 @@ function Meet({ account, notify }: { account: OnduraAccount; notify: ReturnType<
 
   const row = (c: Chat) => {
     const title = chatTitle(c, me, tl("Unterhaltung"));
-    const preview = c.last ? `${c.last.userId === me ? tl("Sie: ") : c.kind !== "direct" ? `${c.last.author.split(" ")[0]}: ` : ""}${c.last.deleted ? tl("Nachricht gelöscht") : c.last.body || c.last.file?.name || ""}` : "";
+    const draft = c.id !== current ? chatDraft(c.id) : "";
+    const preview = draft
+      ? `${tl("Entwurf:")} ${chatMdPlain(draft).replace(/\s+/g, " ")}`
+      : c.last
+        ? `${c.last.userId === me ? tl("Sie: ") : c.kind !== "direct" ? `${c.last.author.split(" ")[0]}: ` : ""}${c.last.deleted ? tl("Nachricht gelöscht") : chatMsgText(c.last).replace(/\s+/g, " ") || c.last.file?.name || (c.last.forward ? tl("Weitergeleitet") : "")}`
+        : "";
     const other = c.kind === "direct" ? c.members.find((m) => m.userId !== me) : undefined;
     return (
-      <button key={c.id} className={mergeClasses(s.item, c.id === current && s.active)} onClick={() => setCurrent(c.id)} onContextMenu={(e) => openContextMenu(e, chatMenu(c))}>
+      <button key={c.id} className={mergeClasses(s.item, c.id === current && !savedOpen && s.active)} onClick={() => (setSavedOpen(false), setCurrent(c.id))} onContextMenu={(e) => openContextMenu(e, chatMenu(c))}>
         {c.kind === "direct" ? (
           <PersonHover email={other?.email} name={title}>
             <PersonAvatar email={other?.email} name={title} size={36} badge={presenceBadge(presence.people[other?.userId ?? 0])} />
@@ -934,6 +1055,9 @@ function Meet({ account, notify }: { account: OnduraAccount; notify: ReturnType<
         <nav className={s.list} aria-label={tl("Unterhaltungen")}>
           <div className={s.listHead}>
             <span className={s.listTitle}>{tl("Chat")}</span>
+            <Tooltip content={tl("Gespeichert")} relationship="label">
+              <Button appearance={savedOpen ? "secondary" : "subtle"} icon={<Bookmark20Regular />} onClick={() => setSavedOpen(!savedOpen)} />
+            </Tooltip>
             <Tooltip content={tl("Unterhaltungen suchen")} relationship="label">
               <Button appearance={findOpen ? "secondary" : "subtle"} icon={<Search20Regular />} onClick={() => (setFindOpen(!findOpen), findOpen && setFilter(""))} />
             </Tooltip>
@@ -966,10 +1090,15 @@ function Meet({ account, notify }: { account: OnduraAccount; notify: ReturnType<
           </div>
           {findOpen && <Input className={s.search} value={filter} onChange={(_, d) => setFilter(d.value)} placeholder={tl("Unterhaltungen suchen")} contentBefore={<Search16Regular />} autoFocus />}
           <div className={s.chips}>
+            {/* One filter at a time, like tabs; "All" is the default. */}
+            <Tooltip content={tl("Alle Chats anzeigen")} relationship="description">
+              <button className={mergeClasses(s.chip, chip === null && s.chipOn)} onClick={() => setChip(null)}>
+                {tlc("filter", "Alle")}
+              </button>
+            </Tooltip>
             {chips.map((k) => (
-              <button key={k} className={mergeClasses(s.chip, chip === k && s.chipOn)} onClick={() => setChip(chip === k ? null : k)}>
+              <button key={k} className={mergeClasses(s.chip, chip === k && s.chipOn)} onClick={() => setChip(k)}>
                 {CHAT_FILTERS[k]()}
-                {chip === k && k !== "unread" && k !== "meeting" && <Dismiss12Regular />}
               </button>
             ))}
             <span style={{ flex: 1 }} />
@@ -982,7 +1111,7 @@ function Meet({ account, notify }: { account: OnduraAccount; notify: ReturnType<
               <MenuPopover>
                 <MenuList>
                   {(Object.keys(CHAT_FILTERS) as ChatFilter[]).map((k) => (
-                    <MenuItem key={k} icon={chip === k ? <Checkmark16Regular /> : <Filter16Regular />} onClick={() => setChip(chip === k ? null : k)}>
+                    <MenuItem key={k} icon={chip === k ? <Checkmark16Regular /> : <Filter16Regular />} onClick={() => setChip(k)}>
                       {CHAT_FILTERS[k]()}
                     </MenuItem>
                   ))}
@@ -1013,9 +1142,24 @@ function Meet({ account, notify }: { account: OnduraAccount; notify: ReturnType<
             ))}
           </div>
         </nav>
-        {chat ? (
+        {savedOpen ? (
+          <SavedPane
+            api={api}
+            chats={chats ?? []}
+            me={me}
+            onOpen={(chatId, id) => (setSavedOpen(false), setJump(id), setCurrent(chatId), chatId === current && void loadCurrent(chatId).catch(report))}
+            report={report}
+          />
+        ) : chat ? (
           <Conversation
             key={chat.id}
+            pins={pins}
+            myEmail={account.email}
+            jump={jump}
+            onJumped={() => setJump(null)}
+            chats={chats ?? []}
+            onDraft={() => redraw((n) => n + 1)}
+            onTask={(m) => void messageToTask(m, chat)}
             api={api}
             chat={chat}
             me={me}
@@ -1159,6 +1303,18 @@ function Conversation(p: {
   onRoom: (url: string) => void;
   /** Starts a new group with these people (adding someone to a one-to-one chat). */
   onGroup: (emails: string[]) => Promise<void>;
+  /** Messages pinned at the top. */
+  pins: Pin[];
+  myEmail: string;
+  /** A message to scroll to once it is loaded (from Saved). */
+  jump: number | null;
+  onJumped: () => void;
+  /** All conversations (forwarding). */
+  chats: Chat[];
+  /** The draft changed (the list shows "Draft:"). */
+  onDraft: () => void;
+  /** Turns a message into a task. */
+  onTask: (m: Message) => void;
   report: (e: unknown) => void;
 }) {
   const s = useStyles();
@@ -1167,7 +1323,16 @@ function Conversation(p: {
   const [find, setFind] = useState<string | null>(null);
   const [extHidden, setExtHidden] = useState(() => localStorage.getItem(`ondura.extNote.${chat.id}`) === "1");
   const title = chatTitle(chat, me, tl("Unterhaltung"));
-  const [text, setText] = useState(() => sessionStorage.getItem(`ondura.meet.draft.${chat.id}`) ?? "");
+  // The composer (formatted text, chatfmt.ts) and how the message goes out.
+  const ed = useRef<RichHandle>(null);
+  const [hasText, setHasText] = useState(() => !!chatDraft(chat.id).trim());
+  const [fmtOpen, setFmtOpen] = useState(false);
+  const [importance, setImportance] = useState(0);
+  const [linkAsk, setLinkAsk] = useState<{ value: string; done: (v: string | null) => void } | null>(null);
+  const [forwarding, setForwarding] = useState<Message | null>(null);
+  const [pinAt, setPinAt] = useState(0);
+  // The draft while a message is being edited in the composer.
+  const editBackup = useRef("");
   const [reply, setReply] = useState<Message | null>(null);
   const [editing, setEditing] = useState<Message | null>(null);
   // Channels: the thread open beside the channel (its first post).
@@ -1180,26 +1345,52 @@ function Conversation(p: {
   const [rename, setRename] = useState<string | null>(null);
   const [add, setAdd] = useState<string | null>(null);
   const list = useRef<HTMLDivElement>(null);
-  const input = useRef<HTMLTextAreaElement>(null);
   const fileInput = useRef<HTMLInputElement>(null);
   const imageInput = useRef<HTMLInputElement>(null);
   /** Puts text (an emoji) where the caret is. */
-  const insert = (t: string) => {
-    const el = input.current;
-    const a = el?.selectionStart ?? text.length;
-    const b = el?.selectionEnd ?? text.length;
-    setText(text.slice(0, a) + t + text.slice(b));
-    setTimeout(() => {
-      el?.focus();
-      el?.setSelectionRange(a + t.length, a + t.length);
-    }, 0);
-  };
+  const insert = (t: string) => ed.current?.insertText(t);
   const lastTyping = useRef(0);
   const stick = useRef(true);
-  useEffect(() => sessionStorage.setItem(`ondura.meet.draft.${chat.id}`, text), [chat.id, text]);
   useEffect(() => {
-    input.current?.focus();
+    const d = chatDraft(chat.id);
+    if (d) ed.current?.set(d);
+    ed.current?.focus();
   }, [chat.id]);
+  /** The composer changed: draft, typing signal. */
+  const changed = () => {
+    const empty = ed.current?.isEmpty() ?? true;
+    setHasText(!empty);
+    if (editing) return;
+    setChatDraft(chat.id, empty ? "" : (ed.current?.get() ?? ""));
+    p.onDraft();
+    const now = Date.now();
+    if (!empty && now - lastTyping.current > 3000) {
+      lastTyping.current = now;
+      void api.typing(chat.id).catch(() => {});
+    }
+  };
+  const clearComposer = () => {
+    ed.current?.set("");
+    setHasText(false);
+    setChatDraft(chat.id, "");
+    p.onDraft();
+  };
+  const cancelEdit = () => {
+    setEditing(null);
+    ed.current?.set(editBackup.current);
+    setHasText(!!editBackup.current.trim());
+    editBackup.current = "";
+  };
+  // Opening a saved message: scroll to it once it is there.
+  useEffect(() => {
+    if (p.jump === null) return;
+    const el = document.getElementById(`meet-msg-${p.jump}`);
+    if (!el) return;
+    stick.current = false;
+    el.scrollIntoView({ block: "center" });
+    el.animate?.([{ backgroundColor: tokens.colorBrandBackground2 }, { backgroundColor: "transparent" }], { duration: 1600 });
+    p.onJumped();
+  }, [p.jump, p.messages, p]);
   // New messages scroll into view when the list was at the bottom.
   useEffect(() => {
     const el = list.current;
@@ -1216,22 +1407,30 @@ function Conversation(p: {
   const seen = myLast ? chat.members.filter((m) => m.userId !== me && m.lastRead >= myLast.id) : [];
 
   const send = async () => {
-    const body = text.trim();
-    if (!body || sending) return;
+    const e = ed.current;
+    if (!e || e.isEmpty() || sending) return;
+    const md = e.get().trim();
+    // People on other servers get plain text.
+    const body = chat.external ? chatMdPlain(md) : md;
     setSending(true);
     try {
-      if (editing) await api.edit(editing.id, body);
-      else await api.send(chat.id, body, reply?.id);
-      setText("");
+      if (editing) await api.edit(editing.id, body, !chat.external);
+      else await api.send(chat.id, body, reply?.id, { fmt: !chat.external, importance });
+      if (editing) {
+        setEditing(null);
+        ed.current?.set(editBackup.current);
+        setHasText(!!editBackup.current.trim());
+        editBackup.current = "";
+      } else clearComposer();
       setReply(null);
-      setEditing(null);
+      setImportance(0);
       stick.current = true;
       p.onChanged();
     } catch (e) {
       p.report(e);
     } finally {
       setSending(false);
-      input.current?.focus();
+      ed.current?.focus();
     }
   };
   /** An answer in the open thread: a reply to its newest post. */
@@ -1256,8 +1455,10 @@ function Conversation(p: {
     if (file.size > maxMb * 1024 * 1024) return p.report(tl("Dateien können höchstens {0} MB groß sein.", maxMb));
     setSending(true);
     try {
-      await api.sendFile(chat.id, file, text.trim());
-      setText("");
+      const caption = ed.current && !ed.current.isEmpty() ? ed.current.get().trim() : "";
+      await api.sendFile(chat.id, file, caption, { fmt: true, importance });
+      clearComposer();
+      setImportance(0);
       stick.current = true;
       p.onChanged();
     } catch (e) {
@@ -1302,32 +1503,73 @@ function Conversation(p: {
   };
   const authorEmail = (m: Message) => chat.members.find((x) => x.userId === m.userId)?.email;
   const copy = (text: string) => void writeClipboardText(text).catch(p.report);
-  const replyTo = (m: Message) => (isChannel ? openThread(rootOf(m).id) : (setEditing(null), setReply(m), input.current?.focus()));
-  const startEdit = (m: Message) => (setReply(null), setEditing(m), setText(m.body), input.current?.focus());
-  const remove = (m: Message) => {
-    void askConfirm(tl("Nachricht löschen"), tl("Die Nachricht wird für alle in der Unterhaltung gelöscht."), tl("Löschen")).then((yes) => {
-      if (yes) void api.remove(m.id).then(p.onChanged, p.report);
-    });
+  const replyTo = (m: Message) => (isChannel ? openThread(rootOf(m).id) : (editing && cancelEdit(), setReply(m), ed.current?.focus()));
+  const startEdit = (m: Message) => {
+    setReply(null);
+    if (!editing) editBackup.current = ed.current && !ed.current.isEmpty() ? ed.current.get() : "";
+    setEditing(m);
+    ed.current?.set(m.fmt ? m.body : chatMdEscape(m.body));
+    setHasText(true);
+    ed.current?.focus();
   };
-  // A message's menu on right-click, like Teams: react, reply, copy, save,
-  // and edit or delete one's own.
-  const messageMenu = (e: ReactMouseEvent, m: Message) => {
-    if (m.deleted) return;
+  // Teams: deleting can be undone for a while ("Undo" in the message).
+  const remove = (m: Message) => void api.remove(m.id).then(p.onChanged, p.report);
+  const react = (m: Message, emoji: string) => void api.react(m.id, emoji).then(p.onChanged, p.report);
+  const toggleSave = (m: Message) => void api.save(m.id, !m.saved).then(p.onChanged, p.report);
+  const pinned = (m: Message) => p.pins.some((x) => x.message.id === m.id);
+  const togglePin = (m: Message) => void api.pin(m.id, !pinned(m)).then(p.onChanged, p.report);
+  const shareByMail = (m: Message) => {
+    const text = chatMsgText(m) || m.file?.name || m.forward?.text || "";
+    const subject = `${tl("Chat:")} ${title}`;
+    const body = `${m.author} (${new Date(m.created * 1000).toLocaleString(LOCALE)}):\n${text}`;
+    void openExternal(`mailto:?subject=${encodeURIComponent(subject)}&body=${encodeURIComponent(body)}`);
+  };
+  const plainOf = (m: Message) => chatMsgText(m) || m.forward?.text || "";
+  /** Clicks in a formatted message: people and links. */
+  const richClick = (e: ReactMouseEvent) => {
+    const t = e.target as HTMLElement;
+    const person = t.closest?.("[data-person]") as HTMLElement | null;
+    if (person?.dataset.person) return p.onPerson(person.dataset.person);
+    const a = t.closest?.("a[href]") as HTMLAnchorElement | null;
+    if (a) {
+      e.preventDefault();
+      void openExternal(a.href);
+    }
+  };
+  // A message's menu (right-click or "…"), like Teams: reactions, edit,
+  // delete, reply, forward, copy, save, pin, unread, task, mail.
+  const menuItems = (e: { target: EventTarget | null; currentTarget?: EventTarget | null } | null, m: Message): MenuEntry[] => {
     const mine = m.userId === me;
     const sel = document.getSelection();
-    const picked = sel && !sel.isCollapsed && sel.anchorNode && (e.currentTarget as HTMLElement).contains(sel.anchorNode) ? sel.toString() : "";
-    const link = (e.target as HTMLElement).closest?.("a[href]") as HTMLAnchorElement | null;
-    openContextMenu(e, [
-      !ext && { label: tl("Reagieren"), icon: <Emoji16Regular />, items: REACTIONS.map((r) => ({ label: r, onClick: () => void api.react(m.id, r).then(p.onChanged, p.report) })) },
-      { label: tl("Antworten"), icon: <ArrowReply16Regular />, onClick: () => replyTo(m) },
-      "divider",
-      picked ? { label: tl("Kopieren"), icon: <Copy16Regular />, onClick: () => copy(picked) } : !!m.body && { label: tl("Text kopieren"), icon: <Copy16Regular />, onClick: () => copy(m.body) },
-      link && { label: tl("Link kopieren"), icon: <Link16Regular />, onClick: () => copy(link.href) },
-      m.file && isTauri && { label: tl("Speichern unter …"), icon: <ArrowDownload16Regular />, onClick: () => void saveFile(m.file!) },
-      mine && "divider",
+    const host = e?.currentTarget as HTMLElement | null | undefined;
+    const picked = host && sel && !sel.isCollapsed && sel.anchorNode && host.contains(sel.anchorNode) ? sel.toString() : "";
+    const link = e ? ((e.target as HTMLElement | null)?.closest?.("a[href]") as HTMLAnchorElement | null) : null;
+    return [
+      !ext && { label: tl("Reagieren"), icon: <Emoji16Regular />, items: [...REACTIONS, ...MORE_REACTIONS].map((r) => ({ label: REACTION_NAMES[r] ? `${r}  ${reactionName(r)}` : r, onClick: () => react(m, r) })) },
       mine && !m.poll && mayChange(p.rules, "edit", m) && { label: tl("Bearbeiten"), icon: <Edit16Regular />, onClick: () => startEdit(m) },
       mine && mayChange(p.rules, "delete", m) && { label: tl("Löschen"), icon: <Delete16Regular />, onClick: () => remove(m) },
-    ]);
+      "divider",
+      { label: tl("Antworten"), icon: <ArrowReply16Regular />, onClick: () => replyTo(m) },
+      !ext && !m.poll && { label: tl("Weiterleiten"), icon: <ArrowForward16Regular />, onClick: () => setForwarding(m) },
+      picked ? { label: tl("Kopieren"), icon: <Copy16Regular />, onClick: () => copy(picked) } : !!plainOf(m) && { label: tl("Text kopieren"), icon: <Copy16Regular />, onClick: () => copy(plainOf(m)) },
+      link && { label: tl("Link kopieren"), icon: <Link16Regular />, onClick: () => copy(link.href) },
+      m.file && isTauri && { label: tl("Speichern unter …"), icon: <ArrowDownload16Regular />, onClick: () => void saveFile(m.file!) },
+      "divider",
+      !ext && { label: m.saved ? tl("Nicht mehr speichern") : tl("Diese Nachricht speichern"), icon: m.saved ? <Bookmark16Filled /> : <Bookmark16Regular />, onClick: () => toggleSave(m) },
+      !ext && { label: pinned(m) ? tlc("pin", "Lösen") : tl("Anheften"), icon: pinned(m) ? <PinOff16Regular /> : <Pin16Regular />, onClick: () => togglePin(m) },
+      !mine && { label: tl("Als ungelesen markieren"), icon: <MailUnread16Regular />, onClick: () => void api.unreadFrom(chat.id, m.id).then(p.onLeft, p.report) },
+      "divider",
+      { label: tl("Aufgabe erstellen"), icon: <TaskListSquareLtr16Regular />, onClick: () => p.onTask(m) },
+      { label: tl("Per E-Mail teilen"), icon: <Mail16Regular />, onClick: () => shareByMail(m) },
+    ];
+  };
+  const messageMenu = (e: ReactMouseEvent, m: Message) => {
+    if (m.deleted) return;
+    openContextMenu(e, menuItems(e, m));
+  };
+  const moreMenu = (e: ReactMouseEvent, m: Message) => {
+    const r = (e.currentTarget as HTMLElement).getBoundingClientRect();
+    openContextMenu({ clientX: r.left, clientY: r.bottom + 4, preventDefault: () => {} }, menuItems(null, m));
   };
   const row = (m: Message, head: boolean, inThreadView: boolean) => {
     const mine = m.userId === me;
@@ -1343,7 +1585,7 @@ function Conversation(p: {
             ) : (
               <span style={{ width: 32, flexShrink: 0 }} />
             ))}
-          <div className={mergeClasses(s.bubble, mine && s.bubbleMine)}>
+          <div className={mergeClasses(s.bubble, mine && s.bubbleMine, !m.deleted && m.importance === 1 && s.bubbleImportant, !m.deleted && m.importance === 2 && s.bubbleUrgent)}>
             {head && (
               <div className={s.meta}>
                 {!mine && (
@@ -1353,6 +1595,27 @@ function Conversation(p: {
                 )}
                 <span>{time(m.created)}</span>
                 {m.edited > 0 && !m.deleted && <span>{tl("bearbeitet")}</span>}
+                {m.saved && !m.deleted && (
+                  <Tooltip content={tl("Nachricht gespeichert")} relationship="label">
+                    <Bookmark16Filled style={{ fontSize: 12, color: tokens.colorBrandForeground1 }} />
+                  </Tooltip>
+                )}
+                {pinned(m) && (
+                  <Tooltip content={tl("Angeheftet")} relationship="label">
+                    <Pin16Filled style={{ fontSize: 12 }} />
+                  </Tooltip>
+                )}
+                {mine && myLast && m.id === myLast.id && (
+                  <Tooltip content={seen.length ? tl("Gesehen") : tl("Gesendet")} relationship="label">
+                    <span className={s.status}>{seen.length ? <Eye12Regular /> : <CheckmarkCircle12Regular />}</span>
+                  </Tooltip>
+                )}
+              </div>
+            )}
+            {!m.deleted && !!m.importance && (
+              <div className={mergeClasses(s.importance, m.importance === 2 ? s.urgent : s.important)}>
+                {m.importance === 2 ? <AlertUrgent16Regular /> : <Important16Regular />}
+                {m.importance === 2 ? tl("DRINGEND!") : tl("WICHTIG!")}
               </div>
             )}
             {m.reply && !inThreadView && (
@@ -1361,9 +1624,32 @@ function Conversation(p: {
               </div>
             )}
             {m.deleted ? (
-              <span className={s.deleted}>{tl("Diese Nachricht wurde gelöscht.")}</span>
+              <span className={s.deleted}>
+                {tl("Diese Nachricht wurde gelöscht.")}
+                {mine && Date.now() / 1000 - (m.edited || m.created) < UNDO_DELETE_SECS - 60 && (
+                  <button className={s.undo} onClick={() => void api.restore(m.id).then(p.onChanged, p.report)}>
+                    {tl("Rückgängig")}
+                  </button>
+                )}
+              </span>
             ) : (
               <>
+                {m.forward && (
+                  <div className={s.forward}>
+                    <div className={s.forwardHead}>
+                      <ArrowForward16Regular />
+                      {tl("Weitergeleitet")}
+                    </div>
+                    <Text weight="semibold" size={200}>
+                      {m.forward.author}
+                    </Text>{" "}
+                    <Text size={200} className={s.muted}>
+                      {new Date(m.forward.created * 1000).toLocaleString(LOCALE, { dateStyle: "short", timeStyle: "short" })}
+                      {m.forward.chat ? ` · ${m.forward.chat}` : ""}
+                    </Text>
+                    {m.forward.fmt ? <div className={s.rich} onClick={richClick} dangerouslySetInnerHTML={{ __html: chatMdHtml(m.forward.text, { email: p.myEmail }) }} /> : <RichText text={m.forward.text} mentionOf={mentionOf} />}
+                  </div>
+                )}
                 {m.poll ? (
                   <PollCard
                     poll={m.poll}
@@ -1373,7 +1659,7 @@ function Conversation(p: {
                     onEnd={() => void api.endPoll(m.id).then(p.onChanged, p.report)}
                   />
                 ) : (
-                  m.body && <RichText text={m.body} mentionOf={mentionOf} />
+                  m.body && (m.fmt ? <div className={s.rich} onClick={richClick} dangerouslySetInnerHTML={{ __html: chatMdHtml(m.body, { email: p.myEmail }) }} /> : <RichText text={m.body} mentionOf={mentionOf} />)
                 )}
                 {m.file &&
                   (m.file.contentType.startsWith("image/") && !m.file.contentType.includes("svg") ? (
@@ -1408,7 +1694,8 @@ function Conversation(p: {
                       r.users
                         .map((u) => chat.members.find((x) => x.userId === u)?.name ?? "")
                         .filter(Boolean)
-                        .join(", ") || r.emoji
+                        .join(", ")
+                        .replace(/^(.+)$/, `${reactionName(r.emoji)}: $1`) || r.emoji
                     }
                   >
                     <button className={mergeClasses(s.reaction, r.users.includes(me) && s.reactionMine)} onClick={() => void api.react(m.id, r.emoji).then(p.onChanged, p.report)}>
@@ -1423,38 +1710,26 @@ function Conversation(p: {
                 💬 {threads.get(m.id)!.length === 1 ? tl("1 Antwort") : tl("{0} Antworten", threads.get(m.id)!.length)} · {time(threads.get(m.id)!.slice(-1)[0].created)}
               </button>
             )}
-          </div>
-          {!m.deleted && (
-            <div className={mergeClasses(s.actions, "meet-actions")}>
-              {!ext && (
-                <Popover positioning="above" withArrow>
-                  <PopoverTrigger disableButtonEnhancement>
-                    <Button size="small" appearance="subtle" icon={<Emoji16Regular />} aria-label={tl("Reagieren")} />
-                  </PopoverTrigger>
-                  <PopoverSurface style={{ padding: 4, display: "flex", gap: 2 }}>
-                    {REACTIONS.map((e) => (
-                      <Button key={e} size="small" appearance="subtle" onClick={() => void api.react(m.id, e).then(p.onChanged, p.report)}>
-                        {e}
+            {!m.deleted && (
+              <div className={mergeClasses(s.actions, "meet-actions")}>
+                {!ext &&
+                  REACTIONS.map((r) => (
+                    <Tooltip key={r} content={reactionName(r)} relationship="label">
+                      <Button size="small" appearance="subtle" style={{ minWidth: 28, padding: "0 4px", fontSize: 16 }} onClick={() => react(m, r)}>
+                        {r}
                       </Button>
-                    ))}
-                  </PopoverSurface>
-                </Popover>
-              )}
-              <Tooltip content={tl("Antworten")} relationship="label">
-                <Button size="small" appearance="subtle" icon={<ArrowReply16Regular />} onClick={() => replyTo(m)} />
-              </Tooltip>
-              {mine && !m.poll && mayChange(p.rules, "edit", m) && (
-                <Tooltip content={tl("Bearbeiten")} relationship="label">
-                  <Button size="small" appearance="subtle" icon={<Edit16Regular />} onClick={() => startEdit(m)} />
+                    </Tooltip>
+                  ))}
+                {!ext && <EmojiButton small label={tl("Weitere Reaktionen")} icon={<EmojiAdd16Regular />} onPick={(r) => react(m, r)} />}
+                <Tooltip content={tl("Antworten")} relationship="label">
+                  <Button size="small" appearance="subtle" icon={<ArrowReply16Regular />} onClick={() => replyTo(m)} />
                 </Tooltip>
-              )}
-              {mine && mayChange(p.rules, "delete", m) && (
-                <Tooltip content={tl("Löschen")} relationship="label">
-                  <Button size="small" appearance="subtle" icon={<Delete16Regular />} onClick={() => remove(m)} />
+                <Tooltip content={tl("Weitere Optionen")} relationship="label">
+                  <Button size="small" appearance="subtle" icon={<MoreHorizontal16Regular />} onClick={(e) => moreMenu(e, m)} />
                 </Tooltip>
-              )}
-            </div>
-          )}
+              </div>
+            )}
+          </div>
         </div>
     );
   };
@@ -1643,6 +1918,37 @@ function Conversation(p: {
           </Button>
         </div>
       )}
+      {tab === "chat" && p.pins.length > 0 && (() => {
+        const at = pinAt % p.pins.length;
+        const pin = p.pins[at];
+        const goTo = () => {
+          document.getElementById(`meet-msg-${pin.message.id}`)?.scrollIntoView({ behavior: "smooth", block: "center" });
+          setPinAt(at + 1);
+        };
+        return (
+          <Tooltip content={p.pins.length > 1 ? tl("Nächste angeheftete Nachricht") : tl("Zur Nachricht springen")} relationship="description">
+            <div className={s.pins} role="button" tabIndex={0} onClick={goTo} onKeyDown={(e) => e.key === "Enter" && goTo()}>
+              {p.pins.length > 1 && (
+                <span className={s.pinBars}>
+                  {p.pins.map((x, i) => (
+                    <span key={x.message.id} className={mergeClasses(s.pinBar, i === at && s.pinBarOn)} />
+                  ))}
+                </span>
+              )}
+              <Pin16Filled style={{ color: tokens.colorBrandForeground1, flexShrink: 0 }} />
+              <span style={{ flex: 1, minWidth: 0 }} className={s.ellipsis}>
+                <b>{pin.message.author}</b> {plainOf(pin.message) || pin.message.file?.name || ""}
+              </span>
+              <Text size={100} className={s.muted} style={{ flexShrink: 0 }}>
+                {tl("Angeheftet von {0}", pin.by)}
+              </Text>
+              <Tooltip content={tlc("pin", "Lösen")} relationship="label">
+                <Button size="small" appearance="subtle" icon={<PinOff16Regular />} onClick={(e) => (e.stopPropagation(), togglePin(pin.message))} />
+              </Tooltip>
+            </div>
+          </Tooltip>
+        );
+      })()}
       {tab !== "chat" ? (
         <ChatFilesTab api={api} chat={chat.id} pictures={tab === "photos"} onPicture={p.onPicture} onSave={(f) => void saveFile(f)} report={p.report} />
       ) : (
@@ -1668,12 +1974,11 @@ function Conversation(p: {
         {(reply || editing) && (
           <div className={s.replyBar}>
             <span style={{ flex: 1, minWidth: 0 }} className={s.ellipsis}>
-              {editing ? tl("Nachricht bearbeiten") : tl("Antwort an {0}: {1}", reply!.author, reply!.body || reply!.file?.name || "")}
+              {editing ? tl("Nachricht bearbeiten") : tl("Antwort an {0}: {1}", reply!.author, plainOf(reply!) || reply!.file?.name || "")}
             </span>
-            <Button size="small" appearance="subtle" icon={<Dismiss16Regular />} aria-label={tl("Abbrechen")} onClick={() => (setReply(null), editing && setText(""), setEditing(null))} />
+            <Button size="small" appearance="subtle" icon={<Dismiss16Regular />} aria-label={tl("Abbrechen")} onClick={() => (setReply(null), editing && cancelEdit())} />
           </div>
         )}
-        <div className={s.composeBox}>
           <input
             ref={fileInput}
             type="file"
@@ -1695,39 +2000,57 @@ function Conversation(p: {
               if (f) void sendFile(f);
             }}
           />
-          <textarea
-            ref={input}
-            value={text}
-            rows={Math.min(6, Math.max(1, text.split("\n").length))}
-            className={s.composeText}
-            placeholder={tl("Nachricht eingeben")}
-            onChange={(e) => {
-              const v = e.target.value;
-              setText(v);
-              const now = Date.now();
-              if (v && now - lastTyping.current > 3000) {
-                lastTyping.current = now;
-                void api.typing(chat.id).catch(() => {});
-              }
-            }}
-            onPaste={(e) => {
-              const f = [...e.clipboardData.files][0];
-              if (f && !ext && p.rules.allowFiles !== false) {
-                e.preventDefault();
-                void sendFile(f);
-              }
-            }}
-            onKeyDown={(e) => {
-              if (e.key === "Enter" && !e.shiftKey && !e.nativeEvent.isComposing) {
-                e.preventDefault();
-                void send();
-              } else if (e.key === "Escape" && (reply || editing)) {
-                setReply(null);
-                if (editing) setText("");
-                setEditing(null);
-              }
-            }}
-          />
+        <div className={s.composeWrap}>
+          {fmtOpen && !ext && <FormatBar editor={ed} />}
+          {!!importance && (
+            <div className={mergeClasses(s.composeImp, importance === 2 ? s.urgent : s.important)}>
+              {importance === 2 ? <AlertUrgent16Regular /> : <Important16Regular />}
+              <span style={{ flex: 1 }}>{importance === 2 ? tl("DRINGEND! Die Empfänger werden 20 Minuten lang alle 2 Minuten benachrichtigt.") : tl("WICHTIG!")}</span>
+              <Button size="small" appearance="subtle" icon={<Dismiss16Regular />} aria-label={tl("Standard")} onClick={() => setImportance(0)} />
+            </div>
+          )}
+          <div className={s.composeLine}>
+            <RichComposer
+              ref={ed}
+              expanded={fmtOpen}
+              placeholder={editing ? tl("Nachricht bearbeiten") : tl("Nachricht eingeben")}
+              people={() => (ext ? [] : chat.members.filter((x) => x.userId !== me).map((x) => ({ label: x.name, email: x.email })))}
+              onSend={() => void send()}
+              onToggleFormat={() => !ext && setFmtOpen((v) => !v)}
+              onChange={changed}
+              onFile={!ext && p.rules.allowFiles !== false ? (f) => void sendFile(f) : undefined}
+              onEscape={() => (reply || editing) && (setReply(null), editing && cancelEdit())}
+              askLink={() => new Promise((done) => setLinkAsk({ value: "https://", done }))}
+            />
+          </div>
+          <div className={s.composeLine} style={{ paddingTop: 0 }}>
+            {!ext && (
+              <Tooltip content={`${tl("Formatieren")} (${tl("Strg+Umschalt+X")})`} relationship="label">
+                <Button appearance={fmtOpen ? "secondary" : "subtle"} icon={<TextEditStyle20Regular />} onClick={() => (setFmtOpen(!fmtOpen), ed.current?.focus())} />
+              </Tooltip>
+            )}
+            {!ext && !editing && (
+              <Menu positioning="above-start">
+                <MenuTrigger disableButtonEnhancement>
+                  <Tooltip content={tl("Übermittlungsoptionen festlegen")} relationship="label">
+                    <Button appearance={importance ? "secondary" : "subtle"} icon={importance === 2 ? <AlertUrgent16Regular /> : <Important16Regular />} />
+                  </Tooltip>
+                </MenuTrigger>
+                <MenuPopover>
+                  <MenuList>
+                    <MenuItem icon={importance === 0 ? <Checkmark16Regular /> : <span style={{ width: 16 }} />} onClick={() => setImportance(0)}>
+                      {tl("Standard")}
+                    </MenuItem>
+                    <MenuItem icon={importance === 1 ? <Checkmark16Regular /> : <Important16Regular />} onClick={() => setImportance(1)}>
+                      {tl("Wichtig")}
+                    </MenuItem>
+                    <MenuItem icon={importance === 2 ? <Checkmark16Regular /> : <AlertUrgent16Regular />} secondaryContent={tl("alle 2 Min. für 20 Min.")} onClick={() => setImportance(2)}>
+                      {tl("Dringend")}
+                    </MenuItem>
+                  </MenuList>
+                </MenuPopover>
+              </Menu>
+            )}
           <EmojiButton onPick={insert} />
           {!ext && p.rules.allowFiles !== false && (
             <>
@@ -1742,8 +2065,8 @@ function Conversation(p: {
                 chat={chat.id}
                 disabled={sending || !!editing}
                 takeText={() => {
-                  const t = text.trim();
-                  setText("");
+                  const t = ed.current && !ed.current.isEmpty() ? chatMdPlain(ed.current.get()).trim() : "";
+                  clearComposer();
                   return t;
                 }}
                 sendFile={(f) => void sendFile(f)}
@@ -1778,10 +2101,11 @@ function Conversation(p: {
               </MenuPopover>
             </Menu>
           )}
-          <span className={s.headSep} />
-          <Tooltip content={tl("Senden")} relationship="label">
-            <Button appearance="subtle" icon={sending ? <Spinner size="extra-tiny" /> : <Send20Filled />} disabled={!text.trim() || sending} onClick={() => void send()} />
-          </Tooltip>
+            <span style={{ flex: 1 }} />
+            <Tooltip content={editing ? tl("Fertig") : tl("Senden (Eingabetaste)")} relationship="label">
+              <Button appearance="subtle" icon={sending ? <Spinner size="extra-tiny" /> : editing ? <Checkmark16Regular /> : <Send20Filled />} disabled={!hasText || sending} onClick={() => void send()} />
+            </Tooltip>
+          </div>
         </div>
       </div>
       </>
@@ -1822,6 +2146,38 @@ function Conversation(p: {
           </div>
         </aside>
       )}
+      <ForwardDialog
+        api={api}
+        message={forwarding}
+        chats={p.chats.filter((c) => !c.external)}
+        me={me}
+        onClose={() => setForwarding(null)}
+        onSent={() => (setForwarding(null), p.onChanged())}
+        report={p.report}
+      />
+      <Dialog open={linkAsk !== null} onOpenChange={(_, d) => !d.open && (linkAsk?.done(null), setLinkAsk(null))}>
+        <DialogSurface style={{ maxWidth: 440 }}>
+          <DialogBody>
+            <DialogTitle>{tl("Link einfügen")}</DialogTitle>
+            <DialogContent>
+              <Field label={tl("Webadresse (https://…) oder mailto:")}>
+                <Input
+                  autoFocus
+                  value={linkAsk?.value ?? ""}
+                  onChange={(_, d) => linkAsk && setLinkAsk({ ...linkAsk, value: d.value })}
+                  onKeyDown={(e) => e.key === "Enter" && linkAsk && (linkAsk.done(linkAsk.value.trim() || null), setLinkAsk(null))}
+                />
+              </Field>
+            </DialogContent>
+            <DialogActions>
+              <Button onClick={() => (linkAsk?.done(null), setLinkAsk(null))}>{tl("Abbrechen")}</Button>
+              <Button appearance="primary" disabled={!/^(https?:\/\/\S+\.\S+|mailto:\S+@\S+)/i.test(linkAsk?.value ?? "")} onClick={() => linkAsk && (linkAsk.done(linkAsk.value.trim()), setLinkAsk(null))}>
+                {tl("Einfügen")}
+              </Button>
+            </DialogActions>
+          </DialogBody>
+        </DialogSurface>
+      </Dialog>
       <PollDialog
         open={pollOpen}
         onClose={() => setPollOpen(false)}
@@ -1883,6 +2239,156 @@ function Conversation(p: {
           </DialogBody>
         </DialogSurface>
       </Dialog>
+    </section>
+  );
+}
+
+/** Teams: "Forward" — to conversations or people, with an optional note. */
+function ForwardDialog(p: { api: MeetApi; message: Message | null; chats: Chat[]; me: number; onClose: () => void; onSent: (n: number) => void; report: (e: unknown) => void }) {
+  const s = useStyles();
+  const [q, setQ] = useState("");
+  const [picked, setPicked] = useState<number[]>([]);
+  const [people, setPeople] = useState("");
+  const [comment, setComment] = useState("");
+  const [busy, setBusy] = useState(false);
+  const open = p.message !== null;
+  useEffect(() => {
+    if (!open) return;
+    setQ("");
+    setPicked([]);
+    setPeople("");
+    setComment("");
+  }, [open]);
+  const m = p.message;
+  const title = (c: Chat) => chatTitle(c, p.me, tl("Unterhaltung"));
+  const list = p.chats.filter((c) => !q.trim() || `${title(c)} ${c.members.map((x) => `${x.name} ${x.email}`).join(" ")}`.toLowerCase().includes(q.trim().toLowerCase())).slice(0, 40);
+  const emails = addressesIn(people);
+  const send = async () => {
+    if (!m) return;
+    setBusy(true);
+    try {
+      const r = await p.api.forward(m.id, { chats: picked, emails }, comment.trim() ? chatMdEscape(comment.trim()) : "");
+      p.onSent(r.sent.length);
+    } catch (e) {
+      p.report(e);
+    } finally {
+      setBusy(false);
+    }
+  };
+  return (
+    <Dialog open={open} onOpenChange={(_, d) => !d.open && p.onClose()}>
+      <DialogSurface style={{ maxWidth: 520 }}>
+        <DialogBody>
+          <DialogTitle>{tl("Diese Nachricht weiterleiten")}</DialogTitle>
+          <DialogContent>
+            <Field label={tl("Weiterleiten an")}>
+              <Input value={q} onChange={(_, d) => setQ(d.value)} placeholder={tl("Name, Gruppe oder Chat")} contentBefore={<Search16Regular />} autoFocus />
+            </Field>
+            <div className={s.fwdList}>
+              {list.map((c) => {
+                const other = c.kind === "direct" ? c.members.find((x) => x.userId !== p.me) : undefined;
+                return (
+                  <label key={c.id} className={s.fwdRow}>
+                    <Checkbox checked={picked.includes(c.id)} onChange={(_, d) => setPicked((v) => (d.checked ? [...v, c.id] : v.filter((x) => x !== c.id)))} />
+                    {other ? <PersonAvatar email={other.email} name={title(c)} size={24} /> : <Avatar name={title(c)} size={24} shape="square" color="colorful" />}
+                    <Text truncate wrap={false} style={{ flex: 1 }}>
+                      {c.kind === "channel" ? `# ${title(c)}` : title(c)}
+                    </Text>
+                    <Text size={200} className={s.muted}>
+                      {c.kind === "direct" ? "" : c.kind === "channel" ? tl("Kanal") : tl("Gruppenchat")}
+                    </Text>
+                  </label>
+                );
+              })}
+            </div>
+            <Field label={tl("Oder an Personen (neuer Einzelchat)")} style={{ marginTop: 8 }}>
+              <RecipientInput value={people} onChange={setPeople} suggest={(x) => suggestOnduraPeople(p.api.key, x)} minChars={1} appearance="outline" placeholder={tl("Name oder Adresse")} />
+            </Field>
+            <Field label={tl("Nachricht hinzufügen (optional)")} style={{ marginTop: 8 }}>
+              <Textarea value={comment} onChange={(_, d) => setComment(d.value)} placeholder={tl("Nachricht eingeben")} resize="vertical" />
+            </Field>
+            {m && (
+              <div className={s.forward} style={{ marginTop: 10 }}>
+                <div className={s.forwardHead}>
+                  <ArrowForward16Regular />
+                  {m.author} · {new Date(m.created * 1000).toLocaleString(LOCALE, { dateStyle: "short", timeStyle: "short" })}
+                </div>
+                <Text size={200} style={{ whiteSpace: "pre-wrap" }}>
+                  {(chatMsgText(m) || m.file?.name || m.forward?.text || "").slice(0, 400)}
+                </Text>
+              </div>
+            )}
+          </DialogContent>
+          <DialogActions>
+            <Button onClick={p.onClose}>{tl("Abbrechen")}</Button>
+            <Button appearance="primary" icon={busy ? <Spinner size="extra-tiny" /> : <ArrowForward16Regular />} disabled={busy || (!picked.length && !emails.length)} onClick={() => void send()}>
+              {tl("Weiterleiten")}
+            </Button>
+          </DialogActions>
+        </DialogBody>
+      </DialogSurface>
+    </Dialog>
+  );
+}
+
+/** Teams: "Saved" — messages one bookmarked, newest first. */
+function SavedPane(p: { api: MeetApi; chats: Chat[]; me: number; onOpen: (chat: number, id: number) => void; report: (e: unknown) => void }) {
+  const s = useStyles();
+  const [list, setList] = useState<Saved[] | null>(null);
+  const load = useCallback(() => void p.api.saved().then((r) => setList(r.saved), (e) => (setList([]), p.report(e))), [p.api, p.report]);
+  useEffect(load, [load]);
+  return (
+    <section className={s.pane} aria-label={tl("Gespeichert")}>
+      <div className={s.paneHead}>
+        <Avatar icon={<Bookmark20Regular />} size={36} color="brand" shape="square" aria-label={tl("Gespeichert")} />
+        <span className={s.paneTitle}>
+          <Text weight="semibold" size={400}>
+            {tl("Gespeichert")}
+          </Text>
+          <Text size={200} className={s.muted}>
+            {tl("Nachrichten, die Sie in Ihren Chats gespeichert haben")}
+          </Text>
+        </span>
+      </div>
+      <div className={s.saved}>
+        {list === null && <Spinner size="small" style={{ marginTop: 24 }} />}
+        {list?.length === 0 && (
+          <Text className={s.muted} style={{ display: "block", padding: 16 }}>
+            {tl("Noch keine gespeicherten Nachrichten. Speichern Sie eine über ihr Menü: … → Diese Nachricht speichern.")}
+          </Text>
+        )}
+        {list?.map((x) => {
+          const c = x.chat ? p.chats.find((y) => y.id === x.chat!.id) : undefined;
+          const email = x.chat?.members.find((y) => y.userId === x.message.userId)?.email;
+          return (
+            <div key={x.message.id} className={s.savedRow} role="button" tabIndex={0} onClick={() => x.chat && p.onOpen(x.chat.id, x.message.id)} onKeyDown={(e) => e.key === "Enter" && x.chat && p.onOpen(x.chat.id, x.message.id)}>
+              <PersonAvatar email={email} name={x.message.author} size={32} />
+              <span style={{ flex: 1, minWidth: 0 }}>
+                <span style={{ display: "flex", gap: 8, alignItems: "baseline" }}>
+                  <Text weight="semibold">{x.message.author}</Text>
+                  <Text size={200} className={s.muted} truncate wrap={false}>
+                    {shortWhen(x.message.created)}
+                    {c ? ` · ${chatTitle(c, p.me, tl("Unterhaltung"))}` : x.chat?.name ? ` · ${x.chat.name}` : ""}
+                  </Text>
+                </span>
+                <Text block size={300} style={{ whiteSpace: "pre-wrap", display: "-webkit-box", WebkitLineClamp: 3, WebkitBoxOrient: "vertical", overflow: "hidden" }}>
+                  {chatMsgText(x.message) || x.message.file?.name || x.message.forward?.text || ""}
+                </Text>
+              </span>
+              <Tooltip content={tl("Nicht mehr speichern")} relationship="label">
+                <Button
+                  appearance="subtle"
+                  icon={<Bookmark16Filled />}
+                  onClick={(e) => {
+                    e.stopPropagation();
+                    void p.api.save(x.message.id, false).then(load, p.report);
+                  }}
+                />
+              </Tooltip>
+            </div>
+          );
+        })}
+      </div>
     </section>
   );
 }

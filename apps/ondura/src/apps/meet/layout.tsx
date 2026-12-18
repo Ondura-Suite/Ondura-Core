@@ -3,7 +3,7 @@
 // Files and Photos tabs of a conversation, and the emoji and GIF pickers of
 // the message box.
 
-import { useEffect, useMemo, useRef, useState, type ReactNode } from "react";
+import { useEffect, useMemo, useRef, useState, type ReactElement, type ReactNode } from "react";
 import {
   Button,
   CounterBadge,
@@ -509,15 +509,15 @@ const EMOJIS: Record<string, string> = {
   "🚀": "🚀 ✈️ 🚗 🚲 🏠 🏢 💻 🖥️ 📱 ⌚ 📷 📞 📅 📌 📎 ✏️ 📝 📁 📊 📈 💡 🔒 🔑 🧰 ⏰ ☀️ 🌧️ ❄️ 🌈 🌍",
 };
 
-export function EmojiButton({ onPick, disabled }: { onPick: (e: string) => void; disabled?: boolean }) {
+export function EmojiButton({ onPick, disabled, label, icon, small }: { onPick: (e: string) => void; disabled?: boolean; label?: string; icon?: ReactElement; small?: boolean }) {
   const s = useStyles();
   const cats = Object.keys(EMOJIS);
   const [cat, setCat] = useState(0);
   return (
     <Popover positioning="above-end" withArrow>
       <PopoverTrigger disableButtonEnhancement>
-        <Tooltip content={tl("Emoji")} relationship="label">
-          <Button appearance="subtle" icon={<Emoji20Regular />} disabled={disabled} />
+        <Tooltip content={label ?? tl("Emoji")} relationship="label">
+          <Button appearance="subtle" size={small ? "small" : undefined} icon={icon ?? <Emoji20Regular />} disabled={disabled} />
         </Tooltip>
       </PopoverTrigger>
       <PopoverSurface style={{ padding: 8 }}>

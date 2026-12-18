@@ -50,7 +50,49 @@ export interface Message {
   reactions?: Reaction[];
   /** A poll asked in the conversation. */
   poll?: PollView;
+  /** The body is formatted text (see chatfmt.ts). */
+  fmt?: boolean;
+  /** 1 important, 2 urgent. */
+  importance?: number;
+  /** The message this one forwards. */
+  forward?: Forwarded;
+  /** I saved it. */
+  saved?: boolean;
 }
+
+/** A forwarded message inside the new one. */
+export interface Forwarded {
+  author: string;
+  created: number;
+  /** Name of the conversation it came from (empty for one-to-one chats). */
+  chat: string;
+  text: string;
+  fmt: boolean;
+}
+
+/** A message pinned at the top of a conversation. */
+export interface Pin {
+  message: Message;
+  /** Who pinned it. */
+  by: string;
+  at: number;
+}
+
+/** A saved message with its conversation. */
+export interface Saved {
+  message: Message;
+  chat: { id: number; kind: Chat["kind"]; name: string; members: { userId: number; name: string; email: string }[] } | null;
+  savedAt: number;
+}
+
+/** How a message goes out besides its text. */
+export interface SendOptions {
+  fmt?: boolean;
+  importance?: number;
+}
+
+/** How long a deleted message can be brought back (seconds). */
+export const UNDO_DELETE_SECS = 3600;
 
 export interface Chat {
   id: number;
@@ -239,7 +281,7 @@ export function meetApi(key: string) {
     /** Status of people and one's own (`/presence`, see presence.tsx). */
     presence: (users: number[]) => call<{ me: { status: "online" | "busy" | "away" | "offline" | ""; choice: "auto" | "busy" | "away" | "offline"; detail?: string }; people: Record<string, "online" | "busy" | "away" | "offline">; details?: Record<string, string> }>("GET", "/presence", { users: users.join(",") }),
     setPresence: (status: string) => call<{ me: { status: "online" | "busy" | "away" | "offline" | ""; choice: "auto" | "busy" | "away" | "offline" } }>("POST", "/presence", {}, { status, idle: false }),
-    chat: (id: number, before?: number) => call<{ chat: Chat; members: Member[]; messages: Message[]; more: boolean; external?: External | null; meeting?: MeetingLink | null }>("GET", "/chat", { id, before }),
+    chat: (id: number, before?: number) => call<{ chat: Chat; members: Member[]; messages: Message[]; more: boolean; external?: External | null; meeting?: MeetingLink | null; pins?: Pin[] }>("GET", "/chat", { id, before }),
     /** Everything sent as a file (or, with `pictures`, the pictures and GIFs), newest first. */
     files: (chat: number, pictures: boolean, before?: number) => call<{ files: Message[]; more: boolean }>("GET", "/chat/files", { chat, pictures: pictures ? 1 : undefined, before }),
     gifSearch: (q: string, offset: number, lang: string) => call<{ enabled: boolean; search: boolean; gifs: Gif[]; next?: number }>("GET", "/chat/gif/search", { q, offset, lang }),
@@ -248,9 +290,18 @@ export function meetApi(key: string) {
     events: (from: number, to: number) => call<{ events?: CalEvent[] }>("GET", "/calendar", { from, to }).then((r) => r.events ?? []),
     saveEvent: (event: Record<string, unknown>) => call<{ id: number }>("POST", "/event", {}, { event }),
     open: (emails: string[], name: string) => call<{ id: number }>("POST", "/chat", {}, emails.length === 1 && !name ? { email: emails[0] } : { emails, name }),
-    send: (chat: number, body: string, replyTo?: number) => call<{ message: Message }>("POST", "/chat/message", {}, { chat, body, reply_to: replyTo ?? null }),
-    edit: (id: number, body: string) => call("POST", "/chat/message/edit", {}, { id, body }),
+    send: (chat: number, body: string, replyTo?: number, o: SendOptions = {}) => call<{ message: Message }>("POST", "/chat/message", {}, { chat, body, reply_to: replyTo ?? null, fmt: !!o.fmt, importance: o.importance ?? 0 }),
+    edit: (id: number, body: string, fmt?: boolean) => call("POST", "/chat/message/edit", {}, { id, body, fmt }),
     remove: (id: number) => call("POST", "/chat/message/delete", {}, { id }),
+    /** Takes a deletion back (within an hour). */
+    restore: (id: number) => call("POST", "/chat/message/restore", {}, { id }),
+    save: (id: number, on: boolean) => call("POST", "/chat/save", {}, { id, on }),
+    saved: () => call<{ saved: Saved[] }>("GET", "/chat/saved"),
+    /** Pins a message at the top of its conversation for everyone (up to three). */
+    pin: (id: number, on: boolean) => call("POST", "/chat/pin", {}, { id, on }),
+    forward: (id: number, to: { chats: number[]; emails: string[] }, comment: string) => call<{ sent: { chat: number; id: number }[] }>("POST", "/chat/forward", {}, { id, ...to, comment, fmt: true }),
+    /** Unread again from this message on. */
+    unreadFrom: (chat: number, id: number) => call("POST", "/chat/settings", {}, { chat, unreadFrom: id }),
     react: (id: number, emoji: string) => call("POST", "/chat/react", {}, { id, emoji }),
     poll: (chat: number, p: NewPoll) => call<{ message: Message }>("POST", "/chat/poll", {}, { chat, ...p }),
     /** An empty list takes the vote back. */
@@ -267,7 +318,7 @@ export function meetApi(key: string) {
     settings: (chat: number, s: { pinned?: boolean; muted?: boolean; unread?: boolean; hidden?: boolean }) => call("POST", "/chat/settings", {}, { chat, ...s }),
     /** Delete a conversation for me: its messages so far are gone for me, the others keep them. */
     clearChat: (chat: number) => call("POST", "/chat/clear", {}, { chat }),
-    sendFile: (chat: number, file: File, text: string) => onduraUpload<{ message: Message }>(key, "/chat/file", { chat: String(chat), name: file.name, text }, file),
+    sendFile: (chat: number, file: File, text: string, o: SendOptions = {}) => onduraUpload<{ message: Message }>(key, "/chat/file", { chat: String(chat), name: file.name, text, fmt: o.fmt ? "1" : "0", importance: String(o.importance ?? 0) }, file),
     file: (f: ChatFile) => onduraBlob(key, `/chat/file/${f.id}`, f.contentType),
     fileUrl: (f: ChatFile) => `/chat/file/${f.id}`,
     // Calls.
