@@ -100,7 +100,9 @@ the package identity):
    - *Age ratings*: questionnaire (no user-generated content shared
      through Ondura, no purchases).
    - *Store listings* in German, English and French: description,
-     screenshots (`docs/screenshots`), search terms. Name Microsoft products
+     screenshots, Store logos and hero art from [store/](store/README.md)
+     (which screenshots each product uses, in which order, with captions),
+     search terms. Name Microsoft products
      only to say what Ondura works with ("works with Microsoft 365 and
      Exchange"), without their logos.
    - *Restricted capabilities*: justification for `runFullTrust` (above).
