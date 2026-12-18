@@ -46,6 +46,7 @@ import {
   DocumentCopy20Regular,
   DocumentMultiple20Regular,
   Edit20Regular,
+  Grid20Regular,
   Edit16Regular,
   Info16Regular,
   MailInbox20Regular,
@@ -56,6 +57,7 @@ import {
   Sparkle20Regular,
   Tag20Regular,
   TagDismiss20Regular,
+  TextBulletListLtr20Regular,
 } from "@fluentui/react-icons";
 import { errorMessage, isTauri } from "../../lib/api";
 import { LOCALE, tl, tlc } from "../../lib/i18n";
@@ -124,6 +126,13 @@ const useStyles = makeStyles({
   chips: { display: "flex", gap: "6px", flexWrap: "wrap", padding: "0 14px 6px" },
   list: { flex: 1, overflowY: "auto", padding: "0 8px 70px", minHeight: 0 },
   row: { display: "flex", alignItems: "center", gap: "10px", padding: "8px", borderRadius: tokens.borderRadiusMedium, cursor: "pointer", borderBottom: `1px solid ${tokens.colorNeutralStroke3}`, ":hover": { backgroundColor: tokens.colorNeutralBackground1Hover } },
+  cards: { display: "grid", gridTemplateColumns: "repeat(auto-fill, minmax(180px, 1fr))", gap: "12px", padding: "4px 14px 70px", alignContent: "start" },
+  card: { position: "relative", flexDirection: "column", alignItems: "stretch", gap: "8px", border: `1px solid ${tokens.colorNeutralStroke2}`, borderRadius: tokens.borderRadiusXLarge, backgroundColor: tokens.colorNeutralBackground1, ":hover": { backgroundColor: tokens.colorNeutralBackground1Hover }, ":hover .archive-card-ck": { opacity: 1 } },
+  cardOn: { border: `1px solid ${tokens.colorBrandStroke1}` },
+  cardCk: { position: "absolute", top: "10px", left: "10px", zIndex: 1, opacity: 0, backgroundColor: tokens.colorNeutralBackground1, borderRadius: tokens.borderRadiusMedium },
+  cardCkOn: { opacity: 1 },
+  cardTitle: { whiteSpace: "normal", display: "-webkit-box", WebkitLineClamp: 2, WebkitBoxOrient: "vertical" },
+  thumbBig: { width: "100%", height: "auto", aspectRatio: "3 / 4", borderRadius: tokens.borderRadiusLarge },
   rowOn: { backgroundColor: tokens.colorBrandBackground2, ":hover": { backgroundColor: tokens.colorBrandBackground2Hover } },
   thumb: { width: "40px", height: "52px", flexShrink: 0, borderRadius: "4px", overflow: "hidden", border: `1px solid ${tokens.colorNeutralStroke2}`, backgroundColor: tokens.colorNeutralBackground1, display: "grid", placeItems: "center" },
   thumbImg: { width: "100%", height: "100%", objectFit: "cover", objectPosition: "top", backgroundColor: "#fff" },
@@ -242,6 +251,9 @@ function ArchiveMain({ account }: { account: OnduraAccount }) {
   const [openId, setOpenId] = useState<number | null>(null);
   const [busy, setBusy] = useState<string | null>(null);
   const [lastCk, setLastCk] = useState<number | null>(null);
+  // List or cards with big previews (like Paperless-ngx); remembered.
+  const [cards, setCards] = useState(() => localStorage.getItem("ondura.archive.cards") === "1");
+  useEffect(() => localStorage.setItem("ondura.archive.cards", cards ? "1" : "0"), [cards]);
   const [askDate, setAskDate] = useState(false);
   const [dialog, setDialog] = useState<null | { kind: "labels" } | { kind: "label"; label: Partial<Label> & { kind: Kind } } | { kind: "learning" } | { kind: "share"; doc: number; title: string }>(null);
   const fileInput = useRef<HTMLInputElement>(null);
@@ -620,6 +632,9 @@ function ArchiveMain({ account }: { account: OnduraAccount }) {
                 <Tooltip content={asc ? tl("Aufsteigend") : tl("Absteigend")} relationship="label">
                   <Button appearance="subtle" icon={asc ? <ArrowSortUp20Regular /> : <ArrowSortDown20Regular />} onClick={() => setAsc(!asc)} />
                 </Tooltip>
+                <Tooltip content={cards ? tl("Als Liste anzeigen") : tl("Als Kacheln anzeigen")} relationship="label">
+                  <Button appearance="subtle" icon={cards ? <TextBulletListLtr20Regular /> : <Grid20Regular />} onClick={() => setCards(!cards)} />
+                </Tooltip>
               </>
             )}
             {view === "dups" && canWrite && (docs?.length ?? 0) > 0 && (
@@ -677,7 +692,7 @@ function ArchiveMain({ account }: { account: OnduraAccount }) {
             </div>
           )}
           {error && <div className={s.hint} style={{ color: tokens.colorPaletteRedForeground1 }}>{error}</div>}
-          <div className={s.list}>
+          <div className={mergeClasses(s.list, cards && s.cards)}>
             {docs === null ? (
               <Spinner style={{ marginTop: 40 }} />
             ) : docs.length === 0 ? (
@@ -698,11 +713,13 @@ function ArchiveMain({ account }: { account: OnduraAccount }) {
                   selectable={canWrite && view !== "shared"}
                   onToggle={(range) => toggle(d.id, range)}
                   onOpen={() => setOpenId(d.id)}
+                  card={cards}
+                  selecting={sel.size > 0}
                 />
               ))
             )}
             {docs && docs.length < total && view !== "shared" && (
-              <div style={{ display: "flex", justifyContent: "center", padding: 12 }}>
+              <div style={{ display: "flex", justifyContent: "center", padding: 12, gridColumn: "1 / -1" }}>
                 <Button onClick={() => void loadDocs(true)}>{tl("Mehr anzeigen ({0})", plural(total - docs.length))}</Button>
               </div>
             )}
@@ -800,7 +817,7 @@ function ArchiveMain({ account }: { account: OnduraAccount }) {
 
 // ---------------------------------------------------------------- list --
 
-function Thumb({ account, doc }: { account: OnduraAccount; doc: Doc }) {
+function Thumb({ account, doc, big }: { account: OnduraAccount; doc: Doc; big?: boolean }) {
   const s = useStyles();
   const [url, setUrl] = useState<string | null>(null);
   useEffect(() => {
@@ -811,7 +828,7 @@ function Thumb({ account, doc }: { account: OnduraAccount; doc: Doc }) {
       alive = false;
     };
   }, [account.key, doc.id, doc.preview]);
-  return <span className={s.thumb}>{url ? <img className={s.thumbImg} src={url} alt="" /> : <FileIcon name={doc.fileName} size={22} />}</span>;
+  return <span className={mergeClasses(s.thumb, big && s.thumbBig)}>{url ? <img className={s.thumbImg} src={url} alt="" /> : <FileIcon name={doc.fileName} size={big ? 44 : 22} />}</span>;
 }
 
 function Chip({ label, onRemove }: { label: Pick<Label, "name" | "color">; onRemove?: () => void }) {
@@ -829,7 +846,7 @@ function Chip({ label, onRemove }: { label: Pick<Label, "name" | "color">; onRem
   );
 }
 
-function DocRow({ doc, account, byId, open, selected, selectable, onToggle, onOpen }: { doc: Doc; account: OnduraAccount; byId: Map<number, Label>; open: boolean; selected: boolean; selectable: boolean; onToggle: (range: boolean) => void; onOpen: () => void }) {
+function DocRow({ doc, account, byId, open, selected, selectable, onToggle, onOpen, card, selecting }: { doc: Doc; account: OnduraAccount; byId: Map<number, Label>; open: boolean; selected: boolean; selectable: boolean; onToggle: (range: boolean) => void; onOpen: () => void; card?: boolean; selecting?: boolean }) {
   const s = useStyles();
   const auto = autoOf(doc);
   const name = (id: number) => (id ? byId.get(id)?.name : undefined) ?? (doc.names ? (id === doc.correspondent ? doc.names.correspondent?.name : doc.names.type?.name) : undefined);
@@ -838,9 +855,10 @@ function DocRow({ doc, account, byId, open, selected, selectable, onToggle, onOp
   const inInbox = doc.tags.some((t) => byId.get(t)?.inbox);
   const automatic = inInbox && (auto.correspondent || auto.type || auto.tags?.length);
   return (
-    <div className={mergeClasses(s.row, (open || selected) && s.rowOn)} onClick={onOpen}>
+    <div className={mergeClasses(s.row, card && s.card, (open || selected) && s.rowOn, card && (open || selected) && s.cardOn)} onClick={onOpen}>
       {selectable && (
         <Checkbox
+          className={card ? mergeClasses("archive-card-ck", s.cardCk, (selected || selecting) && s.cardCkOn) : undefined}
           checked={selected}
           onClick={(e) => {
             e.stopPropagation();
@@ -849,9 +867,9 @@ function DocRow({ doc, account, byId, open, selected, selectable, onToggle, onOp
           }}
         />
       )}
-      <Thumb account={account} doc={doc} />
+      <Thumb account={account} doc={doc} big={card} />
       <div className={s.rowMain}>
-        <span className={s.rowTitle}>{doc.title || doc.fileName}</span>
+        <span className={mergeClasses(s.rowTitle, card && s.cardTitle)}>{doc.title || doc.fileName}</span>
         {meta && <span className={s.rowMeta}>{meta}</span>}
         <span className={s.tags}>
           {doc.state !== "ready" && <span className={s.auto}>{tl("wird gelesen")}</span>}

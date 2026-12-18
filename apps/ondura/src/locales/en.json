@@ -5135,5 +5135,7 @@
  "Sie präsentieren": "You're presenting",
  "Anruf anzeigen": "Show call",
  "{0} wird angerufen …": "Calling {0} …",
- "Namen oder Adressen von Personen Ihres Ondura Servers. Bei ihnen klingelt es.": "Names or addresses of people on your Ondura server. Their phone or computer rings."
+ "Namen oder Adressen von Personen Ihres Ondura Servers. Bei ihnen klingelt es.": "Names or addresses of people on your Ondura server. Their phone or computer rings.",
+ "Als Kacheln anzeigen": "Show as cards",
+ "Als Liste anzeigen": "Show as list"
 }
