@@ -2,34 +2,62 @@
 // beside the call, the lobby of a meeting; shrinks to a small window while
 // people keep working.
 
-import { useEffect, useRef, useState } from "react";
-import { Avatar, Button, Dropdown, Field, Input, Option, Popover, PopoverSurface, PopoverTrigger, Text, Tooltip, makeStyles, mergeClasses, tokens } from "@fluentui/react-components";
+import { forwardRef, useCallback, useEffect, useRef, useState, type ButtonHTMLAttributes, type ReactNode } from "react";
 import {
+  Avatar,
+  Button,
+  Dialog,
+  DialogActions,
+  DialogBody,
+  DialogContent,
+  DialogSurface,
+  DialogTitle,
+  Dropdown,
+  Field,
+  Input,
+  MessageBar,
+  MessageBarBody,
+  Option,
+  Popover,
+  PopoverSurface,
+  PopoverTrigger,
+  Spinner,
+  Text,
+  Tooltip,
+  makeStyles,
+  mergeClasses,
+  tokens,
+} from "@fluentui/react-components";
+import {
+  CallEnd24Filled,
+  Chat24Regular,
+  ClosedCaption24Regular,
+  GroupList24Regular,
+  HandRight24Regular,
+  Mic24Regular,
+  MicOff24Regular,
+  PersonAdd24Regular,
+  PersonChat24Regular,
+  Record24Regular,
+  Settings24Regular,
+  ShareScreenStart24Regular,
+  ShareScreenStop24Regular,
+  Video24Regular,
+  VideoBackgroundEffect24Regular,
+  VideoOff24Regular,
+  Whiteboard24Regular,
   ArrowMaximize20Regular,
   ArrowMinimize20Regular,
   CallEnd20Filled,
-  Chat20Regular,
   HandRight16Filled,
-  HandRight20Regular,
   Link20Regular,
   Mic20Regular,
   MicOff16Filled,
   MicOff20Regular,
-  ShareScreenStart20Regular,
-  ShareScreenStop20Regular,
-  Video20Regular,
-  VideoBackgroundEffect20Regular,
-  VideoOff20Regular,
-  Record20Regular,
   Pin16Regular,
   PinOff16Regular,
-  Settings20Regular,
-  ClosedCaption20Regular,
-  Whiteboard20Regular,
   Poll20Regular,
   ArrowDownload16Regular,
-  GroupList20Regular,
-  PersonChat20Regular,
 } from "@fluentui/react-icons";
 import { CallSession, type CallPoll } from "./call";
 import { callSound } from "./sounds";
@@ -44,10 +72,19 @@ import { CallRecorder } from "./record";
 import { PersonAvatar } from "../mail/personPhoto";
 import { canChooseSpeaker, devices, listDevices } from "./devices";
 import { LANG, tl } from "../../lib/i18n";
+import { errorMessage, isTauri } from "../../lib/api";
+import { invoke } from "@tauri-apps/api/core";
+import { listen } from "@tauri-apps/api/event";
+import { IS_MAC } from "../../lib/platform";
+import { WindowControls } from "../../shell/SuiteHeader";
+import { RecipientInput } from "../mail/RecipientInput";
+import { addressesIn, suggestOnduraPeople } from "../../lib/onduraPeople";
 
 const useStyles = makeStyles({
   full: { position: "fixed", inset: 0, zIndex: 1000, display: "flex", flexDirection: "column", backgroundColor: "#16161d", color: "#fff" },
-  top: { display: "flex", alignItems: "center", gap: "12px", padding: "10px 16px" },
+  // The window has no title bar of its own (see SuiteHeader): this one is
+  // dragged by its empty parts and carries the window buttons.
+  top: { display: "flex", alignItems: "center", gap: "12px", height: "48px", flexShrink: 0, padding: "0 0 0 16px", userSelect: "none" },
   title: { flex: 1, fontWeight: tokens.fontWeightSemibold, overflow: "hidden", textOverflow: "ellipsis", whiteSpace: "nowrap" },
   body: { flex: 1, display: "flex", minHeight: 0, position: "relative" },
   grid: { flex: 1, display: "grid", gap: "10px", padding: "10px", alignContent: "center", justifyContent: "center", minWidth: 0, minHeight: 0, overflow: "hidden" },
@@ -73,7 +110,53 @@ const useStyles = makeStyles({
   banner: { display: "flex", alignItems: "center", gap: "10px", padding: "6px 16px", backgroundColor: "#2b3a67" },
   sideTools: { display: "flex", gap: "4px", alignItems: "center" },
   lobbyRow: { display: "flex", alignItems: "center", gap: "8px", padding: "6px 12px" },
-  bar: { display: "flex", justifyContent: "center", gap: "10px", padding: "12px" },
+  bar: { display: "flex", justifyContent: "center", padding: "8px 12px 14px" },
+  // The controls like in Teams: icon over a short label, in groups.
+  tools: { display: "flex", alignItems: "center", gap: "2px", padding: "6px", borderRadius: "14px", backgroundColor: "#22222c", border: "1px solid #30303c", boxShadow: "0 10px 30px -12px rgba(0,0,0,0.6)", maxWidth: "100%", overflowX: "auto" },
+  tool: {
+    width: "72px",
+    height: "54px",
+    flexShrink: 0,
+    display: "flex",
+    flexDirection: "column",
+    alignItems: "center",
+    justifyContent: "center",
+    gap: "3px",
+    border: "none",
+    borderRadius: "10px",
+    backgroundColor: "transparent",
+    color: "#e6e6ee",
+    fontFamily: "inherit",
+    fontSize: "11px",
+    lineHeight: "13px",
+    cursor: "pointer",
+    ":hover": { backgroundColor: "rgba(255,255,255,0.08)", color: "#fff" },
+    ":active": { backgroundColor: "rgba(255,255,255,0.12)" },
+    ":focus-visible": { outline: "2px solid #8b8cf0", outlineOffset: "-2px" },
+    "@media (max-width: 1100px)": { width: "48px", "& > span": { display: "none" } },
+  },
+  toolOn: { backgroundColor: "rgba(255,255,255,0.16)", color: "#fff", ":hover": { backgroundColor: "rgba(255,255,255,0.2)" } },
+  toolLabel: { maxWidth: "68px", overflow: "hidden", textOverflow: "ellipsis", whiteSpace: "nowrap" },
+  sep: { width: "1px", height: "34px", backgroundColor: "#3a3a48", margin: "0 6px", flexShrink: 0 },
+  leave: {
+    height: "40px",
+    padding: "0 16px",
+    marginLeft: "6px",
+    flexShrink: 0,
+    display: "flex",
+    alignItems: "center",
+    gap: "8px",
+    border: "none",
+    borderRadius: "8px",
+    backgroundColor: "#c4314b",
+    color: "#fff",
+    fontFamily: "inherit",
+    fontSize: tokens.fontSizeBase300,
+    fontWeight: tokens.fontWeightSemibold,
+    cursor: "pointer",
+    ":hover": { backgroundColor: "#a5283f" },
+    ":active": { backgroundColor: "#8f2236" },
+  },
   btn: { minWidth: "48px", height: "44px", borderRadius: "22px", color: "#fff", backgroundColor: "#2f2f3a", border: "none", ":hover": { backgroundColor: "#3d3d4a", color: "#fff" } },
   on: { backgroundColor: "#ffffff", color: "#16161d", ":hover": { backgroundColor: "#e6e6e6", color: "#16161d" } },
   end: { backgroundColor: "#c4314b", ":hover": { backgroundColor: "#a5283f", color: "#fff" } },
@@ -104,9 +187,74 @@ function Audio({ stream, sink }: { stream: MediaStream; sink: string }) {
   return <audio ref={ref} autoPlay />;
 }
 
+/** A control of the call bar: icon over a short label (like Teams). */
+const ToolButton = forwardRef<HTMLButtonElement, ButtonHTMLAttributes<HTMLButtonElement> & { icon: ReactNode; label: string; on?: boolean }>(function ToolButton({ icon, label, on, className, ...rest }, ref) {
+  const s = useStyles();
+  return (
+    <button ref={ref} type="button" aria-pressed={on} {...rest} className={mergeClasses(s.tool, on && s.toolOn, className)}>
+      {icon}
+      <span className={s.toolLabel}>{label}</span>
+    </button>
+  );
+});
+
+/** Someone in the call rings for more people (Teams' "Add people"). */
+function AddPeopleDialog({ open, onClose, onAdd, peopleKey }: { open: boolean; onClose: () => void; onAdd: (emails: string[]) => Promise<void>; peopleKey: string }) {
+  const suggest = useCallback((q: string) => suggestOnduraPeople(peopleKey, q), [peopleKey]);
+  const [who, setWho] = useState("");
+  const [busy, setBusy] = useState(false);
+  const [error, setError] = useState<string | null>(null);
+  useEffect(() => {
+    if (open) (setWho(""), setError(null));
+  }, [open]);
+  const emails = addressesIn(who);
+  return (
+    <Dialog open={open} onOpenChange={(_, d) => !d.open && !busy && onClose()}>
+      <DialogSurface style={{ maxWidth: 460 }}>
+        <form
+          onSubmit={async (e) => {
+            e.preventDefault();
+            setBusy(true);
+            setError(null);
+            try {
+              await onAdd(emails);
+              onClose();
+            } catch (x) {
+              setError(errorMessage(x));
+            } finally {
+              setBusy(false);
+            }
+          }}
+        >
+          <DialogBody>
+            <DialogTitle>{tl("Personen hinzufügen")}</DialogTitle>
+            <DialogContent style={{ display: "flex", flexDirection: "column", gap: 12 }}>
+              <Field hint={tl("Namen oder Adressen von Personen Ihres Ondura Servers. Bei ihnen klingelt es.")}>
+                <RecipientInput value={who} onChange={setWho} suggest={suggest} minChars={1} appearance="outline" autoFocus placeholder={tl("Name oder Adresse")} />
+              </Field>
+              {error && (
+                <MessageBar intent="error">
+                  <MessageBarBody>{error}</MessageBarBody>
+                </MessageBar>
+              )}
+            </DialogContent>
+            <DialogActions>
+              <Button onClick={onClose} disabled={busy}>
+                {tl("Abbrechen")}
+              </Button>
+              <Button appearance="primary" type="submit" disabled={busy || emails.length === 0}>
+                {busy ? <Spinner size="tiny" /> : tl("Anrufen")}
+              </Button>
+            </DialogActions>
+          </DialogBody>
+        </form>
+      </DialogSurface>
+    </Dialog>
+  );
+}
+
 /** Microphone, camera and speaker of the call. */
 function DeviceSettings({ call, onError }: { call: CallSession; onError: (e: unknown) => void }) {
-  const s = useStyles();
   const [lists, setLists] = useState<Record<"audioinput" | "videoinput" | "audiooutput", MediaDeviceInfo[]> | null>(null);
   const load = () =>
     void Promise.all([listDevices("audioinput"), listDevices("videoinput"), listDevices("audiooutput")]).then(([a, v, o]) => setLists({ audioinput: a, videoinput: v, audiooutput: o }));
@@ -147,7 +295,7 @@ function DeviceSettings({ call, onError }: { call: CallSession; onError: (e: unk
     <Popover positioning="above" onOpenChange={(_, d) => d.open && load()}>
       <PopoverTrigger disableButtonEnhancement>
         <Tooltip content={tl("Geräteeinstellungen")} relationship="label">
-          <Button className={s.btn} icon={<Settings20Regular />} />
+          <ToolButton icon={<Settings24Regular />} label={tl("Geräte")} />
         </Tooltip>
       </PopoverTrigger>
       <PopoverSurface style={{ width: 320, display: "flex", flexDirection: "column", gap: 10 }}>
@@ -192,6 +340,7 @@ export function CallView({ call, myName, meetingUrl, onLeave, onAdmit, onError, 
     }
   };
   const [mini, setMini] = useState(false);
+  const [adding, setAdding] = useState(false);
   // The grid's size, so the 16:9 tiles fit without scrolling.
   const [area, setArea] = useState({ w: 0, h: 0 });
   const observer = useRef<ResizeObserver | null>(null);
@@ -238,6 +387,29 @@ export function CallView({ call, myName, meetingUrl, onLeave, onAdmit, onError, 
       onError(e);
     }
   };
+  // While sharing the screen: the bar at the top of the screen (share_bar.rs),
+  // whose buttons come back here.
+  const shareSince = useRef(0);
+  if (me.screen && !shareSince.current) shareSince.current = Date.now();
+  if (!me.screen) shareSince.current = 0;
+  useEffect(() => {
+    if (!isTauri) return;
+    const share = me.screen ? { title: call.title, mic: me.mic, since: shareSince.current } : null;
+    void invoke("meet_share_bar", { share }).catch(console.warn);
+  }, [me.screen, me.mic, call.title]);
+  useEffect(() => () => void (isTauri && invoke("meet_share_bar", { share: null }).catch(() => {})), []);
+  const actions = useRef({ stop: () => {}, mic: () => {}, show: () => {}, leave: () => {} });
+  actions.current = {
+    stop: run(() => call.screen && call.toggleScreen()),
+    mic: run(() => call.toggleMic()),
+    show: () => setMini(false),
+    leave: onLeave,
+  };
+  useEffect(() => {
+    if (!isTauri) return;
+    const off = listen<string>("meet-share-action", (e) => actions.current[e.payload as keyof typeof actions.current]?.());
+    return () => void off.then((f) => f());
+  }, []);
   const saveTranscript = async () => {
     const d = new Date();
     const name = `${tl("Mitschrift")} ${call.title.replace(/[\\/:*?"<>|]/g, " ").trim()} ${d.toISOString().slice(0, 10)}`;
@@ -287,9 +459,13 @@ export function CallView({ call, myName, meetingUrl, onLeave, onAdmit, onError, 
   return (
     <div className={s.full} role="dialog" aria-label={call.title}>
       {audio}
-      <div className={s.top}>
-        <span className={s.title}>{call.title}</span>
-        <Text style={{ color: "#bbb" }}>{status}</Text>
+      <div className={s.top} data-tauri-drag-region style={IS_MAC && isTauri ? { paddingLeft: 80 } : undefined}>
+        <span className={s.title} data-tauri-drag-region>
+          {call.title}
+        </span>
+        <Text style={{ color: "#bbb" }} data-tauri-drag-region>
+          {status}
+        </Text>
         {call.anyoneRecording && <Text style={{ color: "#ff6b6b", fontWeight: 600 }}>● {tl("Aufzeichnung")}</Text>}
         {call.webinar && !watching && <Text style={{ color: "#bbb" }}>{call.audience === 1 ? tl("1 Zuschauer") : tl("{0} Zuschauer", call.audience)}</Text>}
         {watching && <Text style={{ color: "#bbb" }}>{tl("Sie sehen und hören zu")}</Text>}
@@ -301,6 +477,7 @@ export function CallView({ call, myName, meetingUrl, onLeave, onAdmit, onError, 
         <Tooltip content={tl("Verkleinern")} relationship="label">
           <Button className={s.btn} icon={<ArrowMinimize20Regular />} onClick={() => setMini(true)} />
         </Tooltip>
+        {isTauri && !IS_MAC ? <WindowControls onDark /> : <span style={{ width: 8 }} />}
       </div>
       {(call.breakout || call.roomsLive) && (
         <div className={s.banner}>
@@ -470,62 +647,87 @@ export function CallView({ call, myName, meetingUrl, onLeave, onAdmit, onError, 
           call.askPoll(p.question, p.options, p.multi, p.anon, myName);
         }}
       />
+      {adding && recordKey && meet && (
+        <AddPeopleDialog
+          open
+          peopleKey={recordKey}
+          onClose={() => setAdding(false)}
+          onAdd={async (emails) => {
+            const r = await meet.inviteToCall(call.id, emails);
+            for (const p of r.call.ringing) (call.names[p.id] = p.name), p.email && (call.emails[p.id] = p.email);
+            onNotice?.(tl("{0} wird angerufen …", r.call.ringing.map((p) => p.name || p.email).join(", ")));
+          }}
+        />
+      )}
       <div className={s.bar}>
-        {!watching && (
-          <>
-        <Tooltip content={me.mic ? tl("Stummschalten") : tl("Stummschaltung aufheben")} relationship="label">
-          <Button className={mergeClasses(s.btn, !me.mic && s.on)} icon={me.mic ? <Mic20Regular /> : <MicOff20Regular />} onClick={run(() => call.toggleMic())} />
-        </Tooltip>
-        <Tooltip content={me.cam ? tl("Kamera ausschalten") : tl("Kamera einschalten")} relationship="label">
-          <Button className={s.btn} icon={me.cam ? <Video20Regular /> : <VideoOff20Regular />} onClick={run(() => call.toggleCam())} />
-        </Tooltip>
-        {me.cam && (
-          <Tooltip content={call.blur ? tl("Hintergrund nicht mehr weichzeichnen") : tl("Hintergrund weichzeichnen")} relationship="label">
-            <Button className={mergeClasses(s.btn, call.blur && s.on)} icon={<VideoBackgroundEffect20Regular />} onClick={run(() => call.toggleBlur())} />
+        <div className={s.tools} role="toolbar" aria-label={tl("Anruf")}>
+          {!watching && (
+            <Tooltip content={tl("Chat im Anruf")} relationship="label">
+              <ToolButton icon={<Chat24Regular />} label={tl("Chat")} on={talkOpen && !qaOpen} onClick={() => (setQaOpen(false), setTalkOpen((o) => !o || qaOpen))} />
+            </Tooltip>
+          )}
+          {meet && recordKey && !watching && !call.webinar && (
+            <Tooltip content={tl("Personen hinzufügen")} relationship="label">
+              <ToolButton icon={<PersonAdd24Regular />} label={tl("Personen")} onClick={() => setAdding(true)} />
+            </Tooltip>
+          )}
+          {call.webinar?.qa && meet && call.room && (
+            <Tooltip content={tl("Fragen und Antworten")} relationship="label">
+              <ToolButton icon={<PersonChat24Regular />} label={tl("Q&A")} on={qaOpen} onClick={() => setQaOpen((o) => !o)} />
+            </Tooltip>
+          )}
+          {!watching && (
+            <Tooltip content={me.hand ? tl("Hand senken") : tl("Hand heben")} relationship="label">
+              <ToolButton icon={<HandRight24Regular />} label={tl("Hand")} on={me.hand} onClick={run(() => call.toggleHand())} />
+            </Tooltip>
+          )}
+          <Tooltip content={call.captioning || call.ccView ? tl("Live-Untertitel ausschalten") : CallSession.canCaption ? tl("Live-Untertitel einschalten") : tl("Untertitel der anderen zeigen (eigene Sprache erkennt dieses System nicht)")} relationship="label">
+            <ToolButton icon={<ClosedCaption24Regular />} label={tl("Untertitel")} on={call.captioning || call.ccView} onClick={() => call.toggleCaptions(LANG, myName, onError)} />
           </Tooltip>
-        )}
-        {"getDisplayMedia" in (navigator.mediaDevices ?? {}) && (
-          <Tooltip content={me.screen ? tl("Freigabe beenden") : tl("Bildschirm freigeben")} relationship="label">
-            <Button className={mergeClasses(s.btn, me.screen && s.on)} icon={me.screen ? <ShareScreenStop20Regular /> : <ShareScreenStart20Regular />} onClick={run(() => call.toggleScreen())} />
+          {meet && !watching && !call.webinar && (
+            <Tooltip content={tl("Breakout-Räume")} relationship="label">
+              <ToolButton icon={<GroupList24Regular />} label={tl("Räume")} on={roomsOpen} onClick={() => setRoomsOpen(true)} />
+            </Tooltip>
+          )}
+          {recordKey && (!watching || call.board) && (
+            <Tooltip content={call.board ? tl("Whiteboard des Anrufs öffnen") : tl("Whiteboard für den Anruf anlegen")} relationship="label">
+              <ToolButton icon={<Whiteboard24Regular />} label={tl("Whiteboard")} onClick={run(() => openBoard())} />
+            </Tooltip>
+          )}
+          {recordKey && !watching && (
+            <Tooltip content={call.recording ? tl("Aufzeichnung beenden") : tl("Anruf aufzeichnen")} relationship="label">
+              <ToolButton icon={<Record24Regular style={call.recording ? { color: "#ff5a5a" } : undefined} />} label={call.recording ? tl("Beenden") : tl("Aufnehmen")} on={call.recording} onClick={() => void toggleRecording()} />
+            </Tooltip>
+          )}
+          <DeviceSettings call={call} onError={onError} />
+          {!watching && (
+            <>
+              <span className={s.sep} />
+              <Tooltip content={me.cam ? tl("Kamera ausschalten") : tl("Kamera einschalten")} relationship="label">
+                <ToolButton icon={me.cam ? <Video24Regular /> : <VideoOff24Regular />} label={tl("Kamera")} onClick={run(() => call.toggleCam())} />
+              </Tooltip>
+              {me.cam && (
+                <Tooltip content={call.blur ? tl("Hintergrund nicht mehr weichzeichnen") : tl("Hintergrund weichzeichnen")} relationship="label">
+                  <ToolButton icon={<VideoBackgroundEffect24Regular />} label={tl("Hintergrund")} on={call.blur} onClick={run(() => call.toggleBlur())} />
+                </Tooltip>
+              )}
+              <Tooltip content={me.mic ? tl("Stummschalten") : tl("Stummschaltung aufheben")} relationship="label">
+                <ToolButton icon={me.mic ? <Mic24Regular /> : <MicOff24Regular />} label={tl("Mikrofon")} onClick={run(() => call.toggleMic())} />
+              </Tooltip>
+              {"getDisplayMedia" in (navigator.mediaDevices ?? {}) && (
+                <Tooltip content={me.screen ? tl("Freigabe beenden") : tl("Bildschirm freigeben")} relationship="label">
+                  <ToolButton icon={me.screen ? <ShareScreenStop24Regular /> : <ShareScreenStart24Regular />} label={me.screen ? tl("Beenden") : tl("Teilen")} on={me.screen} onClick={run(() => call.toggleScreen())} />
+                </Tooltip>
+              )}
+            </>
+          )}
+          <Tooltip content={tl("Auflegen")} relationship="label">
+            <button type="button" className={s.leave} onClick={onLeave}>
+              <CallEnd24Filled />
+              {tl("Verlassen")}
+            </button>
           </Tooltip>
-        )}
-        {recordKey && (
-          <Tooltip content={call.recording ? tl("Aufzeichnung beenden") : tl("Anruf aufzeichnen")} relationship="label">
-            <Button className={mergeClasses(s.btn, call.recording && s.on)} icon={<Record20Regular />} onClick={() => void toggleRecording()} />
-          </Tooltip>
-        )}
-        <Tooltip content={me.hand ? tl("Hand senken") : tl("Hand heben")} relationship="label">
-          <Button className={mergeClasses(s.btn, me.hand && s.on)} icon={<HandRight20Regular />} onClick={run(() => call.toggleHand())} />
-        </Tooltip>
-          </>
-        )}
-        {!watching && (
-          <Tooltip content={tl("Chat im Anruf")} relationship="label">
-            <Button className={mergeClasses(s.btn, talkOpen && !qaOpen && s.on)} icon={<Chat20Regular />} onClick={() => (setQaOpen(false), setTalkOpen((o) => !o || qaOpen))} />
-          </Tooltip>
-        )}
-        {call.webinar?.qa && meet && call.room && (
-          <Tooltip content={tl("Fragen und Antworten")} relationship="label">
-            <Button className={mergeClasses(s.btn, qaOpen && s.on)} icon={<PersonChat20Regular />} onClick={() => setQaOpen((o) => !o)} />
-          </Tooltip>
-        )}
-        {meet && !watching && !call.webinar && (
-          <Tooltip content={tl("Breakout-Räume")} relationship="label">
-            <Button className={mergeClasses(s.btn, roomsOpen && s.on)} icon={<GroupList20Regular />} onClick={() => setRoomsOpen(true)} />
-          </Tooltip>
-        )}
-        <Tooltip content={call.captioning || call.ccView ? tl("Live-Untertitel ausschalten") : CallSession.canCaption ? tl("Live-Untertitel einschalten") : tl("Untertitel der anderen zeigen (eigene Sprache erkennt dieses System nicht)")} relationship="label">
-          <Button className={mergeClasses(s.btn, (call.captioning || call.ccView) && s.on)} icon={<ClosedCaption20Regular />} onClick={() => call.toggleCaptions(LANG, myName, onError)} />
-        </Tooltip>
-        {recordKey && (!watching || call.board) && (
-          <Tooltip content={call.board ? tl("Whiteboard des Anrufs öffnen") : tl("Whiteboard für den Anruf anlegen")} relationship="label">
-            <Button className={s.btn} icon={<Whiteboard20Regular />} onClick={run(() => openBoard())} />
-          </Tooltip>
-        )}
-        <DeviceSettings call={call} onError={onError} />
-        <Tooltip content={tl("Auflegen")} relationship="label">
-          <Button className={mergeClasses(s.btn, s.end)} icon={<CallEnd20Filled />} onClick={onLeave} style={{ minWidth: 72 }} />
-        </Tooltip>
+        </div>
       </div>
     </div>
   );

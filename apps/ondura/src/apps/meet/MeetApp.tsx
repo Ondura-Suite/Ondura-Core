@@ -212,6 +212,8 @@ const useStyles = makeStyles({
 
 /** The quick filters of the chat list. */
 type ChatFilter = "unread" | "meeting" | "direct" | "group" | "channel" | "muted";
+/** A call ringing here; `room`/`title` when rung into a meeting or a call outside one's conversations. */
+type Ringing = { call: number; chat: number; name: string; video: boolean; room?: string; title?: string; email?: string };
 const CHAT_FILTERS: Record<ChatFilter, () => string> = {
   unread: () => tl("Ungelesen"),
   meeting: () => tl("Besprechungschats"),
@@ -365,7 +367,7 @@ function Meet({ account, notify }: { account: OnduraAccount; notify: ReturnType<
     return n;
   });
   const [typing, setTyping] = useState<Record<number, Record<number, { name: string; at: number }>>>({});
-  const [ringing, setRinging] = useState<{ call: number; chat: number; name: string; video: boolean } | null>(null);
+  const [ringing, setRinging] = useState<Ringing | null>(null);
   const [call, setCall] = useState<CallSession | null>(null);
   const [, redraw] = useState(0);
   const [activeCall, setActiveCall] = useState<Call | null>(null);
@@ -472,7 +474,7 @@ function Meet({ account, notify }: { account: OnduraAccount; notify: ReturnType<
   // Calls answered in the call window in the corner of the screen
   // (call_popup.rs): they don't ring here any more.
   const answering = useRef(new Set<number>());
-  const showRing = useCallback((r: { call: number; chat: number; name: string; video: boolean }) => {
+  const showRing = useCallback((r: Ringing) => {
     if (answering.current.has(r.call)) return;
     stopRing.current?.();
     stopRing.current = callSound("ring", 0.8);
@@ -508,7 +510,7 @@ function Meet({ account, notify }: { account: OnduraAccount; notify: ReturnType<
         return;
       }
       if (sig.kind === "ring") {
-        if (!cur) showRing({ call: sig.call, chat: sig.chat, name: sig.name ?? String(sig.data.name ?? ""), video: !!sig.data.video });
+        if (!cur) showRing({ call: sig.call, chat: sig.chat, name: sig.name ?? String(sig.data.name ?? ""), video: !!sig.data.video, room: sig.data.room, title: sig.data.title, email: sig.email });
         return;
       }
       if (sig.kind === "ring-end" || sig.kind === "ended") {
@@ -532,7 +534,7 @@ function Meet({ account, notify }: { account: OnduraAccount; notify: ReturnType<
       else if (sig.kind === "joined") {
         const chat = chatsRef.current?.find((c) => c.id === cur.chat);
         if (chat?.kind !== "direct" && !sig.data.attendee) callSound("joined", 0.8, true);
-        cur.joined(sig.from, sig.name ?? "", !!sig.data.attendee);
+        cur.joined(sig.from, sig.name ?? "", !!sig.data.attendee, sig.email);
       } else if (sig.kind === "left") {
         const chat = chatsRef.current?.find((c) => c.id === cur.chat);
         if (chat?.kind !== "direct" && !cur.attendees.has(sig.from)) callSound("left", 0.8, true);
@@ -556,7 +558,7 @@ function Meet({ account, notify }: { account: OnduraAccount; notify: ReturnType<
         seq = r.seq;
         for (const c of r.ringing) {
           const by = c.members.find((m) => m.id === c.startedBy);
-          showRing({ call: c.id, chat: c.chat, name: by?.name ?? "", video: c.video });
+          showRing({ call: c.id, chat: c.chat, name: by?.name ?? "", video: c.video, room: c.room?.token, title: c.room?.title });
         }
       } catch {
         return;
@@ -659,11 +661,13 @@ function Meet({ account, notify }: { account: OnduraAccount; notify: ReturnType<
       report(e);
     }
   };
-  const answerCall = async (r: { call: number; chat: number; name: string }, video: boolean) => {
+  const answerCall = async (r: Ringing, video: boolean) => {
     try {
+      // Rung into a meeting: in through its room, like with its link.
+      if (r.room) return await joinToken(r.room, video);
       const j = await api.joinCall(r.call);
       const chat = chatsRef.current?.find((c) => c.id === r.chat);
-      await enter(j.call, video, chat ? chatTitle(chat, me, tl("Unterhaltung")) : r.name, null);
+      await enter(j.call, video, chat ? chatTitle(chat, me, tl("Unterhaltung")) : r.title || r.name, null);
     } catch (e) {
       report(e);
     }
@@ -681,7 +685,7 @@ function Meet({ account, notify }: { account: OnduraAccount; notify: ReturnType<
   useEffect(() => {
     if (!isTauri) return;
     const take = () =>
-      void invoke<{ call: number; chat: number; name: string; video: boolean } | null>("meet_take_answer")
+      void invoke<(Ringing & { video: boolean }) | null>("meet_take_answer")
         .then(async (r) => {
           if (!r) return;
           answering.current.add(r.call);
@@ -702,6 +706,9 @@ function Meet({ account, notify }: { account: OnduraAccount; notify: ReturnType<
   const joinRoom = async (link: string, video: boolean) => {
     const token = meetingToken(link);
     if (!token) throw new Error(tl("Das ist kein Link zu einer Ondura-Besprechung."));
+    await joinToken(token, video);
+  };
+  const joinToken = async (token: string, video: boolean) => {
     const info = await api.meeting(token);
     const r = await api.joinMeeting(token, video);
     if (!r.call) {
@@ -1021,12 +1028,12 @@ function Meet({ account, notify }: { account: OnduraAccount; notify: ReturnType<
       </div>
       {ringing && (
         <div className={s.ring} role="alertdialog" aria-label={tl("Eingehender Anruf")}>
-          <PersonAvatar email={chats?.find((c) => c.id === ringing.chat)?.members.find((m) => m.userId !== me && m.name === ringing.name)?.email} name={ringing.name} size={48} />
+          <PersonAvatar email={ringing.email || chats?.find((c) => c.id === ringing.chat)?.members.find((m) => m.userId !== me && m.name === ringing.name)?.email} name={ringing.name} size={48} />
           <span style={{ flex: 1, minWidth: 0 }}>
             <Text block weight="semibold" truncate wrap={false}>
               {ringing.name}
             </Text>
-            <Text size={200}>{ringing.video ? tl("Videoanruf") : tl("Anruf")}</Text>
+            <Text size={200}>{(ringing.video ? tl("Videoanruf") : tl("Anruf")) + (ringing.title ? ` · ${ringing.title}` : "")}</Text>
           </span>
           <Tooltip content={tl("Annehmen")} relationship="label">
             <Button className={mergeClasses(s.ringBtn, s.ok)} icon={<Call20Regular />} onClick={() => void answer(false)} />

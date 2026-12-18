@@ -5128,5 +5128,12 @@
  "Diese Datei ist schon im Archiv. Sie können diese Kopie löschen.": "Este archivo ya está en el archivo. Puedes eliminar esta copia.",
  "Original öffnen": "Abrir el original",
  "Datum setzen": "Establecer fecha",
- "Leer lassen, um das Datum zu entfernen.": "Déjelo vacío para quitar la fecha."
+ "Leer lassen, um das Datum zu entfernen.": "Déjelo vacío para quitar la fecha.",
+ "Geräte": "Dispositivos",
+ "Hand": "Mano",
+ "Aufnehmen": "Grabar",
+ "Sie präsentieren": "Estás presentando",
+ "Anruf anzeigen": "Mostrar llamada",
+ "{0} wird angerufen …": "Llamando a {0} …",
+ "Namen oder Adressen von Personen Ihres Ondura Servers. Bei ihnen klingelt es.": "Nombres o direcciones de personas de su servidor Ondura. Les sonará la llamada."
 }

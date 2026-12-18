@@ -34,9 +34,13 @@ pub struct Ring {
     /// The caller's address, for the picture (empty: initials).
     pub email: String,
     pub video: bool,
-    /// The conversation's name for a group call (empty for two people).
+    /// The conversation's name for a group call (empty for two people),
+    /// or the meeting's for someone added to a meeting.
     #[serde(default)]
     pub group: String,
+    /// The meeting room's token when rung into a meeting ("Add people").
+    #[serde(default)]
+    pub room: String,
 }
 
 /// The call shown in the window.
@@ -54,7 +58,8 @@ impl Ring {
             name,
             email: s["email"].as_str().unwrap_or("").to_string(),
             video: s["data"]["video"] == true,
-            group: String::new(),
+            group: s["data"]["title"].as_str().unwrap_or("").to_string(),
+            room: s["data"]["room"].as_str().unwrap_or("").to_string(),
         }
     }
 }
@@ -161,7 +166,9 @@ pub fn meet_ring_dismiss(app: AppHandle, call: i64) {
 #[tauri::command]
 pub fn meet_take_answer() -> Option<Value> {
     let (ring, video) = ANSWER.lock().unwrap_or_else(|e| e.into_inner()).take()?;
-    Some(json!({ "call": ring.call, "chat": ring.chat, "name": ring.name, "video": video }))
+    let room = (!ring.room.is_empty()).then_some(&ring.room);
+    let title = (!ring.group.is_empty()).then_some(&ring.group);
+    Some(json!({ "call": ring.call, "chat": ring.chat, "name": ring.name, "video": video, "room": room, "title": title }))
 }
 
 /// The caller's address and the group's name from the conversation list,
@@ -172,7 +179,7 @@ pub async fn complete(req: &Request<'_>, ring: &mut Ring, from: i64) {
         return;
     };
     let Some(chat) = list["chats"].as_array().into_iter().flatten().find(|c| c["id"].as_i64() == Some(ring.chat)) else { return };
-    if chat["kind"] == "group" {
+    if chat["kind"] == "group" && ring.group.is_empty() {
         ring.group = chat["name"].as_str().unwrap_or("").to_string();
     }
     if ring.email.is_empty()

@@ -5128,5 +5128,12 @@
  "Diese Datei ist schon im Archiv. Sie können diese Kopie löschen.": "Questo file è già nell’archivio. Puoi eliminare questa copia.",
  "Original öffnen": "Apri l’originale",
  "Datum setzen": "Imposta data",
- "Leer lassen, um das Datum zu entfernen.": "Lascia vuoto per rimuovere la data."
+ "Leer lassen, um das Datum zu entfernen.": "Lascia vuoto per rimuovere la data.",
+ "Geräte": "Dispositivi",
+ "Hand": "Mano",
+ "Aufnehmen": "Registra",
+ "Sie präsentieren": "Stai presentando",
+ "Anruf anzeigen": "Mostra chiamata",
+ "{0} wird angerufen …": "Chiamata a {0} …",
+ "Namen oder Adressen von Personen Ihres Ondura Servers. Bei ihnen klingelt es.": "Nomi o indirizzi di persone del tuo server Ondura. Il loro dispositivo squilla."
 }

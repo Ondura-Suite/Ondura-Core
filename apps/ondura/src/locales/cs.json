@@ -5128,5 +5128,12 @@
  "Diese Datei ist schon im Archiv. Sie können diese Kopie löschen.": "Tento soubor už v archivu je. Tuto kopii můžeš smazat.",
  "Original öffnen": "Otevřít originál",
  "Datum setzen": "Nastavit datum",
- "Leer lassen, um das Datum zu entfernen.": "Ponechte prázdné, chcete-li datum odebrat."
+ "Leer lassen, um das Datum zu entfernen.": "Ponechte prázdné, chcete-li datum odebrat.",
+ "Geräte": "Zařízení",
+ "Hand": "Ruka",
+ "Aufnehmen": "Nahrát",
+ "Sie präsentieren": "Prezentujete",
+ "Anruf anzeigen": "Zobrazit hovor",
+ "{0} wird angerufen …": "Volá se {0} …",
+ "Namen oder Adressen von Personen Ihres Ondura Servers. Bei ihnen klingelt es.": "Jména nebo adresy lidí na vašem serveru Ondura. Začne jim zvonit."
 }

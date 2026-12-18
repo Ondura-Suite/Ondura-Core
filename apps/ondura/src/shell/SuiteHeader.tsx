@@ -42,6 +42,7 @@ const useStyles = makeStyles({
     ":active": { backgroundColor: tokens.colorSubtleBackgroundPressed },
   },
   close: { ":hover": { backgroundColor: "#c42b1c", color: "#fff" }, ":active": { backgroundColor: "#b22a1b", color: "#fff" } },
+  dark: { color: "#fff", ":hover": { backgroundColor: "rgba(255,255,255,0.1)" }, ":active": { backgroundColor: "rgba(255,255,255,0.16)" } },
 });
 
 export interface SuiteHeaderProps {
@@ -139,8 +140,9 @@ export function SuiteHeader({ appName, logo = "/mail.svg", searchPlaceholder, on
   );
 }
 
-/** Minimise / maximise / close in the Windows 11 style. */
-function WindowControls() {
+/** Minimise / maximise / close in the Windows 11 style, for a window's own
+ * title bar (`onDark`: on a dark bar, like the call's). */
+export function WindowControls({ onDark }: { onDark?: boolean } = {}) {
   const s = useStyles();
   const [maximized, setMaximized] = useState(false);
 
@@ -169,12 +171,12 @@ function WindowControls() {
 
   return (
     <div className={s.controls}>
-      <button className={s.control} aria-label={tl("Minimieren")} title={tl("Minimieren")} onClick={() => run("minimize")}>
+      <button className={mergeClasses(s.control, onDark && s.dark)} aria-label={tl("Minimieren")} title={tl("Minimieren")} onClick={() => run("minimize")}>
         <svg width="10" height="10" viewBox="0 0 10 10">
           <path d="M0 5h10" stroke="currentColor" strokeWidth="1" />
         </svg>
       </button>
-      <button className={s.control} aria-label={maximized ? tl("Wiederherstellen") : tl("Maximieren")} title={maximized ? tl("Wiederherstellen") : tl("Maximieren")} onClick={() => run("toggleMaximize")}>
+      <button className={mergeClasses(s.control, onDark && s.dark)} aria-label={maximized ? tl("Wiederherstellen") : tl("Maximieren")} title={maximized ? tl("Wiederherstellen") : tl("Maximieren")} onClick={() => run("toggleMaximize")}>
         {maximized ? (
           <svg width="10" height="10" viewBox="0 0 10 10" fill="none" stroke="currentColor" strokeWidth="1">
             <rect x="0.5" y="2.5" width="7" height="7" rx="1" />
@@ -186,7 +188,7 @@ function WindowControls() {
           </svg>
         )}
       </button>
-      <button className={mergeClasses(s.control, s.close)} aria-label={tl("Schließen")} title={tl("Schließen")} onClick={() => run("close")}>
+      <button className={mergeClasses(s.control, onDark && s.dark, s.close)} aria-label={tl("Schließen")} title={tl("Schließen")} onClick={() => run("close")}>
         <svg width="10" height="10" viewBox="0 0 10 10">
           <path d="M0 0l10 10M10 0L0 10" stroke="currentColor" strokeWidth="1" />
         </svg>

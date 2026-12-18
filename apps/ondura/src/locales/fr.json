@@ -5128,5 +5128,12 @@
  "Diese Datei ist schon im Archiv. Sie können diese Kopie löschen.": "Ce fichier est déjà dans l’archive. Vous pouvez supprimer cette copie.",
  "Original öffnen": "Ouvrir l’original",
  "Datum setzen": "Définir la date",
- "Leer lassen, um das Datum zu entfernen.": "Laissez vide pour retirer la date."
+ "Leer lassen, um das Datum zu entfernen.": "Laissez vide pour retirer la date.",
+ "Geräte": "Appareils",
+ "Hand": "Main",
+ "Aufnehmen": "Enregistrer",
+ "Sie präsentieren": "Vous présentez",
+ "Anruf anzeigen": "Afficher l’appel",
+ "{0} wird angerufen …": "Appel vers {0} …",
+ "Namen oder Adressen von Personen Ihres Ondura Servers. Bei ihnen klingelt es.": "Noms ou adresses de personnes de votre serveur Ondura. Leur appareil sonne."
 }

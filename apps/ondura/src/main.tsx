@@ -25,6 +25,7 @@ const PlannerApp = lazy(() => import("./apps/planner/PlannerApp").then((m) => ({
 const DiagramApp = lazy(() => import("./apps/diagram/DiagramApp").then((m) => ({ default: m.DiagramApp })));
 const MeetApp = lazy(() => import("./apps/meet/MeetApp").then((m) => ({ default: m.MeetApp })));
 const RingWindow = lazy(() => import("./apps/meet/RingWindow").then((m) => ({ default: m.RingWindow })));
+const ShareBar = lazy(() => import("./apps/meet/ShareBar").then((m) => ({ default: m.ShareBar })));
 const SitesApp = lazy(() => import("./apps/sites/SitesApp").then((m) => ({ default: m.SitesApp })));
 const DriveApp = lazy(() => import("./apps/drive/DriveApp").then((m) => ({ default: m.DriveApp })));
 const FormsApp = lazy(() => import("./apps/forms/FormsApp").then((m) => ({ default: m.FormsApp })));
@@ -218,6 +219,14 @@ function Root() {
       page = (
         <Suspense fallback={null}>
           <RingWindow />
+        </Suspense>
+      );
+      break;
+    case "meet-share":
+      // The bar at the top of the screen while sharing it (share_bar.rs).
+      page = (
+        <Suspense fallback={null}>
+          <ShareBar />
         </Suspense>
       );
       break;

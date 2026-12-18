@@ -4,8 +4,8 @@
 (function () {
   var w = window;
   var hash = (location.hash.replace(/^#\/?/, "").split("/")[0] || w.__ONDURA_APP__ || "home");
-  // The small window of a call coming in shows at once, without a start screen.
-  if (hash === "meet-ring") return;
+  // The small windows of a call (coming in, screen sharing bar) show at once, without a start screen.
+  if (hash === "meet-ring" || hash === "meet-share") return;
   var mailApp = ["mail", "calendar", "contacts", "tasks", "message"].indexOf(hash) >= 0;
   var dark = false;
   var lang = "de";

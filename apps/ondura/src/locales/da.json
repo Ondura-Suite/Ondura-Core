@@ -5128,5 +5128,12 @@
  "Diese Datei ist schon im Archiv. Sie können diese Kopie löschen.": "Denne fil er allerede i arkivet. Du kan slette denne kopi.",
  "Original öffnen": "Åbn originalen",
  "Datum setzen": "Angiv dato",
- "Leer lassen, um das Datum zu entfernen.": "Lad feltet stå tomt for at fjerne datoen."
+ "Leer lassen, um das Datum zu entfernen.": "Lad feltet stå tomt for at fjerne datoen.",
+ "Geräte": "Enheder",
+ "Hand": "Hånd",
+ "Aufnehmen": "Optag",
+ "Sie präsentieren": "Du præsenterer",
+ "Anruf anzeigen": "Vis opkald",
+ "{0} wird angerufen …": "Ringer til {0} …",
+ "Namen oder Adressen von Personen Ihres Ondura Servers. Bei ihnen klingelt es.": "Navne eller adresser på personer på din Ondura-server. Det ringer hos dem."
 }

@@ -462,8 +462,9 @@ export class CallSession {
     return Object.keys(this.peers).filter((id) => this.attendees.has(+id)).length;
   }
 
-  joined(uid: number, name: string, attendee = false) {
+  joined(uid: number, name: string, attendee = false, email?: string) {
     this.names[uid] = name;
+    if (email) this.emails[uid] = email;
     if (attendee) this.attendees.add(uid);
     this.answered = true;
     this.changed();

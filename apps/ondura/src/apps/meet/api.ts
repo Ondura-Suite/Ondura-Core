@@ -160,6 +160,8 @@ export interface Call {
   lobby: CallPerson[];
   /** Webinar attendees in the call (they only watch and listen). */
   attendees?: number[];
+  /** The meeting room of a meeting's call. */
+  room?: { token: string; title: string } | null;
 }
 
 /** What the server tells about calls, typing and reading (`/call/wait`). */
@@ -169,8 +171,10 @@ export interface Signal {
   chat: number;
   from: number;
   kind: "ring" | "ring-end" | "joined" | "left" | "declined" | "ended" | "signal" | "typing" | "read" | "lobby" | "lobby-done" | "admitted" | "denied" | "moved" | "announce" | "rooms-open" | "rooms-closed";
-  data: Record<string, unknown> & { video?: boolean; name?: string };
+  data: Record<string, unknown> & { video?: boolean; name?: string; room?: string; title?: string };
   name?: string;
+  /** Who rang or joined (accounts), for the picture. */
+  email?: string;
 }
 
 export interface Meeting {
@@ -272,6 +276,8 @@ export function meetApi(key: string) {
     startCall: (chat: number, video: boolean) => call<{ call: Call }>("POST", "/call/start", {}, { chat, video }),
     joinCall: (id: number) => call<{ call: Call }>("POST", "/call/join", {}, { call: id }),
     declineCall: (id: number) => call("POST", "/call/decline", {}, { call: id }),
+    /** Rings for more people in a running call. */
+    inviteToCall: (id: number, emails: string[]) => call<{ call: Call }>("POST", "/call/invite", {}, { call: id, emails }),
     leaveCall: (id: number) => call("POST", "/call/leave", {}, { call: id }),
     signal: (id: number, to: number, data: unknown) => call("POST", "/call/signal", {}, { call: id, to, data }),
     /** `after = -1`: the counter and the calls ringing now. */

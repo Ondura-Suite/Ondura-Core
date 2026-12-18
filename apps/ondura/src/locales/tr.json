@@ -5128,5 +5128,12 @@
  "Diese Datei ist schon im Archiv. Sie können diese Kopie löschen.": "Bu dosya zaten arşivde. Bu kopyayı silebilirsin.",
  "Original öffnen": "Orijinali aç",
  "Datum setzen": "Tarih belirle",
- "Leer lassen, um das Datum zu entfernen.": "Tarihi kaldırmak için boş bırakın."
+ "Leer lassen, um das Datum zu entfernen.": "Tarihi kaldırmak için boş bırakın.",
+ "Geräte": "Cihazlar",
+ "Hand": "El",
+ "Aufnehmen": "Kaydet",
+ "Sie präsentieren": "Sunum yapıyorsunuz",
+ "Anruf anzeigen": "Aramayı göster",
+ "{0} wird angerufen …": "{0} aranıyor …",
+ "Namen oder Adressen von Personen Ihres Ondura Servers. Bei ihnen klingelt es.": "Ondura sunucunuzdaki kişilerin adları veya adresleri. Onlarda çalar."
 }

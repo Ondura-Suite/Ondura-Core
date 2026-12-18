@@ -22,6 +22,7 @@ mod look;
 mod macos;
 mod call_popup;
 mod call_sound;
+mod share_bar;
 mod meet_bg;
 mod commands;
 mod pim_commands;
@@ -262,6 +263,8 @@ pub fn run() -> i32 {
             call_popup::meet_ring_decline,
             call_popup::meet_ring_dismiss,
             call_popup::meet_take_answer,
+            share_bar::meet_share_bar,
+            share_bar::meet_share_action,
             meet_bg::meet_set_presence,
             meet_bg::meet_background,
             meet_bg::meet_set_background,

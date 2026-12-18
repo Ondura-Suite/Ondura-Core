@@ -5128,5 +5128,12 @@
  "Diese Datei ist schon im Archiv. Sie können diese Kopie löschen.": "Этот файл уже есть в архиве. Эту копию можно удалить.",
  "Original öffnen": "Открыть оригинал",
  "Datum setzen": "Задать дату",
- "Leer lassen, um das Datum zu entfernen.": "Оставьте пустым, чтобы удалить дату."
+ "Leer lassen, um das Datum zu entfernen.": "Оставьте пустым, чтобы удалить дату.",
+ "Geräte": "Устройства",
+ "Hand": "Рука",
+ "Aufnehmen": "Запись",
+ "Sie präsentieren": "Вы показываете экран",
+ "Anruf anzeigen": "Показать звонок",
+ "{0} wird angerufen …": "Звоним: {0} …",
+ "Namen oder Adressen von Personen Ihres Ondura Servers. Bei ihnen klingelt es.": "Имена или адреса людей на вашем сервере Ondura. У них зазвонит."
 }

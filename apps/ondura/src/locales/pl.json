@@ -5128,5 +5128,12 @@
  "Diese Datei ist schon im Archiv. Sie können diese Kopie löschen.": "Ten plik jest już w archiwum. Możesz usunąć tę kopię.",
  "Original öffnen": "Otwórz oryginał",
  "Datum setzen": "Ustaw datę",
- "Leer lassen, um das Datum zu entfernen.": "Pozostaw puste, aby usunąć datę."
+ "Leer lassen, um das Datum zu entfernen.": "Pozostaw puste, aby usunąć datę.",
+ "Geräte": "Urządzenia",
+ "Hand": "Ręka",
+ "Aufnehmen": "Nagraj",
+ "Sie präsentieren": "Prezentujesz",
+ "Anruf anzeigen": "Pokaż rozmowę",
+ "{0} wird angerufen …": "Dzwonienie do: {0} …",
+ "Namen oder Adressen von Personen Ihres Ondura Servers. Bei ihnen klingelt es.": "Imiona lub adresy osób z Twojego serwera Ondura. U nich zadzwoni."
 }
