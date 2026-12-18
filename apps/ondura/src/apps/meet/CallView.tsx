@@ -229,7 +229,7 @@ export function CallView({ call, myName, meetingUrl, onLeave, onAdmit, onError, 
   // One's own call (not a meeting) rings at the other side: the ringback,
   // for at most 45 seconds like the ringing there.
   const ringingOut = !call.answered && !peers.length && !call.room && !watching && Date.now() - call.started < 45_000;
-  useEffect(() => (ringingOut ? callSound("ringback", 0.6) : undefined), [ringingOut]);
+  useEffect(() => (ringingOut ? callSound("ringback", 1) : undefined), [ringingOut]);
   const run = (f: () => unknown) => () => {
     try {
       const r = f();

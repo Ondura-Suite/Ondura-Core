@@ -1,100 +1,117 @@
 #!/usr/bin/env python3
 # Generates the Meet call sounds (our own, synthesized from scratch):
 #
-#   ring.wav      incoming call: a soft mallet arpeggio over a major-seventh
-#                 chord with a short answer phrase, played in a loop
+#   ring.wav      incoming call: soft rounded "bubble" tones over a quiet
+#                 marimba an octave below, a short rising figure, then rest
 #   ringback.wav  outgoing call while the other side rings: a warm, quiet
-#                 double pulse, played in a loop
+#                 swell of an open fifth
 #
+#   pip install numpy scipy
 #   python3 scripts/meet-sounds.py [more output folders …]
 #
 # Writes apps/ondura/src/apps/meet/sounds/ (used by the Meet window and by
 # the background process through include_bytes!). Ondura Server's web app
 # carries the same files (crates/server/src/webmail/sounds/): pass that
-# folder as an argument to update both. Only the standard library is used.
-import math, os, struct, sys, wave
+# folder as an argument to update both.
+#
+# Each file is exactly one loop: the reverb tail is folded onto the start so
+# it loops without a gap. Everything sits low and warm (little above 2 kHz);
+# rendered at 44.1 kHz, stored at 22.05 kHz stereo.
+import os, sys, wave
+import numpy as np
+from scipy.signal import butter, lfilter, resample_poly, sosfilt
 
-RATE = 24000
+SR = 44100
 OUT = [os.path.join(os.path.dirname(__file__), "..", "apps", "ondura", "src", "apps", "meet", "sounds")] + sys.argv[1:]
+rng = np.random.default_rng(7)
 
 def hz(note):
-    """Frequency of a note like 'D5' or 'F#4'."""
     names = {"C": -9, "D": -7, "E": -5, "F": -4, "G": -2, "A": 0, "B": 2}
     n = names[note[0]] + (1 if "#" in note else 0) + 12 * (int(note[-1]) - 4)
     return 440 * 2 ** (n / 12)
 
-def mallet(buf, at, note, vol):
-    """A soft mallet: a sine with a quickly fading bright partial, a gentle
-    attack and a long, smooth decay."""
-    f = hz(note)
-    start, n = int(at * RATE), int(1.6 * RATE)
-    for i in range(n):
-        if start + i >= len(buf):
-            break
-        t = i / RATE
-        env = min(1, t / 0.006) * math.exp(-t * 3.2)
-        bright = math.exp(-t * 18)
-        s = math.sin(2 * math.pi * f * t + 0.8 * bright * math.sin(2 * math.pi * f * 2 * t))
-        s += 0.18 * bright * math.sin(2 * math.pi * f * 4.01 * t)
-        s += 0.10 * math.exp(-t * 6) * math.sin(2 * math.pi * f * 2 * t)
-        buf[start + i] += vol * env * s
+def attack(n, ms):
+    a = np.ones(n); k = min(n, int(ms * SR / 1000))
+    a[:k] = 0.5 - 0.5 * np.cos(np.linspace(0, np.pi, k))
+    return a
 
-def pad(buf, at, notes, length, vol):
-    """A warm, rounded pulse: sines with a touch of second harmonic that swell
-    in and fade out again."""
-    start, n = int(at * RATE), int(length * RATE)
-    for i in range(n):
-        if start + i >= len(buf):
-            break
-        t = i / RATE
-        env = math.sin(math.pi * min(1, t / 0.09) / 2) ** 2 * math.exp(-max(0, t - 0.09) * 4.5)
-        s = 0
-        for note in notes:
-            f = hz(note)
-            s += math.sin(2 * math.pi * f * t) + 0.22 * math.sin(2 * math.pi * f * 2 * t)
-        buf[start + i] += vol * env * s / len(notes)
+def marimba(note, soft=1.0):
+    """Modal mallet: decaying sine modes (ratio, amp, decay) with a soft
+    attack, a warm sub-octave and a faint low-passed mallet touch."""
+    f = hz(note); T = 0.55 * (523.25 / f) ** 0.35
+    n = int(5 * T * SR); t = np.arange(n) / SR
+    y = np.zeros(n)
+    for ratio, amp, tau in [(1, 1.0, T), (2.0, 0.10, T / 2), (3.93, 0.07 * soft, T / 6), (0.5, 0.18, T * 1.2)]:
+        y += amp * np.exp(-t / tau) * np.sin(2 * np.pi * f * ratio * t + rng.uniform(0, 0.3))
+    y *= attack(n, 7)
+    k = int(0.006 * SR)
+    touch = rng.standard_normal(k) * np.exp(-np.arange(k) / (0.0015 * SR))
+    y[:k] += 0.012 * soft * sosfilt(butter(2, 900 / (SR / 2), output="sos"), touch)
+    return y
 
-def space(buf, delay, feedback, mix):
-    """A soft echo (low-passed feedback delay) for a bit of room."""
-    d, lp, out = int(delay * RATE), 0.0, list(buf)
-    line = [0.0] * len(buf)
-    for i in range(len(buf)):
-        back = line[i - d] if i >= d else 0.0
-        lp += 0.35 * (back - lp)
-        line[i] = buf[i] + feedback * lp
-        out[i] = buf[i] + mix * lp
-    return out
+def blip(note, tau, glide=0.0):
+    """Rounded soft tone: sine with a little second harmonic, short decay and
+    an optional slight upward glide at the onset."""
+    f = hz(note); n = int(0.6 * SR); t = np.arange(n) / SR
+    ph = 2 * np.pi * np.cumsum(f * (1 - glide * np.exp(-t / 0.025))) / SR
+    return (np.sin(ph) + 0.18 * np.sin(2 * ph)) * np.exp(-t / tau) * attack(n, 6)
 
-def seamless(buf, tail):
-    """Lets the end fold over the start so the loop has no click or gap."""
-    n = int(tail * RATE)
-    body, rest = buf[:-n], buf[-n:]
-    for i, v in enumerate(rest):
-        body[i] += v
-    return body
+def pad(notes, dur, rise, tau):
+    n = int(dur * SR); t = np.arange(n) / SR
+    y = sum(np.sin(2 * np.pi * hz(note) * t) + 0.12 * np.sin(4 * np.pi * hz(note) * t) for note in notes)
+    return y * np.minimum(1, t / rise) ** 2 * np.exp(-np.maximum(0, t - rise) / tau) / len(notes)
 
-def write(name, buf, peak):
-    top = max(abs(v) for v in buf) or 1
-    data = b"".join(struct.pack("<h", int(max(-1, min(1, v / top * peak)) * 32767)) for v in buf)
+def place(buf, at, sig, vol, pan=0.0):
+    sig = sig.copy(); k = min(len(sig), int(0.08 * SR))
+    sig[-k:] *= np.linspace(1, 0, k) ** 2
+    i = int(at * SR); j = min(len(buf), i + len(sig))
+    l, r = np.cos((pan + 1) * np.pi / 4), np.sin((pan + 1) * np.pi / 4)
+    buf[i:j, 0] += vol * l * sig[: j - i] * 1.414
+    buf[i:j, 1] += vol * r * sig[: j - i] * 1.414
+
+def reverb(x, room=0.84, damp=0.6, wet=0.28, pre=0.02):
+    """Freeverb-style hall: damped combs and allpasses per side."""
+    mono = np.concatenate([np.zeros(int(pre * SR)), x.mean(axis=1) * 0.25])[: len(x)]
+    sides = []
+    for spread in (0, 23):
+        y = 0
+        for c in (1116, 1188, 1277, 1356, 1422, 1491, 1557, 1617):
+            d = c + spread; a = np.zeros(d + 1); a[0] = 1; a[1] = -damp; a[d] -= room * (1 - damp)
+            y = y + lfilter([1, -damp], a, mono)
+        for d in (556, 441, 341, 225):
+            d += spread; b = np.zeros(d + 1); b[0] = -0.5; b[d] = 1; a = np.zeros(d + 1); a[0] = 1; a[d] = -0.5
+            y = lfilter(b, a, y)
+        sides.append(y)
+    w = sosfilt(butter(2, 3200 / (SR / 2), output="sos"), np.stack(sides, axis=1), axis=0)
+    return x + wet * w
+
+def master(x, loop, peak_db):
+    x = sosfilt(butter(2, 60 / (SR / 2), btype="high", output="sos"), x, axis=0)
+    x = sosfilt(butter(2, 4200 / (SR / 2), output="sos"), x, axis=0)
+    n = int(loop * SR); body = x[:n].copy()
+    for k in range(n, len(x), n):
+        seg = x[k:k + n]; body[: len(seg)] += seg
+    body = np.tanh(body * 1.1) / np.tanh(1.1)
+    return body / np.abs(body).max() * 10 ** (peak_db / 20)
+
+def write(name, x):
+    x = resample_poly(x, 1, 2, axis=0)
+    data = (np.clip(x, -1, 1) * 32767).astype("<i2").tobytes()
     for folder in OUT:
         os.makedirs(folder, exist_ok=True)
         with wave.open(os.path.join(folder, name), "wb") as w:
-            w.setnchannels(1)
-            w.setsampwidth(2)
-            w.setframerate(RATE)
-            w.writeframes(data)
+            w.setnchannels(2); w.setsampwidth(2); w.setframerate(SR // 2); w.writeframes(data)
 
-# Incoming: rising Dmaj7 arpeggio, a short answer a moment later, then rest.
-# One loop is 3.6 s (+1 s of tail folded onto the start).
-ring = [0.0] * int(4.6 * RATE)
-for i, note in enumerate(["D5", "F#5", "A5", "C#6"]):
-    mallet(ring, 0.00 + i * 0.105, note, 0.55 - i * 0.04)
-for i, note in enumerate(["E5", "A5", "F#5"]):
-    mallet(ring, 0.78 + i * 0.13, note, 0.38)
-write("ring.wav", seamless(space(ring, 0.27, 0.32, 0.35), 1.0), 0.80)
+# Incoming: A major figure up and an answer in E, 4 s per loop.
+L = 4.0; b = np.zeros((int((L + 6) * SR), 2)); s = 0.1
+for i, (k, note) in enumerate([(0, "A4"), (1, "C#5"), (2, "E5"), (4, "A5"), (6, "F#5"), (7, "E5"),
+                               (10, "B4"), (11, "E5"), (12, "G#5"), (14, "E5")]):
+    place(b, k * s, blip(note, tau=0.12, glide=0.03), 0.45, pan=(0.3 if i % 2 else -0.3))
+    place(b, k * s, marimba(note[:-1] + str(int(note[-1]) - 1), soft=0.4), 0.18)
+write("ring.wav", master(reverb(b, wet=0.33), L, -3))
 
-# Outgoing: two quiet pulses of an open fifth, then rest. 3.0 s per loop.
-back = [0.0] * int(3.8 * RATE)
-pad(back, 0.00, ["A4", "E5"], 1.2, 0.5)
-pad(back, 0.42, ["B4", "F#5"], 1.2, 0.42)
-write("ringback.wav", seamless(space(back, 0.22, 0.2, 0.25), 0.8), 0.45)
+# Outgoing: one quiet swell of an open fifth, 3.2 s per loop.
+L = 3.2; b = np.zeros((int((L + 6) * SR), 2))
+place(b, 0.0, pad(["A3", "E4"], 1.6, rise=0.18, tau=0.4), 0.9)
+place(b, 0.05, blip("E4", tau=0.25), 0.15)
+write("ringback.wav", master(reverb(b, wet=0.3), L, -11))
