@@ -28,6 +28,7 @@ const RingWindow = lazy(() => import("./apps/meet/RingWindow").then((m) => ({ de
 const SitesApp = lazy(() => import("./apps/sites/SitesApp").then((m) => ({ default: m.SitesApp })));
 const DriveApp = lazy(() => import("./apps/drive/DriveApp").then((m) => ({ default: m.DriveApp })));
 const FormsApp = lazy(() => import("./apps/forms/FormsApp").then((m) => ({ default: m.FormsApp })));
+const ArchiveApp = lazy(() => import("./apps/archive/ArchiveApp").then((m) => ({ default: m.ArchiveApp })));
 const SheetsApp = lazy(() => import("./apps/sheets/SheetsApp").then((m) => ({ default: m.SheetsApp })));
 
 /**
@@ -238,6 +239,13 @@ function Root() {
       page = (
         <Suspense fallback={null}>
           <FormsApp />
+        </Suspense>
+      );
+      break;
+    case "archive":
+      page = (
+        <Suspense fallback={null}>
+          <ArchiveApp />
         </Suspense>
       );
       break;

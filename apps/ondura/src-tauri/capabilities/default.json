@@ -16,6 +16,7 @@
     "meet",
     "drive",
     "sites",
+    "archive",
     "text-*",
     "sheets-*",
     "slides-*",
@@ -27,6 +28,7 @@
     "meet-*",
     "drive-*",
     "sites-*",
+    "archive-*",
     "message-*"
   ],
   "permissions": [

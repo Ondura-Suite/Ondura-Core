@@ -1,0 +1,1304 @@
+// Ondura Archiv: the document archive of the Ondura account. Letters,
+// invoices and contracts live on the server with a date, a correspondent,
+// a document type and tags; the server reads their text and learns to
+// assign them from what was checked in the inbox (like Paperless). The web
+// app's Archive shows the same archive, and archives or single documents
+// can be shared with others.
+
+import { useCallback, useEffect, useMemo, useRef, useState, type ReactNode } from "react";
+import {
+  Button,
+  Checkbox,
+  Dialog,
+  DialogActions,
+  DialogBody,
+  DialogContent,
+  DialogSurface,
+  DialogTitle,
+  Dropdown,
+  Field,
+  Input,
+  Option,
+  Spinner,
+  Switch,
+  Text,
+  Textarea,
+  Tooltip,
+  makeStyles,
+  mergeClasses,
+  tokens,
+} from "@fluentui/react-components";
+import {
+  Add16Regular,
+  ArrowDownload20Regular,
+  ArrowSortDown20Regular,
+  ArrowSortUp20Regular,
+  ArrowUndo20Regular,
+  ArrowUpload20Regular,
+  Archive20Regular,
+  BrainCircuit20Regular,
+  Checkmark20Regular,
+  Delete20Regular,
+  Dismiss12Regular,
+  Dismiss20Regular,
+  DocumentMultiple20Regular,
+  Edit16Regular,
+  Info16Regular,
+  MailInbox20Regular,
+  PersonDelete20Regular,
+  Share20Regular,
+  Sparkle12Filled,
+  Tag20Regular,
+} from "@fluentui/react-icons";
+import { errorMessage, isTauri } from "../../lib/api";
+import { LOCALE, tl, tlc } from "../../lib/i18n";
+import { setWindowTitle } from "../../lib/office";
+import { pickSaveFile } from "../../lib/files";
+import { formatSize } from "../../lib/format";
+import { onduraAccounts, onduraImageUrl, type OnduraAccount } from "../../lib/ondura";
+import { SuiteHeader } from "../../shell/SuiteHeader";
+import { useNotify } from "../../shell/notify";
+import { splashDone } from "../../shell/splash";
+import { CloudSignInDialog } from "../../shell/cloud";
+import { FileIcon } from "../../shell/fileIcon";
+import { DropOverlay, useFileDrop } from "../../shell/fileDrop";
+import { openContextMenu } from "../../shell/contextMenu";
+import { archiveApi, type Algorithm, type Archive, type ArchiveApi, type Auto, type Doc, type Kind, type Label, type Learning, type Share } from "./api";
+import { installArchiveDemo } from "./demo";
+
+const COLOR = "#8b5e34";
+const PAGE = 60;
+const TAG_COLORS = ["#4a62d2", "#d64545", "#e07a1f", "#d4a017", "#3d8b5a", "#1f9aa8", "#2f7fc1", "#7a5cc7", "#c2417e", "#8b5e34", "#5f6673"];
+const ALGORITHMS: Algorithm[] = ["auto", "any", "all", "literal", "regex", "fuzzy", "none"];
+
+const KIND_TITLE: Record<Kind, () => string> = { correspondent: () => tl("Korrespondenten"), type: () => tl("Dokumenttypen"), tag: () => tl("Tags") };
+const KIND_ONE: Record<Kind, () => string> = { correspondent: () => tl("Korrespondent"), type: () => tl("Dokumenttyp"), tag: () => tlc("archive", "Tag") };
+const ALGO_NAME: Record<Algorithm, () => string> = {
+  auto: () => tl("Auto (gelernt)"),
+  any: () => tl("Eines dieser Wörter"),
+  all: () => tl("Alle diese Wörter"),
+  literal: () => tl("Genau dieser Text"),
+  regex: () => tl("Regulärer Ausdruck"),
+  fuzzy: () => tl("Ähnlicher Text"),
+  none: () => tl("Nie"),
+};
+const ALGO_HINT: Record<Algorithm, () => string> = {
+  auto: () => tl("Gelernt aus den Dokumenten, denen Sie es von Hand gegeben haben.") + " " + tl("Bis das Archiv es aus ein paar Dokumenten gelernt hat, wird es zugeordnet, wenn eines dieser Wörter vorkommt."),
+  any: () => tl("Wenn eines der Wörter vorkommt. \"Wörter in Anführungszeichen\" bleiben zusammen."),
+  all: () => tl("Wenn jedes der Wörter vorkommt."),
+  literal: () => tl("Wenn genau dieser Text vorkommt."),
+  regex: () => tl("Wenn der reguläre Ausdruck auf den Text passt."),
+  fuzzy: () => tl("Wenn fast dieser Text vorkommt (Schreibweise, Scanfehler)."),
+  none: () => tl("Nur von Hand."),
+};
+
+type View = "inbox" | "all" | "trash" | "shared";
+type Sort = "created" | "added" | "title" | "asn" | "correspondent";
+
+const useStyles = makeStyles({
+  root: { height: "100%", display: "flex", flexDirection: "column", backgroundColor: tokens.colorNeutralBackground3 },
+  grid: { flex: 1, minHeight: 0, display: "grid", gridTemplateColumns: "250px minmax(0, 1fr)" },
+  gridDoc: { gridTemplateColumns: "250px minmax(300px, 1fr) minmax(400px, 1.2fr)" },
+  nav: { borderRight: `1px solid ${tokens.colorNeutralStroke2}`, padding: "10px 8px", overflowY: "auto", display: "flex", flexDirection: "column", gap: "8px", minHeight: 0 },
+  navItem: {
+    display: "flex", alignItems: "center", gap: "8px", width: "100%", border: "none", background: "none", textAlign: "left", fontFamily: "inherit", fontSize: tokens.fontSizeBase300,
+    color: tokens.colorNeutralForeground1, padding: "6px 8px", borderRadius: tokens.borderRadiusMedium, cursor: "pointer", ":hover": { backgroundColor: tokens.colorNeutralBackground1Hover },
+  },
+  navOn: { backgroundColor: tokens.colorBrandBackground2, color: tokens.colorBrandForeground2, fontWeight: tokens.fontWeightSemibold, ":hover": { backgroundColor: tokens.colorBrandBackground2Hover } },
+  navName: { flex: 1, minWidth: 0, overflow: "hidden", textOverflow: "ellipsis", whiteSpace: "nowrap" },
+  navCount: { fontSize: tokens.fontSizeBase200, color: tokens.colorNeutralForeground3 },
+  groupHead: { display: "flex", alignItems: "center", justifyContent: "space-between", padding: "6px 8px 2px", fontSize: tokens.fontSizeBase100, fontWeight: tokens.fontWeightSemibold, textTransform: "uppercase", letterSpacing: "0.04em", color: tokens.colorNeutralForeground3 },
+  foot: { marginTop: "auto", borderTop: `1px solid ${tokens.colorNeutralStroke2}`, paddingTop: "6px", display: "flex", flexDirection: "column" },
+  footBtn: { justifyContent: "flex-start", textAlign: "left", fontWeight: tokens.fontWeightRegular },
+  main: { display: "flex", flexDirection: "column", minWidth: 0, minHeight: 0, position: "relative" },
+  bar: { display: "flex", alignItems: "center", gap: "8px", padding: "10px 14px 6px", flexWrap: "wrap" },
+  h1: { fontSize: tokens.fontSizeBase500, fontWeight: tokens.fontWeightSemibold, marginRight: "auto" },
+  hint: { padding: "0 14px 8px", color: tokens.colorNeutralForeground3, fontSize: tokens.fontSizeBase200 },
+  chips: { display: "flex", gap: "6px", flexWrap: "wrap", padding: "0 14px 6px" },
+  list: { flex: 1, overflowY: "auto", padding: "0 8px 70px", minHeight: 0 },
+  row: { display: "flex", alignItems: "center", gap: "10px", padding: "8px", borderRadius: tokens.borderRadiusMedium, cursor: "pointer", borderBottom: `1px solid ${tokens.colorNeutralStroke3}`, ":hover": { backgroundColor: tokens.colorNeutralBackground1Hover } },
+  rowOn: { backgroundColor: tokens.colorBrandBackground2, ":hover": { backgroundColor: tokens.colorBrandBackground2Hover } },
+  thumb: { width: "40px", height: "52px", flexShrink: 0, borderRadius: "4px", overflow: "hidden", border: `1px solid ${tokens.colorNeutralStroke2}`, backgroundColor: tokens.colorNeutralBackground1, display: "grid", placeItems: "center" },
+  thumbImg: { width: "100%", height: "100%", objectFit: "cover", objectPosition: "top", backgroundColor: "#fff" },
+  rowMain: { flex: 1, minWidth: 0, display: "flex", flexDirection: "column", gap: "2px" },
+  rowTitle: { fontWeight: tokens.fontWeightSemibold, overflow: "hidden", textOverflow: "ellipsis", whiteSpace: "nowrap" },
+  rowMeta: { fontSize: tokens.fontSizeBase200, color: tokens.colorNeutralForeground2, overflow: "hidden", textOverflow: "ellipsis", whiteSpace: "nowrap" },
+  rowDate: { fontSize: tokens.fontSizeBase200, color: tokens.colorNeutralForeground3, whiteSpace: "nowrap" },
+  tags: { display: "flex", gap: "4px", flexWrap: "wrap", alignItems: "center" },
+  chip: { display: "inline-flex", alignItems: "center", gap: "3px", fontSize: "11px", fontWeight: tokens.fontWeightSemibold, padding: "0 8px", borderRadius: "999px", lineHeight: "18px" },
+  chipX: { border: "none", background: "none", color: "inherit", cursor: "pointer", padding: 0, display: "inline-flex" },
+  auto: { display: "inline-flex", alignItems: "center", gap: "2px", fontSize: "11px", fontWeight: tokens.fontWeightSemibold, color: tokens.colorPaletteMarigoldForeground2 },
+  empty: { padding: "60px 20px", textAlign: "center", color: tokens.colorNeutralForeground3, display: "flex", flexDirection: "column", alignItems: "center", gap: "10px" },
+  selBar: { position: "absolute", left: "14px", right: "14px", bottom: "12px", display: "flex", alignItems: "center", gap: "8px", padding: "8px 12px", borderRadius: tokens.borderRadiusXLarge, backgroundColor: tokens.colorNeutralBackground1, boxShadow: tokens.shadow16 },
+  doc: { borderLeft: `1px solid ${tokens.colorNeutralStroke2}`, backgroundColor: tokens.colorNeutralBackground1, display: "flex", flexDirection: "column", minWidth: 0, minHeight: 0 },
+  docHead: { display: "flex", alignItems: "center", gap: "4px", padding: "6px 8px", borderBottom: `1px solid ${tokens.colorNeutralStroke2}` },
+  docBody: { flex: 1, overflowY: "auto", minHeight: 0 },
+  preview: { height: "55vh", minHeight: "260px", backgroundColor: tokens.colorNeutralBackground3, borderBottom: `1px solid ${tokens.colorNeutralStroke2}`, display: "grid", placeItems: "center", overflow: "hidden" },
+  frame: { width: "100%", height: "100%", border: "none", backgroundColor: "#fff" },
+  previewImg: { maxWidth: "100%", maxHeight: "100%", objectFit: "contain" },
+  pre: { margin: 0, padding: "14px", whiteSpace: "pre-wrap", fontFamily: tokens.fontFamilyMonospace, fontSize: tokens.fontSizeBase200, width: "100%", height: "100%", overflow: "auto", boxSizing: "border-box", alignSelf: "stretch" },
+  fields: { padding: "14px 16px 30px", display: "flex", flexDirection: "column", gap: "10px" },
+  two: { display: "grid", gridTemplateColumns: "1fr 1fr", gap: "10px" },
+  inbox: { display: "flex", alignItems: "center", gap: "8px", padding: "8px 12px", borderRadius: tokens.borderRadiusLarge, backgroundColor: tokens.colorBrandBackground2 },
+  autoLine: { display: "flex", gap: "6px", alignItems: "flex-start", fontSize: tokens.fontSizeBase200, color: tokens.colorNeutralForeground3 },
+  info: { display: "grid", gridTemplateColumns: "120px 1fr", gap: "4px 10px", fontSize: tokens.fontSizeBase200, color: tokens.colorNeutralForeground2 },
+  muted: { color: tokens.colorNeutralForeground3 },
+  stats: { display: "grid", gridTemplateColumns: "repeat(3, 1fr)", gap: "8px" },
+  stat: { border: `1px solid ${tokens.colorNeutralStroke2}`, borderRadius: tokens.borderRadiusLarge, padding: "10px", display: "flex", flexDirection: "column", gap: "2px" },
+  statNum: { fontSize: "20px", fontWeight: tokens.fontWeightSemibold },
+  learnRow: { display: "grid", gridTemplateColumns: "1.3fr 1fr 80px", gap: "8px", padding: "6px 0", borderTop: `1px solid ${tokens.colorNeutralStroke2}` },
+  labelRow: { display: "flex", alignItems: "center", gap: "8px", padding: "6px 0", borderBottom: `1px solid ${tokens.colorNeutralStroke3}` },
+  dot: { width: "10px", height: "10px", borderRadius: "50%", flexShrink: 0, display: "inline-block" },
+  swatch: { width: "24px", height: "24px", borderRadius: "50%", border: "none", cursor: "pointer" },
+  swatchOn: { outline: `2px solid ${tokens.colorNeutralForeground1}`, outlineOffset: "2px" },
+});
+
+const plural = (n: number) => n.toLocaleString(LOCALE);
+const docDate = (iso: string) => (iso ? new Date(`${iso}T12:00:00`).toLocaleDateString(LOCALE, { day: "2-digit", month: "2-digit", year: "numeric" }) : "");
+const stamp = (secs: number) => (secs ? new Date(secs * 1000).toLocaleString(LOCALE, { dateStyle: "medium", timeStyle: "short" }) : "");
+const autoOf = (d: Doc): Auto => (d.auto && typeof d.auto === "object" ? d.auto : {});
+
+// ------------------------------------------------------------ account --
+
+export function ArchiveApp() {
+  const s = useStyles();
+  const [account, setAccount] = useState<OnduraAccount | null | undefined>(undefined);
+  const [signIn, setSignIn] = useState(false);
+  useEffect(() => {
+    if (!isTauri) installArchiveDemo();
+    const load = () => void onduraAccounts().then((l) => setAccount(l[0] ?? null));
+    load();
+    const onStorage = (e: StorageEvent) => e.key === "ondura.accounts.changed" && load();
+    window.addEventListener("ondura-accounts-changed", load);
+    window.addEventListener("storage", onStorage);
+    return () => {
+      window.removeEventListener("ondura-accounts-changed", load);
+      window.removeEventListener("storage", onStorage);
+    };
+  }, []);
+  useEffect(() => {
+    if (account !== undefined) setTimeout(splashDone, 50);
+  }, [account]);
+  useEffect(() => void setWindowTitle(tl("Ondura Archiv")), []);
+
+  if (account === undefined) return <div className={s.root} />;
+  if (!account)
+    return (
+      <div className={s.root}>
+        <SuiteHeader appName={tlc("app", "Archiv")} logo="/archive.svg" />
+        <div className={s.empty} style={{ flex: 1, justifyContent: "center" }}>
+          <img src="/archive.svg" alt="" width={72} height={72} />
+          <Text size={500} weight="semibold">
+            {tl("Ondura Archiv")}
+          </Text>
+          <Text style={{ maxWidth: 480 }}>
+            {tl("Briefe, Rechnungen und Verträge auf Ihrem Ondura Server: durchsuchbar, nach Korrespondent, Typ und Tags geordnet, und mit der Zeit ordnet das Archiv neue Dokumente selbst zu. Melden Sie sich dazu mit Ihrem Ondura-Konto an.")}
+          </Text>
+          <Button appearance="primary" onClick={() => setSignIn(true)}>
+            {tl("Mit Ondura-Konto anmelden")}
+          </Button>
+        </div>
+        <CloudSignInDialog open={signIn} onClose={() => setSignIn(false)} onSignedIn={() => window.dispatchEvent(new Event("ondura-accounts-changed"))} />
+      </div>
+    );
+  return <ArchiveMain key={account.key} account={account} />;
+}
+
+// --------------------------------------------------------------- main --
+
+interface Filter {
+  correspondent?: number;
+  type?: number;
+  tags: number[];
+}
+
+function ArchiveMain({ account }: { account: OnduraAccount }) {
+  const s = useStyles();
+  const notify = useNotify();
+  const api = useMemo(() => archiveApi(account.key), [account.key]);
+  const [archives, setArchives] = useState<Archive[]>([]);
+  const [sharedCount, setSharedCount] = useState(0);
+  const [ocr, setOcr] = useState(true);
+  const [owner, setOwner] = useState(account.userId);
+  const [labels, setLabels] = useState<Label[]>([]);
+  const [view, setView] = useState<View>("inbox");
+  const [filter, setFilter] = useState<Filter>({ tags: [] });
+  const [q, setQ] = useState("");
+  const [sort, setSort] = useState<Sort>("created");
+  const [asc, setAsc] = useState(false);
+  const [docs, setDocs] = useState<Doc[] | null>(null);
+  const [total, setTotal] = useState(0);
+  const [error, setError] = useState<string | null>(null);
+  const [sel, setSel] = useState<Set<number>>(new Set());
+  const [openId, setOpenId] = useState<number | null>(null);
+  const [busy, setBusy] = useState<string | null>(null);
+  const [dialog, setDialog] = useState<null | { kind: "labels" } | { kind: "label"; label: Partial<Label> & { kind: Kind } } | { kind: "learning" } | { kind: "share"; doc: number; title: string }>(null);
+  const fileInput = useRef<HTMLInputElement>(null);
+
+  const arch = archives.find((a) => a.ownerId === owner);
+  const role = arch?.role ?? "owner";
+  const canWrite = role !== "viewer";
+  const byId = useMemo(() => new Map(labels.map((l) => [l.id, l])), [labels]);
+  const ofKind = useCallback((k: Kind) => labels.filter((l) => l.kind === k), [labels]);
+
+  const loadArchives = useCallback(
+    () =>
+      api.archives().then(
+        (r) => {
+          setArchives(r.archives);
+          setSharedCount(r.sharedDocs);
+          setOcr(r.ocr);
+        },
+        (e) => setError(errorMessage(e)),
+      ),
+    [api],
+  );
+  const loadLabels = useCallback(() => api.labels(owner).then((r) => setLabels(r.labels), (e) => setError(errorMessage(e))), [api, owner]);
+
+  const query = useMemo(
+    () => ({ archive: owner, q, sort, asc, inbox: view === "inbox", trash: view === "trash", correspondent: filter.correspondent, type: filter.type, tags: filter.tags }),
+    [owner, q, sort, asc, view, filter],
+  );
+  const loadDocs = useCallback(
+    async (more = false) => {
+      try {
+        if (view === "shared") {
+          const r = await api.sharedDocs();
+          setDocs(r.docs);
+          setTotal(r.total);
+        } else {
+          const r = await api.docs({ ...query, offset: more ? (docs?.length ?? 0) : 0, limit: PAGE });
+          setDocs((d) => (more ? [...(d ?? []), ...r.docs] : r.docs));
+          setTotal(r.total);
+        }
+        setError(null);
+      } catch (e) {
+        setError(errorMessage(e));
+        if (!more) setDocs([]);
+      }
+    },
+    [api, query, view, docs?.length],
+  );
+
+  useEffect(() => void loadArchives(), [loadArchives]);
+  useEffect(() => void loadLabels(), [loadLabels]);
+  useEffect(() => {
+    const t = setTimeout(() => void loadDocs(false), q ? 250 : 0);
+    return () => clearTimeout(t);
+    // Reload when what is shown changes, not when the list grows.
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [query, view]);
+  useEffect(() => setSel(new Set()), [query, view]);
+
+  const refresh = useCallback(() => {
+    void loadDocs(false);
+    void loadArchives();
+    void loadLabels();
+  }, [loadDocs, loadArchives, loadLabels]);
+
+  // Documents being read (text, OCR) are looked at again until they are done.
+  useEffect(() => {
+    if (!docs?.some((d) => d.state !== "ready")) return;
+    const t = setTimeout(() => void loadDocs(false), 4000);
+    return () => clearTimeout(t);
+  }, [docs, loadDocs]);
+
+  const upload = useCallback(
+    async (files: File[]) => {
+      if (!files.length || !canWrite || view === "shared") return;
+      let ok = 0;
+      let known = 0;
+      for (const [i, f] of files.entries()) {
+        setBusy(tl("Lege {0} von {1} ab…", i + 1, files.length));
+        try {
+          await api.upload(owner, f);
+          ok++;
+        } catch (e) {
+          const m = errorMessage(e);
+          if (/already|schon|409/i.test(m)) known++;
+          else notify(f.name, m, "error");
+        }
+      }
+      setBusy(null);
+      notify(tl("{0} abgelegt", ok), known ? tl("{0} schon im Archiv", known) : undefined, ok ? "success" : "info");
+      if (view !== "inbox" && view !== "all") setView("inbox");
+      refresh();
+    },
+    [api, owner, canWrite, view, notify, refresh],
+  );
+  const drop = useFileDrop((files) => void upload(files), canWrite && view !== "shared");
+
+  const toggle = (id: number) =>
+    setSel((old) => {
+      const n = new Set(old);
+      if (n.has(id)) n.delete(id);
+      else n.add(id);
+      return n;
+    });
+
+  const bulk = async (b: { done?: boolean; delete?: boolean }) => {
+    if (b.delete && !confirm(tl("{0} Dokumente in den Papierkorb verschieben?", sel.size))) return;
+    try {
+      await api.bulk({ ids: [...sel], ...b });
+      setSel(new Set());
+      if (openId && sel.has(openId) && b.delete) setOpenId(null);
+      refresh();
+    } catch (e) {
+      notify(tl("Das hat nicht geklappt"), errorMessage(e), "error");
+    }
+  };
+
+  const pickFilter = (k: Kind, id: number) =>
+    setFilter((f) => {
+      if (k === "tag") return { ...f, tags: f.tags.includes(id) ? f.tags.filter((t) => t !== id) : [...f.tags, id] };
+      const key = k === "correspondent" ? "correspondent" : "type";
+      return { ...f, [key]: f[key] === id ? undefined : id };
+    });
+  const filtered = filter.correspondent !== undefined || filter.type !== undefined || filter.tags.length > 0;
+
+  const leave = async () => {
+    if (!confirm(tl("Dieses Archiv verlassen? Sie können seine Dokumente dann nicht mehr öffnen."))) return;
+    try {
+      await api.unshare(0, account.userId, owner);
+      setOwner(account.userId);
+      void loadArchives();
+    } catch (e) {
+      notify(tl("Das hat nicht geklappt"), errorMessage(e), "error");
+    }
+  };
+
+  const title = view === "inbox" ? tl("Posteingang") : view === "trash" ? tl("Papierkorb") : view === "shared" ? tl("Mit mir geteilt") : tl("Alle Dokumente");
+  const navItem = (key: View, icon: ReactNode, label: string, count?: number) => (
+    <button
+      className={mergeClasses(s.navItem, view === key && !filtered && s.navOn)}
+      onClick={() => {
+        setView(key);
+        setFilter({ tags: [] });
+      }}
+    >
+      {icon}
+      <span className={s.navName}>{label}</span>
+      {count ? <span className={s.navCount}>{plural(count)}</span> : null}
+    </button>
+  );
+  const group = (k: Kind) => (
+    <div>
+      <div className={s.groupHead}>
+        <span>{KIND_TITLE[k]()}</span>
+        {canWrite && (
+          <Tooltip content={tl("Neu")} relationship="label">
+            <Button size="small" appearance="subtle" icon={<Add16Regular />} onClick={() => setDialog({ kind: "label", label: { kind: k } })} />
+          </Tooltip>
+        )}
+      </div>
+      {ofKind(k).length === 0 && <div className={s.navCount} style={{ padding: "2px 8px" }}>{tl("Noch keine")}</div>}
+      {ofKind(k).map((l) => {
+        const on = k === "tag" ? filter.tags.includes(l.id) : (k === "correspondent" ? filter.correspondent : filter.type) === l.id;
+        return (
+          <button
+            key={l.id}
+            className={mergeClasses(s.navItem, on && s.navOn)}
+            onClick={() => {
+              if (view === "shared" || view === "trash") setView("all");
+              pickFilter(k, l.id);
+            }}
+            onContextMenu={(e) =>
+              canWrite &&
+              openContextMenu(e, [
+                { label: tl("Bearbeiten"), icon: <Edit16Regular />, onClick: () => setDialog({ kind: "label", label: l }) },
+                { label: tl("Löschen"), icon: <Delete20Regular />, onClick: () => void removeLabel(l) },
+              ])
+            }
+          >
+            {k === "tag" && <span className={s.dot} style={{ backgroundColor: l.color || "#5f6673" }} />}
+            <span className={s.navName}>{l.name}</span>
+            {l.algorithm === "auto" && (
+              <Tooltip content={tl("Wird automatisch aus dem Gelernten zugeordnet")} relationship="label">
+                <Sparkle12Filled style={{ color: tokens.colorNeutralForeground4 }} />
+              </Tooltip>
+            )}
+            {l.docs ? <span className={s.navCount}>{plural(l.docs)}</span> : null}
+          </button>
+        );
+      })}
+    </div>
+  );
+
+  const removeLabel = async (l: Label) => {
+    if (!confirm(tl("„{0}“ löschen? Die Dokumente bleiben, nur ohne diese Zuordnung.", l.name))) return;
+    try {
+      await api.removeLabel(l.id);
+      setFilter((f) => ({ correspondent: f.correspondent === l.id ? undefined : f.correspondent, type: f.type === l.id ? undefined : f.type, tags: f.tags.filter((t) => t !== l.id) }));
+      refresh();
+    } catch (e) {
+      notify(tl("Das hat nicht geklappt"), errorMessage(e), "error");
+    }
+  };
+
+  const sortOptions: [Sort, string][] = [
+    ["created", tl("Datum")],
+    ["added", tl("Hinzugefügt")],
+    ["title", tl("Titel")],
+    ["correspondent", tl("Korrespondent")],
+    ["asn", tl("Archivnummer")],
+  ];
+
+  return (
+    <div className={s.root}>
+      <SuiteHeader
+        appName={tlc("app", "Archiv")}
+        logo="/archive.svg"
+        searchPlaceholder={tl("Titel, Text und Notizen durchsuchen")}
+        onSearch={(v) => {
+          setQ(v);
+          if (v && view === "inbox") setView("all");
+        }}
+        extra={
+          canWrite && view !== "shared" ? (
+            <Button appearance="primary" icon={<ArrowUpload20Regular />} onClick={() => fileInput.current?.click()} style={{ backgroundColor: COLOR }}>
+              {tl("Dokumente hinzufügen")}
+            </Button>
+          ) : undefined
+        }
+      />
+      <input
+        ref={fileInput}
+        type="file"
+        multiple
+        hidden
+        onChange={(e) => {
+          const files = [...(e.target.files ?? [])];
+          e.target.value = "";
+          void upload(files);
+        }}
+      />
+      <div className={mergeClasses(s.grid, openId !== null && s.gridDoc)}>
+        <nav className={s.nav}>
+          {archives.length > 1 && (
+            <Dropdown
+              value={owner === account.userId ? tl("Mein Archiv") : tl("Archiv von {0}", arch?.ownerName || arch?.ownerEmail || "")}
+              selectedOptions={[String(owner)]}
+              onOptionSelect={(_, d) => {
+                setOwner(Number(d.optionValue));
+                setFilter({ tags: [] });
+                setOpenId(null);
+                setView("all");
+              }}
+            >
+              {archives.map((a) => (
+                <Option key={a.ownerId} value={String(a.ownerId)}>
+                  {a.ownerId === account.userId ? tl("Mein Archiv") : tl("Archiv von {0}", a.ownerName || a.ownerEmail)}
+                </Option>
+              ))}
+            </Dropdown>
+          )}
+          <div>
+            {navItem("inbox", <MailInbox20Regular />, tl("Posteingang"), arch?.inbox)}
+            {navItem("all", <DocumentMultiple20Regular />, tl("Alle Dokumente"), arch?.docs)}
+            {owner === account.userId && sharedCount > 0 && navItem("shared", <Share20Regular />, tl("Mit mir geteilt"), sharedCount)}
+            {canWrite && navItem("trash", <Delete20Regular />, tl("Papierkorb"))}
+          </div>
+          {group("correspondent")}
+          {group("type")}
+          {group("tag")}
+          <div className={s.foot}>
+            {canWrite && (
+              <Button className={s.footBtn} appearance="subtle" icon={<Tag20Regular />} onClick={() => setDialog({ kind: "labels" })}>
+                {tl("Korrespondenten, Typen und Tags")}
+              </Button>
+            )}
+            <Button className={s.footBtn} appearance="subtle" icon={<BrainCircuit20Regular />} onClick={() => setDialog({ kind: "learning" })}>
+              {tl("Was das Archiv gelernt hat")}
+            </Button>
+            {owner === account.userId ? (
+              <Button className={s.footBtn} appearance="subtle" icon={<Share20Regular />} onClick={() => setDialog({ kind: "share", doc: 0, title: tl("Mein Archiv") })}>
+                {tl("Archiv teilen")}
+              </Button>
+            ) : (
+              <Button className={s.footBtn} appearance="subtle" icon={<PersonDelete20Regular />} onClick={() => void leave()}>
+                {tl("Archiv verlassen")}
+              </Button>
+            )}
+          </div>
+        </nav>
+
+        <main className={s.main} {...drop.props}>
+          {drop.over && <DropOverlay label={tl("Im Archiv ablegen")} />}
+          <div className={s.bar}>
+            <span className={s.h1}>{title}</span>
+            {view !== "shared" && (
+              <>
+                <Dropdown style={{ minWidth: 150 }} value={sortOptions.find(([k]) => k === sort)?.[1]} selectedOptions={[sort]} onOptionSelect={(_, d) => setSort(d.optionValue as Sort)}>
+                  {sortOptions.map(([k, label]) => (
+                    <Option key={k} value={k}>
+                      {label}
+                    </Option>
+                  ))}
+                </Dropdown>
+                <Tooltip content={asc ? tl("Aufsteigend") : tl("Absteigend")} relationship="label">
+                  <Button appearance="subtle" icon={asc ? <ArrowSortUp20Regular /> : <ArrowSortDown20Regular />} onClick={() => setAsc(!asc)} />
+                </Tooltip>
+              </>
+            )}
+            {view === "trash" && role === "owner" && (docs?.length ?? 0) > 0 && (
+              <Button
+                icon={<Delete20Regular />}
+                onClick={async () => {
+                  if (!confirm(tl("Den Papierkorb des Archivs endgültig leeren?"))) return;
+                  await api.emptyTrash(owner).catch((e) => notify(tl("Das hat nicht geklappt"), errorMessage(e), "error"));
+                  refresh();
+                }}
+              >
+                {tl("Papierkorb leeren")}
+              </Button>
+            )}
+          </div>
+          {view === "inbox" && <div className={s.hint}>{tl("Neue Dokumente warten hier. Prüfen Sie die Zuordnung und klicken Sie auf „Erledigt“: Daraus lernt das Archiv.")}</div>}
+          {filtered && (
+            <div className={s.chips}>
+              {[filter.correspondent, filter.type, ...filter.tags]
+                .filter((id): id is number => id !== undefined)
+                .map((id) => {
+                  const l = byId.get(id);
+                  return (
+                    <Button key={id} size="small" shape="circular" icon={<Dismiss12Regular />} iconPosition="after" onClick={() => l && pickFilter(l.kind, id)}>
+                      {l?.name ?? "?"}
+                    </Button>
+                  );
+                })}
+            </div>
+          )}
+          {busy && (
+            <div className={s.hint}>
+              <Spinner size="extra-tiny" label={busy} labelPosition="after" />
+            </div>
+          )}
+          {error && <div className={s.hint} style={{ color: tokens.colorPaletteRedForeground1 }}>{error}</div>}
+          <div className={s.list}>
+            {docs === null ? (
+              <Spinner style={{ marginTop: 40 }} />
+            ) : docs.length === 0 ? (
+              <div className={s.empty}>
+                <Archive20Regular style={{ fontSize: 40, width: 40, height: 40 }} />
+                <Text>{view === "inbox" && !filtered && !q ? tl("Der Posteingang ist leer. Alles ist abgelegt.") : tl("Noch keine Dokumente.")}</Text>
+                {canWrite && view !== "shared" && <Text size={200}>{tl("Dateien hierher ziehen oder mit „Dokumente hinzufügen“ ablegen.")}</Text>}
+              </div>
+            ) : (
+              docs.map((d) => (
+                <DocRow
+                  key={d.id}
+                  doc={d}
+                  account={account}
+                  byId={byId}
+                  open={openId === d.id}
+                  selected={sel.has(d.id)}
+                  selectable={canWrite && view !== "shared"}
+                  onToggle={() => toggle(d.id)}
+                  onOpen={() => setOpenId(d.id)}
+                />
+              ))
+            )}
+            {docs && docs.length < total && view !== "shared" && (
+              <div style={{ display: "flex", justifyContent: "center", padding: 12 }}>
+                <Button onClick={() => void loadDocs(true)}>{tl("Mehr anzeigen ({0})", plural(total - docs.length))}</Button>
+              </div>
+            )}
+          </div>
+          {sel.size > 0 && (
+            <div className={s.selBar}>
+              <Text weight="semibold">{tl("{0} ausgewählt", sel.size)}</Text>
+              <div style={{ flex: 1 }} />
+              {view !== "trash" && (
+                <Button icon={<Checkmark20Regular />} onClick={() => void bulk({ done: true })}>
+                  {tl("Erledigt")}
+                </Button>
+              )}
+              {view !== "trash" && (
+                <Button icon={<Delete20Regular />} onClick={() => void bulk({ delete: true })}>
+                  {tl("Löschen")}
+                </Button>
+              )}
+              <Button appearance="subtle" icon={<Dismiss20Regular />} onClick={() => setSel(new Set())} />
+            </div>
+          )}
+        </main>
+
+        {openId !== null && (
+          <DocPane
+            key={openId}
+            id={openId}
+            api={api}
+            labels={labels}
+            onClose={() => setOpenId(null)}
+            onChanged={refresh}
+            onNewLabel={(k) => setDialog({ kind: "label", label: { kind: k } })}
+            onShare={(d) => setDialog({ kind: "share", doc: d.id, title: d.title })}
+          />
+        )}
+      </div>
+
+      {dialog?.kind === "labels" && (
+        <LabelsDialog
+          api={api}
+          archive={owner}
+          labels={labels}
+          onEdit={(l) => setDialog({ kind: "label", label: l })}
+          onChanged={(l) => (l ? setLabels(l) : void loadLabels())}
+          onClose={() => setDialog(null)}
+        />
+      )}
+      {dialog?.kind === "label" && (
+        <LabelDialog
+          api={api}
+          archive={owner}
+          label={dialog.label}
+          onDelete={dialog.label.id ? () => void removeLabel(dialog.label as Label).then(() => setDialog(null)) : undefined}
+          onClose={(saved) => {
+            setDialog(null);
+            if (saved) refresh();
+          }}
+        />
+      )}
+      {dialog?.kind === "learning" && <LearningDialog api={api} archive={owner} canWrite={canWrite} ocr={ocr} onClose={() => setDialog(null)} />}
+      {dialog?.kind === "share" && <ShareDialog api={api} doc={dialog.doc} title={dialog.title} onClose={() => setDialog(null)} />}
+    </div>
+  );
+}
+
+// ---------------------------------------------------------------- list --
+
+function Thumb({ account, doc }: { account: OnduraAccount; doc: Doc }) {
+  const s = useStyles();
+  const [url, setUrl] = useState<string | null>(null);
+  useEffect(() => {
+    if (!doc.preview || !isTauri) return;
+    let alive = true;
+    void onduraImageUrl(account.key, `/dms/thumb/${doc.id}`).then((u) => alive && setUrl(u));
+    return () => {
+      alive = false;
+    };
+  }, [account.key, doc.id, doc.preview]);
+  return <span className={s.thumb}>{url ? <img className={s.thumbImg} src={url} alt="" /> : <FileIcon name={doc.fileName} size={22} />}</span>;
+}
+
+function Chip({ label, onRemove }: { label: Pick<Label, "name" | "color">; onRemove?: () => void }) {
+  const s = useStyles();
+  const c = label.color || "#5f6673";
+  return (
+    <span className={s.chip} style={{ color: c, backgroundColor: `color-mix(in srgb, ${c} 14%, transparent)`, border: `1px solid color-mix(in srgb, ${c} 35%, transparent)` }}>
+      {label.name}
+      {onRemove && (
+        <button className={s.chipX} onClick={onRemove} aria-label={tl("Entfernen")}>
+          <Dismiss12Regular />
+        </button>
+      )}
+    </span>
+  );
+}
+
+function DocRow({ doc, account, byId, open, selected, selectable, onToggle, onOpen }: { doc: Doc; account: OnduraAccount; byId: Map<number, Label>; open: boolean; selected: boolean; selectable: boolean; onToggle: () => void; onOpen: () => void }) {
+  const s = useStyles();
+  const auto = autoOf(doc);
+  const name = (id: number) => (id ? byId.get(id)?.name : undefined) ?? (doc.names ? (id === doc.correspondent ? doc.names.correspondent?.name : doc.names.type?.name) : undefined);
+  const meta = [name(doc.correspondent), name(doc.type)].filter(Boolean).join(" · ");
+  const tags = doc.tags.map((t) => byId.get(t) ?? doc.names?.tags.find((x) => x.id === t)).filter((l): l is Label => !!l && !("inbox" in l && l.inbox));
+  const inInbox = doc.tags.some((t) => byId.get(t)?.inbox);
+  const automatic = inInbox && (auto.correspondent || auto.type || auto.tags?.length);
+  return (
+    <div className={mergeClasses(s.row, (open || selected) && s.rowOn)} onClick={onOpen}>
+      {selectable && <Checkbox checked={selected} onClick={(e) => e.stopPropagation()} onChange={onToggle} />}
+      <Thumb account={account} doc={doc} />
+      <div className={s.rowMain}>
+        <span className={s.rowTitle}>{doc.title || doc.fileName}</span>
+        {meta && <span className={s.rowMeta}>{meta}</span>}
+        <span className={s.tags}>
+          {doc.state !== "ready" && <span className={s.auto}>{tl("wird gelesen")}</span>}
+          {automatic ? (
+            <Tooltip content={tl("Automatisch zugeordnet, bitte prüfen")} relationship="label">
+              <span className={s.auto}>
+                <Sparkle12Filled />
+                {tl("auto")}
+              </span>
+            </Tooltip>
+          ) : null}
+          {tags.map((l) => (
+            <Chip key={l.id} label={l} />
+          ))}
+        </span>
+      </div>
+      <span className={s.rowDate}>{docDate(doc.created)}</span>
+    </div>
+  );
+}
+
+// ------------------------------------------------------------ document --
+
+function DocPane({ id, api, labels, onClose, onChanged, onNewLabel, onShare }: { id: number; api: ArchiveApi; labels: Label[]; onClose: () => void; onChanged: () => void; onNewLabel: (k: Kind) => void; onShare: (d: Doc) => void }) {
+  const s = useStyles();
+  const notify = useNotify();
+  const [doc, setDoc] = useState<Doc | null>(null);
+  const [edit, setEdit] = useState<Partial<Doc>>({});
+  const [url, setUrl] = useState<string | null>(null);
+  const [showText, setShowText] = useState(false);
+  const [saving, setSaving] = useState(false);
+
+  const load = useCallback(() => api.doc(id).then((d) => (setDoc(d), setEdit({})), (e) => notify(tl("Öffnen fehlgeschlagen"), errorMessage(e), "error")), [api, id, notify]);
+  useEffect(() => void load(), [load]);
+  useEffect(() => {
+    if (!doc?.preview || !isTauri) return;
+    let made: string | null = null;
+    void api.fileBlob(doc.id).then((b) => {
+      made = URL.createObjectURL(new Blob([b], { type: doc.contentType }));
+      setUrl(made);
+    });
+    return () => {
+      if (made) URL.revokeObjectURL(made);
+    };
+  }, [api, doc?.id, doc?.preview, doc?.contentType]);
+
+  if (!doc)
+    return (
+      <section className={s.doc}>
+        <Spinner style={{ marginTop: 60 }} />
+      </section>
+    );
+
+  const write = doc.role !== "viewer" && !doc.deleted;
+  const full = !!doc.inArchive && write;
+  const cur = { ...doc, ...edit };
+  const dirty = Object.keys(edit).length > 0;
+  const of = (k: Kind) => labels.filter((l) => l.kind === k && l.ownerId === doc.ownerId);
+  const inbox = labels.filter((l) => l.inbox).map((l) => l.id);
+  const inInbox = doc.tags.some((t) => inbox.includes(t));
+  const auto = autoOf(doc);
+  const pdf = doc.contentType === "application/pdf" || doc.fileName.toLowerCase().endsWith(".pdf");
+  const image = doc.contentType.startsWith("image/");
+
+  const save = async (extra: Partial<Doc> = {}) => {
+    setSaving(true);
+    try {
+      const c = { ...edit, ...extra };
+      await api.save({ id: doc.id, title: c.title, created: c.created, note: c.note, asn: c.asn, correspondent: full ? c.correspondent : undefined, type: full ? c.type : undefined, tags: full ? c.tags : undefined });
+      await load();
+      onChanged();
+      return true;
+    } catch (e) {
+      notify(tl("Speichern fehlgeschlagen"), errorMessage(e), "error");
+      return false;
+    } finally {
+      setSaving(false);
+    }
+  };
+  const done = async () => {
+    if (await save({ tags: cur.tags.filter((t) => !inbox.includes(t)) })) notify(tl("Abgelegt"), cur.title, "success");
+  };
+  const act = async (f: () => Promise<unknown>, close = false) => {
+    try {
+      await f();
+      onChanged();
+      if (close) onClose();
+      else await load();
+    } catch (e) {
+      notify(tl("Das hat nicht geklappt"), errorMessage(e), "error");
+    }
+  };
+  const download = async () => {
+    if (!isTauri) return;
+    const target = await pickSaveFile(doc.fileName, { name: tl("Datei"), extensions: [doc.fileName.split(".").pop() || "*"] });
+    if (target) await api.fileTo(doc.id, target).then(() => notify(tl("Gespeichert"), target, "success"), (e) => notify(tl("Speichern fehlgeschlagen"), errorMessage(e), "error"));
+  };
+  const how = (k: string) => auto.how?.[k];
+  const autoText = [
+    auto.correspondent ? [labels.find((l) => l.id === auto.correspondent)?.name, how("correspondent"), auto.score?.correspondent] : null,
+    auto.type ? [labels.find((l) => l.id === auto.type)?.name, how("type"), auto.score?.type] : null,
+    ...(auto.tags ?? []).map((t) => [labels.find((l) => l.id === t)?.name, how(`tag${t}`), auto.score?.[`tag${t}`]]),
+  ]
+    .filter((x): x is [string | undefined, string | undefined, number | undefined] => !!x && !!x[0])
+    .map(([n, h, sc]) => `${n} (${h === "rule" ? tl("Regel") : h === "hint" ? tl("Startwörter") : tl("gelernt, {0} % ähnlich", sc ?? 0)})`)
+    .join(", ");
+
+  const labelPicker = (k: "correspondent" | "type") => (
+    <Field label={KIND_ONE[k]()}>
+      {full ? (
+        <Dropdown
+          value={labels.find((l) => l.id === cur[k])?.name ?? tl("Keiner")}
+          selectedOptions={[String(cur[k] || 0)]}
+          onOptionSelect={(_, d) => (d.optionValue === "new" ? onNewLabel(k) : setEdit({ ...edit, [k]: Number(d.optionValue) }))}
+        >
+          <Option value="0">{tl("Keiner")}</Option>
+          {of(k).map((l) => (
+            <Option key={l.id} value={String(l.id)}>
+              {l.name}
+            </Option>
+          ))}
+          <Option value="new">{tl("Neu…")}</Option>
+        </Dropdown>
+      ) : (
+        <Text>{(k === "correspondent" ? doc.names?.correspondent?.name : doc.names?.type?.name) ?? "–"}</Text>
+      )}
+    </Field>
+  );
+
+  const tagLabels = cur.tags.map((t) => labels.find((l) => l.id === t) ?? doc.names?.tags.find((x) => x.id === t)).filter((l): l is Label => !!l);
+
+  return (
+    <section className={s.doc}>
+      <div className={s.docHead}>
+        <Input
+          appearance="filled-lighter"
+          style={{ flex: 1, minWidth: 0, fontWeight: 600 }}
+          value={cur.title}
+          readOnly={!write}
+          onChange={(_, d) => setEdit({ ...edit, title: d.value })}
+          onKeyDown={(e) => e.key === "Enter" && dirty && void save()}
+        />
+        <Tooltip content={tl("Herunterladen")} relationship="label">
+          <Button appearance="subtle" icon={<ArrowDownload20Regular />} onClick={() => void download()} />
+        </Tooltip>
+        {doc.canShare && !doc.deleted && (
+          <Tooltip content={tl("Teilen")} relationship="label">
+            <Button appearance="subtle" icon={<Share20Regular />} onClick={() => onShare(doc)} />
+          </Tooltip>
+        )}
+        {write && full && (
+          <Tooltip content={tl("Neu zuordnen")} relationship="label">
+            <Button appearance="subtle" icon={<Sparkle12Filled />} onClick={() => void act(() => api.reassign(doc.id)).then(() => notify(tl("Neu zugeordnet"), undefined, "success"))} />
+          </Tooltip>
+        )}
+        {doc.deleted ? (
+          <>
+            <Tooltip content={tl("Wiederherstellen")} relationship="label">
+              <Button appearance="subtle" icon={<ArrowUndo20Regular />} onClick={() => void act(() => api.restore(doc.id), true)} />
+            </Tooltip>
+            <Tooltip content={tl("Endgültig löschen")} relationship="label">
+              <Button appearance="subtle" icon={<Delete20Regular />} onClick={() => confirm(tl("Endgültig löschen?")) && void act(() => api.purge(doc.id), true)} />
+            </Tooltip>
+          </>
+        ) : (
+          full && (
+            <Tooltip content={tl("Löschen")} relationship="label">
+              <Button appearance="subtle" icon={<Delete20Regular />} onClick={() => void act(() => api.remove(doc.id), true)} />
+            </Tooltip>
+          )
+        )}
+        <Tooltip content={tl("Schließen")} relationship="label">
+          <Button appearance="subtle" icon={<Dismiss20Regular />} onClick={onClose} />
+        </Tooltip>
+      </div>
+      <div className={s.docBody}>
+        <div className={s.preview}>
+          {url && pdf ? (
+            <iframe className={s.frame} src={url} title={doc.title} />
+          ) : url && image ? (
+            <img className={s.previewImg} src={url} alt="" />
+          ) : doc.content ? (
+            <pre className={s.pre}>{doc.content}</pre>
+          ) : (
+            <Text className={s.muted}>{doc.state === "ready" ? tl("Keine Vorschau für diese Datei.") : tl("wird gelesen")}</Text>
+          )}
+        </div>
+        <div className={s.fields}>
+          {inInbox && full && (
+            <div className={s.inbox}>
+              <MailInbox20Regular />
+              <Text style={{ flex: 1 }}>{tl("Im Posteingang: Zuordnung prüfen und bestätigen.")}</Text>
+              <Button appearance="primary" icon={<Checkmark20Regular />} disabled={saving} onClick={() => void done()}>
+                {tl("Erledigt")}
+              </Button>
+            </div>
+          )}
+          {inInbox && autoText && (
+            <div className={s.autoLine}>
+              <Sparkle12Filled style={{ marginTop: 2, color: tokens.colorPaletteMarigoldForeground2 }} />
+              <span>
+                {tl("Automatisch zugeordnet:")} {autoText}
+              </span>
+            </div>
+          )}
+          {labelPicker("correspondent")}
+          {labelPicker("type")}
+          <Field label={tl("Tags")}>
+            <div className={s.tags}>
+              {tagLabels.map((l) => (
+                <Chip key={l.id} label={l} onRemove={full ? () => setEdit({ ...edit, tags: cur.tags.filter((t) => t !== l.id) }) : undefined} />
+              ))}
+              {full && (
+                <Dropdown
+                  size="small"
+                  placeholder={tl("Tag hinzufügen")}
+                  value=""
+                  selectedOptions={[]}
+                  style={{ minWidth: 150 }}
+                  onOptionSelect={(_, d) => (d.optionValue === "new" ? onNewLabel("tag") : setEdit({ ...edit, tags: [...cur.tags, Number(d.optionValue)] }))}
+                >
+                  {of("tag")
+                    .filter((l) => !cur.tags.includes(l.id))
+                    .map((l) => (
+                      <Option key={l.id} value={String(l.id)} text={l.name}>
+                        <span className={s.dot} style={{ backgroundColor: l.color || "#5f6673", marginRight: 6 }} />
+                        {l.name}
+                      </Option>
+                    ))}
+                  <Option value="new">{tl("Neu…")}</Option>
+                </Dropdown>
+              )}
+            </div>
+          </Field>
+          <div className={s.two}>
+            <Field label={tl("Datum des Dokuments")}>
+              <Input type="date" value={cur.created} readOnly={!write} onChange={(_, d) => setEdit({ ...edit, created: d.value })} />
+            </Field>
+            <Field label={tl("Archivnummer")}>
+              <div style={{ display: "flex", gap: 4 }}>
+                <Input
+                  type="number"
+                  style={{ flex: 1, minWidth: 0 }}
+                  value={cur.asn ? String(cur.asn) : ""}
+                  readOnly={!full}
+                  onChange={(_, d) => setEdit({ ...edit, asn: Number(d.value) || 0 })}
+                />
+                {full && (
+                  <Tooltip content={tl("Nächste freie Nummer")} relationship="label">
+                    <Button icon={<Add16Regular />} onClick={() => void api.nextAsn(doc.ownerId).then((r) => setEdit({ ...edit, asn: r.asn }))} />
+                  </Tooltip>
+                )}
+              </div>
+            </Field>
+          </div>
+          <Field label={tl("Notiz")}>
+            <Textarea value={cur.note} readOnly={!write} resize="vertical" onChange={(_, d) => setEdit({ ...edit, note: d.value })} />
+          </Field>
+          {dirty && (
+            <div style={{ display: "flex", justifyContent: "flex-end", gap: 8 }}>
+              <Button onClick={() => setEdit({})}>{tl("Verwerfen")}</Button>
+              <Button appearance="primary" disabled={saving} onClick={() => void save()}>
+                {tl("Speichern")}
+              </Button>
+            </div>
+          )}
+          <div className={s.info}>
+            <span>{tl("Datei")}</span>
+            <span>
+              {doc.fileName} · {formatSize(doc.size)}
+            </span>
+            <span>{tl("Hinzugefügt")}</span>
+            <span>
+              {stamp(doc.added)}
+              {doc.addedByName ? ` · ${doc.addedByName}` : ""}
+            </span>
+            <span>{tl("Herkunft")}</span>
+            <span>{doc.source === "files" ? tl("Dateien") : doc.source === "mail" ? tl("E-Mail") : tl("Hochgeladen")}</span>
+          </div>
+          {doc.content !== undefined && (
+            <div>
+              <Button appearance="transparent" icon={<Info16Regular />} onClick={() => setShowText(!showText)}>
+                {tl("Text")}
+              </Button>
+              {showText && <pre className={s.pre} style={{ maxHeight: 320, borderRadius: 8, backgroundColor: tokens.colorNeutralBackground3 }}>{doc.content || tl("In dieser Datei wurde kein Text gefunden.")}</pre>}
+            </div>
+          )}
+        </div>
+      </div>
+    </section>
+  );
+}
+
+// ------------------------------------------------------------- dialogs --
+
+function Shell({ title, onClose, children, actions, wide }: { title: string; onClose: () => void; children: ReactNode; actions?: ReactNode; wide?: boolean }) {
+  return (
+    <Dialog open onOpenChange={(_, d) => !d.open && onClose()}>
+      <DialogSurface style={{ maxWidth: wide ? 640 : 520, width: "100%" }}>
+        <DialogBody>
+          <DialogTitle>{title}</DialogTitle>
+          <DialogContent style={{ display: "flex", flexDirection: "column", gap: 10, maxHeight: "65vh", overflowY: "auto" }}>{children}</DialogContent>
+          <DialogActions>
+            {actions}
+            <Button onClick={onClose}>{tl("Schließen")}</Button>
+          </DialogActions>
+        </DialogBody>
+      </DialogSurface>
+    </Dialog>
+  );
+}
+
+function LabelsDialog({ api, archive, labels, onEdit, onChanged, onClose }: { api: ArchiveApi; archive: number; labels: Label[]; onEdit: (l: Partial<Label> & { kind: Kind }) => void; onChanged: (labels?: Label[]) => void; onClose: () => void }) {
+  const s = useStyles();
+  const notify = useNotify();
+  const addDefaults = async () => {
+    try {
+      const r = await api.defaults(archive);
+      onChanged(r.labels);
+      notify(tl("{0} hinzugefügt", r.added), undefined, "success");
+    } catch (e) {
+      notify(tl("Das hat nicht geklappt"), errorMessage(e), "error");
+    }
+  };
+  return (
+    <Shell
+      wide
+      title={tl("Korrespondenten, Typen und Tags")}
+      onClose={onClose}
+      actions={
+        <Button icon={<Add16Regular />} style={{ whiteSpace: "nowrap" }} onClick={() => void addDefaults()}>
+          {tl("Übliche Typen und Tags hinzufügen")}
+        </Button>
+      }
+    >
+      <Text className={s.muted}>{tl("Was auf „Auto“ steht, lernt das Archiv aus Ihren Dokumenten: Sind ein paar abgelegt, bekommen neue es von selbst.")}</Text>
+      {(["correspondent", "type", "tag"] as Kind[]).map((k) => (
+        <div key={k}>
+          <div style={{ display: "flex", alignItems: "center", justifyContent: "space-between", marginTop: 8 }}>
+            <Text weight="semibold">{KIND_TITLE[k]()}</Text>
+            <Button size="small" appearance="subtle" icon={<Add16Regular />} onClick={() => onEdit({ kind: k })}>
+              {tl("Neu")}
+            </Button>
+          </div>
+          {labels.filter((l) => l.kind === k).length === 0 && <Text className={s.muted}>{tl("Noch keine")}</Text>}
+          {labels
+            .filter((l) => l.kind === k)
+            .map((l) => (
+              <div key={l.id} className={s.labelRow}>
+                {k === "tag" && <span className={s.dot} style={{ backgroundColor: l.color || "#5f6673" }} />}
+                <div style={{ flex: 1, minWidth: 0 }}>
+                  <div>
+                    {l.name}
+                    {l.inbox && <span className={s.muted}> · {tl("Posteingang")}</span>}
+                  </div>
+                  <Text size={200} className={s.muted}>
+                    {ALGO_NAME[l.algorithm]()}
+                    {l.match && l.algorithm !== "none" ? `: ${l.match}` : ""} · {l.docs === 1 ? tl("1 Dokument") : tl("{0} Dokumente", l.docs)}
+                  </Text>
+                </div>
+                <Button size="small" appearance="subtle" icon={<Edit16Regular />} aria-label={tl("Bearbeiten")} onClick={() => onEdit(l)} />
+              </div>
+            ))}
+        </div>
+      ))}
+    </Shell>
+  );
+}
+
+function LabelDialog({ api, archive, label, onDelete, onClose }: { api: ArchiveApi; archive: number; label: Partial<Label> & { kind: Kind }; onDelete?: () => void; onClose: (saved: boolean) => void }) {
+  const s = useStyles();
+  const notify = useNotify();
+  const [name, setName] = useState(label.name ?? "");
+  const [color, setColor] = useState(label.color || TAG_COLORS[0]);
+  const [algorithm, setAlgorithm] = useState<Algorithm>(label.algorithm ?? "auto");
+  const [match, setMatch] = useState(label.match ?? "");
+  const [insensitive, setInsensitive] = useState(label.insensitive ?? true);
+  const [inbox, setInbox] = useState(label.inbox ?? false);
+  const save = async () => {
+    try {
+      await api.saveLabel({ archive, id: label.id ?? 0, kind: label.kind, name, color: label.kind === "tag" ? color : "", match, algorithm, insensitive, inbox });
+      onClose(true);
+    } catch (e) {
+      notify(tl("Speichern fehlgeschlagen"), errorMessage(e), "error");
+    }
+  };
+  return (
+    <Dialog open onOpenChange={(_, d) => !d.open && onClose(false)}>
+      <DialogSurface style={{ maxWidth: 520, width: "100%" }}>
+        <DialogBody>
+          <DialogTitle>
+            {label.id ? tl("Bearbeiten") : tl("Neu")} · {KIND_ONE[label.kind]()}
+          </DialogTitle>
+          <DialogContent style={{ display: "flex", flexDirection: "column", gap: 12 }}>
+            <Field label={tl("Name")}>
+              <Input value={name} autoFocus maxLength={120} onChange={(_, d) => setName(d.value)} onKeyDown={(e) => e.key === "Enter" && name.trim() && void save()} />
+            </Field>
+            {label.kind === "tag" && (
+              <>
+                <Field label={tl("Farbe")}>
+                  <div style={{ display: "flex", gap: 8, flexWrap: "wrap" }}>
+                    {TAG_COLORS.map((c) => (
+                      <button key={c} className={mergeClasses(s.swatch, c === color && s.swatchOn)} style={{ backgroundColor: c }} aria-label={c} onClick={() => setColor(c)} />
+                    ))}
+                  </div>
+                </Field>
+                <Switch checked={inbox} onChange={(_, d) => setInbox(d.checked)} label={tl("Posteingangs-Tag: neue Dokumente bekommen ihn, bis sie geprüft sind")} />
+              </>
+            )}
+            <Field label={tl("Automatisch zuordnen")} hint={ALGO_HINT[algorithm]()}>
+              <Dropdown value={ALGO_NAME[algorithm]()} selectedOptions={[algorithm]} onOptionSelect={(_, d) => setAlgorithm(d.optionValue as Algorithm)}>
+                {ALGORITHMS.map((a) => (
+                  <Option key={a} value={a}>
+                    {ALGO_NAME[a]()}
+                  </Option>
+                ))}
+              </Dropdown>
+            </Field>
+            {algorithm !== "none" && (
+              <>
+                <Field label={algorithm === "auto" ? tl("Startwörter") : tl("Wörter oder Muster")}>
+                  <Input value={match} maxLength={1000} onChange={(_, d) => setMatch(d.value)} />
+                </Field>
+                <Checkbox checked={insensitive} onChange={(_, d) => setInsensitive(!!d.checked)} label={tl("Groß- und Kleinschreibung ignorieren")} />
+              </>
+            )}
+          </DialogContent>
+          <DialogActions>
+            {onDelete && (
+              <Button icon={<Delete20Regular />} onClick={onDelete} style={{ marginRight: "auto" }}>
+                {tl("Löschen")}
+              </Button>
+            )}
+            <Button onClick={() => onClose(false)}>{tl("Abbrechen")}</Button>
+            <Button appearance="primary" disabled={!name.trim()} onClick={() => void save()}>
+              {tl("Speichern")}
+            </Button>
+          </DialogActions>
+        </DialogBody>
+      </DialogSurface>
+    </Dialog>
+  );
+}
+
+function LearningDialog({ api, archive, canWrite, ocr, onClose }: { api: ArchiveApi; archive: number; canWrite: boolean; ocr: boolean; onClose: () => void }) {
+  const s = useStyles();
+  const [l, setL] = useState<Learning | null>(null);
+  const [busy, setBusy] = useState(false);
+  useEffect(() => void api.learning(archive).then(setL, () => setL(null)), [api, archive]);
+  const reviewed = l ? l.hits + l.misses : 0;
+  const pct = (g: { accuracy: number | null } | null) => (g && g.accuracy !== null ? `${g.accuracy} %` : "–");
+  const row = (label: string, g: Learning["tags"]) => (
+    <div className={s.learnRow}>
+      <span>{label}</span>
+      <span>{g ? tl("{0} Einträge", g.labels) : "–"}</span>
+      <span>{pct(g)}</span>
+    </div>
+  );
+  return (
+    <Shell
+      title={tl("Was das Archiv gelernt hat")}
+      onClose={onClose}
+      actions={
+        canWrite && (
+          <Button
+            icon={<BrainCircuit20Regular />}
+            disabled={busy}
+            onClick={async () => {
+              setBusy(true);
+              setL(await api.learn(archive).catch(() => l));
+              setBusy(false);
+            }}
+          >
+            {tl("Jetzt lernen")}
+          </Button>
+        )
+      }
+    >
+      <Text className={s.muted}>{tl("Jedes Dokument, das Sie aus dem Posteingang nehmen, bringt dem Archiv etwas bei. Was auf „Auto“ steht, ordnet es neuen Dokumenten dann selbst zu.")}</Text>
+      {!l ? (
+        <Spinner />
+      ) : (
+        <>
+          <div className={s.stats}>
+            <div className={s.stat}>
+              <span className={s.statNum}>{plural(l.docs)}</span>
+              <Text size={200} className={s.muted}>
+                {tl("Dokumente gelernt")}
+              </Text>
+            </div>
+            <div className={s.stat}>
+              <span className={s.statNum}>{reviewed ? `${Math.round((100 * l.hits) / reviewed)} %` : "–"}</span>
+              <Text size={200} className={s.muted}>
+                {tl("der automatischen Zuordnungen behalten ({0} geprüft)", reviewed)}
+              </Text>
+            </div>
+            <div className={s.stat}>
+              <span className={s.statNum}>{plural(l.pending)}</span>
+              <Text size={200} className={s.muted}>
+                {tl("warten aufs Lesen")}
+              </Text>
+            </div>
+          </div>
+          {l.active ? (
+            <div>
+              <div className={s.learnRow} style={{ borderTop: "none" }}>
+                <span />
+                <Text size={200} className={s.muted}>
+                  {tl("gelernt")}
+                </Text>
+                <Text size={200} className={s.muted}>
+                  {tl("Trefferquote")}
+                </Text>
+              </div>
+              {row(tl("Korrespondenten"), l.correspondent)}
+              {row(tl("Dokumenttypen"), l.type)}
+              {row(tl("Tags"), l.tags)}
+            </div>
+          ) : (
+            <Text>{tl("Es ordnet von selbst zu, sobald {0} Dokumente geprüft sind (bisher {1}).", l.minDocs, l.docs)}</Text>
+          )}
+          <Text className={s.muted}>{l.trained ? tl("Zuletzt gelernt am {0}", stamp(l.trained)) : tl("Noch nichts gelernt.")}</Text>
+          {!ocr && <Text className={s.muted}>{tl("Dieser Server kann keine Scans lesen (kein OCR installiert). Scans werden ohne Text abgelegt; der Administrator kann Tesseract installieren.")}</Text>}
+        </>
+      )}
+    </Shell>
+  );
+}
+
+function ShareDialog({ api, doc, title, onClose }: { api: ArchiveApi; doc: number; title: string; onClose: () => void }) {
+  const s = useStyles();
+  const notify = useNotify();
+  const [shares, setShares] = useState<Share[] | null>(null);
+  const [email, setEmail] = useState("");
+  const [role, setRole] = useState<"viewer" | "editor">("viewer");
+  useEffect(() => void api.shares(doc).then((r) => setShares(r.shares), () => setShares([])), [api, doc]);
+  const editorName = doc ? tl("Darf bearbeiten") : tl("Darf ablegen");
+  const roleName = (r: "viewer" | "editor") => (r === "viewer" ? tl("Darf lesen") : editorName);
+  const add = async (who = email, r = role) => {
+    try {
+      setShares((await api.share(doc, who.trim(), r)).shares);
+      setEmail("");
+    } catch (e) {
+      notify(tl("Teilen fehlgeschlagen"), errorMessage(e), "error");
+    }
+  };
+  return (
+    <Shell title={`${tl("Teilen")} · ${title}`} onClose={onClose}>
+      <Text className={s.muted}>
+        {doc
+          ? tl("Wer das Dokument bekommt, kann es öffnen; Bearbeiter können auch Titel, Datum und Notiz ändern.")
+          : tl("Wer das Archiv bekommt, sieht alle Dokumente darin. Wer ablegen darf, kann auch Dokumente hinzufügen, zuordnen und löschen.")}
+      </Text>
+      {shares === null ? (
+        <Spinner />
+      ) : shares.length === 0 ? (
+        <Text className={s.muted}>{tl("Noch mit niemandem geteilt")}</Text>
+      ) : (
+        shares.map((sh) => (
+          <div key={sh.userId} className={s.labelRow}>
+            <div style={{ flex: 1, minWidth: 0 }}>
+              <div>{sh.name || sh.email}</div>
+              <Text size={200} className={s.muted}>
+                {sh.email}
+              </Text>
+            </div>
+            <Dropdown style={{ minWidth: 140 }} value={roleName(sh.role)} selectedOptions={[sh.role]} onOptionSelect={(_, d) => void add(sh.email, d.optionValue as "viewer" | "editor")}>
+              <Option value="viewer">{tl("Darf lesen")}</Option>
+              <Option value="editor">{editorName}</Option>
+            </Dropdown>
+            <Button
+              appearance="subtle"
+              icon={<Dismiss20Regular />}
+              aria-label={tl("Entfernen")}
+              onClick={() => void api.unshare(doc, sh.userId).then((r) => setShares(r.shares), (e) => notify(tl("Das hat nicht geklappt"), errorMessage(e), "error"))}
+            />
+          </div>
+        ))
+      )}
+      <div style={{ display: "flex", gap: 6, marginTop: 8 }}>
+        <Input style={{ flex: 1 }} type="email" placeholder={tl("E-Mail-Adresse")} value={email} onChange={(_, d) => setEmail(d.value)} onKeyDown={(e) => e.key === "Enter" && email.trim() && void add()} />
+        <Dropdown style={{ minWidth: 140 }} value={roleName(role)} selectedOptions={[role]} onOptionSelect={(_, d) => setRole(d.optionValue as "viewer" | "editor")}>
+          <Option value="viewer">{tl("Darf lesen")}</Option>
+          <Option value="editor">{editorName}</Option>
+        </Dropdown>
+        <Button appearance="primary" disabled={!email.trim()} onClick={() => void add()}>
+          {tl("Hinzufügen")}
+        </Button>
+      </div>
+    </Shell>
+  );
+}

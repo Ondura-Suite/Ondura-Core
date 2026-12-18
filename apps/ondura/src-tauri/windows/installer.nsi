@@ -1031,6 +1031,7 @@ Section Install
   !insertmacro ONDURA_BINARY "ondura-meet.exe"
   !insertmacro ONDURA_BINARY "ondura-drive.exe"
   !insertmacro ONDURA_BINARY "ondura-sites.exe"
+  !insertmacro ONDURA_BINARY "ondura-archive.exe"
 
   ; Copy resources
   {{#each resources_dirs}}
@@ -1187,6 +1188,7 @@ Section Uninstall
   Delete "$INSTDIR\ondura-meet.exe"
   Delete "$INSTDIR\ondura-drive.exe"
   Delete "$INSTDIR\ondura-sites.exe"
+  Delete "$INSTDIR\ondura-archive.exe"
 
   ; Delete resources
   {{#each resources}}

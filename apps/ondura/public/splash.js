@@ -29,6 +29,7 @@
     meet: { logo: "meet", color: "#5b5fc7", name: { de: "Ondura Meet", en: "Ondura Meet", fr: "Ondura Meet" } },
     sites: { logo: "sites", color: "#038387", name: { de: "Ondura Sites", en: "Ondura Sites", fr: "Ondura Sites" } },
     drive: { logo: "drive", color: "#0f6cbd", name: { de: "Ondura Drive", en: "Ondura Drive", fr: "Ondura Drive" } },
+    archive: { logo: "archive", color: "#8b5e34", name: { de: "Ondura Archiv", en: "Ondura Archive", fr: "Ondura Archives" } },
   };
   var app = apps[hash] || { logo: mailApp ? "mail" : "ondura", color: "#3b5bdb", name: { de: mailApp ? "Ondura Mail" : "Ondura", en: mailApp ? "Ondura Mail" : "Ondura", fr: mailApp ? "Ondura Mail" : "Ondura" } };
 

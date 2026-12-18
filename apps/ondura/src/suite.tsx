@@ -16,6 +16,7 @@ import {
   Board24Filled,
   Diagram24Filled,
   Form24Filled,
+  Archive24Filled,
   Table24Filled,
   TaskListLtr24Filled,
   VideoChat24Filled,
@@ -50,6 +51,7 @@ export const SUITE_APPS: SuiteApp[] = [
   { id: "sites", name: tl("Ondura Sites"), short: tlc("app", "Sites"), color: "#038387", icon: GlobeDesktop24Filled, available: true, description: tl("Team-Websites mit Seiten, Listen, Dokumenten und Terminen"), logo: "/sites.svg" },
   { id: "drive", name: tl("Ondura Drive"), short: tlc("app", "Drive"), color: "#0f6cbd", icon: CloudSync24Filled, available: true, description: tl("Dateien und Ordner des Computers mit dem Ondura-Konto synchronisieren"), logo: "/drive.svg" },
   { id: "forms", name: tl("Ondura Formulare"), short: tlc("app", "Formulare"), color: "#c27c0e", icon: Form24Filled, available: true, description: tl("Umfragen und Formulare erstellen und auswerten"), logo: "/forms.svg" },
+  { id: "archive", name: tl("Ondura Archiv"), short: tlc("app", "Archiv"), color: "#8b5e34", icon: Archive24Filled, available: true, description: tl("Dokumentenarchiv auf dem Ondura Server, das selbst zuordnen lernt"), logo: "/archive.svg" },
 ];
 
 export type MailModule = "mail" | "calendar" | "contacts" | "tasks";

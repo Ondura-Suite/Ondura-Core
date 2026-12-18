@@ -1,0 +1,17 @@
+[Desktop Entry]
+Type=Application
+Name=Ondura Archiv
+Name[en]=Ondura Archive
+Name[fr]=Ondura Archives
+GenericName=Document Archive
+GenericName[de]=Dokumentenarchiv
+GenericName[fr]=Archives de documents
+Comment=Letters, invoices and contracts on the Ondura Server, sorted by correspondent, type and tags
+Comment[de]=Briefe, Rechnungen und Verträge auf dem Ondura Server, nach Korrespondent, Typ und Tags geordnet
+Comment[fr]=Courriers, factures et contrats sur le serveur Ondura, classés par correspondant, type et étiquettes
+Exec=ondura-archive --app archive
+Icon=ondura-archive
+Terminal=false
+Categories=Office;Network;
+Keywords=archive;archiv;dms;documents;dokumente;paperless;scan;
+StartupWMClass=ondura-archive
