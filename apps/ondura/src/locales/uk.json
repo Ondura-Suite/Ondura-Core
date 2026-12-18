@@ -4979,5 +4979,10 @@
  "Profil anzeigen": "Переглянути профіль",
  "Diese Unterhaltung verlassen? Sie sehen ihre Nachrichten dann nicht mehr.": "Покинути цю розмову? Ви більше не бачитимете її повідомлень.",
  "Diesen Chat löschen? Die bisherigen Nachrichten verschwinden für Sie; die anderen behalten sie.": "Видалити цей чат? Попередні повідомлення зникнуть у вас; в інших вони залишаться.",
- "Diese Nachricht löschen?": "Видалити це повідомлення?"
+ "Diese Nachricht löschen?": "Видалити це повідомлення?",
+ "Nachricht löschen": "Видалити повідомлення",
+ "Die Nachricht wird für alle in der Unterhaltung gelöscht.": "Повідомлення буде видалено для всіх учасників розмови.",
+ "Verlassen": "Покинути",
+ "Datei senden (bis {0} MB)": "Надіслати файл (до {0} МБ)",
+ "Dateien können höchstens {0} MB groß sein.": "Файли можуть бути не більше {0} МБ."
 }

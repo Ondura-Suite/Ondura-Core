@@ -85,8 +85,9 @@ import { LOCALE, tl, tlc } from "../../lib/i18n";
 import { openContextMenu, writeClipboardText, type MenuEntry } from "../../shell/contextMenu";
 import { JOIN_MEETING_KEY, OPEN_CHAT_KEY, onduraAccounts, onduraDownloadTo, type OnduraAccount } from "../../lib/ondura";
 import { formatSize } from "../../lib/cloud";
-import { chatTitle, meetApi, meetingToken, REACTIONS, type Call, type Chat, type ChatFile, type MeetApi, type Meeting, type Message, type Signal } from "./api";
+import { chatTitle, mayChange, meetApi, meetingToken, REACTIONS, type MeetRules, type Call, type Chat, type ChatFile, type MeetApi, type Meeting, type Message, type Signal } from "./api";
 import { PollCard, PollDialog } from "./polls";
+import { askConfirm, ConfirmHost } from "./confirm";
 import { WebinarsDialog } from "./webinar";
 import { CallSession } from "./call";
 import { CallView } from "./CallView";
@@ -314,6 +315,7 @@ function Meet({ account, notify }: { account: OnduraAccount; notify: ReturnType<
   const api = useMemo(() => meetApi(account.key), [account.key]);
   const [chats, setChats] = useState<Chat[] | null>(null);
   const [me, setMe] = useState(account.userId);
+  const [rules, setRules] = useState<Partial<MeetRules>>({});
   const [error, setError] = useState<string | null>(null);
   const [current, setCurrent] = useState<number | null>(() => {
     const v = Number(sessionStorage.getItem("ondura.meet.chat"));
@@ -348,6 +350,7 @@ function Meet({ account, notify }: { account: OnduraAccount; notify: ReturnType<
     const r = await api.chats();
     setChats(r.chats);
     setMe(r.me);
+    setRules(r.rules ?? {});
     setError(null);
     // Notifications of new messages come from the Meet process itself
     // (meet_bg.rs), also while no window is open.
@@ -738,9 +741,8 @@ function Meet({ account, notify }: { account: OnduraAccount; notify: ReturnType<
         label: tl("Unterhaltung verlassen"),
         icon: <DoorArrowLeft16Regular />,
         onClick: () => {
-          if (!window.confirm(tl("Diese Unterhaltung verlassen? Sie sehen ihre Nachrichten dann nicht mehr."))) return;
-          void api
-            .leave(c.id)
+          void askConfirm(tl("Unterhaltung verlassen"), tl("Diese Unterhaltung verlassen? Sie sehen ihre Nachrichten dann nicht mehr."), tl("Verlassen"))
+            .then((yes) => (yes ? api.leave(c.id).then(() => true) : false))
             .then(() => (currentRef.current === c.id && setCurrent(null), loadChats()))
             .catch(report);
         },
@@ -749,9 +751,8 @@ function Meet({ account, notify }: { account: OnduraAccount; notify: ReturnType<
         label: tl("Chat löschen"),
         icon: <Delete16Regular />,
         onClick: () => {
-          if (!window.confirm(tl("Diesen Chat löschen? Die bisherigen Nachrichten verschwinden für Sie; die anderen behalten sie."))) return;
-          void api
-            .clearChat(c.id)
+          void askConfirm(tl("Chat löschen"), tl("Diesen Chat löschen? Die bisherigen Nachrichten verschwinden für Sie; die anderen behalten sie."), tl("Löschen"))
+            .then((yes) => (yes ? api.clearChat(c.id).then(() => true) : false))
             .then(() => (currentRef.current === c.id && setCurrent(null), loadChats()))
             .catch(report);
         },
@@ -907,6 +908,7 @@ function Meet({ account, notify }: { account: OnduraAccount; notify: ReturnType<
             onPicture={setViewer}
             onPerson={setProfile}
             presence={presence.people}
+            rules={rules}
             report={report}
           />
         ) : (
@@ -977,6 +979,7 @@ function Meet({ account, notify }: { account: OnduraAccount; notify: ReturnType<
           onCall={(e, video) => (setProfile(null), void callPerson(e, video))}
         />
       )}
+      <ConfirmHost />
       <JoinMeetingDialog open={joinMeeting} onClose={() => setJoinMeeting(false)} onJoin={joinRoom} />
       {webinars && <WebinarsDialog api={api} onClose={() => setWebinars(false)} />}
       <Dialog open={!!viewer} onOpenChange={(_, d) => !d.open && setViewer(null)}>
@@ -1006,6 +1009,8 @@ function Conversation(p: {
   onPerson: (email: string) => void;
   /** Status of people by id (presence.tsx). */
   presence: Record<string, Presence>;
+  /** The server's chat rules. */
+  rules: Partial<MeetRules>;
   report: (e: unknown) => void;
 }) {
   const s = useStyles();
@@ -1084,7 +1089,8 @@ function Conversation(p: {
     }
   };
   const sendFile = async (file: File) => {
-    if (file.size > 25 * 1024 * 1024) return p.report(tl("Dateien können höchstens 25 MB groß sein."));
+    const maxMb = p.rules.maxFileMb || 25;
+    if (file.size > maxMb * 1024 * 1024) return p.report(tl("Dateien können höchstens {0} MB groß sein.", maxMb));
     setSending(true);
     try {
       await api.sendFile(chat.id, file, text.trim());
@@ -1136,7 +1142,9 @@ function Conversation(p: {
   const replyTo = (m: Message) => (isChannel ? openThread(rootOf(m).id) : (setEditing(null), setReply(m), input.current?.focus()));
   const startEdit = (m: Message) => (setReply(null), setEditing(m), setText(m.body), input.current?.focus());
   const remove = (m: Message) => {
-    if (window.confirm(tl("Diese Nachricht löschen?"))) void api.remove(m.id).then(p.onChanged, p.report);
+    void askConfirm(tl("Nachricht löschen"), tl("Die Nachricht wird für alle in der Unterhaltung gelöscht."), tl("Löschen")).then((yes) => {
+      if (yes) void api.remove(m.id).then(p.onChanged, p.report);
+    });
   };
   // A message's menu on right-click, like Teams: react, reply, copy, save,
   // and edit or delete one's own.
@@ -1154,8 +1162,8 @@ function Conversation(p: {
       link && { label: tl("Link kopieren"), icon: <Link16Regular />, onClick: () => copy(link.href) },
       m.file && isTauri && { label: tl("Speichern unter …"), icon: <ArrowDownload16Regular />, onClick: () => void saveFile(m.file!) },
       mine && "divider",
-      mine && !m.poll && { label: tl("Bearbeiten"), icon: <Edit16Regular />, onClick: () => startEdit(m) },
-      mine && { label: tl("Löschen"), icon: <Delete16Regular />, onClick: () => remove(m) },
+      mine && !m.poll && mayChange(p.rules, "edit", m) && { label: tl("Bearbeiten"), icon: <Edit16Regular />, onClick: () => startEdit(m) },
+      mine && mayChange(p.rules, "delete", m) && { label: tl("Löschen"), icon: <Delete16Regular />, onClick: () => remove(m) },
     ]);
   };
   const row = (m: Message, head: boolean, inThreadView: boolean) => {
@@ -1270,15 +1278,15 @@ function Conversation(p: {
               <Tooltip content={tl("Antworten")} relationship="label">
                 <Button size="small" appearance="subtle" icon={<ArrowReply16Regular />} onClick={() => replyTo(m)} />
               </Tooltip>
-              {mine && (
-                <>
-                  <Tooltip content={tl("Bearbeiten")} relationship="label">
-                    <Button size="small" appearance="subtle" icon={<Edit16Regular />} onClick={() => startEdit(m)} />
-                  </Tooltip>
-                  <Tooltip content={tl("Löschen")} relationship="label">
-                    <Button size="small" appearance="subtle" icon={<Delete16Regular />} onClick={() => remove(m)} />
-                  </Tooltip>
-                </>
+              {mine && !m.poll && mayChange(p.rules, "edit", m) && (
+                <Tooltip content={tl("Bearbeiten")} relationship="label">
+                  <Button size="small" appearance="subtle" icon={<Edit16Regular />} onClick={() => startEdit(m)} />
+                </Tooltip>
+              )}
+              {mine && mayChange(p.rules, "delete", m) && (
+                <Tooltip content={tl("Löschen")} relationship="label">
+                  <Button size="small" appearance="subtle" icon={<Delete16Regular />} onClick={() => remove(m)} />
+                </Tooltip>
               )}
             </div>
           )}
@@ -1454,12 +1462,16 @@ function Conversation(p: {
         <div className={s.composeBox}>
           {!ext && (
             <>
-              <Tooltip content={tl("Umfrage")} relationship="label">
-                <Button appearance="subtle" icon={<Poll20Regular />} disabled={sending || !!editing} onClick={() => setPollOpen(true)} />
-              </Tooltip>
-              <Tooltip content={tl("Datei senden (bis 25 MB)")} relationship="label">
-                <Button appearance="subtle" icon={<Attach20Regular />} disabled={sending || !!editing} onClick={() => fileInput.current?.click()} />
-              </Tooltip>
+              {p.rules.allowPolls !== false && (
+                <Tooltip content={tl("Umfrage")} relationship="label">
+                  <Button appearance="subtle" icon={<Poll20Regular />} disabled={sending || !!editing} onClick={() => setPollOpen(true)} />
+                </Tooltip>
+              )}
+              {p.rules.allowFiles !== false && (
+                <Tooltip content={tl("Datei senden (bis {0} MB)", p.rules.maxFileMb || 25)} relationship="label">
+                  <Button appearance="subtle" icon={<Attach20Regular />} disabled={sending || !!editing} onClick={() => fileInput.current?.click()} />
+                </Tooltip>
+              )}
             </>
           )}
           <input

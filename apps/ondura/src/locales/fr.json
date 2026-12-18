@@ -4979,5 +4979,10 @@
  "Profil anzeigen": "Afficher le profil",
  "Diese Unterhaltung verlassen? Sie sehen ihre Nachrichten dann nicht mehr.": "Quitter cette conversation ? Vous ne verrez plus ses messages.",
  "Diesen Chat löschen? Die bisherigen Nachrichten verschwinden für Sie; die anderen behalten sie.": "Supprimer cette conversation ? Les messages existants disparaissent pour vous ; les autres les conservent.",
- "Diese Nachricht löschen?": "Supprimer ce message ?"
+ "Diese Nachricht löschen?": "Supprimer ce message ?",
+ "Nachricht löschen": "Supprimer le message",
+ "Die Nachricht wird für alle in der Unterhaltung gelöscht.": "Le message est supprimé pour tous les participants.",
+ "Verlassen": "Quitter",
+ "Datei senden (bis {0} MB)": "Envoyer un fichier (jusqu'à {0} Mo)",
+ "Dateien können höchstens {0} MB groß sein.": "Les fichiers peuvent faire au plus {0} Mo."
 }

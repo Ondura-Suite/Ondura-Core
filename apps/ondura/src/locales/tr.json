@@ -4979,5 +4979,10 @@
  "Profil anzeigen": "Profili görüntüle",
  "Diese Unterhaltung verlassen? Sie sehen ihre Nachrichten dann nicht mehr.": "Bu sohbetten ayrılınsın mı? Mesajlarını artık görmezsiniz.",
  "Diesen Chat löschen? Die bisherigen Nachrichten verschwinden für Sie; die anderen behalten sie.": "Bu sohbet silinsin mi? Şimdiye kadarki mesajlar sizin için kaybolur; diğerleri onları saklar.",
- "Diese Nachricht löschen?": "Bu mesaj silinsin mi?"
+ "Diese Nachricht löschen?": "Bu mesaj silinsin mi?",
+ "Nachricht löschen": "Mesajı sil",
+ "Die Nachricht wird für alle in der Unterhaltung gelöscht.": "Mesaj sohbetteki herkes için silinir.",
+ "Verlassen": "Ayrıl",
+ "Datei senden (bis {0} MB)": "Dosya gönder ({0} MB'a kadar)",
+ "Dateien können höchstens {0} MB groß sein.": "Dosyalar en fazla {0} MB olabilir."
 }

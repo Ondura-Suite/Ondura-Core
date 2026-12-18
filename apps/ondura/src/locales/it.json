@@ -4979,5 +4979,10 @@
  "Profil anzeigen": "Visualizza profilo",
  "Diese Unterhaltung verlassen? Sie sehen ihre Nachrichten dann nicht mehr.": "Uscire da questa conversazione? Non vedrà più i suoi messaggi.",
  "Diesen Chat löschen? Die bisherigen Nachrichten verschwinden für Sie; die anderen behalten sie.": "Eliminare questa chat? I messaggi finora scompaiono per lei; gli altri li conservano.",
- "Diese Nachricht löschen?": "Eliminare questo messaggio?"
+ "Diese Nachricht löschen?": "Eliminare questo messaggio?",
+ "Nachricht löschen": "Elimina messaggio",
+ "Die Nachricht wird für alle in der Unterhaltung gelöscht.": "Il messaggio viene eliminato per tutti nella conversazione.",
+ "Verlassen": "Esci",
+ "Datei senden (bis {0} MB)": "Invia un file (fino a {0} MB)",
+ "Dateien können höchstens {0} MB groß sein.": "I file possono essere al massimo di {0} MB."
 }

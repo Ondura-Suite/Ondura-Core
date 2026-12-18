@@ -4979,5 +4979,10 @@
  "Profil anzeigen": "Profiel weergeven",
  "Diese Unterhaltung verlassen? Sie sehen ihre Nachrichten dann nicht mehr.": "Dit gesprek verlaten? U ziet de berichten dan niet meer.",
  "Diesen Chat löschen? Die bisherigen Nachrichten verschwinden für Sie; die anderen behalten sie.": "Deze chat verwijderen? De berichten tot nu toe verdwijnen voor u; de anderen houden ze.",
- "Diese Nachricht löschen?": "Dit bericht verwijderen?"
+ "Diese Nachricht löschen?": "Dit bericht verwijderen?",
+ "Nachricht löschen": "Bericht verwijderen",
+ "Die Nachricht wird für alle in der Unterhaltung gelöscht.": "Het bericht wordt voor iedereen in het gesprek verwijderd.",
+ "Verlassen": "Verlaten",
+ "Datei senden (bis {0} MB)": "Een bestand verzenden (tot {0} MB)",
+ "Dateien können höchstens {0} MB groß sein.": "Bestanden mogen hoogstens {0} MB zijn."
 }

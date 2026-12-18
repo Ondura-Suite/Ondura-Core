@@ -4979,5 +4979,10 @@
  "Profil anzeigen": "Wyświetl profil",
  "Diese Unterhaltung verlassen? Sie sehen ihre Nachrichten dann nicht mehr.": "Opuścić tę rozmowę? Nie zobaczysz już jej wiadomości.",
  "Diesen Chat löschen? Die bisherigen Nachrichten verschwinden für Sie; die anderen behalten sie.": "Usunąć ten czat? Dotychczasowe wiadomości znikną dla Ciebie; pozostali je zachowają.",
- "Diese Nachricht löschen?": "Usunąć tę wiadomość?"
+ "Diese Nachricht löschen?": "Usunąć tę wiadomość?",
+ "Nachricht löschen": "Usuń wiadomość",
+ "Die Nachricht wird für alle in der Unterhaltung gelöscht.": "Wiadomość zostanie usunięta dla wszystkich w rozmowie.",
+ "Verlassen": "Opuść",
+ "Datei senden (bis {0} MB)": "Wyślij plik (do {0} MB)",
+ "Dateien können höchstens {0} MB groß sein.": "Pliki mogą mieć najwyżej {0} MB."
 }

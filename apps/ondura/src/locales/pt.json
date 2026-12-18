@@ -4979,5 +4979,10 @@
  "Profil anzeigen": "Ver perfil",
  "Diese Unterhaltung verlassen? Sie sehen ihre Nachrichten dann nicht mehr.": "Sair desta conversa? Deixará de ver as mensagens.",
  "Diesen Chat löschen? Die bisherigen Nachrichten verschwinden für Sie; die anderen behalten sie.": "Eliminar este chat? As mensagens até agora desaparecem para si; os outros mantêm-nas.",
- "Diese Nachricht löschen?": "Eliminar esta mensagem?"
+ "Diese Nachricht löschen?": "Eliminar esta mensagem?",
+ "Nachricht löschen": "Eliminar mensagem",
+ "Die Nachricht wird für alle in der Unterhaltung gelöscht.": "A mensagem é eliminada para todos na conversa.",
+ "Verlassen": "Sair",
+ "Datei senden (bis {0} MB)": "Enviar um ficheiro (até {0} MB)",
+ "Dateien können höchstens {0} MB groß sein.": "Os ficheiros podem ter no máximo {0} MB."
 }

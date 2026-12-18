@@ -73,6 +73,28 @@ export interface Chat {
   external?: External | null;
 }
 
+/** The server's chat rules (Admin Center → Settings → Meet); the server enforces them. */
+export interface MeetRules {
+  allowEdit: boolean;
+  /** Minutes after sending (0 = always). */
+  editMinutes: number;
+  allowDelete: boolean;
+  deleteMinutes: number;
+  allowFiles: boolean;
+  maxFileMb: number;
+  allowPolls: boolean;
+  readReceipts: boolean;
+  typing: boolean;
+  maxGroup: number;
+}
+
+/** Whether my message may still be edited or deleted (older servers send no rules: then always). */
+export function mayChange(rules: Partial<MeetRules> | undefined, what: "edit" | "delete", m: { created: number }): boolean {
+  const allowed = what === "edit" ? rules?.allowEdit : rules?.allowDelete;
+  const minutes = (what === "edit" ? rules?.editMinutes : rules?.deleteMinutes) ?? 0;
+  return allowed !== false && (!minutes || Date.now() / 1000 - m.created <= minutes * 60);
+}
+
 /** The person on another server and the state of the contact with them. */
 export interface External {
   address: string;
@@ -179,7 +201,7 @@ export function meetApi(key: string) {
   const call = <T>(method: string, path: string, query: Record<string, string | number | undefined> = {}, body?: unknown) => onduraApi<T>(key, method, path, query, body);
   return {
     key,
-    chats: () => call<{ chats: Chat[]; unread: number; seq: number; me: number }>("GET", "/chats"),
+    chats: () => call<{ chats: Chat[]; unread: number; seq: number; me: number; rules?: Partial<MeetRules> }>("GET", "/chats"),
     /** Returns when something changed (or after 25 s). */
     waitChats: (seq: number) => call<{ seq: number }>("GET", "/chat/wait", { seq }),
     /** Status of people and one's own (`/presence`, see presence.tsx). */

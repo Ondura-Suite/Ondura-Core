@@ -4979,5 +4979,10 @@
  "Profil anzeigen": "Näytä profiili",
  "Diese Unterhaltung verlassen? Sie sehen ihre Nachrichten dann nicht mehr.": "Poistutaanko keskustelusta? Et enää näe sen viestejä.",
  "Diesen Chat löschen? Die bisherigen Nachrichten verschwinden für Sie; die anderen behalten sie.": "Poistetaanko tämä keskustelu? Tähänastiset viestit katoavat sinulta; muut säilyttävät ne.",
- "Diese Nachricht löschen?": "Poistetaanko tämä viesti?"
+ "Diese Nachricht löschen?": "Poistetaanko tämä viesti?",
+ "Nachricht löschen": "Poista viesti",
+ "Die Nachricht wird für alle in der Unterhaltung gelöscht.": "Viesti poistetaan kaikilta keskustelussa.",
+ "Verlassen": "Poistu",
+ "Datei senden (bis {0} MB)": "Lähetä tiedosto (enintään {0} Mt)",
+ "Dateien können höchstens {0} MB groß sein.": "Tiedostot voivat olla enintään {0} Mt."
 }

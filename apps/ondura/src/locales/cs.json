@@ -4979,5 +4979,10 @@
  "Profil anzeigen": "Zobrazit profil",
  "Diese Unterhaltung verlassen? Sie sehen ihre Nachrichten dann nicht mehr.": "Opustit tuto konverzaci? Její zprávy už neuvidíte.",
  "Diesen Chat löschen? Die bisherigen Nachrichten verschwinden für Sie; die anderen behalten sie.": "Odstranit tento chat? Dosavadní zprávy zmizí pro vás; ostatní si je ponechají.",
- "Diese Nachricht löschen?": "Odstranit tuto zprávu?"
+ "Diese Nachricht löschen?": "Odstranit tuto zprávu?",
+ "Nachricht löschen": "Odstranit zprávu",
+ "Die Nachricht wird für alle in der Unterhaltung gelöscht.": "Zpráva bude odstraněna pro všechny v konverzaci.",
+ "Verlassen": "Opustit",
+ "Datei senden (bis {0} MB)": "Odeslat soubor (až {0} MB)",
+ "Dateien können höchstens {0} MB groß sein.": "Soubory mohou mít nejvýše {0} MB."
 }

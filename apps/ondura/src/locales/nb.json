@@ -4979,5 +4979,10 @@
  "Profil anzeigen": "Vis profil",
  "Diese Unterhaltung verlassen? Sie sehen ihre Nachrichten dann nicht mehr.": "Forlate denne samtalen? Du ser ikke lenger meldingene.",
  "Diesen Chat löschen? Die bisherigen Nachrichten verschwinden für Sie; die anderen behalten sie.": "Slette denne chatten? Meldingene så langt forsvinner for deg; de andre beholder dem.",
- "Diese Nachricht löschen?": "Slette denne meldingen?"
+ "Diese Nachricht löschen?": "Slette denne meldingen?",
+ "Nachricht löschen": "Slett melding",
+ "Die Nachricht wird für alle in der Unterhaltung gelöscht.": "Meldingen slettes for alle i samtalen.",
+ "Verlassen": "Forlat",
+ "Datei senden (bis {0} MB)": "Send en fil (opptil {0} MB)",
+ "Dateien können höchstens {0} MB groß sein.": "Filer kan være høyst {0} MB."
 }

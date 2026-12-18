@@ -4979,5 +4979,10 @@
  "Profil anzeigen": "View profile",
  "Diese Unterhaltung verlassen? Sie sehen ihre Nachrichten dann nicht mehr.": "Leave this conversation? You won't see its messages any more.",
  "Diesen Chat löschen? Die bisherigen Nachrichten verschwinden für Sie; die anderen behalten sie.": "Delete this chat? Its messages so far disappear for you; the others keep them.",
- "Diese Nachricht löschen?": "Delete this message?"
+ "Diese Nachricht löschen?": "Delete this message?",
+ "Nachricht löschen": "Delete message",
+ "Die Nachricht wird für alle in der Unterhaltung gelöscht.": "The message is deleted for everyone in the conversation.",
+ "Verlassen": "Leave",
+ "Datei senden (bis {0} MB)": "Send a file (up to {0} MB)",
+ "Dateien können höchstens {0} MB groß sein.": "Files can be at most {0} MB."
 }

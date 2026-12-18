@@ -4979,5 +4979,10 @@
  "Profil anzeigen": "Visa profil",
  "Diese Unterhaltung verlassen? Sie sehen ihre Nachrichten dann nicht mehr.": "Lämna den här konversationen? Du ser inte längre dess meddelanden.",
  "Diesen Chat löschen? Die bisherigen Nachrichten verschwinden für Sie; die anderen behalten sie.": "Ta bort den här chatten? Meddelandena hittills försvinner för dig; de andra behåller dem.",
- "Diese Nachricht löschen?": "Ta bort det här meddelandet?"
+ "Diese Nachricht löschen?": "Ta bort det här meddelandet?",
+ "Nachricht löschen": "Ta bort meddelande",
+ "Die Nachricht wird für alle in der Unterhaltung gelöscht.": "Meddelandet tas bort för alla i konversationen.",
+ "Verlassen": "Lämna",
+ "Datei senden (bis {0} MB)": "Skicka en fil (upp till {0} MB)",
+ "Dateien können höchstens {0} MB groß sein.": "Filer får vara högst {0} MB."
 }
