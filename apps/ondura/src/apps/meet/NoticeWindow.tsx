@@ -6,7 +6,7 @@
 // one is writing a reply.
 
 import { useEffect, useRef, useState } from "react";
-import { Button, Input, Text, makeStyles, mergeClasses } from "@fluentui/react-components";
+import { Button, Input, Text, makeStyles, mergeClasses, tokens } from "@fluentui/react-components";
 import { ArrowReply20Regular, CalendarLtr28Regular, Chat20Regular, Send20Filled, Video20Regular } from "@fluentui/react-icons";
 import { invoke } from "@tauri-apps/api/core";
 import { PersonAvatar } from "../mail/personPhoto";
@@ -22,19 +22,19 @@ const STAY = { message: 8000, meeting: 30000 };
 const useStyles = makeStyles({
   body: { flex: 1, minHeight: 0, display: "flex", alignItems: "center", gap: "12px", padding: "2px 16px 8px 16px", cursor: "pointer" },
   who: { flex: 1, minWidth: 0, display: "flex", flexDirection: "column", gap: "2px" },
-  text: { display: "-webkit-box", WebkitLineClamp: 2, WebkitBoxOrient: "vertical", overflow: "hidden", wordBreak: "break-word", color: "rgba(255, 255, 255, 0.92)" },
-  foot: { height: "44px", flexShrink: 0, display: "flex", alignItems: "center", gap: "6px", padding: "0 8px", backgroundColor: "rgba(0, 0, 0, 0.16)" },
-  reply: { flex: 1, justifyContent: "flex-start", color: "#fff", ":hover": { color: "#fff", backgroundColor: "rgba(255, 255, 255, 0.12)" }, ":hover:active": { color: "#fff", backgroundColor: "rgba(255, 255, 255, 0.2)" } },
+  text: { display: "-webkit-box", WebkitLineClamp: 2, WebkitBoxOrient: "vertical", overflow: "hidden", wordBreak: "break-word", color: tokens.colorNeutralForeground2 },
+  foot: { height: "44px", flexShrink: 0, display: "flex", alignItems: "center", gap: "6px", padding: "0 8px", backgroundColor: tokens.colorNeutralBackground3, borderTop: `1px solid ${tokens.colorNeutralStroke3}` },
+  reply: { flex: 1, justifyContent: "flex-start" },
   input: { flex: 1 },
-  send: { color: "#fff", ":hover": { color: "#fff", backgroundColor: "rgba(255, 255, 255, 0.15)" } },
+  send: { color: tokens.colorBrandForeground1 },
   meeting: { flex: 1, display: "flex", flexDirection: "column", alignItems: "center", justifyContent: "center", gap: "4px", padding: "0 16px", textAlign: "center", minWidth: 0 },
-  badge: { width: "56px", height: "56px", borderRadius: "28px", backgroundColor: "rgba(255, 255, 255, 0.92)", display: "flex", alignItems: "center", justifyContent: "center", marginBottom: "6px", color: "#333" },
+  badge: { width: "56px", height: "56px", borderRadius: "28px", backgroundColor: tokens.colorBrandBackground2, display: "flex", alignItems: "center", justifyContent: "center", marginBottom: "6px", color: tokens.colorBrandForeground1 },
   line: { maxWidth: "100%", overflow: "hidden", textOverflow: "ellipsis", whiteSpace: "nowrap" },
   buttons: { display: "flex", gap: "10px", padding: "12px 16px 14px 16px" },
-  big: { flex: 1, height: "36px" },
-  join: { backgroundColor: "#fff", color: "#242424", border: "none", ":hover": { backgroundColor: "#f0f0f0", color: "#242424" }, ":hover:active": { backgroundColor: "#e0e0e0", color: "#242424" } },
-  outline: { backgroundColor: "transparent", color: "#fff", border: "1px solid rgba(255, 255, 255, 0.85)", ":hover": { backgroundColor: "rgba(255, 255, 255, 0.12)", color: "#fff" }, ":hover:active": { backgroundColor: "rgba(255, 255, 255, 0.2)", color: "#fff" } },
-  error: { color: "#fff", fontWeight: 600, padding: "0 8px", flex: 1, overflow: "hidden", textOverflow: "ellipsis", whiteSpace: "nowrap" },
+  big: { "& .fui-Button__icon": { color: "inherit" }, ":hover .fui-Button__icon": { color: "inherit" }, ":hover:active .fui-Button__icon": { color: "inherit" }, flex: 1, height: "36px" },
+  join: { backgroundColor: tokens.colorBrandBackground, color: tokens.colorNeutralForegroundOnBrand, ":hover": { backgroundColor: tokens.colorBrandBackgroundHover, color: tokens.colorNeutralForegroundOnBrand }, ":hover:active": { backgroundColor: tokens.colorBrandBackgroundPressed, color: tokens.colorNeutralForegroundOnBrand } },
+  outline: { backgroundColor: "transparent", color: tokens.colorNeutralForeground1, border: `1px solid ${tokens.colorNeutralStroke1}`, ":hover": { backgroundColor: tokens.colorNeutralBackground1Hover, color: tokens.colorNeutralForeground1 }, ":hover:active": { backgroundColor: tokens.colorNeutralBackground1Pressed, color: tokens.colorNeutralForeground1 } },
+  error: { color: tokens.colorPaletteRedForeground1, fontWeight: 600, padding: "0 8px", flex: 1, overflow: "hidden", textOverflow: "ellipsis", whiteSpace: "nowrap" },
 });
 
 export function NoticeWindow() {
@@ -110,10 +110,10 @@ export function NoticeWindow() {
           </Text>
         </div>
         <div className={s.buttons}>
-          <Button className={mergeClasses(s.big, s.join)} icon={<Video20Regular />} onClick={join}>
+          <Button appearance="transparent" className={mergeClasses(s.big, s.join)} icon={<Video20Regular />} onClick={join}>
             {tl("Teilnehmen")}
           </Button>
-          <Button className={mergeClasses(s.big, s.outline)} icon={<Chat20Regular />} onClick={open}>
+          <Button appearance="transparent" className={mergeClasses(s.big, s.outline)} icon={<Chat20Regular />} onClick={open}>
             {tl("Nachricht")}
           </Button>
         </div>

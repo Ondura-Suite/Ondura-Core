@@ -19,7 +19,7 @@ type Ring = { call: number; chat: number; name: string; email: string; video: bo
 const useStyles = makeStyles({
   body: { flex: 1, display: "flex", alignItems: "center", gap: "12px", padding: "0 16px 6px 16px" },
   who: { flex: 1, minWidth: 0, display: "flex", flexDirection: "column", gap: "2px" },
-  btn: { minWidth: "42px", width: "42px", height: "42px", borderRadius: "21px", flexShrink: 0 },
+  btn: { "& .fui-Button__icon": { color: "inherit" }, ":hover .fui-Button__icon": { color: "inherit" }, ":hover:active .fui-Button__icon": { color: "inherit" }, minWidth: "42px", width: "42px", height: "42px", borderRadius: "21px", flexShrink: 0 },
   ok: { backgroundColor: "#13a10e", color: "#fff", ":hover": { backgroundColor: "#0e8a0b", color: "#fff" }, ":hover:active": { backgroundColor: "#0c780a", color: "#fff" } },
   no: { backgroundColor: "#c4314b", color: "#fff", ":hover": { backgroundColor: "#a5283f", color: "#fff" }, ":hover:active": { backgroundColor: "#8f2236", color: "#fff" } },
 });
@@ -57,14 +57,14 @@ export function RingWindow() {
         </div>
         {ring.video && (
           <Tooltip content={tl("Mit Video annehmen")} relationship="label">
-            <Button className={mergeClasses(s.btn, s.ok)} icon={<Video20Filled />} onClick={() => answer(true)} />
+            <Button appearance="transparent" className={mergeClasses(s.btn, s.ok)} icon={<Video20Filled />} onClick={() => answer(true)} />
           </Tooltip>
         )}
         <Tooltip content={tl("Annehmen")} relationship="label">
-          <Button className={mergeClasses(s.btn, s.ok)} icon={<Call20Filled />} onClick={() => answer(false)} />
+          <Button appearance="transparent" className={mergeClasses(s.btn, s.ok)} icon={<Call20Filled />} onClick={() => answer(false)} />
         </Tooltip>
         <Tooltip content={tl("Ablehnen")} relationship="label">
-          <Button className={mergeClasses(s.btn, s.no)} icon={<CallEnd20Filled />} onClick={decline} />
+          <Button appearance="transparent" className={mergeClasses(s.btn, s.no)} icon={<CallEnd20Filled />} onClick={decline} />
         </Tooltip>
       </div>
     </div>
