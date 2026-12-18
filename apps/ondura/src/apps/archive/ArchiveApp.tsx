@@ -371,6 +371,25 @@ function ArchiveMain({ account }: { account: OnduraAccount }) {
     setLastCk(id);
   };
 
+  const allSelected = !!docs && docs.length > 0 && docs.length >= total && docs.every((d) => sel.has(d.id));
+  // Everything in the view, also what isn't loaded yet (up to what one change takes); again: nothing.
+  const selectAll = async () => {
+    if (allSelected) return setSel(new Set());
+    let list = docs ?? [];
+    try {
+      while (view !== "shared" && list.length < total && list.length < 1000) {
+        const r = await api.docs({ ...query, offset: list.length, limit: 500 });
+        if (!r.docs.length) break;
+        list = [...list, ...r.docs];
+      }
+    } catch (e) {
+      notify(tl("Das hat nicht geklappt"), errorMessage(e), "error");
+    }
+    shown.current.count = list.length;
+    setDocs(list);
+    setSel(new Set(list.map((d) => d.id)));
+  };
+
   /** One change for all selected documents; `keep` leaves them selected for the next one. */
   const bulk = async (b: Omit<Bulk, "ids">, keep = false) => {
     if (b.delete && !confirm(tl("{0} Dokumente in den Papierkorb verschieben?", sel.size))) return;
@@ -583,6 +602,11 @@ function ArchiveMain({ account }: { account: OnduraAccount }) {
         <main className={s.main} {...drop.props}>
           {drop.over && <DropOverlay label={tl("Im Archiv ablegen")} />}
           <div className={s.bar}>
+            {canWrite && view !== "shared" && (docs?.length ?? 0) > 0 && (
+              <Tooltip content={allSelected ? tl("Auswahl aufheben") : tl("Alle auswählen")} relationship="label">
+                <Checkbox checked={allSelected ? true : sel.size > 0 ? "mixed" : false} onChange={() => void selectAll()} />
+              </Tooltip>
+            )}
             <span className={s.h1}>{title}</span>
             {view !== "shared" && (
               <>
@@ -686,8 +710,8 @@ function ArchiveMain({ account }: { account: OnduraAccount }) {
           {sel.size > 0 && (
             <div className={s.selBar}>
               <Text weight="semibold">{tl("{0} ausgewählt", sel.size)}</Text>
-              {docs && docs.some((d) => !sel.has(d.id)) && (
-                <Button size="small" appearance="transparent" onClick={() => setSel(new Set(docs.map((d) => d.id)))}>
+              {!allSelected && (
+                <Button size="small" appearance="transparent" onClick={() => void selectAll()}>
                   {tl("Alle auswählen")}
                 </Button>
               )}
