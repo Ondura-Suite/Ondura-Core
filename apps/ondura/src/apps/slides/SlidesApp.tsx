@@ -41,6 +41,7 @@ import { SheetSpellingDialog } from "../sheets/spelling";
 import { FindReplaceDialog, HeaderFooterSlidesDialog, AnimationPane, OutlineView, SorterView, NotesPageView, caseText, wordArtShape, applyHeaderFooter, headerFooterOf, guessLayout, replaceInShape } from "./ribbonTools";
 import { FieldsDialog } from "../text/insertTools";
 import { CoachDialog, type CoachReport, DesignerPane, IconsDialog, PrintLayoutPicker, PrintPages, type PrintLayout, SlideCommentsPane, iconPng, inkShape } from "./slidesExtras";
+import { useWheelZoom } from "../../shell/wheelZoom";
 
 const COLOR = "#c43e1c";
 
@@ -257,7 +258,37 @@ function SlidesEditor() {
     return () => ro.disconnect();
   }, [showNotes]);
 
-  const scale = Math.max(0.1, Math.min((canvasSize.w - 64) / pres.width, (canvasSize.h - 48) / pres.height));
+  // Zoom: 1 fits the slide into the window; Ctrl + wheel zooms around the
+  // pointer (shell/wheelZoom.ts), a click on the % in the status bar fits again.
+  const [slideZoom, setSlideZoom] = useState(1);
+  const fit = Math.max(0.1, Math.min((canvasSize.w - 64) / pres.width, (canvasSize.h - 48) / pres.height));
+  const scale = fit * slideZoom;
+  const zoomAnchor = useRef<{ x: number; y: number; cx: number; cy: number } | null>(null);
+  useWheelZoom(canvasRef, (factor, at) => {
+    const el = canvasRef.current;
+    const st = stageRef.current;
+    if (!el || !st) return;
+    const next = Math.max(0.25, Math.min(5, slideZoom * factor));
+    if (next === slideZoom) return;
+    const r = el.getBoundingClientRect();
+    const sr = st.getBoundingClientRect();
+    const cx = at ? at.clientX - r.left : el.clientWidth / 2;
+    const cy = at ? at.clientY - r.top : el.clientHeight / 2;
+    // Point under the pointer in slide units, kept there after the zoom.
+    zoomAnchor.current = { x: (r.left + cx - sr.left) / scale, y: (r.top + cy - sr.top) / scale, cx, cy };
+    setSlideZoom(next);
+  });
+  useLayoutEffect(() => {
+    const el = canvasRef.current;
+    const st = stageRef.current;
+    const a = zoomAnchor.current;
+    if (!el || !st || !a) return;
+    zoomAnchor.current = null;
+    const r = el.getBoundingClientRect();
+    const sr = st.getBoundingClientRect();
+    el.scrollLeft += sr.left + a.x * scale - (r.left + a.cx);
+    el.scrollTop += sr.top + a.y * scale - (r.top + a.cy);
+  }, [scale]);
 
   // ----------------------------------------------------------- text editing --
 
@@ -1890,7 +1921,7 @@ function SlidesEditor() {
         {viewMode === "sorter" && !editMaster && <SorterView pres={pres} index={index} onGo={(i) => (setIndex(i), setSelected([]))} onOpen={(i) => (setIndex(i), setViewMode("normal"))} />}
         {viewMode === "notes" && !editMaster && <NotesPageView pres={pres} slide={slide} onNotes={(v) => setPresState((p) => ({ ...p, slides: p.slides.map((sl, i) => (i === index ? { ...sl, notes: v } : sl)) }))} />}
         <div className={s.editor} {...imageDrop.props} style={(viewMode === "sorter" || viewMode === "notes") && !editMaster ? { display: "none" } : undefined}>
-          <div ref={canvasRef} className="nx-slide-canvas" style={{ display: "flex", alignItems: "center", justifyContent: "center" }} onPointerDownCapture={() => (focusArea.current = "slide")} onMouseDown={(e) => e.target === canvasRef.current && (editingId !== null ? stopEditing() : setSelected([]))}>
+          <div ref={canvasRef} className="nx-slide-canvas" style={{ display: "flex" }} onPointerDownCapture={() => (focusArea.current = "slide")} onMouseDown={(e) => e.target === canvasRef.current && (editingId !== null ? stopEditing() : setSelected([]))}>
             <div ref={stageRef} className="nx-stage" style={{ width: pres.width * scale, height: pres.height * scale, flexShrink: 0 }} onMouseDown={onStageDown} onContextMenu={onStageMenu}>
               <div style={{ transform: `scale(${scale})`, transformOrigin: "0 0", width: pres.width, height: pres.height, position: "relative", filter: colorMode === "gray" ? "grayscale(1)" : colorMode === "bw" ? "grayscale(1) contrast(8)" : undefined }}>
                 <SlideView slide={slide} width={pres.width} height={pres.height} editingId={editingId} showPrompts editCell={editCell} />
@@ -2057,7 +2088,9 @@ function SlidesEditor() {
             {tl("⚠ Kompatibilitätshinweise")}
           </Button>
         )}
-        <span style={{ marginLeft: "auto" }}>{Math.round(scale * 100)} %</span>
+        <Button size="small" appearance="transparent" style={{ marginLeft: "auto", minWidth: 0, padding: 0, fontSize: 12 }} disabled={slideZoom === 1} title={tl("An Fenster anpassen")} onClick={() => setSlideZoom(1)}>
+          {Math.round(scale * 100)} %
+        </Button>
       </StatusBar>
 
       <FindReplaceDialog

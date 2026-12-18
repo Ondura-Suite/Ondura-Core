@@ -11,6 +11,7 @@ import { TOASTER_ID } from "./shell/notify";
 import { ContextMenuHost } from "./shell/contextMenu";
 import { PasswordPromptHost } from "./shell/password";
 import { DropReporter, guardFileDrops } from "./shell/fileDrop";
+import { guardWheelZoom } from "./shell/wheelZoom";
 import "./styles.css";
 import { tl } from "./lib/i18n";
 
@@ -212,6 +213,7 @@ function Root() {
 }
 
 guardFileDrops();
+guardWheelZoom();
 createRoot(document.getElementById("root")!).render(
   <StrictMode>
     <Root />

@@ -10,6 +10,7 @@ import { Button, Checkbox, Input, Slider, Spinner, Text, makeStyles, tokens } fr
 import { ArrowDown16Regular, ArrowUp16Regular, Dismiss16Regular } from "@fluentui/react-icons";
 import { SuiteHeader } from "../../shell/SuiteHeader";
 import { DocumentTitle, useCloudAutoSave } from "../../shell/cloud";
+import { useWheelZoom } from "../../shell/wheelZoom";
 import { Backstage, type BackstageStart, DocumentInfo, StatusBar, useUnsavedPrompt } from "../../shell/office";
 import { buildTextTemplate, textTemplates } from "./startPage";
 import { useNotify } from "../../shell/notify";
@@ -1199,34 +1200,24 @@ export function TextApp() {
     return () => window.removeEventListener("keydown", onKey);
   }, [editor, open, print, save, saveAs]);
 
-  // Ctrl+wheel and touchpad pinch zoom around the pointer. A touchpad sends
-  // many small steps, a mouse wheel about 100 per notch, so the zoom follows
-  // the size of each step. The listener is not passive: React's onWheel is,
-  // and then the browser would zoom the whole window as well.
+  // Ctrl+wheel and touchpad pinch zoom around the pointer (shell/wheelZoom.ts).
   const zoomRef = useRef(zoom);
   zoomRef.current = zoom;
   const zoomAnchor = useRef<{ x: number; y: number; cx: number; cy: number } | null>(null);
-  useEffect(() => {
+  useWheelZoom(canvas, (factor, at) => {
     const el = canvas.current;
     if (!el) return;
-    const onWheel = (e: WheelEvent) => {
-      if (!e.ctrlKey) return;
-      e.preventDefault();
-      const step = e.deltaMode === 1 ? e.deltaY * 33 : e.deltaMode === 2 ? e.deltaY * 400 : e.deltaY;
-      const old = zoomRef.current;
-      const next = Math.max(0.2, Math.min(5, Math.round(old * Math.exp(-step * 0.002) * 100) / 100));
-      if (next === old) return;
-      const r = el.getBoundingClientRect();
-      const cx = e.clientX - r.left;
-      const cy = e.clientY - r.top;
-      // Point under the pointer in unzoomed document pixels.
-      zoomAnchor.current = { x: (el.scrollLeft + cx) / old, y: (el.scrollTop + cy - 24) / old, cx, cy };
-      zoomRef.current = next;
-      setZoom(next);
-    };
-    el.addEventListener("wheel", onWheel, { passive: false });
-    return () => el.removeEventListener("wheel", onWheel);
-  }, [editor]);
+    const old = zoomRef.current;
+    const next = Math.max(0.2, Math.min(5, old * factor));
+    if (next === old) return;
+    const r = el.getBoundingClientRect();
+    const cx = at ? at.clientX - r.left : el.clientWidth / 2;
+    const cy = at ? at.clientY - r.top : el.clientHeight / 2;
+    // Point under the pointer in unzoomed document pixels.
+    zoomAnchor.current = { x: (el.scrollLeft + cx) / old, y: (el.scrollTop + cy - 24) / old, cx, cy };
+    zoomRef.current = next;
+    setZoom(next);
+  });
   // Keep that point under the pointer once the new zoom is laid out.
   useLayoutEffect(() => {
     const el = canvas.current;

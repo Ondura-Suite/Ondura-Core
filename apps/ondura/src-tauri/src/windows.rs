@@ -382,6 +382,7 @@ pub fn open_document_window(app: &AppHandle, app_id: &str, file: Option<&str>) -
         ;
     let window = chrome(sized(app, window, (1440.0, 900.0), (760.0, 520.0))).center().build()?;
     watch_dropped_files(&window);
+    watch_zoom(&window);
     set_app_identity(&window, id, title);
     Ok(())
 }
@@ -404,6 +405,7 @@ pub fn open_message_window(app: &AppHandle, message_id: &str, title: &str) -> ta
         ;
     let window = chrome(sized(app, window, (1040.0, 820.0), (640.0, 480.0))).center().build()?;
     watch_dropped_files(&window);
+    watch_zoom(&window);
     set_app_identity(&window, "mail", "Ondura Mail");
     Ok(())
 }
@@ -465,6 +467,7 @@ fn open_app_window_with(app: &AppHandle, app_id: &str, extra_script: &str) -> ta
         ;
     let window = chrome(sized(app, window, (width, height), if *id == "drive" { (420.0, 520.0) } else { (900.0, 560.0) })).center().build()?;
     watch_dropped_files(&window);
+    watch_zoom(&window);
     if *id == "meet" {
         allow_calls(&window);
     }
@@ -515,6 +518,7 @@ fn open_drive_tool(app: &AppHandle, kind: &str, path: &str, title: &str) -> taur
         _ => (520.0, 560.0),
     };
     let window = chrome(sized(app, window, size, (400.0, 360.0))).center().build()?;
+    watch_zoom(&window);
     set_app_identity(&window, "drive", "Ondura Drive");
     window.set_focus()
 }
@@ -537,6 +541,7 @@ pub fn open_drive_panel(app: &AppHandle, near: Option<tauri::Rect>) -> tauri::Re
                 .always_on_top(cfg!(windows))
                 .visible(false)
                 .build()?;
+            watch_zoom(&win);
             set_app_identity(&win, "drive", "Ondura Drive");
             if cfg!(windows) {
                 let hide = win.clone();
@@ -657,6 +662,12 @@ fn chrome<'a>(builder: WebviewWindowBuilder<'a, tauri::Wry, AppHandle>) -> Webvi
     // files into the window); Tauri's own handler would swallow it on
     // Windows.
     let builder = builder.disable_drag_drop_handler();
+    // Windows: WebView2 hands Ctrl + mouse wheel to the page only while its
+    // own zoom is switched on. The page stops that zoom and zooms the
+    // document of the editor instead (src/shell/wheelZoom.ts); what gets
+    // through anyway is turned back in `watch_zoom`.
+    #[cfg(windows)]
+    let builder = builder.zoom_hotkeys_enabled(true);
     #[cfg(target_os = "macos")]
     return builder.decorations(true).title_bar_style(tauri::TitleBarStyle::Overlay).hidden_title(true).traffic_light_position(tauri::LogicalPosition::new(14.0, 20.0));
     #[cfg(not(target_os = "macos"))]
@@ -674,20 +685,17 @@ fn watch_dropped_files(window: &tauri::WebviewWindow) {
     let handle = window.app_handle().clone();
     let label = window.label().to_string();
     let result = window.with_webview(move |pw| {
-        use webview2_com::Microsoft::Web::WebView2::Win32::{ICoreWebView2File, ICoreWebView2Settings5, ICoreWebView2Settings6, ICoreWebView2WebMessageReceivedEventArgs2};
+        use webview2_com::Microsoft::Web::WebView2::Win32::{ICoreWebView2File, ICoreWebView2Settings6, ICoreWebView2WebMessageReceivedEventArgs2};
         use webview2_com::{WebMessageReceivedEventHandler, take_pwstr};
         use windows::core::{Interface, PWSTR};
         // SAFETY: COM calls on the webview's own thread, where with_webview
         // runs and the handler is called.
         unsafe {
             let Ok(core) = pw.controller().CoreWebView2() else { return };
-            // Touchpad gestures: a pinch would zoom the whole window like a
-            // web page and a two-finger swipe would go back in the history.
-            // The apps handle pinch (Ctrl+wheel) themselves where they zoom.
+            // Touchpad gestures: a two-finger swipe would go back in the
+            // history. A pinch arrives in the page as Ctrl + wheel, which the
+            // apps handle themselves (src/shell/wheelZoom.ts).
             if let Ok(settings) = core.Settings() {
-                if let Ok(s) = settings.cast::<ICoreWebView2Settings5>() {
-                    let _ = s.SetIsPinchZoomEnabled(false);
-                }
                 if let Ok(s) = settings.cast::<ICoreWebView2Settings6>() {
                     let _ = s.SetIsSwipeNavigationEnabled(false);
                 }
@@ -730,6 +738,70 @@ fn watch_dropped_files(window: &tauri::WebviewWindow) {
 
 #[cfg(not(windows))]
 fn watch_dropped_files(_window: &tauri::WebviewWindow) {}
+
+/// Windows: the webview's own zoom (switched on in `chrome`, see there)
+/// never zooms the window. Ctrl + plus, minus and 0 stay with the page (Text
+/// uses them for sub- and superscript), and a Ctrl + wheel zoom the page did
+/// not stop is turned back and sent to the page as event `ondura-zoom` with
+/// its factor; the editor zooms its document by it.
+#[cfg(windows)]
+fn watch_zoom(window: &tauri::WebviewWindow) {
+    let handle = window.app_handle().clone();
+    let label = window.label().to_string();
+    let result = window.with_webview(move |pw| {
+        use webview2_com::Microsoft::Web::WebView2::Win32::{
+            ICoreWebView2AcceleratorKeyPressedEventArgs2, COREWEBVIEW2_KEY_EVENT_KIND, COREWEBVIEW2_KEY_EVENT_KIND_KEY_DOWN,
+        };
+        use webview2_com::{AcceleratorKeyPressedEventHandler, ZoomFactorChangedEventHandler};
+        use windows::core::Interface;
+        // Virtual keys of the browser's zoom shortcuts: 0, numpad 0, plus,
+        // minus (main keyboard and numpad).
+        const ZOOM_KEYS: [u32; 6] = [0x30, 0x60, 0xBB, 0xBD, 0x6B, 0x6D];
+        let controller = pw.controller();
+        // SAFETY: COM calls on the webview's own thread, where with_webview
+        // runs and the handlers are called.
+        unsafe {
+            let keys = AcceleratorKeyPressedEventHandler::create(Box::new(|_, args| {
+                let Some(args) = args else { return Ok(()) };
+                let mut kind = COREWEBVIEW2_KEY_EVENT_KIND::default();
+                args.KeyEventKind(&mut kind)?;
+                let mut key = 0u32;
+                args.VirtualKey(&mut key)?;
+                if kind == COREWEBVIEW2_KEY_EVENT_KIND_KEY_DOWN && ZOOM_KEYS.contains(&key) {
+                    if let Ok(args) = args.cast::<ICoreWebView2AcceleratorKeyPressedEventArgs2>() {
+                        args.SetIsBrowserAcceleratorKeyEnabled(false)?;
+                    }
+                }
+                Ok(())
+            }));
+            let mut token = 0i64;
+            if let Err(e) = controller.add_AcceleratorKeyPressed(&keys, &mut token) {
+                tracing::warn!(error = %e, "zoom: no key handler");
+            }
+            let zoom = ZoomFactorChangedEventHandler::create(Box::new(move |sender, _| {
+                let Some(controller) = sender else { return Ok(()) };
+                let mut factor = 1.0f64;
+                controller.ZoomFactor(&mut factor)?;
+                if (factor - 1.0).abs() < 1e-3 {
+                    return Ok(());
+                }
+                controller.SetZoomFactor(1.0)?;
+                let _ = handle.emit_to(label.as_str(), "ondura-zoom", factor);
+                Ok(())
+            }));
+            let mut token = 0i64;
+            if let Err(e) = controller.add_ZoomFactorChanged(&zoom, &mut token) {
+                tracing::warn!(error = %e, "zoom: no zoom handler");
+            }
+        }
+    });
+    if let Err(e) = result {
+        tracing::warn!(error = %e, "zoom: no webview");
+    }
+}
+
+#[cfg(not(windows))]
+fn watch_zoom(_window: &tauri::WebviewWindow) {}
 
 /// Opens files (dropped onto a window) each in its app; returns the names
 /// of those no app opens.

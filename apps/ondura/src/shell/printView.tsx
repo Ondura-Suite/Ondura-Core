@@ -14,6 +14,7 @@ import { tl } from "../lib/i18n";
 import { DEFAULT_SETTINGS, listPrinters, loadPrintSettings, pageRectOnSheet, parsePageRanges, removeTemp, savePrintSettings, sheetLayout, tempFile, type PrintJob, type PrinterInfo, type PrinterSettings } from "../lib/print";
 import { errorMessage } from "../lib/api";
 import { useNotify } from "./notify";
+import { useWheelZoom } from "./wheelZoom";
 
 /** What an app offers to the print view. */
 export interface PrintSupport {
@@ -72,6 +73,9 @@ export function PrintView({ support, documentName }: { support: PrintSupport; do
   const [busy, setBusy] = useState<string | null>(null);
   const canvas = useRef<HTMLCanvasElement>(null);
   const stage = useRef<HTMLDivElement>(null);
+  // Ctrl + wheel zooms the preview (wheelZoom.ts) in the slider's steps:
+  // each step draws the pages again.
+  useWheelZoom(stage, (factor) => setZoom((z) => Math.max(50, Math.min(300, z + (factor > 1 ? 10 : -10)))));
   const runRef = useRef(support.run);
   runRef.current = support.run;
   // Jobs run one after another: the apps have a single print layout.

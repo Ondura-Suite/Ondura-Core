@@ -72,6 +72,7 @@ import { embedSignature, findSignatures, pdfDate, prepareSignature, type FoundSi
 import { DigitalSignDialog, OcrDialog, type OcrChoice, PageNumbersDialog, ProtectDialog, SignaturePadDialog, SplitDialog, WatermarkDialog, certName, savedSignature, type DigitalSignRequest } from "./pdfDialogs";
 import { samplePdf } from "./sample";
 import "./pdf.css";
+import { useWheelZoom } from "../../shell/wheelZoom";
 
 const COLOR = "#c4314b";
 const { AnnotationEditorType: ED, AnnotationEditorParamsType: PARAM } = pdfjsLib;
@@ -681,6 +682,22 @@ export function PdfApp() {
     if (typeof factor === "string") v.currentScaleValue = factor;
     else v.currentScale = Math.max(0.25, Math.min(5, v.currentScale * factor));
   };
+
+  // Ctrl + wheel zooms around the pointer (shell/wheelZoom.ts).
+  // The viewer zooms in steps of 1 %: small touchpad steps add up first.
+  const wheelZoom = useRef(1);
+  useWheelZoom(container, (factor, at) => {
+    const v = viewer.current;
+    if (!v?.pdfDocument) return;
+    wheelZoom.current *= factor;
+    const target = Math.max(0.25, Math.min(5, Math.round(v.currentScale * wheelZoom.current * 100) / 100));
+    if (Math.abs(target - v.currentScale) < 0.005) {
+      if (target === 0.25 || target === 5) wheelZoom.current = 1;
+      return;
+    }
+    wheelZoom.current = 1;
+    v.updateScale({ drawingDelay: 400, scaleFactor: target / v.currentScale, origin: at ? [at.clientX, at.clientY] : undefined });
+  });
 
   const runFind = (query: string, previous = false, again = false) =>
     eventBus.current?.dispatch("find", { source: null, type: again ? "again" : "", query, caseSensitive: false, entireWord: false, highlightAll: true, findPrevious: previous, matchDiacritics: false });

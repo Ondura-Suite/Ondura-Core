@@ -58,6 +58,7 @@ import { isIcon, newEdge, newPage, newShape, pageBounds, uid, type Align, type A
 import { STENCILS, ShapeSvg, ShapeText, StencilIcon } from "./shapes";
 import { parseDrawio, toDrawio } from "./drawio";
 import { TEMPLATES, blankDiagram } from "./templates";
+import { useWheelZoom } from "../../shell/wheelZoom";
 
 const COLOR = "#4f52b2";
 const GRID = 10;
@@ -817,18 +818,8 @@ export function DiagramApp() {
     return () => window.removeEventListener("keydown", onKey);
   });
 
-  // Ctrl + wheel zooms.
-  useEffect(() => {
-    const el = scroller.current;
-    if (!el) return;
-    const onWheel = (e: WheelEvent) => {
-      if (!e.ctrlKey) return;
-      e.preventDefault();
-      setZoom((z) => Math.max(0.2, Math.min(4, z * (e.deltaY < 0 ? 1.1 : 1 / 1.1))));
-    };
-    el.addEventListener("wheel", onWheel, { passive: false });
-    return () => el.removeEventListener("wheel", onWheel);
-  }, []);
+  // Ctrl + wheel zooms (shell/wheelZoom.ts).
+  useWheelZoom(scroller, (factor) => setZoom((z) => Math.max(0.2, Math.min(4, z * factor))));
 
   // A loaded diagram is shown whole (zoomed out if needed), top left first.
   useEffect(() => {
