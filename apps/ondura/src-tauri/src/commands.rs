@@ -938,6 +938,12 @@ pub async fn open_message_window(app: AppHandle, message_id: String, title: Stri
     windows::open_message_window(&app, &message_id, &title).map_err(err)
 }
 
+/// A Meet conversation in its own window.
+#[tauri::command]
+pub async fn open_meet_chat_window(app: AppHandle, chat_id: i64, title: String) -> CmdResult<()> {
+    windows::open_meet_chat_window(&app, chat_id, &title).map_err(err)
+}
+
 /// Apps chosen in the installer (all of them outside Windows installs).
 #[tauri::command]
 pub fn installed_apps() -> Vec<&'static str> {

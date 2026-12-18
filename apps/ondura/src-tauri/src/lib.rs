@@ -399,6 +399,7 @@ pub fn run() -> i32 {
             commands::open_external,
             commands::open_app,
             commands::open_message_window,
+            commands::open_meet_chat_window,
             commands::installed_apps,
             office::open_document,
             office::paths_exist,

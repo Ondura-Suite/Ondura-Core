@@ -1,7 +1,7 @@
 // Demo data of Ondura Meet for the browser preview (no Ondura Server).
 
 import { setOnduraMock } from "../../lib/ondura";
-import type { Chat, Message, Pin } from "./api";
+import type { Chat, Message, Pin, ScheduledMessage } from "./api";
 
 const ME = 1;
 const now = Math.floor(Date.now() / 1000);
@@ -32,6 +32,7 @@ messages[2].push(
   msg(2, people.sophie, 400, "Der Drucker im 2. OG ist ausgefallen, bitte sofort melden, wer ihn braucht!", { importance: 2 }),
   msg(2, people.anna, 300, "Sieht gut aus 🎉", { fmt: true, forward: { author: "Jonas Weber", created: now - 7200, chat: "Entwicklung", text: "Release 1.0 ist **fertig** und liegt auf dem Server.", fmt: true }, reactions: [{ emoji: "👍", users: [3, 4] }, { emoji: "🎉", users: [ME] }] }),
 );
+messages[2].push(msg(2, people.max, 200, "Die Anleitung zum neuen VPN steht hier: https://docs.mirranet.de/vpn-anleitung"));
 const pins: Record<number, Pin[]> = { 2: [{ message: messages[2][0], by: "Max Schmidt", at: now - 3000 }] };
 const saved = new Set<number>([messages[2][1].id]);
 const allMessages = () => Object.values(messages).flat();
@@ -49,6 +50,12 @@ const chats: Chat[] = [
   const a1 = msg(3, people.anna, 4000, "Ist der Mailserver dann auch weg?", { reply: q(plan) });
   messages[3] = [welcome, plan, a1, msg(3, people.max, 3600, "Nur etwa 10 Minuten, gegen 8:30.", { reply: q(a1) })];
 }
+
+// The IT team's group picture, a message waiting to be sent and the link preview.
+const teamPicture = `data:image/svg+xml,${encodeURIComponent('<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 64 64"><rect width="64" height="64" fill="#0f6cbd"/><path d="M14 44h36v4H14zM18 16h28a2 2 0 0 1 2 2v20H16V18a2 2 0 0 1 2-2z" fill="#fff" opacity=".9"/><circle cx="32" cy="27" r="5" fill="#0f6cbd"/></svg>')}`;
+chats[1].picture = teamPicture;
+const scheduled: ScheduledMessage[] = [{ id: 1, chatId: 2, body: "Erinnerung: **Wartung** beginnt in einer Stunde.", fmt: true, importance: 0, replyTo: 0, at: now + 18 * 3600 }];
+const previewImage = `data:image/svg+xml,${encodeURIComponent('<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 72 72"><rect width="72" height="72" fill="#e8f1fb"/><path d="M36 14l18 8v12c0 11-8 20-18 24-10-4-18-13-18-24V22z" fill="#0f6cbd"/><path d="M29 36l5 5 10-11" stroke="#fff" stroke-width="4" fill="none"/></svg>')}`;
 
 let seq = 1;
 const sync = () => {
@@ -82,7 +89,7 @@ export function installDemo() {
         const id = Number(q.get("id"));
         const c = chats.find((x) => x.id === id)!;
         c.unread = 0;
-        return { chat: c, members: c.members, messages: structuredClone(messages[id] ?? []).map((m) => ({ ...m, saved: saved.has(m.id) })), more: false, pins: structuredClone(pins[id] ?? []) };
+        return { chat: c, members: c.members, messages: structuredClone(messages[id] ?? []).map((m) => ({ ...m, saved: saved.has(m.id) })), more: false, pins: structuredClone(pins[id] ?? []), picture: c.picture, scheduled: scheduled.filter((x) => x.chatId === id) };
       }
       case "GET /presence":
         return { me: { status: myStatus(), choice: myChoice }, people: Object.fromEntries((q.get("users") ?? "").split(",").filter(Boolean).map((id) => [id, presence[id] ?? "offline"])), details: Object.fromEntries((q.get("users") ?? "").split(",").filter((id) => details[id]).map((id) => [id, details[id]])) };
@@ -194,6 +201,7 @@ export function installDemo() {
         if (c) {
           if (typeof b.pinned === "boolean") c.pinned = b.pinned;
           if (typeof b.muted === "boolean") c.muted = b.muted;
+          if (typeof b.notify === "number") c.notify = b.notify;
           if (b.unread === true) c.markedUnread = true;
           if (b.unread === false) ((c.markedUnread = false), (c.unread = 0));
           if (b.hidden === true) chats.splice(chats.indexOf(c), 1);
@@ -201,6 +209,50 @@ export function installDemo() {
         seq++;
         return { ok: true };
       }
+      case "POST /chat/member": {
+        const c = chats.find((x) => x.id === b.chat)!;
+        const e = String(b.email);
+        const known = Object.values(people).find((x) => x.email === e);
+        if (!c.members.some((m) => m.email === e)) c.members.push(known ?? { userId: 60 + c.members.length, email: e, name: e.split("@")[0], lastRead: 0 });
+        seq++;
+        return { members: c.members };
+      }
+      case "POST /chat/member/remove": {
+        const c = chats.find((x) => x.id === b.chat)!;
+        c.members = c.members.filter((m) => m.userId !== b.user);
+        seq++;
+        return { members: c.members };
+      }
+      case "POST /chat/picture": {
+        const c = chats.find((x) => x.id === b.chat)!;
+        c.picture = String(b.picture ?? "") || undefined;
+        seq++;
+        return { ok: true };
+      }
+      case "POST /chat/schedule": {
+        const id = Math.max(0, ...scheduled.map((x) => x.id)) + 1;
+        scheduled.push({ id, chatId: Number(b.chat), body: String(b.body), fmt: !!b.fmt, importance: Number(b.importance) || 0, replyTo: Number(b.reply_to) || 0, at: Number(b.at) });
+        return { id };
+      }
+      case "GET /chat/scheduled":
+        return { scheduled: scheduled.filter((x) => x.chatId === Number(q.get("chat"))) };
+      case "POST /chat/scheduled": {
+        const i = scheduled.findIndex((x) => x.id === b.id);
+        if (i >= 0) {
+          const x = scheduled[i];
+          if (b.now) {
+            (messages[x.chatId] ??= []).push(msg(x.chatId, people.me, 0, x.body, { fmt: x.fmt, importance: x.importance }));
+            scheduled.splice(i, 1);
+          } else if (!b.at) scheduled.splice(i, 1);
+          else x.at = Number(b.at);
+        }
+        seq++;
+        return { ok: true };
+      }
+      case "GET /chat/preview":
+        return (q.get("url") ?? "").includes("docs.mirranet.de")
+          ? { url: q.get("url"), title: "VPN einrichten – MirraNET Doku", description: "Schritt für Schritt: VPN-Zugang auf Windows, macOS und dem Telefon einrichten, mit Zwei-Faktor-Anmeldung.", site: "MirraNET Doku", image: previewImage }
+          : {};
       case "POST /chat/clear":
       case "POST /chat/leave": {
         const i = chats.findIndex((x) => x.id === b.chat);

@@ -391,6 +391,28 @@ pub fn open_document_window(app: &AppHandle, app_id: &str, file: Option<&str>) -
 /// A mail message in its own window (double-click in the list), like in
 /// Outlook. Several can be open at once; they belong to Ondura Mail in the
 /// taskbar.
+/// A Meet conversation in a window of its own (Teams: "Pop out chat").
+/// One window per conversation: opening it again brings it to the front.
+pub fn open_meet_chat_window(app: &AppHandle, chat_id: i64, title: &str) -> tauri::Result<()> {
+    let label = format!("meet-chat-{chat_id}");
+    if let Some(w) = app.get_webview_window(&label) {
+        let _ = w.unminimize();
+        let _ = w.set_focus();
+        return Ok(());
+    }
+    let script = format!("window.__ONDURA_APP__ = \"meet-chat\"; window.__ONDURA_MODULE__ = \"{chat_id}\";");
+    let title = if title.trim().is_empty() { ondura_i18n::translate("Ondura Meet") } else { title.to_string() };
+    let window = WebviewWindowBuilder::new(app, &label, WebviewUrl::App("index.html".into()))
+        .initialization_script(script)
+        .title(title)
+        ;
+    let window = chrome(sized(app, window, (560.0, 720.0), (380.0, 420.0))).center().build()?;
+    watch_dropped_files(&window);
+    watch_zoom(&window);
+    set_app_identity(&window, "meet", "Ondura Meet");
+    Ok(())
+}
+
 pub fn open_message_window(app: &AppHandle, message_id: &str, title: &str) -> tauri::Result<()> {
     use std::sync::atomic::{AtomicUsize, Ordering};
     static NEXT: AtomicUsize = AtomicUsize::new(1);

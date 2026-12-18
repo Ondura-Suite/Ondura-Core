@@ -115,7 +115,36 @@ export interface Chat {
   external?: External | null;
   /** The meeting link of a meeting's chat. */
   meeting?: MeetingLink | null;
+  /** 0 every message, 1 only @mentions (muted = none). */
+  notify?: number;
+  /** The group's picture (a data URL). */
+  picture?: string;
 }
+
+/** A message waiting to be sent at a chosen time (Teams: "Schedule send"). */
+export interface ScheduledMessage {
+  id: number;
+  chatId: number;
+  body: string;
+  fmt: boolean;
+  importance: number;
+  replyTo: number;
+  /** Unix seconds. */
+  at: number;
+}
+
+/** The card under a message with a link (Open Graph of the page). */
+export interface LinkPreview {
+  url?: string;
+  title?: string;
+  description?: string;
+  site?: string;
+  /** A data URL. */
+  image?: string;
+}
+
+/** How much of the conversation new people see. */
+export type HistoryShare = "none" | "all" | number;
 
 export interface MeetingLink {
   url: string;
@@ -156,6 +185,8 @@ export interface MeetRules {
   readReceipts: boolean;
   typing: boolean;
   maxGroup: number;
+  linkPreviews: boolean;
+  scheduleSend: boolean;
 }
 
 /** Whether my message may still be edited or deleted (older servers send no rules: then always). */
@@ -281,7 +312,7 @@ export function meetApi(key: string) {
     /** Status of people and one's own (`/presence`, see presence.tsx). */
     presence: (users: number[]) => call<{ me: { status: "online" | "busy" | "away" | "offline" | ""; choice: "auto" | "busy" | "away" | "offline"; detail?: string }; people: Record<string, "online" | "busy" | "away" | "offline">; details?: Record<string, string> }>("GET", "/presence", { users: users.join(",") }),
     setPresence: (status: string) => call<{ me: { status: "online" | "busy" | "away" | "offline" | ""; choice: "auto" | "busy" | "away" | "offline" } }>("POST", "/presence", {}, { status, idle: false }),
-    chat: (id: number, before?: number) => call<{ chat: Chat; members: Member[]; messages: Message[]; more: boolean; external?: External | null; meeting?: MeetingLink | null; pins?: Pin[] }>("GET", "/chat", { id, before }),
+    chat: (id: number, before?: number) => call<{ chat: Chat; members: Member[]; messages: Message[]; more: boolean; external?: External | null; meeting?: MeetingLink | null; pins?: Pin[]; picture?: string; scheduled?: ScheduledMessage[] }>("GET", "/chat", { id, before }),
     /** Everything sent as a file (or, with `pictures`, the pictures and GIFs), newest first. */
     files: (chat: number, pictures: boolean, before?: number) => call<{ files: Message[]; more: boolean }>("GET", "/chat/files", { chat, pictures: pictures ? 1 : undefined, before }),
     gifSearch: (q: string, offset: number, lang: string) => call<{ enabled: boolean; search: boolean; gifs: Gif[]; next?: number }>("GET", "/chat/gif/search", { q, offset, lang }),
@@ -311,11 +342,19 @@ export function meetApi(key: string) {
     fedContact: (address: string, action: "accept" | "block" | "unblock") => call("POST", "/federation/contact", {}, { address, action }),
     read: (chat: number) => call("POST", "/chat/read", {}, { chat }),
     typing: (chat: number) => call("POST", "/chat/typing", {}, { chat }),
-    addMember: (chat: number, email: string) => call("POST", "/chat/member", {}, { chat, email }),
+    addMember: (chat: number, email: string, history: HistoryShare = "none") => call<{ members: Member[] }>("POST", "/chat/member", {}, { chat, email, history }),
+    removeMember: (chat: number, user: number) => call<{ members: Member[] }>("POST", "/chat/member/remove", {}, { chat, user }),
+    /** A data URL (JPEG, PNG or WebP), empty to remove it. */
+    setPicture: (chat: number, picture: string) => call("POST", "/chat/picture", {}, { chat, picture }),
+    schedule: (chat: number, body: string, at: number, replyTo?: number, o: SendOptions = {}) => call<{ id: number }>("POST", "/chat/schedule", {}, { chat, body, at, reply_to: replyTo ?? null, fmt: !!o.fmt, importance: o.importance ?? 0 }),
+    scheduled: (chat: number) => call<{ scheduled: ScheduledMessage[] }>("GET", "/chat/scheduled", { chat }),
+    /** `at` 0 deletes it, `now` sends it at once. */
+    reschedule: (id: number, x: { at?: number; now?: boolean }) => call("POST", "/chat/scheduled", {}, { id, at: x.at ?? 0, now: !!x.now }),
+    preview: (url: string) => call<LinkPreview>("GET", "/chat/preview", { url }),
     rename: (chat: number, name: string) => call("POST", "/chat/rename", {}, { chat, name }),
     leave: (chat: number) => call("POST", "/chat/leave", {}, { chat }),
     /** How a conversation shows in my own list (`hidden`: until someone writes again). */
-    settings: (chat: number, s: { pinned?: boolean; muted?: boolean; unread?: boolean; hidden?: boolean }) => call("POST", "/chat/settings", {}, { chat, ...s }),
+    settings: (chat: number, s: { pinned?: boolean; muted?: boolean; unread?: boolean; hidden?: boolean; notify?: number }) => call("POST", "/chat/settings", {}, { chat, ...s }),
     /** Delete a conversation for me: its messages so far are gone for me, the others keep them. */
     clearChat: (chat: number) => call("POST", "/chat/clear", {}, { chat }),
     sendFile: (chat: number, file: File, text: string, o: SendOptions = {}) => onduraUpload<{ message: Message }>(key, "/chat/file", { chat: String(chat), name: file.name, text, fmt: o.fmt ? "1" : "0", importance: String(o.importance ?? 0) }, file),

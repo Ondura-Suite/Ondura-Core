@@ -71,6 +71,11 @@ import {
   VideoPerson24Regular,
   Calendar20Regular,
   Checkmark16Regular,
+  WindowNew16Regular,
+  WindowNew20Regular,
+  Image16Regular,
+  People16Regular,
+  CalendarClock16Regular,
   ChevronDown12Regular,
   ChevronDown16Regular,
   ChevronRight12Regular,
@@ -109,7 +114,7 @@ import { LOCALE, tl, tlc } from "../../lib/i18n";
 import { openContextMenu, writeClipboardText, type MenuEntry } from "../../shell/contextMenu";
 import { JOIN_MEETING_KEY, OPEN_CHAT_KEY, onduraAccounts, onduraDownloadTo, type OnduraAccount } from "../../lib/ondura";
 import { formatSize } from "../../lib/cloud";
-import { chatTitle, mayChange, meetApi, meetingToken, REACTIONS, UNDO_DELETE_SECS, type MeetRules, type Call, type Chat, type ChatFile, type MeetApi, type Message, type Pin, type Saved, type Signal } from "./api";
+import { chatTitle, mayChange, meetApi, meetingToken, REACTIONS, UNDO_DELETE_SECS, type MeetRules, type Call, type Chat, type ChatFile, type MeetApi, type Message, type Pin, type ScheduledMessage, type Saved, type Signal } from "./api";
 import { chatMdEscape, chatMdHtml, chatMdPlain, chatMsgText } from "./chatfmt";
 import { FormatBar, RichComposer, type RichHandle } from "./RichComposer";
 import { pim, newTask } from "../../lib/pim";
@@ -124,6 +129,7 @@ import { ChatFilesTab, EmojiButton, GifButton, MeetCalendar, MeetRail, type Meet
 import { RecipientInput } from "../mail/RecipientInput";
 import { addressesIn, suggestOnduraPeople } from "../../lib/onduraPeople";
 import { FileIcon } from "../../shell/fileIcon";
+import { ChatAvatar, firstLink, LinkPreviewCard, PeopleDialog, pickPicture, ScheduleDialog, ScheduledStrip } from "./chatmanage";
 
 /** One colour for all four borders (Griffel takes no borderColor shorthand). */
 const bc = (c: string) => ({ borderTopColor: c, borderRightColor: c, borderBottomColor: c, borderLeftColor: c });
@@ -391,7 +397,8 @@ function Picture({ api, file, onOpen }: { api: MeetApi; file: ChatFile; onOpen: 
   return url ? <img src={url} alt={file.name} className={s.picture} onClick={() => onOpen(url)} /> : <Spinner size="tiny" />;
 }
 
-export function MeetApp() {
+/** `only`: one conversation in a window of its own ("Pop out chat"). */
+export function MeetApp({ only }: { only?: number } = {}) {
   const s = useStyles();
   const notify = useNotify();
   const [account, setAccount] = useState<OnduraAccount | null | undefined>(undefined);
@@ -426,10 +433,10 @@ export function MeetApp() {
         <CloudSignInDialog open={signIn} onClose={() => setSignIn(false)} onSignedIn={() => window.dispatchEvent(new Event("ondura-accounts-changed"))} />
       </div>
     );
-  return <Meet key={account.key} account={account} notify={notify} />;
+  return <Meet key={account.key} account={account} notify={notify} only={only} />;
 }
 
-function Meet({ account, notify }: { account: OnduraAccount; notify: ReturnType<typeof useNotify> }) {
+function Meet({ account, notify, only }: { account: OnduraAccount; notify: ReturnType<typeof useNotify>; only?: number }) {
   const s = useStyles();
   const api = useMemo(() => meetApi(account.key), [account.key]);
   const [chats, setChats] = useState<Chat[] | null>(null);
@@ -437,11 +444,13 @@ function Meet({ account, notify }: { account: OnduraAccount; notify: ReturnType<
   const [rules, setRules] = useState<Partial<MeetRules>>({});
   const [error, setError] = useState<string | null>(null);
   const [current, setCurrent] = useState<number | null>(() => {
+    if (only) return only;
     const v = Number(sessionStorage.getItem("ondura.meet.chat"));
     return Number.isFinite(v) && v > 0 ? v : null;
   });
   const [messages, setMessages] = useState<Message[]>([]);
   const [pins, setPins] = useState<Pin[]>([]);
+  const [scheduled, setScheduled] = useState<ScheduledMessage[]>([]);
   const [more, setMore] = useState(false);
   // Saved messages open instead of a conversation; jump = message to show.
   const [savedOpen, setSavedOpen] = useState(false);
@@ -501,8 +510,9 @@ function Meet({ account, notify }: { account: OnduraAccount; notify: ReturnType<
       if (currentRef.current !== id) return;
       setMessages(r.messages);
       setPins(r.pins ?? []);
+      setScheduled(r.scheduled ?? []);
       setMore(r.more);
-      setChats((list) => list?.map((c) => (c.id === id ? { ...c, members: r.members, external: r.external ?? c.external, unread: 0, markedUnread: false } : c)) ?? list);
+      setChats((list) => list?.map((c) => (c.id === id ? { ...c, picture: r.picture ?? c.picture, members: r.members, external: r.external ?? c.external, unread: 0, markedUnread: false } : c)) ?? list);
       if (document.hasFocus()) void api.read(id).catch(() => {});
     },
     [api],
@@ -550,6 +560,7 @@ function Meet({ account, notify }: { account: OnduraAccount; notify: ReturnType<
     sessionStorage.setItem("ondura.meet.chat", String(current));
     setMessages([]);
     setPins([]);
+    setScheduled([]);
     void loadCurrent(current).catch(report);
     void api
       .activeCall(current)
@@ -565,9 +576,11 @@ function Meet({ account, notify }: { account: OnduraAccount; notify: ReturnType<
   }, [api]);
 
   const unread = chats?.reduce((n, c) => n + (c.unread || (c.markedUnread ? 1 : 0)), 0) ?? 0;
+  const onlyTitle = only ? chatTitle(chats?.find((c) => c.id === only) ?? ({ kind: "group", name: "", members: [] } as unknown as Chat), me, tl("Unterhaltung")) : "";
   useEffect(() => {
-    void setWindowTitle(unread ? `(${unread}) ${tl("Ondura Meet")}` : tl("Ondura Meet"));
-  }, [unread]);
+    if (only) void setWindowTitle(onlyTitle ? `${onlyTitle} | ${tl("Ondura Meet")}` : tl("Ondura Meet"));
+    else void setWindowTitle(unread ? `(${unread}) ${tl("Ondura Meet")}` : tl("Ondura Meet"));
+  }, [unread, only, onlyTitle]);
 
   // ---------------------------------------------- calls, typing, reading --
   const stopRing = useRef<(() => void) | null>(null);
@@ -575,12 +588,13 @@ function Meet({ account, notify }: { account: OnduraAccount; notify: ReturnType<
   // (call_popup.rs): they don't ring here any more.
   const answering = useRef(new Set<number>());
   const showRing = useCallback((r: Ringing) => {
-    if (answering.current.has(r.call)) return;
+    // A popped-out chat leaves ringing to the main window.
+    if (only || answering.current.has(r.call)) return;
     stopRing.current?.();
     stopRing.current = callSound("ring", 0.8);
     setRinging(r);
     setTimeout(() => setRinging((x) => (x?.call === r.call ? (stopRing.current?.(), null) : x)), 45_000);
-  }, []);
+  }, [only]);
   const hideRing = useCallback(() => {
     stopRing.current?.();
     stopRing.current = null;
@@ -783,7 +797,7 @@ function Meet({ account, notify }: { account: OnduraAccount; notify: ReturnType<
   const answerRef = useRef(answerCall);
   answerRef.current = answerCall;
   useEffect(() => {
-    if (!isTauri) return;
+    if (!isTauri || only) return;
     const take = () =>
       void invoke<(Ringing & { video: boolean }) | null>("meet_take_answer")
         .then(async (r) => {
@@ -800,7 +814,7 @@ function Meet({ account, notify }: { account: OnduraAccount; notify: ReturnType<
   }, [leaveCall, report]);
   // A notice in the corner of the screen was clicked: its conversation.
   useEffect(() => {
-    if (!isTauri) return;
+    if (!isTauri || only) return;
     const take = () =>
       void invoke<number | null>("meet_take_chat")
         .then((id) => {
@@ -840,6 +854,7 @@ function Meet({ account, notify }: { account: OnduraAccount; notify: ReturnType<
   const joinRef = useRef(joinRoom);
   joinRef.current = joinRoom;
   useEffect(() => {
+    if (only) return;
     const take = () => {
       try {
         const chat = localStorage.getItem(OPEN_CHAT_KEY);
@@ -879,6 +894,12 @@ function Meet({ account, notify }: { account: OnduraAccount; notify: ReturnType<
     } catch (e) {
       report(e);
     }
+  };
+
+  // Teams: "Pop out chat" — the conversation in a window of its own.
+  const popOutChat = async (c: Chat, title: string) => {
+    if (isTauri) await invoke("open_meet_chat_window", { chatId: c.id, title });
+    else window.open(`#/meet-chat/${c.id}`, `meet-chat-${c.id}`, "width=560,height=720");
   };
 
   // Teams: "Create task" from a message, in the account's task list.
@@ -936,6 +957,16 @@ function Meet({ account, notify }: { account: OnduraAccount; notify: ReturnType<
       unreadNow ? { label: tl("Als gelesen markieren"), icon: <MailRead16Regular />, onClick: set({ unread: false }) } : { label: tl("Als ungelesen markieren"), icon: <MailUnread16Regular />, onClick: set({ unread: true }, true) },
       c.pinned ? { label: tlc("pin", "Lösen"), icon: <PinOff16Regular />, onClick: set({ pinned: false }) } : { label: tl("Anheften"), icon: <Pin16Regular />, onClick: set({ pinned: true }) },
       c.muted ? { label: tl("Stummschaltung aufheben"), icon: <Alert16Regular />, onClick: set({ muted: false }) } : { label: tl("Stummschalten"), icon: <AlertOff16Regular />, onClick: set({ muted: true }) },
+      {
+        label: tl("Benachrichtigungen"),
+        icon: <Alert16Regular />,
+        items: [
+          { label: tl("Alle Aktivitäten"), icon: !c.muted && !c.notify ? <Checkmark16Regular /> : <span style={{ width: 16 }} />, onClick: set({ muted: false, notify: 0 }) },
+          { label: tl("Nur @Erwähnungen"), icon: !c.muted && c.notify === 1 ? <Checkmark16Regular /> : <span style={{ width: 16 }} />, onClick: set({ muted: false, notify: 1 }) },
+          { label: tl("Aus"), icon: c.muted ? <Checkmark16Regular /> : <span style={{ width: 16 }} />, onClick: set({ muted: true }) },
+        ],
+      },
+      c.kind !== "channel" && !only && { label: tl("In neuem Fenster öffnen"), icon: <WindowNew16Regular />, onClick: () => void popOutChat(c, chatTitle(c, me, tl("Unterhaltung"))).catch(report) },
       c.kind !== "channel" && { label: tl("Ausblenden"), icon: <EyeOff16Regular />, onClick: set({ hidden: true }, true) },
       other && !c.external && { label: tl("Profil anzeigen"), icon: <Person16Regular />, onClick: () => setProfile(other.email) },
       other && { label: tl("E-Mail-Adresse kopieren"), icon: <Copy16Regular />, onClick: () => void writeClipboardText(other.email).then(() => notify(tl("Kopiert")), report) },
@@ -988,10 +1019,8 @@ function Meet({ account, notify }: { account: OnduraAccount; notify: ReturnType<
           <PersonHover email={other?.email} name={title}>
             <PersonAvatar email={other?.email} name={title} size={36} badge={presenceBadge(presence.people[other?.userId ?? 0])} />
           </PersonHover>
-        ) : c.kind === "meeting" ? (
-          <Avatar icon={<Calendar20Regular />} size={36} color="brand" shape="square" aria-label={title} />
         ) : (
-          <Avatar name={c.kind === "channel" ? `# ${title}` : title} size={36} color="colorful" shape="square" />
+          <ChatAvatar chat={c} title={title} size={36} />
         )}
         <span className={s.itemText}>
           <span className={s.itemTop}>
@@ -1037,22 +1066,22 @@ function Meet({ account, notify }: { account: OnduraAccount; notify: ReturnType<
     <PersonCardContext.Provider value={presence.supported ? cardHost : null}>
     <div className={s.root}>
       <SuiteHeader
-        appName={tl("Meet")}
+        appName={only ? onlyTitle || tl("Meet") : tl("Meet")}
         logo="/meet.svg"
-        center={<MeetSearch accountKey={account.key} chats={(chats ?? []).map((c) => ({ id: c.id, title: chatTitle(c, me, tl("Unterhaltung")) }))} onPerson={setProfile} onChat={(id) => (setSection("chat"), setCurrent(id))} onExternal={(e) => (setSection("chat"), void chatWith(e))} />}
+        center={only ? undefined : <MeetSearch accountKey={account.key} chats={(chats ?? []).map((c) => ({ id: c.id, title: chatTitle(c, me, tl("Unterhaltung")) }))} onPerson={setProfile} onChat={(id) => (setSection("chat"), setCurrent(id))} onExternal={(e) => (setSection("chat"), void chatWith(e))} />}
       />
       <div className={s.main}>
-        <MeetRail
+        {!only && <MeetRail
           section={section}
           unread={unread}
           onSection={setSection}
           me={presence.supported ? <PresencePicker me={presence.me} onChoose={presence.choose} report={report} account={{ email: account.email, name: account.name }} /> : null}
-        />
-        {section === "calendar" ? (
+        />}
+        {section === "calendar" && !only ? (
           <MeetCalendar api={api} busy={!!call} onJoin={(url) => void joinRoom(url, true).catch(report)} onMeetNow={() => void newMeeting()} report={report} />
         ) : (
           <>
-        <nav className={s.list} aria-label={tl("Unterhaltungen")}>
+        {!only && <nav className={s.list} aria-label={tl("Unterhaltungen")}>
           <div className={s.listHead}>
             <span className={s.listTitle}>{tl("Chat")}</span>
             <Tooltip content={tl("Gespeichert")} relationship="label">
@@ -1141,8 +1170,8 @@ function Meet({ account, notify }: { account: OnduraAccount; notify: ReturnType<
               </div>
             ))}
           </div>
-        </nav>
-        {savedOpen ? (
+        </nav>}
+        {savedOpen && !only ? (
           <SavedPane
             api={api}
             chats={chats ?? []}
@@ -1154,6 +1183,7 @@ function Meet({ account, notify }: { account: OnduraAccount; notify: ReturnType<
           <Conversation
             key={chat.id}
             pins={pins}
+            scheduled={scheduled}
             myEmail={account.email}
             jump={jump}
             onJumped={() => setJump(null)}
@@ -1177,7 +1207,8 @@ function Meet({ account, notify }: { account: OnduraAccount; notify: ReturnType<
             onChanged={() => void loadCurrent(chat.id).catch(report)}
             onCall={(video) => void startCall(chat, video)}
             onJoin={() => activeCall && void api.joinCall(activeCall.id).then((r) => enter(r.call, false, chatTitle(chat, me, tl("Unterhaltung")), null), report)}
-            onLeft={() => (setCurrent(null), void loadChats())}
+            onLeft={() => (only ? window.close() : setCurrent(null), void loadChats())}
+            popout={only ? null : () => void popOutChat(chat, chatTitle(chat, me, tl("Unterhaltung"))).catch(report)}
             onPicture={setViewer}
             onPerson={setProfile}
             presence={presence.people}
@@ -1305,6 +1336,8 @@ function Conversation(p: {
   onGroup: (emails: string[]) => Promise<void>;
   /** Messages pinned at the top. */
   pins: Pin[];
+  /** My messages waiting to be sent here. */
+  scheduled: ScheduledMessage[];
   myEmail: string;
   /** A message to scroll to once it is loaded (from Saved). */
   jump: number | null;
@@ -1315,6 +1348,8 @@ function Conversation(p: {
   onDraft: () => void;
   /** Turns a message into a task. */
   onTask: (m: Message) => void;
+  /** Opens the conversation in its own window (null: this is that window). */
+  popout?: (() => void) | null;
   report: (e: unknown) => void;
 }) {
   const s = useStyles();
@@ -1343,7 +1378,9 @@ function Conversation(p: {
   const [sending, setSending] = useState(false);
   const [pollOpen, setPollOpen] = useState(false);
   const [rename, setRename] = useState<string | null>(null);
-  const [add, setAdd] = useState<string | null>(null);
+  const [people, setPeople] = useState<"list" | "add" | null>(null);
+  // Schedule send: the dialog open for a new message (0) or to move one.
+  const [scheduling, setScheduling] = useState<ScheduledMessage | 0 | null>(null);
   const list = useRef<HTMLDivElement>(null);
   const fileInput = useRef<HTMLInputElement>(null);
   const imageInput = useRef<HTMLInputElement>(null);
@@ -1351,6 +1388,7 @@ function Conversation(p: {
   const insert = (t: string) => ed.current?.insertText(t);
   const lastTyping = useRef(0);
   const stick = useRef(true);
+  const lastTop = useRef(0);
   useEffect(() => {
     const d = chatDraft(chat.id);
     if (d) ed.current?.set(d);
@@ -1396,6 +1434,22 @@ function Conversation(p: {
     const el = list.current;
     if (el && stick.current) el.scrollTop = el.scrollHeight;
   }, [p.messages]);
+  // The list keeps to the bottom when bars above the composer come and go
+  // (scheduled messages) or a message grows.
+  useEffect(() => {
+    const el = list.current;
+    if (!el || typeof ResizeObserver === "undefined") return;
+    // Also messages that grow later (link previews, pictures, polls).
+    const o = new ResizeObserver(() => stick.current && (el.scrollTop = el.scrollHeight));
+    const watch = () => {
+      o.observe(el);
+      for (const c of Array.from(el.children)) o.observe(c);
+    };
+    watch();
+    const m = new MutationObserver(watch);
+    m.observe(el, { childList: true });
+    return () => (o.disconnect(), m.disconnect());
+  }, [tab]);
   const meMember = chat.members.find((m) => m.userId === me);
   const mentionOf = (w: string) => {
     const lower = w.toLowerCase();
@@ -1432,6 +1486,33 @@ function Conversation(p: {
       setSending(false);
       ed.current?.focus();
     }
+  };
+  /** Schedule send: the message in the composer goes out at a chosen time. */
+  const askSchedule = () => {
+    if (!ed.current || ed.current.isEmpty()) return p.report(tl("Schreiben Sie zuerst die Nachricht, die später gesendet werden soll."));
+    setScheduling(0);
+  };
+  const scheduleAt = async (at: number) => {
+    const target = scheduling;
+    setScheduling(null);
+    try {
+      if (target) await api.reschedule(target.id, { at });
+      else {
+        const md = ed.current?.get().trim() ?? "";
+        if (!md) return;
+        await api.schedule(chat.id, chat.external ? chatMdPlain(md) : md, at, reply?.id, { fmt: !chat.external, importance });
+        clearComposer();
+        setReply(null);
+        setImportance(0);
+      }
+      p.onChanged();
+    } catch (e) {
+      p.report(e);
+    }
+  };
+  const changePicture = async () => {
+    const pic = await pickPicture();
+    if (pic) await api.setPicture(chat.id, pic).then(p.onChanged, p.report);
   };
   /** An answer in the open thread: a reply to its newest post. */
   const sendInThread = async () => {
@@ -1661,6 +1742,10 @@ function Conversation(p: {
                 ) : (
                   m.body && (m.fmt ? <div className={s.rich} onClick={richClick} dangerouslySetInnerHTML={{ __html: chatMdHtml(m.body, { email: p.myEmail }) }} /> : <RichText text={m.body} mentionOf={mentionOf} />)
                 )}
+                {!m.deleted && !m.poll && !m.file && p.rules.linkPreviews !== false && !chat.external && (() => {
+                  const url = firstLink(m.body);
+                  return url ? <LinkPreviewCard api={api} url={url} onOpen={(u) => void openExternal(u)} onShown={() => stick.current && list.current && (list.current.scrollTop = list.current.scrollHeight)} /> : null;
+                })()}
                 {m.file &&
                   (m.file.contentType.startsWith("image/") && !m.file.contentType.includes("svg") ? (
                     <Picture api={api} file={m.file} onOpen={p.onPicture} />
@@ -1771,7 +1856,7 @@ function Conversation(p: {
             </PersonHover>
           </button>
         ) : (
-          <Avatar name={chat.kind === "meeting" ? undefined : title} aria-label={title} size={36} color={chat.kind === "meeting" ? "brand" : "colorful"} icon={chat.kind === "meeting" ? <Calendar20Regular /> : undefined} shape={chat.kind === "direct" ? "circular" : "square"} />
+          <ChatAvatar chat={chat} title={title} size={36} />
         )}
         <span className={mergeClasses(s.paneTitle, s.headName)}>
           {ext ? (
@@ -1823,13 +1908,18 @@ function Conversation(p: {
         )}
         {!ext && chat.kind !== "channel" && (
           <Tooltip content={tl("Personen hinzufügen")} relationship="label">
-            <Button appearance="subtle" icon={<PersonAdd20Regular />} onClick={() => setAdd("")} />
+            <Button appearance="subtle" icon={<PersonAdd20Regular />} onClick={() => setPeople(chat.kind === "direct" ? "add" : "list")} />
           </Tooltip>
         )}
         <span className={s.headSep} />
         <Tooltip content={tl("In diesem Chat suchen")} relationship="label">
           <Button appearance={find !== null ? "secondary" : "subtle"} icon={<Search20Regular />} onClick={() => (setTab("chat"), setFind(find === null ? "" : null))} />
         </Tooltip>
+        {p.popout && (
+          <Tooltip content={tl("Chat in neuem Fenster öffnen")} relationship="label">
+            <Button appearance="subtle" icon={<WindowNew20Regular />} onClick={p.popout} />
+          </Tooltip>
+        )}
         <Tooltip content={tl("Weitere Optionen")} relationship="label">
           <Button
             appearance="subtle"
@@ -1840,6 +1930,10 @@ function Conversation(p: {
                 { clientX: r.left, clientY: r.bottom + 4, preventDefault: () => {} },
                 [
                   chat.kind === "group" && { label: tl("Umbenennen"), icon: <Rename16Regular />, onClick: () => setRename(chat.name) },
+                  chat.kind === "group" && { label: chat.picture ? tl("Gruppenbild ändern") : tl("Gruppenbild hinzufügen"), icon: <Image16Regular />, onClick: () => void changePicture() },
+                  chat.kind === "group" && !!chat.picture && { label: tl("Gruppenbild entfernen"), icon: <Delete16Regular />, onClick: () => void api.setPicture(chat.id, "").then(p.onChanged, p.report) },
+                  chat.kind !== "direct" && !ext && { label: tl("Personen verwalten"), icon: <People16Regular />, onClick: () => setPeople("list") },
+                  !ext && p.rules.scheduleSend !== false && { label: tl("Senden planen"), icon: <CalendarClock16Regular />, onClick: () => askSchedule() },
                   chat.meeting && { label: tl("Besprechungslink kopieren"), icon: <Link16Regular />, onClick: () => copy(chat.meeting!.url) },
                   ...p.menu.filter((x) => !(x && x !== "divider" && x.label === tl("Öffnen"))),
                 ],
@@ -1959,7 +2053,11 @@ function Conversation(p: {
         ref={list}
         onScroll={(e) => {
           const el = e.currentTarget;
-          stick.current = el.scrollHeight - el.scrollTop - el.clientHeight < 60;
+          // Only scrolling up lets go of the bottom: a message that grew
+          // after our own scroll down must not count as "scrolled away".
+          const near = el.scrollHeight - el.scrollTop - el.clientHeight < 60;
+          stick.current = el.scrollTop < lastTop.current ? near : stick.current || near;
+          lastTop.current = el.scrollTop;
         }}
       >
         {p.more && (
@@ -1969,6 +2067,14 @@ function Conversation(p: {
         )}
         {items}
       </div>
+      {tab === "chat" && (
+        <ScheduledStrip
+          items={p.scheduled}
+          onNow={(m) => void api.reschedule(m.id, { now: true }).then(p.onChanged, p.report)}
+          onMove={(m) => setScheduling(m)}
+          onDelete={(m) => void api.reschedule(m.id, { at: 0 }).then(p.onChanged, p.report)}
+        />
+      )}
       <div className={s.typing}>{p.typing.length > 0 && (p.typing.length === 1 ? tl("{0} schreibt …", p.typing[0]) : tl("{0} schreiben …", p.typing.join(", ")))}</div>
       <div className={s.composer}>
         {(reply || editing) && (
@@ -2103,7 +2209,16 @@ function Conversation(p: {
           )}
             <span style={{ flex: 1 }} />
             <Tooltip content={editing ? tl("Fertig") : tl("Senden (Eingabetaste)")} relationship="label">
-              <Button appearance="subtle" icon={sending ? <Spinner size="extra-tiny" /> : editing ? <Checkmark16Regular /> : <Send20Filled />} disabled={!hasText || sending} onClick={() => void send()} />
+              <Button
+                appearance="subtle"
+                icon={sending ? <Spinner size="extra-tiny" /> : editing ? <Checkmark16Regular /> : <Send20Filled />}
+                disabled={!hasText || sending}
+                onClick={() => void send()}
+                onContextMenu={(e) => {
+                  if (editing || chat.external || p.rules.scheduleSend === false) return;
+                  openContextMenu(e, [{ label: tl("Senden planen"), icon: <CalendarClock16Regular />, onClick: askSchedule }]);
+                }}
+              />
             </Tooltip>
           </div>
         </div>
@@ -2203,42 +2318,8 @@ function Conversation(p: {
           </DialogBody>
         </DialogSurface>
       </Dialog>
-      <Dialog open={add !== null} onOpenChange={(_, d) => !d.open && setAdd(null)}>
-        <DialogSurface style={{ maxWidth: 420 }}>
-          <DialogBody>
-            <DialogTitle>{tl("Personen hinzufügen")}</DialogTitle>
-            <DialogContent>
-              <Field label={tl("E-Mail-Adresse")} hint={chat.kind === "direct" ? tl("Dafür wird ein neuer Gruppenchat begonnen.") : tl("Neue Personen sehen die Nachrichten ab jetzt.")}>
-                <RecipientInput value={add ?? ""} onChange={setAdd} suggest={(q) => suggestOnduraPeople(p.api.key, q)} minChars={1} appearance="outline" autoFocus placeholder={tl("Name oder Adresse")} />
-              </Field>
-            </DialogContent>
-            <DialogActions>
-              <Button onClick={() => setAdd(null)}>{tl("Abbrechen")}</Button>
-              <Button
-                appearance="primary"
-                disabled={!add?.includes("@")}
-                onClick={async () => {
-                  try {
-                    const emails = addressesIn(add ?? "");
-                    if (chat.kind === "direct") {
-                      setAdd(null);
-                      await p.onGroup([...others.map((m) => m.email), ...emails]);
-                      return;
-                    }
-                    for (const e of emails) await api.addMember(chat.id, e);
-                    setAdd(null);
-                    p.onChanged();
-                  } catch (e) {
-                    p.report(e);
-                  }
-                }}
-              >
-                {tl("Hinzufügen")}
-              </Button>
-            </DialogActions>
-          </DialogBody>
-        </DialogSurface>
-      </Dialog>
+      <PeopleDialog api={api} chat={chat} me={me} mode={people} onClose={() => setPeople(null)} onChanged={p.onChanged} onGroup={p.onGroup} onPerson={p.onPerson} report={p.report} />
+      <ScheduleDialog open={scheduling !== null} initial={scheduling ? scheduling.at : undefined} onClose={() => setScheduling(null)} onPick={(at) => void scheduleAt(at)} />
     </section>
   );
 }

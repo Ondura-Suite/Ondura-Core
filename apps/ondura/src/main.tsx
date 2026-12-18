@@ -215,6 +215,14 @@ function Root() {
         </Suspense>
       );
       break;
+    case "meet-chat":
+      // One conversation popped out into its own window (windows.rs).
+      page = (
+        <Suspense fallback={null}>
+          <MeetApp only={Number(sub) || undefined} />
+        </Suspense>
+      );
+      break;
     case "meet-ring":
       // A call coming in, in the corner of the screen (call_popup.rs).
       page = (

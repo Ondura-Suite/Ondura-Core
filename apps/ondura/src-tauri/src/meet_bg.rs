@@ -222,6 +222,10 @@ struct ChatState {
     last_text: String,
     /// Muted by the account: no notifications.
     muted: bool,
+    /// Notifications only when the account is @mentioned (Teams: "Only @mentions").
+    mentions_only: bool,
+    /// The newest message as sent (formatted text keeps its mentions).
+    last_raw: String,
 }
 
 fn chat_states(v: &Value) -> HashMap<i64, ChatState> {
@@ -233,8 +237,11 @@ fn chat_states(v: &Value) -> HashMap<i64, ChatState> {
         let last = &c["last"];
         let text = match last["body"].as_str().unwrap_or("") {
             "" => last["file"]["name"].as_str().unwrap_or("").to_string(),
+            b if last["fmt"].as_bool().unwrap_or(false) => md_plain(b),
             b => b.to_string(),
         };
+        // Mentions are looked for in the formatted text (`@[Name](address)`).
+        let raw = last["body"].as_str().unwrap_or("").to_string();
         out.insert(
             id,
             ChatState {
@@ -246,6 +253,8 @@ fn chat_states(v: &Value) -> HashMap<i64, ChatState> {
                 last_email: c["members"].as_array().into_iter().flatten().find(|m| m["userId"].as_i64().is_some_and(|u| u != 0 && Some(u) == last["userId"].as_i64())).and_then(|m| m["email"].as_str()).unwrap_or("").to_string(),
                 last_text: text,
                 muted: c["muted"].as_bool().unwrap_or(false),
+                mentions_only: c["notify"].as_i64() == Some(1),
+                last_raw: raw,
             },
         );
     }
@@ -266,9 +275,38 @@ fn chat_title(c: &Value, me: i64, kind: &str) -> String {
     others.iter().map(|m| label(m).split(' ').next().unwrap_or("").to_string()).collect::<Vec<_>>().join(", ")
 }
 
-/// Whether a message mentions the account (`@first name`, `@local part`, `@address`).
+/// Formatted message text (Meet's small Markdown) as plain text for a notice.
+fn md_plain(md: &str) -> String {
+    let mut out = String::with_capacity(md.len());
+    let mut rest = md;
+    // `[text](target)` and `@[Name](address)` keep their text.
+    while let Some(i) = rest.find('[') {
+        out.push_str(&rest[..i]);
+        let after = &rest[i + 1..];
+        match after.find("](").and_then(|j| after[j + 2..].find(')').map(|k| (j, j + 2 + k))) {
+            Some((j, end)) if !after[..j].contains('\n') => {
+                out.push_str(&after[..j]);
+                rest = &after[end + 1..];
+            }
+            _ => {
+                out.push('[');
+                rest = after;
+            }
+        }
+    }
+    out.push_str(rest);
+    let mut t = out.replace("**", "").replace("__", "").replace("~~", "").replace('`', "");
+    t = t.lines().map(|l| l.trim_start_matches(|c| c == '#' || c == '>').trim_start()).collect::<Vec<_>>().join("\n");
+    t.replace("\\", "")
+}
+
+/// Whether a message mentions the account (`@first name`, `@local part`,
+/// `@address`, or in formatted text `@[Name](address)` and `@[…](everyone)`).
 fn mentions(text: &str, acc: &OnduraAccount) -> bool {
     let t = text.to_lowercase();
+    if t.contains("](everyone)") || (!acc.email.is_empty() && t.contains(&format!("]({})", acc.email.to_lowercase()))) {
+        return true;
+    }
     let first = acc.name.split_whitespace().next().unwrap_or("").to_lowercase();
     let email = acc.email.to_lowercase();
     let local = email.split('@').next().unwrap_or("").to_string();
@@ -288,7 +326,7 @@ fn news(before: &HashMap<i64, ChatState>, after: &HashMap<i64, ChatState>, me: i
         if c.unread <= old || c.last_user == me || c.last_user == 0 || c.muted {
             continue;
         }
-        if c.kind == "channel" && !mentions(&c.last_text, acc) {
+        if (c.kind == "channel" || c.mentions_only) && !mentions(&c.last_raw, acc) && !mentions(&c.last_text, acc) {
             continue;
         }
         let title = if c.kind == "direct" { "" } else { c.title.as_str() };
@@ -724,6 +762,14 @@ mod tests {
         let mut muted = list(1, 2, "direct", "Hallo");
         muted["chats"][0]["muted"] = json!(true);
         assert!(news(&before, &chat_states(&muted), 1, &a).is_empty());
+        // "Only @mentions": quiet unless the account is mentioned.
+        let mut only = list(1, 2, "group", "Wer kommt?");
+        only["chats"][0]["notify"] = json!(1);
+        assert!(news(&HashMap::new(), &chat_states(&only), 1, &a).is_empty());
+        only["chats"][0]["last"]["body"] = json!("@[Niklas Linz](niklas@example.com) kommst du?");
+        only["chats"][0]["last"]["fmt"] = json!(true);
+        let n = news(&HashMap::new(), &chat_states(&only), 1, &a);
+        assert_eq!(n.len(), 1);
     }
 
     #[test]
@@ -736,5 +782,8 @@ mod tests {
         assert!(mentions("Hi @Niklas!", &acc()));
         assert!(mentions("cc @niklas@example.com", &acc()));
         assert!(!mentions("Niklas", &acc()));
+        assert!(mentions("Hallo @[Niklas Linz](niklas@example.com)", &acc()));
+        assert!(mentions("@[Alle](everyone) bitte lesen", &acc()));
+        assert_eq!(md_plain("**Hallo** @[Niklas](n@x.de), siehe [hier](https://x.de)"), "Hallo @Niklas, siehe hier");
     }
 }
