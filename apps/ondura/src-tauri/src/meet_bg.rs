@@ -296,7 +296,7 @@ fn md_plain(md: &str) -> String {
     }
     out.push_str(rest);
     let mut t = out.replace("**", "").replace("__", "").replace("~~", "").replace('`', "");
-    t = t.lines().map(|l| l.trim_start_matches(|c| c == '#' || c == '>').trim_start()).collect::<Vec<_>>().join("\n");
+    t = t.lines().map(|l| l.trim_start_matches(['#', '>']).trim_start()).collect::<Vec<_>>().join("\n");
     t.replace("\\", "")
 }
 
