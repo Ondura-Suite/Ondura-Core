@@ -5454,5 +5454,12 @@
  "Niemand hat abgenommen.": "Nikdo to nezvedl.",
  "Nicht abgenommen": "Nepřijato",
  "ruft Sie an": "vám volá",
- "ruft Sie per Video an": "vám volá s videem"
+ "ruft Sie per Video an": "vám volá s videem",
+ "{0} hat Sie erwähnt": "{0} vás zmínil(a)",
+ "{0} hat geantwortet": "{0} odpověděl(a)",
+ "Möchte mit Ihnen chatten": "Chce s vámi chatovat",
+ "Zum Chat wechseln": "Přejít do chatu",
+ "{0} hat auf Ihre Nachricht reagiert": "{0} reagoval(a) na vaši zprávu",
+ "{0} möchte mit Ihnen chatten": "{0} s vámi chce chatovat",
+ "Wählen Sie links eine Aktivität aus, um sie hier zu sehen.": "Vyberte vlevo aktivitu, abyste ji viděli zde."
 }

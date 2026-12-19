@@ -5454,5 +5454,12 @@
  "Niemand hat abgenommen.": "Ninguém atendeu.",
  "Nicht abgenommen": "Sem resposta",
  "ruft Sie an": "está a ligar-lhe",
- "ruft Sie per Video an": "está a fazer-lhe uma videochamada"
+ "ruft Sie per Video an": "está a fazer-lhe uma videochamada",
+ "{0} hat Sie erwähnt": "{0} mencionou você",
+ "{0} hat geantwortet": "{0} respondeu",
+ "Möchte mit Ihnen chatten": "Quer conversar com você",
+ "Zum Chat wechseln": "Ir para o chat",
+ "{0} hat auf Ihre Nachricht reagiert": "{0} reagiu à sua mensagem",
+ "{0} möchte mit Ihnen chatten": "{0} quer conversar com você",
+ "Wählen Sie links eine Aktivität aus, um sie hier zu sehen.": "Escolha uma atividade à esquerda para vê-la aqui."
 }

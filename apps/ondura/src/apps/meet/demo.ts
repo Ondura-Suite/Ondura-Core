@@ -87,6 +87,13 @@ const activity = [
   { id: 3, kind: "chat_mention", actor: "Max Schmidt", actorEmail: "max@mirranet.de", subject: "IT-Team", detail: "Wartung am Samstag ab 8 Uhr: … @Niklas Linz bitte die Freigaben vorher prüfen.", link: "/meet/2", created: now - 5000, read: true },
   { id: 2, kind: "chat_mention", actor: "Sophie Berger", actorEmail: "sophie@mirranet.de", subject: "IT-Team", detail: "@Niklas kannst du die Freigaben für die Bibliothek prüfen?", link: "/meet/2", created: now - 86_400 - 3000, read: true },
 ];
+// Point the notices at their message, as the server does (?msg=).
+for (const [id, text] of [[5, "Mache ich heute"], [4, "gegen 8:30"], [3, "Freigaben vorher"], [2, "Bibliothek prüfen"]] as const) {
+  const a = activity.find((x) => x.id === id)!;
+  const chat = Number(a.link.split("/").pop());
+  const m = (messages[chat] ?? []).find((x) => x.body.includes(text));
+  if (m) a.link += `?msg=${m.id}`;
+}
 const who = (p: { userId: number; name: string; email: string }) => ({ userId: p.userId, name: p.name, email: p.email });
 let calls = [
   { id: 4, callId: 14, chatId: 1, outgoing: false, video: false, started: now - 420, answered: 0, ended: now - 380, declined: false, missed: true, chat: { kind: "direct", name: "", people: [who(people.anna)] } },

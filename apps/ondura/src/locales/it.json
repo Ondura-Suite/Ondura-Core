@@ -5454,5 +5454,12 @@
  "Niemand hat abgenommen.": "Nessuno ha risposto.",
  "Nicht abgenommen": "Nessuna risposta",
  "ruft Sie an": "ti sta chiamando",
- "ruft Sie per Video an": "ti sta videochiamando"
+ "ruft Sie per Video an": "ti sta videochiamando",
+ "{0} hat Sie erwähnt": "{0} ti ha menzionato",
+ "{0} hat geantwortet": "{0} ha risposto",
+ "Möchte mit Ihnen chatten": "Vuole chattare con te",
+ "Zum Chat wechseln": "Vai alla chat",
+ "{0} hat auf Ihre Nachricht reagiert": "{0} ha reagito al tuo messaggio",
+ "{0} möchte mit Ihnen chatten": "{0} vuole chattare con te",
+ "Wählen Sie links eine Aktivität aus, um sie hier zu sehen.": "Scegli un’attività a sinistra per vederla qui."
 }

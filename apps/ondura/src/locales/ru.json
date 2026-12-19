@@ -5454,5 +5454,12 @@
  "Niemand hat abgenommen.": "Никто не ответил.",
  "Nicht abgenommen": "Нет ответа",
  "ruft Sie an": "звонит вам",
- "ruft Sie per Video an": "звонит вам по видео"
+ "ruft Sie per Video an": "звонит вам по видео",
+ "{0} hat Sie erwähnt": "{0} упомянул(а) вас",
+ "{0} hat geantwortet": "{0} ответил(а)",
+ "Möchte mit Ihnen chatten": "Хочет пообщаться с вами",
+ "Zum Chat wechseln": "Перейти в чат",
+ "{0} hat auf Ihre Nachricht reagiert": "{0} отреагировал(а) на ваше сообщение",
+ "{0} möchte mit Ihnen chatten": "{0} хочет пообщаться с вами",
+ "Wählen Sie links eine Aktivität aus, um sie hier zu sehen.": "Выберите действие слева, чтобы увидеть его здесь."
 }

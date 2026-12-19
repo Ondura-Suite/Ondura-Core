@@ -5454,5 +5454,12 @@
  "Niemand hat abgenommen.": "Niemand nam op.",
  "Nicht abgenommen": "Niet opgenomen",
  "ruft Sie an": "belt je",
- "ruft Sie per Video an": "belt je met video"
+ "ruft Sie per Video an": "belt je met video",
+ "{0} hat Sie erwähnt": "{0} heeft je genoemd",
+ "{0} hat geantwortet": "{0} heeft geantwoord",
+ "Möchte mit Ihnen chatten": "Wil met je chatten",
+ "Zum Chat wechseln": "Naar chat",
+ "{0} hat auf Ihre Nachricht reagiert": "{0} heeft op je bericht gereageerd",
+ "{0} möchte mit Ihnen chatten": "{0} wil met je chatten",
+ "Wählen Sie links eine Aktivität aus, um sie hier zu sehen.": "Kies links een activiteit om die hier te zien."
 }

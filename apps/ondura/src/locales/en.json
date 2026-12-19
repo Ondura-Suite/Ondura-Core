@@ -5454,5 +5454,12 @@
  "Niemand hat abgenommen.": "Nobody answered.",
  "Nicht abgenommen": "No answer",
  "ruft Sie an": "is calling you",
- "ruft Sie per Video an": "is video calling you"
+ "ruft Sie per Video an": "is video calling you",
+ "{0} hat Sie erwähnt": "{0} mentioned you",
+ "{0} hat geantwortet": "{0} replied",
+ "Möchte mit Ihnen chatten": "Wants to chat with you",
+ "Zum Chat wechseln": "Go to chat",
+ "{0} hat auf Ihre Nachricht reagiert": "{0} reacted to your message",
+ "{0} möchte mit Ihnen chatten": "{0} wants to chat with you",
+ "Wählen Sie links eine Aktivität aus, um sie hier zu sehen.": "Pick an activity on the left to see it here."
 }

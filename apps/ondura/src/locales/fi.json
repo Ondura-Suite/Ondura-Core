@@ -5454,5 +5454,12 @@
  "Niemand hat abgenommen.": "Kukaan ei vastannut.",
  "Nicht abgenommen": "Ei vastausta",
  "ruft Sie an": "soittaa sinulle",
- "ruft Sie per Video an": "soittaa sinulle videopuhelun"
+ "ruft Sie per Video an": "soittaa sinulle videopuhelun",
+ "{0} hat Sie erwähnt": "{0} mainitsi sinut",
+ "{0} hat geantwortet": "{0} vastasi",
+ "Möchte mit Ihnen chatten": "Haluaa keskustella kanssasi",
+ "Zum Chat wechseln": "Siirry keskusteluun",
+ "{0} hat auf Ihre Nachricht reagiert": "{0} reagoi viestiisi",
+ "{0} möchte mit Ihnen chatten": "{0} haluaa keskustella kanssasi",
+ "Wählen Sie links eine Aktivität aus, um sie hier zu sehen.": "Valitse toiminto vasemmalta nähdäksesi sen tässä."
 }

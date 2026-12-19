@@ -5454,5 +5454,12 @@
  "Niemand hat abgenommen.": "Kimse açmadı.",
  "Nicht abgenommen": "Cevap yok",
  "ruft Sie an": "sizi arıyor",
- "ruft Sie per Video an": "sizi görüntülü arıyor"
+ "ruft Sie per Video an": "sizi görüntülü arıyor",
+ "{0} hat Sie erwähnt": "{0} sizden bahsetti",
+ "{0} hat geantwortet": "{0} yanıtladı",
+ "Möchte mit Ihnen chatten": "Sizinle sohbet etmek istiyor",
+ "Zum Chat wechseln": "Sohbete git",
+ "{0} hat auf Ihre Nachricht reagiert": "{0} mesajınıza tepki verdi",
+ "{0} möchte mit Ihnen chatten": "{0} sizinle sohbet etmek istiyor",
+ "Wählen Sie links eine Aktivität aus, um sie hier zu sehen.": "Burada görmek için soldan bir etkinlik seçin."
 }

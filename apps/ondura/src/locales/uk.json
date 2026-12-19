@@ -5454,5 +5454,12 @@
  "Niemand hat abgenommen.": "Ніхто не відповів.",
  "Nicht abgenommen": "Немає відповіді",
  "ruft Sie an": "телефонує вам",
- "ruft Sie per Video an": "телефонує вам з відео"
+ "ruft Sie per Video an": "телефонує вам з відео",
+ "{0} hat Sie erwähnt": "{0} згадав(-ла) вас",
+ "{0} hat geantwortet": "{0} відповів(-ла)",
+ "Möchte mit Ihnen chatten": "Хоче поспілкуватися з вами",
+ "Zum Chat wechseln": "Перейти до чату",
+ "{0} hat auf Ihre Nachricht reagiert": "{0} відреагував(-ла) на ваше повідомлення",
+ "{0} möchte mit Ihnen chatten": "{0} хоче поспілкуватися з вами",
+ "Wählen Sie links eine Aktivität aus, um sie hier zu sehen.": "Виберіть дію ліворуч, щоб побачити її тут."
 }

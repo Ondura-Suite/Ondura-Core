@@ -5454,5 +5454,12 @@
  "Niemand hat abgenommen.": "Nadie contestó.",
  "Nicht abgenommen": "Sin respuesta",
  "ruft Sie an": "te está llamando",
- "ruft Sie per Video an": "te está haciendo una videollamada"
+ "ruft Sie per Video an": "te está haciendo una videollamada",
+ "{0} hat Sie erwähnt": "{0} te mencionó",
+ "{0} hat geantwortet": "{0} respondió",
+ "Möchte mit Ihnen chatten": "Quiere chatear contigo",
+ "Zum Chat wechseln": "Ir al chat",
+ "{0} hat auf Ihre Nachricht reagiert": "{0} reaccionó a tu mensaje",
+ "{0} möchte mit Ihnen chatten": "{0} quiere chatear contigo",
+ "Wählen Sie links eine Aktivität aus, um sie hier zu sehen.": "Elige una actividad a la izquierda para verla aquí."
 }

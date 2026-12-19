@@ -254,6 +254,8 @@ const useStyles = makeStyles({
     boxShadow: tokens.shadow8,
     ":focus-within": { opacity: 1, pointerEvents: "auto" },
   },
+  // Others' messages: the bar starts at the bubble's left edge and runs to the right (not over the picture).
+  actionsOther: { right: "auto", left: "8px" },
   seen: { alignSelf: "flex-end", fontSize: tokens.fontSizeBase100, color: tokens.colorNeutralForeground3, marginTop: "2px" },
   typing: { padding: "0 24px 4px", height: "18px", fontSize: tokens.fontSizeBase200, color: tokens.colorNeutralForeground3 },
   composer: { padding: "8px 16px 14px", backgroundColor: tokens.colorNeutralBackground2 },
@@ -1159,8 +1161,11 @@ function Meet({ account, notify, only }: { account: OnduraAccount; notify: Retur
           <MeetActivity
             api={api}
             feed={feed}
-            onOpenChat={(id) => (setSection("chat"), setSavedOpen(false), setCurrent(id))}
+            me={me}
+            onOpenChat={(id, msg) => (setSection("chat"), setSavedOpen(false), msg && setJump(msg), setCurrent(id))}
             onCallBack={(id) => void callChat(id, false)}
+            onVideoBack={(id) => void callChat(id, true)}
+            onSettings={() => setSection("settings")}
             report={report}
           />
         ) : section === "calls" && !only ? (
@@ -1908,7 +1913,7 @@ function Conversation(p: {
               </button>
             )}
             {!m.deleted && (
-              <div className={mergeClasses(s.actions, "meet-actions")}>
+              <div className={mergeClasses(s.actions, !mine && s.actionsOther, "meet-actions")}>
                 {!ext &&
                   REACTIONS.map((r) => (
                     <Tooltip key={r} content={reactionName(r)} relationship="label">

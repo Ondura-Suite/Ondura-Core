@@ -5454,5 +5454,12 @@
  "Niemand hat abgenommen.": "Ingen svarte.",
  "Nicht abgenommen": "Ikke besvart",
  "ruft Sie an": "ringer deg",
- "ruft Sie per Video an": "ringer deg med video"
+ "ruft Sie per Video an": "ringer deg med video",
+ "{0} hat Sie erwähnt": "{0} nevnte deg",
+ "{0} hat geantwortet": "{0} svarte",
+ "Möchte mit Ihnen chatten": "Vil chatte med deg",
+ "Zum Chat wechseln": "Gå til chat",
+ "{0} hat auf Ihre Nachricht reagiert": "{0} reagerte på meldingen din",
+ "{0} möchte mit Ihnen chatten": "{0} vil chatte med deg",
+ "Wählen Sie links eine Aktivität aus, um sie hier zu sehen.": "Velg en aktivitet til venstre for å se den her."
 }

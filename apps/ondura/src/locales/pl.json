@@ -5454,5 +5454,12 @@
  "Niemand hat abgenommen.": "Nikt nie odebrał.",
  "Nicht abgenommen": "Nie odebrano",
  "ruft Sie an": "dzwoni do Ciebie",
- "ruft Sie per Video an": "dzwoni do Ciebie z wideo"
+ "ruft Sie per Video an": "dzwoni do Ciebie z wideo",
+ "{0} hat Sie erwähnt": "{0} wspomniał(a) o Tobie",
+ "{0} hat geantwortet": "{0} odpowiedział(a)",
+ "Möchte mit Ihnen chatten": "Chce z Tobą porozmawiać",
+ "Zum Chat wechseln": "Przejdź do czatu",
+ "{0} hat auf Ihre Nachricht reagiert": "{0} zareagował(a) na Twoją wiadomość",
+ "{0} möchte mit Ihnen chatten": "{0} chce z Tobą porozmawiać",
+ "Wählen Sie links eine Aktivität aus, um sie hier zu sehen.": "Wybierz aktywność po lewej, aby ją tu zobaczyć."
 }
