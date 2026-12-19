@@ -222,6 +222,12 @@ export interface CallPerson {
   guest?: boolean;
 }
 
+export interface ChatNotes {
+  text: string;
+  updated: number;
+  by: string;
+}
+
 export interface Call {
   id: number;
   chat: number;
@@ -243,7 +249,7 @@ export interface Signal {
   call: number;
   chat: number;
   from: number;
-  kind: "ring" | "ring-end" | "joined" | "left" | "declined" | "ended" | "signal" | "typing" | "read" | "lobby" | "lobby-done" | "admitted" | "denied" | "moved" | "announce" | "rooms-open" | "rooms-closed";
+  kind: "ring" | "ring-end" | "joined" | "left" | "declined" | "ended" | "signal" | "typing" | "read" | "lobby" | "lobby-done" | "admitted" | "denied" | "moved" | "announce" | "rooms-open" | "rooms-closed" | "removed";
   data: Record<string, unknown> & { video?: boolean; name?: string; room?: string; title?: string };
   name?: string;
   /** Who rang or joined (accounts), for the picture. */
@@ -425,6 +431,13 @@ export function meetApi(key: string) {
     /** Rings for more people in a running call. */
     inviteToCall: (id: number, emails: string[]) => call<{ call: Call }>("POST", "/call/invite", {}, { call: id, emails }),
     leaveCall: (id: number) => call("POST", "/call/leave", {}, { call: id }),
+    /** The organizer takes someone out of the call. */
+    removeFromCall: (id: number, user: number) => call("POST", "/call/remove", {}, { call: id, user }),
+    /** Who came and went (Teams: attendance report). */
+    attendance: (id: number) => call<{ attendance: { id: number; name: string; email: string; joined: number; left: number }[] }>("GET", "/call/attendance", { call: id }),
+    /** A meeting chat's shared notes; `base` is the `updated` they were read at. */
+    chatNotes: (chat: number) => call<ChatNotes>("GET", "/chat/notes", { chat }),
+    setChatNotes: (chat: number, text: string, base: number) => call<ChatNotes & { conflict?: boolean }>("POST", "/chat/notes", {}, { chat, text, base }),
     signal: (id: number, to: number, data: unknown) => call("POST", "/call/signal", {}, { call: id, to, data }),
     /** `after = -1`: the counter and the calls ringing now. */
     waitCalls: (after: number) => call<{ signals: Signal[]; seq: number; ringing: Call[] }>("GET", "/call/wait", { after }),
@@ -438,7 +451,7 @@ export function meetApi(key: string) {
     newMeeting: (title: string) => call<{ token: string; url: string }>("POST", "/meet", {}, { title }),
     meeting: (token: string) => call<{ title: string; owner: string; running: boolean; people: number; webinar?: { start: number; end: number; description: string; registration: boolean; qa: boolean; presenter: boolean; owner: boolean } | null }>("GET", `/meet/${token}`),
     /** A webinar's attendee comes in as `attendee`; before a presenter is there, `waiting`. */
-    joinMeeting: (token: string, video: boolean) => call<{ call?: Call; presenter?: boolean; attendee?: boolean; waiting?: boolean; webinar?: boolean }>("POST", `/meet/${token}/join`, {}, { video }),
+    joinMeeting: (token: string, video: boolean) => call<{ call?: Call; chat?: number; presenter?: boolean; attendee?: boolean; waiting?: boolean; webinar?: boolean }>("POST", `/meet/${token}/join`, {}, { video }),
     // Webinars.
     webinars: () => call<{ webinars: Webinar[] }>("GET", "/meet/webinars"),
     newWebinar: (title: string, spec: WebinarSpec) => call<{ id: number; token: string; url: string }>("POST", "/meet/webinar", {}, { title, ...spec }),

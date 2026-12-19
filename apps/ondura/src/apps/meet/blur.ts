@@ -42,6 +42,8 @@ export class BlurredCamera {
   private ctx: CanvasRenderingContext2D;
   private timer: ReturnType<typeof setTimeout> | null = null;
   private stopped = false;
+  /** A picture behind the person instead of the blurred frame. */
+  private background: CanvasImageSource | null = null;
 
   private constructor(
     private seg: Segmenter,
@@ -85,6 +87,11 @@ export class BlurredCamera {
       });
   }
 
+  /** Puts `bg` behind the person (null: blur the camera's own background). */
+  async setBackground(bg: CanvasImageSource | null) {
+    this.background = bg;
+  }
+
   private draw(r: Results) {
     const { ctx, canvas } = this;
     const w = canvas.width;
@@ -95,10 +102,18 @@ export class BlurredCamera {
     ctx.drawImage(r.segmentationMask, 0, 0, w, h);
     ctx.globalCompositeOperation = "source-in";
     ctx.drawImage(r.image, 0, 0, w, h);
-    // Behind it the blurred frame.
+    // Behind it the chosen picture (filling the frame), else the blurred frame.
     ctx.globalCompositeOperation = "destination-over";
-    ctx.filter = `blur(${Math.round(w / 80)}px)`;
-    ctx.drawImage(r.image, 0, 0, w, h);
+    const bg = this.background;
+    if (bg) {
+      const bw = (bg as HTMLImageElement).naturalWidth || (bg as HTMLCanvasElement).width || w;
+      const bh = (bg as HTMLImageElement).naturalHeight || (bg as HTMLCanvasElement).height || h;
+      const k = Math.max(w / bw, h / bh);
+      ctx.drawImage(bg, (w - bw * k) / 2, (h - bh * k) / 2, bw * k, bh * k);
+    } else {
+      ctx.filter = `blur(${Math.round(w / 80)}px)`;
+      ctx.drawImage(r.image, 0, 0, w, h);
+    }
     ctx.restore();
   }
 

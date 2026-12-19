@@ -130,6 +130,7 @@ import { MeetActivity, MeetCalls, useMeetActivity } from "./activity";
 import { RecipientInput } from "../mail/RecipientInput";
 import { addressesIn, suggestOnduraPeople } from "../../lib/onduraPeople";
 import { FileIcon } from "../../shell/fileIcon";
+import { MeetingNotes } from "./notes";
 import { ChatAvatar, firstLink, LinkPreviewCard, PeopleDialog, pickPicture, ScheduleDialog, ScheduledStrip } from "./chatmanage";
 
 /** One colour for all four borders (Griffel takes no borderColor shorthand). */
@@ -455,6 +456,8 @@ function Meet({ account, notify, only }: { account: OnduraAccount; notify: Retur
   const [more, setMore] = useState(false);
   // Saved messages open instead of a conversation; jump = message to show.
   const [savedOpen, setSavedOpen] = useState(false);
+  /** A tab to open in a conversation (the call's "Meeting notes"). */
+  const [tabAsk, setTabAsk] = useState<{ chat: number; tab: "notes" } | null>(null);
   const [jump, setJump] = useState<number | null>(null);
   const [filter, setFilter] = useState("");
   // The chat list's quick filter (Unread, Meeting chats; more behind the arrow).
@@ -649,6 +652,7 @@ function Meet({ account, notify, only }: { account: OnduraAccount; notify: Retur
         cur.announce(sig.from, String(sig.data.text ?? ""), tl("Moderation"));
       } else if (sig.kind === "rooms-open") cur.setRoomsLive(true);
       else if (sig.kind === "rooms-closed") cur.setRoomsLive(false);
+      else if (sig.kind === "removed") void leaveCall(tl("Sie wurden aus der Besprechung entfernt."));
       else if (sig.kind === "joined") {
         const chat = chatsRef.current?.find((c) => c.id === cur.chat);
         if (chat?.kind !== "direct" && !sig.data.attendee) callSound("joined", 0.8, true);
@@ -722,9 +726,11 @@ function Meet({ account, notify, only }: { account: OnduraAccount; notify: Retur
   }, []);
 
   const enter = useCallback(
-    async (c: Call, video: boolean, title: string, room: string | null, webinar?: { qa: boolean; presenter: boolean; attendee: boolean }) => {
+    async (c: Call, video: boolean, title: string, room: string | null, webinar?: { qa: boolean; presenter: boolean; attendee: boolean }, meetChat?: number) => {
       try {
         const session = await CallSession.enter(api, c, me, video, title, room, () => redraw((n) => n + 1), true, !!webinar?.attendee);
+        session.meetChat = meetChat ?? 0;
+        session.notice = (text, error) => notify(text, undefined, error ? "error" : "info");
         if (webinar) session.webinar = { qa: webinar.qa, presenter: webinar.presenter };
         setCall(session);
         // Entering a meeting or a call already running (one's own new call rings instead).
@@ -734,7 +740,7 @@ function Meet({ account, notify, only }: { account: OnduraAccount; notify: Retur
         report(m === "nomic" ? tl("Ohne Mikrofon kann Ondura nicht telefonieren. Bitte den Zugriff auf das Mikrofon erlauben.") : m === "unsupported" ? tl("Anrufe werden hier nicht unterstützt.") : e);
       }
     },
-    [api, me, report],
+    [api, me, report, notify],
   );
   const leaveCall = useCallback(
     async (message?: string) => {
@@ -860,7 +866,7 @@ function Meet({ account, notify, only }: { account: OnduraAccount; notify: Retur
       throw new Error(tl("Sie warten darauf, eingelassen zu werden. Versuchen Sie es gleich noch einmal."));
     }
     const webinar = info.webinar ? { qa: info.webinar.qa, presenter: !!r.presenter, attendee: !!r.attendee } : undefined;
-    await enter(r.call, video && !r.attendee, info.title || tl("Besprechung"), token, webinar);
+    await enter(r.call, video && !r.attendee, info.title || tl("Besprechung"), token, webinar, r.chat);
   };
   // A meeting link handed over by another app (calendar "Join").
   const joinRef = useRef(joinRoom);
@@ -1220,6 +1226,8 @@ function Meet({ account, notify, only }: { account: OnduraAccount; notify: Retur
         ) : chat ? (
           <Conversation
             key={chat.id}
+            tabAsk={tabAsk?.chat === chat.id ? tabAsk.tab : undefined}
+            onTabTaken={() => setTabAsk(null)}
             pins={pins}
             scheduled={scheduled}
             myEmail={account.email}
@@ -1308,6 +1316,9 @@ function Meet({ account, notify, only }: { account: OnduraAccount; notify: Retur
           meet={api}
           recordKey={account.key}
           onNotice={(t) => notify(t)}
+          onProfile={(e) => setProfile(e)}
+          direct={chats?.find((c) => c.id === call.chat)?.kind === "direct"}
+          onOpenChat={(id, tab) => (setSection("chat"), setSavedOpen(false), setCurrent(id), setTabAsk(tab ? { chat: id, tab } : null))}
         />
       )}
       <NewChatDialog
@@ -1388,11 +1399,17 @@ function Conversation(p: {
   onTask: (m: Message) => void;
   /** Opens the conversation in its own window (null: this is that window). */
   popout?: (() => void) | null;
+  /** Asked to show a tab (the call's "Meeting notes"). */
+  tabAsk?: "notes";
+  onTabTaken?: () => void;
   report: (e: unknown) => void;
 }) {
   const s = useStyles();
   const { api, chat, me } = p;
-  const [tab, setTab] = useState<"chat" | "files" | "photos">("chat");
+  const [tab, setTab] = useState<"chat" | "files" | "photos" | "notes">(p.tabAsk ?? "chat");
+  useEffect(() => {
+    if (p.tabAsk) (setTab(p.tabAsk), p.onTabTaken?.());
+  }, [p.tabAsk]); // eslint-disable-line react-hooks/exhaustive-deps
   const [find, setFind] = useState<string | null>(null);
   const [extHidden, setExtHidden] = useState(() => localStorage.getItem(`ondura.extNote.${chat.id}`) === "1");
   const title = chatTitle(chat, me, tl("Unterhaltung"));
@@ -1927,6 +1944,7 @@ function Conversation(p: {
           <Tab value="chat">{tl("Chat")}</Tab>
           {!ext && <Tab value="files">{tl("Dateien")}</Tab>}
           {!ext && <Tab value="photos">{tl("Fotos")}</Tab>}
+          {chat.kind === "meeting" && <Tab value="notes">{tl("Notizen")}</Tab>}
         </TabList>
         <span style={{ flex: 1 }} />
         {chat.meeting && (
@@ -2081,7 +2099,9 @@ function Conversation(p: {
           </Tooltip>
         );
       })()}
-      {tab !== "chat" ? (
+      {tab === "notes" ? (
+        <MeetingNotes api={api} chat={chat.id} report={p.report} />
+      ) : tab !== "chat" ? (
         <ChatFilesTab api={api} chat={chat.id} pictures={tab === "photos"} onPicture={p.onPicture} onSave={(f) => void saveFile(f)} report={p.report} />
       ) : (
       <>

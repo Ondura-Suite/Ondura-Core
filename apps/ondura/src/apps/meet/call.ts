@@ -13,6 +13,10 @@
 //   { cap, cf?, cid? }     a live caption (`cf`: a finished sentence)
 //   { lines }              the transcript so far, for someone who joins
 //   { board }              the whiteboard of the call (a share link)
+//   { react }              a reaction flying over one's picture
+//   { opts } { roles }     the organizer's meeting options and who presents
+//   { spot }               the organizer puts someone in the spotlight (null: nobody)
+//   { cmd: "mute" | "lowerHand" }   an organizer or presenter mutes someone or lowers their hand
 //
 // The side that called first offers; a dropped connection (new network,
 // sleep) is reconnected by it with fresh candidates.
@@ -28,6 +32,8 @@ export interface PeerState {
   cam: boolean;
   screen: boolean;
   hand: boolean;
+  /** The call is on hold at their side. */
+  hold?: boolean;
   /** Recording the call. */
   rec?: boolean;
   /** Live captions of their speech are on. */
@@ -106,6 +112,29 @@ interface PeerConn {
   level?: { an: AnalyserNode; buf: Uint8Array<ArrayBuffer>; on: boolean };
 }
 
+/** The organizer's options for a meeting (Teams: Meeting options). */
+export interface CallOpts {
+  presenters?: "all" | "organizer";
+  mic?: boolean;
+  cam?: boolean;
+  reactions?: boolean;
+  chat?: boolean;
+}
+export type CallRole = "organizer" | "presenter" | "attendee";
+export const CALL_REACTIONS = ["👍", "❤️", "👏", "😂", "😮"];
+
+/** Video effects: none, blur, a picture behind oneself. */
+export const CALL_BACKGROUNDS: [string, [string, string]][] = [
+  ["dawn", ["#f6d365", "#fda085"]],
+  ["sea", ["#2193b0", "#6dd5ed"]],
+  ["forest", ["#134e5e", "#71b280"]],
+  ["dusk", ["#42275a", "#734b6d"]],
+  ["office", ["#e0e5ec", "#b8c6db"]],
+  ["night", ["#0f2027", "#2c5364"]],
+];
+const EFFECT_KEY = "ondura.meet.effect";
+export const OWN_BG_KEY = "ondura.meet.bgOwn";
+
 export class CallSession {
   /** The call one is in: the main call, or a breakout room of it. */
   id: number;
@@ -174,6 +203,7 @@ export class CallSession {
     this.title = title;
     this.room = room;
     this.answered = call.members.length > 1;
+    this.organizer = call.startedBy || 0;
     for (const p of [...call.members, ...call.ringing]) (this.names[p.id] = p.name), p.email && (this.emails[p.id] = p.email);
     for (const p of call.lobby ?? []) this.lobby[p.id] = p.name;
   }
@@ -232,14 +262,14 @@ export class CallSession {
     if (!mic) local.getAudioTracks().forEach((t) => (t.enabled = false));
     s.myLevel = s.listen(new MediaStream(local.getAudioTracks()));
     s.levelTimer = setInterval(() => s.measure(), 200);
-    if (s.cam && wantsBlur()) await s.startBlur().catch(() => {});
+    if (s.cam && effectNow() !== "none") await s.startBlur().catch(() => {});
     for (const m of call.members) if (m.id !== me) await s.connect(m.id);
     return s;
   }
 
   get myState(): PeerState {
     const a = this.local.getAudioTracks()[0];
-    return { mic: !!a && a.enabled, cam: !!this.cam, screen: !!this.screen, hand: this.hand, rec: this.recording, cc: !!this.recognition };
+    return { mic: !!a && a.enabled, cam: !!this.cam, screen: !!this.screen, hand: this.hand, rec: this.recording, cc: !!this.recognition, hold: this.hold };
   }
 
   /** This window records the call. */
@@ -283,7 +313,7 @@ export class CallSession {
 
   /** The background is blurred (also the choice for turning the camera on). */
   get blur(): boolean {
-    return this.blurred !== null || (this.blurBusy && wantsBlur());
+    return this.blurred !== null || (this.blurBusy && effectNow() !== "none");
   }
 
   /** The camera picture this window shows of itself (as the others see it). */
@@ -297,17 +327,27 @@ export class CallSession {
 
   /** Turns background blur on or off (remembered for the next calls). */
   async toggleBlur() {
-    const on = !this.blurred;
-    rememberBlur(on);
-    if (on)
+    await this.setEffect(this.blurred ? "none" : "blur");
+  }
+
+  /** The chosen video effect: "none", "blur", a background's key or "own" (remembered for the next calls). */
+  get effect(): string {
+    return effectNow();
+  }
+
+  async setEffect(effect: string) {
+    rememberEffect(effect);
+    if (effect === "none") this.stopBlur();
+    else
       try {
         await this.startBlur();
+        await this.blurred?.setBackground(await backgroundFor(effect));
       } catch {
-        rememberBlur(false);
+        rememberEffect("none");
+        this.stopBlur();
         this.changed();
         throw new Error(tl("Der Hintergrund kann auf diesem Gerät nicht weichgezeichnet werden."));
       }
-    else this.stopBlur();
     await this.setVideo();
   }
 
@@ -317,6 +357,7 @@ export class CallSession {
     this.changed();
     try {
       const b = await BlurredCamera.start(this.cam);
+      await b.setBackground(await backgroundFor(effectNow())).catch(() => {});
       if (this.ended || !this.cam) b.stop();
       else this.blurred = b;
     } finally {
@@ -384,6 +425,7 @@ export class CallSession {
 
   /** Someone (re)joining gets the call's chat so far, as much of the newest as fits a message. */
   private sendHistory(uid: number) {
+    if (this.organizer === this.me) this.send(uid, { opts: this.opts, roles: this.roles, spot: this.spot });
     if (this.board) this.send(uid, { board: this.board });
     if (this.transcript.length) this.send(uid, { lines: this.transcript.slice(-500) });
     if (!this.talk.length) return;
@@ -411,6 +453,7 @@ export class CallSession {
   /** A message of another person in the call. */
   async onMessage(uid: number, d: CallMessage, onHand: (name: string) => void) {
     this.onExtras(uid, d);
+    this.onMeeting(uid, d);
     if (d.state) {
       if (d.state.hand && !this.states[uid]?.hand) onHand(this.names[uid] ?? "");
       this.states[uid] = d.state;
@@ -597,12 +640,15 @@ export class CallSession {
 
   toggleMic() {
     const a = this.local.getAudioTracks()[0];
+    if (this.hold) return;
+    if (a && !a.enabled && this.role(this.me) === "attendee" && this.opts.mic === false) return this.notice?.(tl("Der Organisator hat das Mikrofon für Teilnehmer deaktiviert."), true);
     if (a) a.enabled = !a.enabled;
     this.shareState();
     this.changed();
   }
 
   async toggleCam() {
+    if (!this.cam && this.role(this.me) === "attendee" && this.opts.cam === false) return this.notice?.(tl("Der Organisator hat die Kamera für Teilnehmer deaktiviert."), true);
     if (this.cam) {
       this.stopBlur();
       this.cam.stop();
@@ -612,7 +658,7 @@ export class CallSession {
       const s = await navigator.mediaDevices.getUserMedia({ video: videoConstraints() });
       this.cam = s.getVideoTracks()[0];
       this.local.addTrack(this.cam);
-      if (wantsBlur()) await this.startBlur().catch(() => {});
+      if (effectNow() !== "none") await this.startBlur().catch(() => {});
     }
     await this.setVideo();
   }
@@ -634,6 +680,149 @@ export class CallSession {
 
   toggleHand() {
     this.hand = !this.hand;
+    this.shareState();
+    this.changed();
+  }
+
+  // ----------------------------------------------- meetings like Teams: roles, options, reactions, spotlight, hold
+
+  /** A meeting room's conversation (its call's own `chat` is the room). */
+  meetChat = 0;
+  get chatId(): number {
+    return this.chat > 0 ? this.chat : this.meetChat;
+  }
+  /** Who started the call: the organizer of the meeting. */
+  organizer = 0;
+  opts: CallOpts = {};
+  roles: Record<number, "presenter" | "attendee"> = {};
+  /** Put in the spotlight for everyone by the organizer or a presenter. */
+  spot: number | null = null;
+  hold = false;
+  private holdMic = false;
+  /** Reactions flying over the pictures now. */
+  floats: { key: number; who: number; emoji: string }[] = [];
+  /** Tells the person something (a toast of the window). */
+  notice: ((text: string, error?: boolean) => void) | null = null;
+
+  role(uid: number): CallRole {
+    if (uid === this.organizer) return "organizer";
+    return this.roles[uid] ?? (this.opts.presenters === "organizer" ? "attendee" : "presenter");
+  }
+
+  /** Organizers and presenters can mute others and put them in the spotlight. */
+  get canManage(): boolean {
+    return !this.attendee && this.role(this.me) !== "attendee";
+  }
+
+  private toAll(data: unknown) {
+    for (const uid of Object.keys(this.peers)) this.send(+uid, data);
+  }
+
+  private float(who: number, emoji: string) {
+    const key = Date.now() + Math.random();
+    this.floats.push({ key, who, emoji });
+    setTimeout(() => {
+      this.floats = this.floats.filter((f) => f.key !== key);
+      this.changed();
+    }, 2700);
+    this.changed();
+  }
+
+  private onMeeting(uid: number, d: CallMessage) {
+    if (typeof d.react === "string" && CALL_REACTIONS.includes(d.react) && this.opts.reactions !== false) this.float(uid, d.react);
+    if (uid === this.organizer && d.opts && typeof d.opts === "object") {
+      this.opts = d.opts;
+      this.applyLimits();
+    }
+    if (uid === this.organizer && d.roles && typeof d.roles === "object") {
+      const was = this.role(this.me);
+      this.roles = d.roles;
+      const now = this.role(this.me);
+      if (was !== now) this.notice?.(now === "presenter" ? tl("Sie sind jetzt Referent.") : tl("Sie sind jetzt Teilnehmer."));
+      this.applyLimits();
+    }
+    if (this.role(uid) === "attendee") return;
+    if (d.spot !== undefined) {
+      this.spot = d.spot ? Number(d.spot) : null;
+      if (this.spot === this.me) this.notice?.(tl("Sie werden hervorgehoben."));
+      this.changed();
+    }
+    if (d.cmd === "mute") {
+      const a = this.local.getAudioTracks()[0];
+      if (a?.enabled) {
+        a.enabled = false;
+        this.shareState();
+        this.notice?.(tl("{0} hat Sie stummgeschaltet.", this.names[uid] ?? ""));
+      }
+    }
+    if (d.cmd === "lowerHand" && this.hand) {
+      this.hand = false;
+      this.shareState();
+    }
+    this.changed();
+  }
+
+  /** The organizer's options apply to oneself as an attendee. */
+  private applyLimits() {
+    if (this.role(this.me) === "attendee") {
+      const a = this.local.getAudioTracks()[0];
+      if (this.opts.mic === false && a?.enabled) {
+        a.enabled = false;
+        this.shareState();
+      }
+      if (this.opts.cam === false && this.cam) void this.toggleCam().catch(() => {});
+      if (this.screen) void this.toggleScreen().catch(() => {});
+    }
+    this.changed();
+  }
+
+  react(emoji: string) {
+    this.toAll({ react: emoji });
+    this.float(this.me, emoji);
+  }
+
+  saveOpts(o: CallOpts) {
+    this.opts = o;
+    this.toAll({ opts: o });
+    this.changed();
+  }
+
+  setRole(uid: number, role: "presenter" | "attendee") {
+    this.roles = { ...this.roles, [uid]: role };
+    this.toAll({ roles: this.roles });
+    this.changed();
+  }
+
+  setSpot(uid: number | null) {
+    this.spot = uid;
+    this.toAll({ spot: uid });
+    this.changed();
+  }
+
+  muteOne(uid: number) {
+    this.send(uid, { cmd: "mute" });
+  }
+
+  lowerHandOf(uid: number) {
+    this.send(uid, { cmd: "lowerHand" });
+  }
+
+  muteAll() {
+    this.toAll({ cmd: "mute" });
+  }
+
+  /** Hold: one's microphone and camera pause, the others aren't heard. */
+  setHold(on: boolean) {
+    this.hold = on;
+    const a = this.local.getAudioTracks()[0];
+    if (on) {
+      this.holdMic = !!a?.enabled;
+      if (a) a.enabled = false;
+      if (this.cam) this.cam.enabled = false;
+    } else {
+      if (a && this.holdMic) a.enabled = true;
+      if (this.cam) this.cam.enabled = true;
+    }
     this.shareState();
     this.changed();
   }
@@ -890,20 +1079,60 @@ export class CallSession {
 
 const BLUR_KEY = "ondura.meet.blur";
 
-function wantsBlur(): boolean {
+/** The video effect chosen last ("blur" for those who had blur on before effects came). */
+function effectNow(): string {
   try {
-    return localStorage.getItem(BLUR_KEY) === "1";
+    return localStorage.getItem(EFFECT_KEY) ?? (localStorage.getItem(BLUR_KEY) === "1" ? "blur" : "none");
   } catch {
-    return false;
+    return "none";
   }
 }
 
-function rememberBlur(on: boolean) {
+function rememberEffect(effect: string) {
   try {
-    localStorage.setItem(BLUR_KEY, on ? "1" : "0");
+    localStorage.setItem(EFFECT_KEY, effect);
+    localStorage.setItem(BLUR_KEY, effect === "none" ? "0" : "1");
   } catch {
     /* not remembered */
   }
+}
+
+/** The picture behind oneself for an effect (null: the blurred camera picture). */
+async function backgroundFor(effect: string): Promise<CanvasImageSource | null> {
+  const g = CALL_BACKGROUNDS.find(([k]) => k === effect);
+  if (g) {
+    const c = document.createElement("canvas");
+    c.width = 1280;
+    c.height = 720;
+    const x = c.getContext("2d")!;
+    const grad = x.createLinearGradient(0, 0, 1280, 720);
+    grad.addColorStop(0, g[1][0]);
+    grad.addColorStop(1, g[1][1]);
+    x.fillStyle = grad;
+    x.fillRect(0, 0, 1280, 720);
+    // Soft round lights, so it reads as a room and not a flat colour.
+    for (const [cx, cy, r] of [[240, 180, 160], [980, 520, 220], [700, 120, 90]]) {
+      x.fillStyle = "rgba(255,255,255,0.12)";
+      x.beginPath();
+      x.arc(cx, cy, r, 0, Math.PI * 2);
+      x.fill();
+    }
+    return c;
+  }
+  if (effect === "own") {
+    let src: string | null = null;
+    try {
+      src = localStorage.getItem(OWN_BG_KEY);
+    } catch {
+      /* none */
+    }
+    if (!src) return null;
+    const img = new Image();
+    img.src = src;
+    await img.decode().catch(() => {});
+    return img;
+  }
+  return null;
 }
 
 /** A message of another person in the call (see the top of this file). */
@@ -920,6 +1149,11 @@ export interface CallMessage {
   vote?: { id: string; choices: number[] };
   pollEnd?: string;
   cap?: string;
+  react?: string;
+  opts?: CallOpts;
+  roles?: Record<number, "presenter" | "attendee">;
+  spot?: number | null;
+  cmd?: string;
   cf?: number;
   cid?: string;
   lines?: Partial<CaptionLine>[];

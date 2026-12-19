@@ -66,6 +66,7 @@ const forever = () => new Promise(() => {});
 const presence: Record<string, string> = { "2": "busy", "3": "busy", "4": "away" };
 // What busy means (Max is in a call, Anna in a meeting).
 const details: Record<string, string> = { "2": "meeting", "3": "call" };
+let meetNotes = { text: "Agenda\n- Zahlen Q4\n- Messeplanung Februar\n\nBeschlüsse\n- Anna stellt die Standliste zusammen", updated: Math.floor(Date.now() / 1000) - 600, by: "Anna Becker" };
 let myChoice = "auto";
 let myUntil = 0;
 let myNote: { text: string; until: number; show: boolean } | null = null;
@@ -331,6 +332,13 @@ export function installDemo() {
         return { iceServers: [] };
       case "POST /call/start":
         return { call: { id: 77, chat: Number(b.chat), video: !!b.video, started: now, startedBy: ME, members: [{ id: ME, name: people.me.name, email: people.me.email }], ringing: [], lobby: [] } };
+      case "GET /call/attendance":
+        return { attendance: [{ id: ME, name: people.me.name, email: people.me.email, joined: now - 1500, left: 0 }, { id: 3, name: people.max.name, email: people.max.email, joined: now - 1440, left: 0 }, { id: 4, name: people.sophie.name, email: people.sophie.email, joined: now - 1300, left: now - 300 }] };
+      case "GET /chat/notes":
+        return meetNotes;
+      case "POST /chat/notes":
+        meetNotes = { text: String(b.text), updated: Math.floor(Date.now() / 1000), by: people.me.name };
+        return meetNotes;
       case "GET /call/rooms":
         return { main: 77, mainMembers: [{ id: ME, name: people.me.name, email: people.me.email }, { id: 3, name: people.max.name, email: people.max.email }, { id: 4, name: people.sophie.name, email: people.sophie.email }], rooms: [], until: 0, host: true };
       default:
