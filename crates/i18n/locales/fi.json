@@ -338,5 +338,6 @@
  "Eingehender Anruf": "Saapuva puhelu",
  "Nicht stören": "Älä häiritse",
  "Bin gleich zurück": "Palaan pian",
- "Als abwesend anzeigen": "Näytä poissa"
+ "Als abwesend anzeigen": "Näytä poissa",
+ "Dieser Dateityp kann Programme starten und wird deshalb nicht geöffnet. Die Datei wurde im Download-Ordner gespeichert.": "Tämä tiedostotyyppi voi käynnistää ohjelmia, joten sitä ei avata. Tiedosto tallennettiin Lataukset-kansioon."
 }

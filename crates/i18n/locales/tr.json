@@ -338,5 +338,6 @@
  "Eingehender Anruf": "Gelen arama",
  "Nicht stören": "Rahatsız etmeyin",
  "Bin gleich zurück": "Hemen döneceğim",
- "Als abwesend anzeigen": "Uzakta görün"
+ "Als abwesend anzeigen": "Uzakta görün",
+ "Dieser Dateityp kann Programme starten und wird deshalb nicht geöffnet. Die Datei wurde im Download-Ordner gespeichert.": "Bu dosya türü program başlatabildiği için açılmıyor. Dosya İndirilenler klasörüne kaydedildi."
 }

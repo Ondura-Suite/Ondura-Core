@@ -338,5 +338,6 @@
  "Eingehender Anruf": "Incoming call",
  "Nicht stören": "Do not disturb",
  "Bin gleich zurück": "Be right back",
- "Als abwesend anzeigen": "Appear away"
+ "Als abwesend anzeigen": "Appear away",
+ "Dieser Dateityp kann Programme starten und wird deshalb nicht geöffnet. Die Datei wurde im Download-Ordner gespeichert.": "This file type can start programs, so it is not opened. The file was saved to your Downloads folder."
 }

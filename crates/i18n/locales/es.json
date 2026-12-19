@@ -338,5 +338,6 @@
  "Eingehender Anruf": "Llamada entrante",
  "Nicht stören": "No molestar",
  "Bin gleich zurück": "Vuelvo enseguida",
- "Als abwesend anzeigen": "Aparecer como ausente"
+ "Als abwesend anzeigen": "Aparecer como ausente",
+ "Dieser Dateityp kann Programme starten und wird deshalb nicht geöffnet. Die Datei wurde im Download-Ordner gespeichert.": "Este tipo de archivo puede iniciar programas, por eso no se abre. El archivo se ha guardado en la carpeta Descargas."
 }

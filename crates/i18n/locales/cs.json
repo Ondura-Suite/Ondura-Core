@@ -338,5 +338,6 @@
  "Eingehender Anruf": "Příchozí hovor",
  "Nicht stören": "Nerušit",
  "Bin gleich zurück": "Hned jsem zpět",
- "Als abwesend anzeigen": "Zobrazovat jako pryč"
+ "Als abwesend anzeigen": "Zobrazovat jako pryč",
+ "Dieser Dateityp kann Programme starten und wird deshalb nicht geöffnet. Die Datei wurde im Download-Ordner gespeichert.": "Tento typ souboru může spouštět programy, proto se neotevře. Soubor byl uložen do složky Stažené soubory."
 }

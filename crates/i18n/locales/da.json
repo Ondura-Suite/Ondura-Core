@@ -338,5 +338,6 @@
  "Eingehender Anruf": "Indgående opkald",
  "Nicht stören": "Forstyr ikke",
  "Bin gleich zurück": "Er straks tilbage",
- "Als abwesend anzeigen": "Vis som væk"
+ "Als abwesend anzeigen": "Vis som væk",
+ "Dieser Dateityp kann Programme starten und wird deshalb nicht geöffnet. Die Datei wurde im Download-Ordner gespeichert.": "Denne filtype kan starte programmer og åbnes derfor ikke. Filen er gemt i mappen Overførsler."
 }

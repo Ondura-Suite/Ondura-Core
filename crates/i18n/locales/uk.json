@@ -338,5 +338,6 @@
  "Eingehender Anruf": "Вхідний виклик",
  "Nicht stören": "Не турбувати",
  "Bin gleich zurück": "Скоро повернуся",
- "Als abwesend anzeigen": "Показувати як «Немає на місці»"
+ "Als abwesend anzeigen": "Показувати як «Немає на місці»",
+ "Dieser Dateityp kann Programme starten und wird deshalb nicht geöffnet. Die Datei wurde im Download-Ordner gespeichert.": "Файли цього типу можуть запускати програми, тому його не відкрито. Файл збережено в теці «Завантаження»."
 }

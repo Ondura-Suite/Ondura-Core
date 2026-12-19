@@ -338,5 +338,6 @@
  "Eingehender Anruf": "Chamada recebida",
  "Nicht stören": "Não incomodar",
  "Bin gleich zurück": "Volto já",
- "Als abwesend anzeigen": "Aparecer como ausente"
+ "Als abwesend anzeigen": "Aparecer como ausente",
+ "Dieser Dateityp kann Programme starten und wird deshalb nicht geöffnet. Die Datei wurde im Download-Ordner gespeichert.": "Este tipo de ficheiro pode iniciar programas e por isso não é aberto. O ficheiro foi guardado na pasta Transferências."
 }

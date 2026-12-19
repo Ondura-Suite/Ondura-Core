@@ -338,5 +338,6 @@
  "Eingehender Anruf": "Połączenie przychodzące",
  "Nicht stören": "Nie przeszkadzać",
  "Bin gleich zurück": "Zaraz wracam",
- "Als abwesend anzeigen": "Pokazuj jako zaraz wracam"
+ "Als abwesend anzeigen": "Pokazuj jako zaraz wracam",
+ "Dieser Dateityp kann Programme starten und wird deshalb nicht geöffnet. Die Datei wurde im Download-Ordner gespeichert.": "Ten typ pliku może uruchamiać programy, dlatego nie zostanie otwarty. Plik zapisano w folderze Pobrane."
 }

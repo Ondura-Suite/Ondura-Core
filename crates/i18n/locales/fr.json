@@ -338,5 +338,6 @@
  "Eingehender Anruf": "Appel entrant",
  "Nicht stören": "Ne pas déranger",
  "Bin gleich zurück": "De retour bientôt",
- "Als abwesend anzeigen": "Apparaître absent"
+ "Als abwesend anzeigen": "Apparaître absent",
+ "Dieser Dateityp kann Programme starten und wird deshalb nicht geöffnet. Die Datei wurde im Download-Ordner gespeichert.": "Ce type de fichier peut lancer des programmes, il n’est donc pas ouvert. Le fichier a été enregistré dans le dossier Téléchargements."
 }

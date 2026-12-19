@@ -338,5 +338,6 @@
  "Eingehender Anruf": "Chiamata in arrivo",
  "Nicht stören": "Non disturbare",
  "Bin gleich zurück": "Torno subito",
- "Als abwesend anzeigen": "Mostra come assente"
+ "Als abwesend anzeigen": "Mostra come assente",
+ "Dieser Dateityp kann Programme starten und wird deshalb nicht geöffnet. Die Datei wurde im Download-Ordner gespeichert.": "Questo tipo di file può avviare programmi, quindi non viene aperto. Il file è stato salvato nella cartella Download."
 }

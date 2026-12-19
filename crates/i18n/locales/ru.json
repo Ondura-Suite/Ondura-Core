@@ -338,5 +338,6 @@
  "Eingehender Anruf": "Входящий звонок",
  "Nicht stören": "Не беспокоить",
  "Bin gleich zurück": "Скоро вернусь",
- "Als abwesend anzeigen": "Показывать как «Нет на месте»"
+ "Als abwesend anzeigen": "Показывать как «Нет на месте»",
+ "Dieser Dateityp kann Programme starten und wird deshalb nicht geöffnet. Die Datei wurde im Download-Ordner gespeichert.": "Файлы этого типа могут запускать программы, поэтому он не открывается. Файл сохранён в папке «Загрузки»."
 }
