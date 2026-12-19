@@ -74,6 +74,7 @@ import { samplePdf } from "./sample";
 import "./pdf.css";
 import { stepZoom, useWheelZoom } from "../../shell/wheelZoom";
 import { ZoomResetButton } from "../../shell/zoomReset";
+import { useUpdateBusy } from "../../lib/updateBusy";
 
 const COLOR = "#c4314b";
 const { AnnotationEditorType: ED, AnnotationEditorParamsType: PARAM } = pdfjsLib;
@@ -267,6 +268,7 @@ export function PdfApp() {
   const [path, setPath] = useState<string | null>(null);
   const [name, setName] = useState(tl("Dokument"));
   const [dirty, setDirty] = useState(false);
+  useUpdateBusy("pdf", dirty);
   const [protection, setProtection] = useState<ops.Protection | null>(null);
   const [undo, setUndo] = useState<Uint8Array[]>([]);
   const [redo, setRedo] = useState<Uint8Array[]>([]);

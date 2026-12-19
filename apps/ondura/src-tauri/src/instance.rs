@@ -32,6 +32,9 @@ pub enum Message {
     /// once that version is in place (Windows, the installer runs after
     /// quitting); without, right away (the new version is already there).
     Restart { version: Option<String> },
+    /// May the app be restarted for an update now? Answered with "ok" only
+    /// without a call or an unsaved document.
+    Idle,
 }
 
 const TIMEOUT: Duration = Duration::from_secs(3);
@@ -61,6 +64,12 @@ pub fn send(app: &str, message: &Message) -> bool {
     }
     #[cfg(unix)]
     return exchange(stream, &line).is_some();
+}
+
+/// Whether `app` may be restarted for an update now (see `Message::Idle`).
+/// An app that doesn't answer counts as busy.
+pub fn idle(app: &str) -> bool {
+    send(app, &Message::Idle)
 }
 
 /// Whether `app` is running (for the current user).
@@ -258,7 +267,8 @@ async fn answer<S: tokio::io::AsyncRead + tokio::io::AsyncWrite + Unpin>(stream:
         return;
     }
     let Ok(message) = serde_json::from_str::<Message>(line.trim()) else { return };
-    let _ = reader.get_mut().write_all(b"ok\n").await;
+    let reply: &[u8] = if matches!(message, Message::Idle) && !crate::update::idle() { b"busy\n" } else { b"ok\n" };
+    let _ = reader.get_mut().write_all(reply).await;
     let _ = reader.get_mut().flush().await;
     handler(message);
 }

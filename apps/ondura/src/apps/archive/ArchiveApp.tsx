@@ -77,6 +77,7 @@ import { RecipientInput } from "../mail/RecipientInput";
 import { suggestOnduraPeople } from "../../lib/onduraPeople";
 import { archiveApi, type Algorithm, type Archive, type ArchiveApi, type Auto, type Bulk, type Doc, type Kind, type Label, type Learning, type Share } from "./api";
 import { installArchiveDemo } from "./demo";
+import { useUpdateBusy } from "../../lib/updateBusy";
 
 const COLOR = "#8b5e34";
 const PAGE = 60;
@@ -890,6 +891,7 @@ function DocPane({ id, api, labels, onOpen, onClose, onChanged, onNewLabel, onSh
   const [pdfData, setPdfData] = useState<ArrayBuffer | null>(null);
   const [showText, setShowText] = useState(false);
   const [saving, setSaving] = useState(false);
+  useUpdateBusy("archive", Object.keys(edit).length > 0);
 
   const load = useCallback(() => api.doc(id).then((d) => (setDoc(d), setEdit({})), (e) => notify(tl("Öffnen fehlgeschlagen"), errorMessage(e), "error")), [api, id, notify]);
   useEffect(() => void load(), [load]);

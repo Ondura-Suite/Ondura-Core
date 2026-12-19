@@ -467,6 +467,13 @@ fn relaunch_later(args: &[&str]) {
 }
 
 fn install_appimage(app: &AppHandle, path: &Path) -> CmdResult<()> {
+    let target = replace_appimage(path)?;
+    relaunch(app, &target);
+    Ok(())
+}
+
+/// Puts the downloaded AppImage in place of the running one.
+fn replace_appimage(path: &Path) -> CmdResult<PathBuf> {
     let target = PathBuf::from(std::env::var_os("APPIMAGE").ok_or_else(|| ondura_i18n::tr!("Kein AppImage"))?);
     let tmp = target.with_extension("ondura-update");
     std::fs::copy(path, &tmp).map_err(|e| ondura_i18n::tr!("Das AppImage kann nicht ersetzt werden (Schreibrechte?): {0}", e))?;
@@ -476,8 +483,7 @@ fn install_appimage(app: &AppHandle, path: &Path) -> CmdResult<()> {
         std::fs::set_permissions(&tmp, std::fs::Permissions::from_mode(0o755)).map_err(|e| e.to_string())?;
     }
     std::fs::rename(&tmp, &target).map_err(|e| e.to_string())?;
-    relaunch(app, &target);
-    Ok(())
+    Ok(target)
 }
 
 /// The running `Ondura.app` bundle (…/Ondura.app/Contents/MacOS/ondura).
@@ -565,6 +571,188 @@ async fn install_linux_package(app: &AppHandle, path: &Path, version: &str) -> C
         Some(126) => Err(ondura_i18n::tr!("Die Installation wurde abgebrochen (keine Berechtigung erteilt).")),
         _ => Err(ondura_i18n::tr!("Die Installation ist fehlgeschlagen ({0}).", tool)),
     }
+}
+
+// ------------------------------------------------------ automatic updates --
+//
+// Every app process runs this loop, one of them at a time (a lock file):
+// shortly after the start, and every few hours after, it looks for a new
+// release, downloads and verifies it and installs it without asking. The
+// running apps of the suite quit and come back with the new version, the
+// way they were (window, tray or background). It waits while an app is in
+// a call or has unsaved work. Not for the Microsoft Store package (the
+// Store updates it) and only where no password or UAC prompt is needed.
+
+/// Look again after this long (at a start: after `CHECK_AT_START`).
+const CHECK_EVERY: Duration = Duration::from_secs(6 * 60 * 60);
+const CHECK_AT_START: Duration = Duration::from_secs(60 * 60);
+
+/// Reasons this process must not be restarted now (`window:reason`).
+static BUSY: std::sync::Mutex<std::collections::BTreeSet<String>> = std::sync::Mutex::new(std::collections::BTreeSet::new());
+
+fn busy() -> std::sync::MutexGuard<'static, std::collections::BTreeSet<String>> {
+    BUSY.lock().unwrap_or_else(|e| e.into_inner())
+}
+
+/// A window is in a call or has unsaved changes (`busy`), or not any more.
+#[tauri::command]
+pub fn update_busy(window: tauri::Window, reason: String, busy: bool) {
+    let key = format!("{}:{reason}", window.label());
+    if busy {
+        self::busy().insert(key);
+    } else {
+        self::busy().remove(&key);
+    }
+}
+
+/// A window is gone: whatever it held back is over.
+pub fn window_gone(label: &str) {
+    let prefix = format!("{label}:");
+    busy().retain(|k| !k.starts_with(&prefix));
+}
+
+/// This process may be restarted for an update now.
+pub fn idle() -> bool {
+    busy().is_empty()
+}
+
+/// Every running app of the suite may be restarted now.
+fn suite_idle() -> bool {
+    idle() && crate::windows::others_running().iter().all(|app| crate::instance::idle(app))
+}
+
+/// Last look at the releases, shared by the apps.
+#[derive(Default, serde::Serialize, serde::Deserialize)]
+struct Seen {
+    /// Unix seconds.
+    checked: u64,
+    version: Option<String>,
+    asset: Option<Asset>,
+}
+
+fn auto_dir() -> Option<PathBuf> {
+    let dir = directories::ProjectDirs::from("de", "MirraNET", "Ondura")?.data_dir().join("update");
+    std::fs::create_dir_all(&dir).ok()?;
+    Some(dir)
+}
+
+fn now_secs() -> u64 {
+    std::time::SystemTime::now().duration_since(std::time::UNIX_EPOCH).map(|d| d.as_secs()).unwrap_or(0)
+}
+
+/// Whether this installation can install an update without any prompt.
+fn installs_silently(kind: Kind) -> bool {
+    match kind {
+        // Checked when it is started; without it there would be a UAC prompt.
+        Kind::WindowsNsis => true,
+        #[cfg(target_os = "linux")]
+        Kind::Deb | Kind::Rpm => crate::update_helper::linux_helper_available(),
+        Kind::AppImage => std::env::var_os("APPIMAGE").map(PathBuf::from).and_then(|p| p.parent().map(Path::to_path_buf)).is_some_and(|d| tempfile_in(&d).is_ok()),
+        Kind::MacApp => mac_bundle().and_then(|b| b.parent().map(Path::to_path_buf)).is_some_and(|d| tempfile_in(&d).is_ok()),
+        _ => false,
+    }
+}
+
+/// Starts the automatic updates of this process.
+pub fn start_auto(app: &AppHandle) {
+    if crate::package::is_packaged() || PUBKEY.is_none() {
+        return;
+    }
+    let kind = install_kind();
+    if !installs_silently(kind) {
+        return;
+    }
+    let app = app.clone();
+    tauri::async_runtime::spawn(async move {
+        // Not in the middle of the start (sign-in, first sync).
+        tokio::time::sleep(Duration::from_secs(30)).await;
+        let mut gap = CHECK_AT_START;
+        loop {
+            let waiting = auto_round(&app, kind, gap).await;
+            gap = CHECK_EVERY;
+            // An update waits for a call or unsaved work: look again soon.
+            tokio::time::sleep(if waiting { Duration::from_secs(5 * 60) } else { Duration::from_secs(30 * 60) }).await;
+        }
+    });
+}
+
+/// One look; true if an update is there but has to wait.
+async fn auto_round(app: &AppHandle, kind: Kind, gap: Duration) -> bool {
+    let Some(dir) = auto_dir() else { return false };
+    // One app at a time; the others skip this round.
+    let Ok(lock) = std::fs::OpenOptions::new().create(true).truncate(false).write(true).open(dir.join("auto.lock")) else { return false };
+    if lock.try_lock().is_err() {
+        return false;
+    }
+    let seen_path = dir.join("seen.json");
+    let mut seen: Seen = std::fs::read(&seen_path).ok().and_then(|b| serde_json::from_slice(&b).ok()).unwrap_or_default();
+    if now_secs().saturating_sub(seen.checked) >= gap.as_secs() {
+        match update_check().await {
+            Ok(info) => {
+                let info = info.filter(|i| i.asset.is_some());
+                seen = Seen { checked: now_secs(), version: info.as_ref().map(|i| i.version.clone()), asset: info.and_then(|i| i.asset) };
+                if let Ok(json) = serde_json::to_vec(&seen) {
+                    let _ = std::fs::write(&seen_path, json);
+                }
+            }
+            Err(e) => tracing::info!(error = %e, "automatic update check failed"),
+        }
+    }
+    let (Some(version), Some(asset)) = (seen.version.clone(), seen.asset.clone()) else { return false };
+    if !newer(&version, CURRENT) {
+        return false;
+    }
+    let path = match update_download(app.clone(), asset).await {
+        Ok(p) => PathBuf::from(p),
+        Err(e) => {
+            tracing::warn!(error = %e, "automatic update download failed");
+            return false;
+        }
+    };
+    if !suite_idle() {
+        tracing::info!(version, "automatic update waits for a call or unsaved work");
+        return true;
+    }
+    tracing::info!(version, "installing update automatically");
+    if let Err(e) = install_auto(app, kind, &path, &version).await {
+        tracing::warn!(error = %e, "automatic update failed");
+    }
+    drop(lock);
+    false
+}
+
+/// Installs without a prompt; this app and the others of the suite quit
+/// and come back the way they were.
+async fn install_auto(app: &AppHandle, kind: Kind, path: &Path, version: &str) -> CmdResult<()> {
+    // Not a second time on the way out.
+    PENDING.lock().unwrap_or_else(|e| e.into_inner()).take();
+    match kind {
+        #[cfg(windows)]
+        Kind::WindowsNsis => {
+            let target = path.to_path_buf();
+            tauri::async_runtime::spawn_blocking(move || crate::update_helper::start_service(&target)).await.map_err(|e| e.to_string())??;
+            restart_others(Some(version));
+            restart_for_update(app, Some(version));
+        }
+        #[cfg(target_os = "linux")]
+        Kind::Deb | Kind::Rpm => {
+            crate::update_helper::request_linux_update(path).map_err(|e| e.to_string())?;
+            crate::update_helper::wait_linux_update(version).await?;
+            restart_others(None);
+            restart_for_update(app, None);
+        }
+        Kind::AppImage => {
+            replace_appimage(path)?;
+            restart_others(None);
+            restart_for_update(app, None);
+        }
+        Kind::MacApp => {
+            let _ = version;
+            install_macos(app, path).await?
+        }
+        _ => return Err("not supported".into()),
+    }
+    Ok(())
 }
 
 #[cfg(test)]

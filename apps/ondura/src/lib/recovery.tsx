@@ -8,6 +8,7 @@ import { invoke } from "@tauri-apps/api/core";
 import { isTauri } from "./api";
 import { LOCALE, tl } from "./i18n";
 import type { OfficeApp } from "./office";
+import { useUpdateBusy } from "./updateBusy";
 
 export interface Snapshot<T> {
   name: string;
@@ -29,6 +30,7 @@ export function useAutoRecover<T>(app: OfficeApp, dirty: boolean, snapshot: () =
   const id = useRef(crypto.randomUUID()).current;
   const snap = useRef(snapshot);
   snap.current = snapshot;
+  useUpdateBusy(app, dirty);
   useEffect(() => {
     if (!isTauri) return;
     if (!dirty) {

@@ -134,6 +134,7 @@ import { addressesIn, suggestOnduraPeople } from "../../lib/onduraPeople";
 import { FileIcon } from "../../shell/fileIcon";
 import { MeetingNotes } from "./notes";
 import { ChatAvatar, firstLink, LinkPreviewCard, PeopleDialog, pickPicture, ScheduleDialog, ScheduledStrip } from "./chatmanage";
+import { useUpdateBusy } from "../../lib/updateBusy";
 
 /** One colour for all four borders (Griffel takes no borderColor shorthand). */
 const bc = (c: string) => ({ borderTopColor: c, borderRightColor: c, borderBottomColor: c, borderLeftColor: c });
@@ -470,6 +471,7 @@ function Meet({ account, notify, only }: { account: OnduraAccount; notify: Retur
   const [typing, setTyping] = useState<Record<number, Record<number, { name: string; at: number }>>>({});
   const [ringing, setRinging] = useState<Ringing | null>(null);
   const [call, setCall] = useState<CallSession | null>(null);
+  useUpdateBusy("call", call !== null);
   const [, redraw] = useState(0);
   const [activeCall, setActiveCall] = useState<Call | null>(null);
   const [newChat, setNewChat] = useState(false);

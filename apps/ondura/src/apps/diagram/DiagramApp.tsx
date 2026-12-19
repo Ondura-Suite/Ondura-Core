@@ -60,6 +60,7 @@ import { parseDrawio, toDrawio } from "./drawio";
 import { TEMPLATES, blankDiagram } from "./templates";
 import { stepZoom, useWheelZoom } from "../../shell/wheelZoom";
 import { ZoomResetButton } from "../../shell/zoomReset";
+import { useUpdateBusy } from "../../lib/updateBusy";
 
 const COLOR = "#4f52b2";
 const GRID = 10;
@@ -205,6 +206,7 @@ export function DiagramApp() {
   const [path, setPath] = useState<string | null>(null);
   const [name, setName] = useState(tl("Diagramm"));
   const [dirty, setDirty] = useState(false);
+  useUpdateBusy("diagram", dirty);
   const [startOpen, setStartOpen] = useState(() => !initialFile());
   const [tab, setTab] = useState("start");
   const [stencilFilter, setStencilFilter] = useState("");

@@ -64,6 +64,7 @@ import { sanitizeHtml } from "../../lib/html";
 import { api } from "../../lib/api";
 import { LOCALE, tl } from "../../lib/i18n";
 import { FileIcon } from "../../shell/fileIcon";
+import { useUpdateBusy } from "../../lib/updateBusy";
 
 const useStyles = makeStyles({
   root: {
@@ -240,6 +241,7 @@ export function Compose({ state, accounts, onSend, onSaveDraft, onClose }: Compo
   const [attachments, setAttachments] = useState<AttachmentItem[]>(init.attachments);
   const [busy, setBusy] = useState(false);
   const [dirty, setDirty] = useState(state.mode === "edit");
+  useUpdateBusy("compose", dirty);
   // Automatic drafts: every change is kept in the drafts folder while the
   // message is being written; sending or discarding removes it again.
   const [draftKey, setDraftKey] = useState(() => crypto.randomUUID());

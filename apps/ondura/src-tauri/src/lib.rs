@@ -166,6 +166,10 @@ pub fn run() -> i32 {
                 instance::serve(listener, move |message| on_message(&handle, message));
             }
 
+            // Looks for updates shortly after the start and installs them
+            // by itself (not for the Microsoft Store package).
+            update::start_auto(app.handle());
+
             // Accounts, background sync and the event bridge need the async
             // runtime. Only Ondura Mail syncs; the other apps read the shared
             // store and reach the servers only for what they open themselves.
@@ -220,6 +224,7 @@ pub fn run() -> i32 {
         .on_window_event(|window, event| {
             if let tauri::WindowEvent::Destroyed = event {
                 recovery::window_closed(window.label());
+                update::window_gone(window.label());
                 // Last window closed, Ondura stays in the tray: a good moment
                 // for a downloaded update (nothing open, nothing unsaved).
                 let handle = window.app_handle();
@@ -235,6 +240,7 @@ pub fn run() -> i32 {
             update::update_download,
             update::update_install,
             update::update_schedule,
+            update::update_busy,
             set_language,
             legal::legal_text,
             commands::list_accounts,
@@ -536,7 +542,7 @@ fn on_message(handle: &AppHandle, message: instance::Message) {
                 error!(error = %e, "could not open window");
             }
         }
-        instance::Message::Ping => {}
+        instance::Message::Ping | instance::Message::Idle => {}
         instance::Message::AccountsChanged => {
             pick_up_accounts(&h);
             meet_bg::accounts_changed(&h);
