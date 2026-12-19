@@ -2,7 +2,7 @@
 
 import { escapeHtml } from "./format";
 
-const DROP_ELEMENTS = "script,iframe,frame,frameset,object,embed,applet,link,meta,base,form,input,button,textarea,select,style,title,svg";
+const DROP_ELEMENTS = "script,iframe,frame,frameset,object,embed,applet,link,meta,base,form,input,button,textarea,select,style,title,svg,math,template,noscript";
 
 /**
  * Sanitises mail HTML for insertion into the app document (compose editor).
@@ -15,9 +15,11 @@ export function sanitizeHtml(html: string): string {
   doc.querySelectorAll("*").forEach((el) => {
     for (const attr of Array.from(el.attributes)) {
       const name = attr.name.toLowerCase();
-      const value = attr.value.trim().toLowerCase();
-      if (name.startsWith("on") || name === "srcset" || name === "formaction") el.removeAttribute(attr.name);
-      else if ((name === "href" || name === "src" || name === "xlink:href") && (value.startsWith("javascript:") || value.startsWith("data:text"))) {
+      // Browsers drop tabs, line breaks and other control characters from
+      // URLs, so "java\tscript:" still runs: compare without them.
+      const value = attr.value.replace(/[\s\x00-\x1f]/g, "").toLowerCase();
+      if (name.startsWith("on") || name === "srcset" || name === "srcdoc" || name === "formaction") el.removeAttribute(attr.name);
+      else if ((name === "href" || name === "src" || name === "xlink:href" || name === "action" || name === "poster" || name === "data") && /^(javascript|vbscript|data:text|data:application)/.test(value)) {
         el.removeAttribute(attr.name);
       }
     }
