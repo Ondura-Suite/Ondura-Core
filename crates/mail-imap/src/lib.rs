@@ -369,6 +369,51 @@ impl ImapProvider {
             .await
     }
 
+    /// Send over a connection whose certificate the user trusted by hand.
+    /// The library's own check is off for it (the certificate is self-signed
+    /// or names another host), so the certificate this connection presented
+    /// must be one of the trusted ones before anything is sent over it.
+    /// A check on a connection made beforehand would not do: someone in
+    /// between could show the trusted certificate there and their own here.
+    async fn smtp_send_pinned(&self, envelope: &lettre::address::Envelope, raw: &[u8], creds: &Credentials) -> Result<()> {
+        use lettre::transport::smtp::authentication::Mechanism;
+        use lettre::transport::smtp::client::{AsyncSmtpConnection, TlsParameters};
+        use lettre::transport::smtp::extension::ClientId;
+        let net = |e: lettre::transport::smtp::Error| if e.is_permanent() { Error::Protocol(e.to_string()) } else { Error::Network(e.to_string()) };
+        let params = TlsParameters::builder(self.config.smtp_host.clone()).dangerous_accept_invalid_certs(true).build_rustls().map_err(|e| Error::Network(e.to_string()))?;
+        let hello = ClientId::default();
+        let server = (self.config.smtp_host.as_str(), self.config.smtp_port);
+        let timeout = Some(Duration::from_secs(60));
+        let mut conn = match self.config.smtp_security {
+            Security::Tls => AsyncSmtpConnection::connect_tokio1(server, timeout, &hello, Some(params), None).await.map_err(net)?,
+            Security::StartTls => {
+                let mut c = AsyncSmtpConnection::connect_tokio1(server, timeout, &hello, None, None).await.map_err(net)?;
+                c.starttls(params, &hello).await.map_err(net)?;
+                c
+            }
+        };
+        let trusted = conn.peer_certificate().is_ok_and(|der| ondura_mail_core::net::is_trusted(&ondura_mail_core::net::fingerprint(&der)));
+        if !conn.is_encrypted() || !trusted {
+            conn.abort().await;
+            return Err(Error::Network(ondura_i18n::tr!("Der Server hat ein anderes Zertifikat gezeigt als das, dem du vertraust. Die Nachricht wurde nicht gesendet.")));
+        }
+        let sent = async {
+            conn.auth(&[Mechanism::Plain, Mechanism::Login], creds).await?;
+            conn.send(envelope, raw).await
+        }
+        .await;
+        match sent {
+            Ok(_) => {
+                let _ = conn.quit().await;
+                Ok(())
+            }
+            Err(e) => {
+                conn.abort().await;
+                Err(net(e))
+            }
+        }
+    }
+
     async fn smtp_send(&self, envelope: &lettre::address::Envelope, raw: &[u8]) -> Result<()> {
         let creds = Credentials::new(self.config.username.clone(), self.password.clone());
         let builder = match self.config.smtp_security {
@@ -376,10 +421,10 @@ impl ImapProvider {
             Security::StartTls => AsyncSmtpTransport::<Tokio1Executor>::starttls_relay(&self.config.smtp_host),
         }
         .map_err(|e| Error::Network(e.to_string()))?;
-        let mut builder = builder.port(self.config.smtp_port).credentials(creds);
-        // lettre cannot take our rustls verifier; for a certificate the user
-        // explicitly trusted, check the pin ourselves and then let lettre
-        // skip its own chain validation.
+        let builder = builder.port(self.config.smtp_port).credentials(creds.clone());
+        // lettre cannot take our rustls verifier. For a certificate the user
+        // explicitly trusted the session is driven by hand, so the pin is
+        // checked on the very connection the password and the mail go over.
         if ondura_mail_core::net::has_trusted_certificates() {
             let mode = match self.config.smtp_security {
                 Security::Tls => ondura_mail_core::net::ProbeMode::Direct,
@@ -389,14 +434,7 @@ impl ImapProvider {
                 && info.problem.is_some()
                 && info.trusted
             {
-                let params = lettre::transport::smtp::client::TlsParameters::builder(self.config.smtp_host.clone())
-                    .dangerous_accept_invalid_certs(true)
-                    .build_rustls()
-                    .map_err(|e| Error::Network(e.to_string()))?;
-                builder = builder.tls(match self.config.smtp_security {
-                    Security::Tls => lettre::transport::smtp::client::Tls::Wrapper(params),
-                    Security::StartTls => lettre::transport::smtp::client::Tls::Required(params),
-                });
+                return self.smtp_send_pinned(envelope, raw, &creds).await;
             }
         }
         let transport = builder.build();

@@ -64,6 +64,7 @@
  "Der Schlüssel passt nicht zur Nachricht": "De sleutel past niet bij het bericht",
  "Der Server antwortet mit {0}": "De server antwoordde met {0}",
  "Der Server hat kein Zertifikat gesendet": "De server heeft geen certificaat gestuurd",
+ "Der Server hat ein anderes Zertifikat gezeigt als das, dem du vertraust. Die Nachricht wurde nicht gesendet.": "De server toonde een ander certificaat dan het certificaat dat u vertrouwt. Het bericht is niet verzonden.",
  "Der Server plant keine Nachrichten": "De server plant geen berichten in",
  "Der Update-Dienst antwortet nicht.": "De updateservice reageert niet.",
  "Der Update-Dienst hat das Update abgelehnt (Details in %ProgramData%\\Ondura\\update.log).": "De updateservice heeft de update geweigerd (details in %ProgramData%\\Ondura\\update.log).",

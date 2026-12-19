@@ -64,6 +64,7 @@
  "Der Schlüssel passt nicht zur Nachricht": "La clave no corresponde al mensaje",
  "Der Server antwortet mit {0}": "El servidor respondió con {0}",
  "Der Server hat kein Zertifikat gesendet": "El servidor no envió ningún certificado",
+ "Der Server hat ein anderes Zertifikat gezeigt als das, dem du vertraust. Die Nachricht wurde nicht gesendet.": "El servidor mostró un certificado distinto del que usted confía. El mensaje no se envió.",
  "Der Server plant keine Nachrichten": "El servidor no programa mensajes",
  "Der Update-Dienst antwortet nicht.": "El servicio de actualización no responde.",
  "Der Update-Dienst hat das Update abgelehnt (Details in %ProgramData%\\Ondura\\update.log).": "El servicio de actualización rechazó la actualización (detalles en %ProgramData%\\Ondura\\update.log).",

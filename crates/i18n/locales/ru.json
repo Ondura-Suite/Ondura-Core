@@ -64,6 +64,7 @@
  "Der Schlüssel passt nicht zur Nachricht": "Ключ не подходит к сообщению",
  "Der Server antwortet mit {0}": "Сервер ответил с кодом {0}",
  "Der Server hat kein Zertifikat gesendet": "Сервер не отправил сертификат",
+ "Der Server hat ein anderes Zertifikat gezeigt als das, dem du vertraust. Die Nachricht wurde nicht gesendet.": "Сервер предъявил не тот сертификат, которому вы доверяете. Сообщение не отправлено.",
  "Der Server plant keine Nachrichten": "Сервер не поддерживает запланированную отправку сообщений",
  "Der Update-Dienst antwortet nicht.": "Служба обновления не отвечает.",
  "Der Update-Dienst hat das Update abgelehnt (Details in %ProgramData%\\Ondura\\update.log).": "Служба обновления отклонила обновление (подробности в %ProgramData%\\Ondura\\update.log).",
