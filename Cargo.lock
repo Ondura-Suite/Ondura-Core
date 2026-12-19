@@ -3493,7 +3493,7 @@ checksum = "9f7c3e4beb33f85d45ae3e3a1792185706c8e16d043238c593331cc7cd313b50"
 
 [[package]]
 name = "ondura"
-version = "1.1.101"
+version = "1.1.102"
 dependencies = [
  "async-trait",
  "base64 0.22.1",
@@ -3546,21 +3546,21 @@ dependencies = [
 
 [[package]]
 name = "ondura-core-dll"
-version = "1.1.101"
+version = "1.1.102"
 dependencies = [
  "ondura",
 ]
 
 [[package]]
 name = "ondura-i18n"
-version = "1.1.101"
+version = "1.1.102"
 dependencies = [
  "serde_json",
 ]
 
 [[package]]
 name = "ondura-launcher"
-version = "1.1.101"
+version = "1.1.102"
 dependencies = [
  "embed-resource",
  "windows-sys 0.61.2",
@@ -3568,7 +3568,7 @@ dependencies = [
 
 [[package]]
 name = "ondura-mail-core"
-version = "1.1.101"
+version = "1.1.102"
 dependencies = [
  "async-trait",
  "base64 0.22.1",
@@ -3594,7 +3594,7 @@ dependencies = [
 
 [[package]]
 name = "ondura-mail-ews"
-version = "1.1.101"
+version = "1.1.102"
 dependencies = [
  "async-trait",
  "base64 0.22.1",
@@ -3615,7 +3615,7 @@ dependencies = [
 
 [[package]]
 name = "ondura-mail-graph"
-version = "1.1.101"
+version = "1.1.102"
 dependencies = [
  "async-trait",
  "base64 0.22.1",
@@ -3638,7 +3638,7 @@ dependencies = [
 
 [[package]]
 name = "ondura-mail-imap"
-version = "1.1.101"
+version = "1.1.102"
 dependencies = [
  "async-imap",
  "async-trait",
@@ -3659,7 +3659,7 @@ dependencies = [
 
 [[package]]
 name = "ondura-mail-ondura"
-version = "1.1.101"
+version = "1.1.102"
 dependencies = [
  "async-trait",
  "base64 0.22.1",
@@ -3680,7 +3680,7 @@ dependencies = [
 
 [[package]]
 name = "ondura-office"
-version = "1.1.101"
+version = "1.1.102"
 dependencies = [
  "aes",
  "base64 0.22.1",
@@ -3699,7 +3699,7 @@ dependencies = [
 
 [[package]]
 name = "ondura-pim-core"
-version = "1.1.101"
+version = "1.1.102"
 dependencies = [
  "async-trait",
  "chrono",
@@ -3718,7 +3718,7 @@ dependencies = [
 
 [[package]]
 name = "ondura-pim-dav"
-version = "1.1.101"
+version = "1.1.102"
 dependencies = [
  "async-trait",
  "chrono",
@@ -3733,7 +3733,7 @@ dependencies = [
 
 [[package]]
 name = "ondura-setup"
-version = "1.1.101"
+version = "1.1.102"
 dependencies = [
  "ondura-i18n",
  "serde",
@@ -3746,7 +3746,7 @@ dependencies = [
 
 [[package]]
 name = "ondura-smime"
-version = "1.1.101"
+version = "1.1.102"
 dependencies = [
  "aes",
  "base64 0.22.1",
