@@ -279,6 +279,7 @@ pub fn run() -> i32 {
             share_bar::meet_share_bar,
             share_bar::meet_share_action,
             meet_bg::meet_set_presence,
+            meet_bg::meet_viewing,
             meet_bg::meet_background,
             meet_bg::meet_set_background,
             ondura_account::ondura_doc_get,

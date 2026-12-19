@@ -845,6 +845,16 @@ function Meet({ account, notify, only }: { account: OnduraAccount; notify: Retur
     const off = listen("meet-answer", take);
     return () => void off.then((f) => f());
   }, [leaveCall, report]);
+  // The background process plays the message sound; it leaves out the
+  // conversation open here while this window is in front.
+  useEffect(() => {
+    if (!isTauri || only) return;
+    void invoke("meet_viewing", { chat: current ?? null }).catch(() => {});
+  }, [current, only]);
+  useEffect(() => {
+    if (!isTauri || only) return;
+    return () => void invoke("meet_viewing", { chat: null }).catch(() => {});
+  }, [only]);
   // A notice in the corner of the screen was clicked: its conversation.
   useEffect(() => {
     if (!isTauri || only) return;

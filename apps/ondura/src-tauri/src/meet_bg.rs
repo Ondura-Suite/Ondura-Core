@@ -238,6 +238,16 @@ async fn pause(d: Duration) {
 }
 
 /// Whether the Meet window is in front (then it shows what arrives itself).
+/// The conversation open in the Meet window (0: none), told by the window.
+static VIEWING: std::sync::atomic::AtomicI64 = std::sync::atomic::AtomicI64::new(0);
+
+/// The Meet window says which conversation it shows (no sound for its
+/// messages while the window is in front).
+#[tauri::command]
+pub fn meet_viewing(chat: Option<i64>) {
+    VIEWING.store(chat.unwrap_or(0), Ordering::SeqCst);
+}
+
 fn meet_in_front(app: &AppHandle) -> bool {
     app.get_webview_window("meet").and_then(|w| w.is_focused().ok()).unwrap_or(false)
 }
@@ -429,16 +439,29 @@ async fn watch_chats(app: AppHandle) {
                 set_unread(&app, list["unread"].as_i64().unwrap_or(0));
                 if let Some((_, before)) = &known
                     && notifications_on(&app)
-                    && !meet_in_front(&app)
                 {
                     let dnd = shown().choice == "dnd";
+                    let front = meet_in_front(&app);
+                    let viewing = VIEWING.load(Ordering::SeqCst);
+                    let mut sound = false;
                     for n in news(before, &after, me, &a, dnd) {
+                        // The Meet window in front shows the message itself: no
+                        // notice, and no sound for the conversation open there.
+                        if front {
+                            sound |= n.chat != viewing;
+                            continue;
+                        }
+                        sound = true;
                         // In the corner of the screen; the system's notification if that fails.
                         let (title, body) = (if n.title.is_empty() { n.name.clone() } else { format!("{} · {}", n.name, n.title) }, n.text.clone());
                         if let Err(e) = crate::meet_notice::show(&app, n) {
                             warn!(error = %e, "Meet: notice window unavailable");
                             crate::notify::show(&app, &title, &body, crate::notify::Target::App("meet"));
                         }
+                    }
+                    // A short sound with it (Meet > Settings > Notifications > Sound).
+                    if sound && prefs().sound {
+                        crate::call_sound::message(&app);
                     }
                 }
                 known = Some((a.key.clone(), after));

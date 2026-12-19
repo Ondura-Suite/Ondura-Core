@@ -9,6 +9,7 @@
 #   joined.wav    someone else comes into a meeting or group call
 #   left.wav      someone leaves it
 #   hangup.wav    the call is over: the join bubbles falling, lower
+#   message.wav   a new chat message: two soft rising bubbles, short and quiet
 #
 #   pip install numpy scipy
 #   python3 scripts/meet-sounds.py [more output folders …]
@@ -142,3 +143,10 @@ def hangup(b):
         place(b, i * 0.12, blip(note, tau=0.13 + 0.05 * i), 0.45, pan=0.3 - 0.3 * i)
         place(b, i * 0.12, marimba(note[:-1] + str(int(note[-1]) - 1), soft=0.3), 0.15)
 once("hangup.wav", hangup, 1.0, -6)
+
+def message(b):
+    place(b, 0, blip("E5", tau=0.10, glide=0.04), 0.40, pan=-0.15)
+    place(b, 0, marimba("E4", soft=0.4), 0.20)
+    place(b, 0.13, blip("A5", tau=0.16, glide=0.04), 0.34, pan=0.15)
+    place(b, 0.13, marimba("A4", soft=0.4), 0.16)
+once("message.wav", message, 0.8, -8)
