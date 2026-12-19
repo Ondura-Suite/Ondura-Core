@@ -315,6 +315,12 @@ FunctionEnd
   !insertmacro ONDURA_APP_REMOVE "Ondura Formulaires"
 !macroend
 
+!macro ONDURA_ARCHIVE_REMOVE
+  !insertmacro ONDURA_APP_REMOVE "Ondura Archiv"
+  !insertmacro ONDURA_APP_REMOVE "Ondura Archive"
+  !insertmacro ONDURA_APP_REMOVE "Ondura Archives"
+!macroend
+
 ; "Ondura Update" service: installs signed updates without a UAC prompt
 ; (update_helper.rs). Every user may start it; it only accepts installers
 ; signed with the Ondura update key.
@@ -367,6 +373,10 @@ FunctionEnd
   !insertmacro ONDURA_APP_SHORTCUT "Ondura Meet" "meet"
   !insertmacro ONDURA_APP_SHORTCUT "Ondura Drive" "drive"
   !insertmacro ONDURA_APP_SHORTCUT "Ondura Sites" "sites"
+  ; Removed first in every language, so a language change leaves no stale
+  ; shortcut behind.
+  !insertmacro ONDURA_ARCHIVE_REMOVE
+  !insertmacro ONDURA_APP_SHORTCUT "$(OnduraNameArchive)" "archive"
   ${If} $OnduraMail == 1
     !insertmacro ONDURA_APP_SHORTCUT "Ondura Mail" "mail"
   ${Else}
@@ -427,6 +437,7 @@ FunctionEnd
   !insertmacro ONDURA_APP_REMOVE "Ondura Meet"
   !insertmacro ONDURA_APP_REMOVE "Ondura Drive"
   !insertmacro ONDURA_APP_REMOVE "Ondura Sites"
+  !insertmacro ONDURA_ARCHIVE_REMOVE
   !insertmacro ONDURA_OFFICE_REMOVE
   RMDir "$SMPROGRAMS\Ondura"
   Delete "$INSTDIR\components.ini"
