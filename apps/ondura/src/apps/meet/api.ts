@@ -121,6 +121,36 @@ export interface Chat {
   picture?: string;
 }
 
+/** A channel of a team as the team list shows it. */
+export interface TeamChannel {
+  id: number;
+  name: string;
+  unread: number;
+  muted: boolean;
+  last?: { author: string; created: number; body: string; deleted: boolean } | null;
+}
+
+/** A team: a site with channels; its members, files and pages are the site's. */
+export interface Team {
+  id: number;
+  name: string;
+  description: string;
+  role: "owner" | "editor" | "viewer";
+  members: number;
+  /** The first one (General) first. */
+  channels: TeamChannel[];
+}
+
+/** Where a channel keeps its files: its folder in the team's first library. */
+export interface ChannelFiles {
+  drive: number | null;
+  driveName?: string;
+  folder: number | null;
+  name?: string;
+  role: "owner" | "editor" | "viewer";
+  site?: number;
+}
+
 /** A message waiting to be sent at a chosen time (Teams: "Schedule send"). */
 export interface ScheduledMessage {
   id: number;
@@ -401,7 +431,8 @@ export function meetApi(key: string) {
     forgetCalls: (id?: number) => call("POST", "/call/history/delete", {}, id ? { id } : {}),
     speedDial: () => call<{ people: SpeedDial[] }>("GET", "/call/speeddial"),
     setSpeedDial: (email: string, on: boolean) => call<{ people: SpeedDial[] }>("POST", "/call/speeddial", {}, { email, on }),
-    chat: (id: number, before?: number) => call<{ chat: Chat; members: Member[]; messages: Message[]; more: boolean; external?: External | null; meeting?: MeetingLink | null; pins?: Pin[]; picture?: string; scheduled?: ScheduledMessage[] }>("GET", "/chat", { id, before }),
+    /** A conversation; channels page by posts (`cursor` of the last answer). */
+    chat: (id: number, before?: number, cursor?: number) => call<{ chat: Chat; members: Member[]; messages: Message[]; more: boolean; cursor?: number | null; external?: External | null; meeting?: MeetingLink | null; pins?: Pin[]; picture?: string; scheduled?: ScheduledMessage[] }>("GET", "/chat", { id, before, cursor }),
     /** Everything sent as a file (or, with `pictures`, the pictures and GIFs), newest first. */
     files: (chat: number, pictures: boolean, before?: number) => call<{ files: Message[]; more: boolean }>("GET", "/chat/files", { chat, pictures: pictures ? 1 : undefined, before }),
     gifSearch: (q: string, offset: number, lang: string) => call<{ enabled: boolean; search: boolean; gifs: Gif[]; next?: number }>("GET", "/chat/gif/search", { q, offset, lang }),
@@ -448,6 +479,17 @@ export function meetApi(key: string) {
     reschedule: (id: number, x: { at?: number; now?: boolean }) => call("POST", "/chat/scheduled", {}, { id, at: x.at ?? 0, now: !!x.now }),
     preview: (url: string) => call<LinkPreview>("GET", "/chat/preview", { url }),
     rename: (chat: number, name: string) => call("POST", "/chat/rename", {}, { chat, name }),
+    /** My teams with their channels, and sites I own that could become one. */
+    teams: () => call<{ teams: Team[]; sites: { id: number; name: string; description: string }[] }>("GET", "/teams"),
+    createTeam: (name: string, description: string, lang: string) => call<{ id: number; chat: number }>("POST", "/team", {}, { name, description, lang }),
+    /** Makes a site (that I own) a team: it gets a General channel. */
+    enableTeam: (site: number, lang: string) => call<{ id: number; chat: number }>("POST", "/team/enable", {}, { site, lang }),
+    editTeam: (id: number, name: string, description: string) => call("POST", "/site", {}, { id, name, description }),
+    leaveTeam: (site: number) => call("POST", "/team/leave", {}, { site }),
+    deleteTeam: (id: number) => call("POST", "/site/delete", {}, { id }),
+    addChannel: (site: number, name: string) => call<{ id: number }>("POST", "/site/channel", {}, { site, name }),
+    deleteChannel: (chat: number) => call("POST", "/site/channel/delete", {}, { chat }),
+    channelFiles: (chat: number, lang: string) => call<ChannelFiles>("GET", "/team/files", { chat, lang }),
     leave: (chat: number) => call("POST", "/chat/leave", {}, { chat }),
     /** How a conversation shows in my own list (`hidden`: until someone writes again). */
     settings: (chat: number, s: { pinned?: boolean; muted?: boolean; unread?: boolean; hidden?: boolean; notify?: number }) => call("POST", "/chat/settings", {}, { chat, ...s }),

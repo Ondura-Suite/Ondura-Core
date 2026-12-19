@@ -40,6 +40,7 @@ import {
 import {
   ArrowDownload16Regular,
   ArrowReply16Regular,
+  Comment16Regular,
   Attach20Regular,
   Poll20Regular,
   Presenter20Regular,
@@ -133,6 +134,8 @@ import { RecipientInput } from "../mail/RecipientInput";
 import { addressesIn, suggestOnduraPeople } from "../../lib/onduraPeople";
 import { FileIcon } from "../../shell/fileIcon";
 import { MeetingNotes } from "./notes";
+import { SiteLogo } from "../sites/ui";
+import { CHANNEL_TAB_KEY, ChannelFilesTab, TeamsPane, teamsUnread } from "./teams";
 import { ChatAvatar, firstLink, LinkPreviewCard, PeopleDialog, pickPicture, ScheduleDialog, ScheduledStrip } from "./chatmanage";
 import { useUpdateBusy } from "../../lib/updateBusy";
 
@@ -188,6 +191,14 @@ const useStyles = makeStyles({
   day: { alignSelf: "center", margin: "12px 0 6px", fontSize: tokens.fontSizeBase200, color: tokens.colorNeutralForeground3 },
   row: { display: "flex", gap: "10px", alignItems: "flex-start", maxWidth: "760px", position: "relative", ":hover .meet-actions": { opacity: 1, pointerEvents: "auto" } },
   mine: { alignSelf: "flex-end", flexDirection: "row-reverse" },
+  // Channel posts as cards (Teams), with the newest replies under them.
+  post: { marginTop: "14px", maxWidth: "920px", width: "100%", boxSizing: "border-box", flexShrink: 0, backgroundColor: tokens.colorNeutralBackground1, border: `1px solid ${tokens.colorNeutralStroke2}`, borderRadius: tokens.borderRadiusLarge, boxShadow: tokens.shadow2 },
+  cardRow: { maxWidth: "none", padding: "12px 14px 6px" },
+  replyRow: { padding: "6px 14px 2px 22px" },
+  bubbleFlat: { flex: 1, backgroundColor: "transparent", boxShadow: "none", padding: "0", borderRadius: 0 },
+  postReplies: { borderTop: `1px solid ${tokens.colorNeutralStroke2}`, backgroundColor: tokens.colorNeutralBackground2, padding: "2px 0 6px" },
+  postMore: { display: "flex", alignItems: "center", gap: "6px", width: "100%", border: "none", borderTop: `1px solid ${tokens.colorNeutralStroke2}`, background: "none", color: tokens.colorBrandForeground1, fontFamily: "inherit", fontSize: tokens.fontSizeBase200, cursor: "pointer", padding: "6px 14px 6px 56px", textAlign: "left", ":hover": { textDecoration: "underline" } },
+  postReply: { display: "flex", alignItems: "center", gap: "6px", width: "100%", border: "none", borderTop: `1px solid ${tokens.colorNeutralStroke2}`, background: "none", color: tokens.colorNeutralForeground2, fontFamily: "inherit", fontSize: tokens.fontSizeBase200, cursor: "pointer", padding: "7px 14px", textAlign: "left", borderRadius: `0 0 ${tokens.borderRadiusLarge} ${tokens.borderRadiusLarge}`, ":hover": { color: tokens.colorBrandForeground1, backgroundColor: tokens.colorNeutralBackground1Hover } },
   bubble: { position: "relative", padding: "8px 12px", borderRadius: "10px", backgroundColor: tokens.colorNeutralBackground1, boxShadow: tokens.shadow2, minWidth: 0, maxWidth: "100%", wordBreak: "break-word" },
   bubbleMine: { backgroundColor: tokens.colorBrandBackground2 },
   bubbleCompact: { padding: "3px 10px" },
@@ -290,7 +301,7 @@ const useStyles = makeStyles({
 });
 
 /** The quick filters of the chat list. */
-type ChatFilter = "unread" | "meeting" | "direct" | "group" | "channel" | "muted";
+type ChatFilter = "unread" | "meeting" | "direct" | "group" | "muted";
 /** A call ringing here; `room`/`title` when rung into a meeting or a call outside one's conversations. */
 type Ringing = { call: number; chat: number; name: string; video: boolean; room?: string; title?: string; email?: string };
 const CHAT_FILTERS: Record<ChatFilter, () => string> = {
@@ -298,7 +309,6 @@ const CHAT_FILTERS: Record<ChatFilter, () => string> = {
   meeting: () => tl("Besprechungschats"),
   direct: () => tl("Einzelchats"),
   group: () => tl("Gruppenchats"),
-  channel: () => tl("Kanäle"),
   muted: () => tl("Stummgeschaltet"),
 };
 
@@ -332,6 +342,8 @@ const reactionName = (e: string) => REACTION_NAMES[e]?.() ?? e;
 const MORE_REACTIONS = ["👏", "🎉", "🔥", "✅", "👀", "💯", "😍", "🤔"];
 
 const time = (unix: number) => new Date(unix * 1000).toLocaleTimeString(LOCALE, { hour: "2-digit", minute: "2-digit" });
+/** When a channel post was written: the time today, else date and time. */
+const postWhen = (unix: number) => (new Date(unix * 1000).toDateString() === new Date().toDateString() ? time(unix) : new Date(unix * 1000).toLocaleString(LOCALE, { day: "2-digit", month: "2-digit", hour: "2-digit", minute: "2-digit" }));
 const dayOf = (unix: number) => new Date(unix * 1000).toDateString();
 function dayLabel(unix: number) {
   const d = new Date(unix * 1000);
@@ -444,6 +456,8 @@ function Meet({ account, notify, only }: { account: OnduraAccount; notify: Retur
   const [pins, setPins] = useState<Pin[]>([]);
   const [scheduled, setScheduled] = useState<ScheduledMessage[]>([]);
   const [more, setMore] = useState(false);
+  // Channels page by posts: where the next older page starts.
+  const [cursor, setCursor] = useState<number | null>(null);
   // Saved messages open instead of a conversation; jump = message to show.
   const [savedOpen, setSavedOpen] = useState(false);
   /** A tab to open in a conversation (the call's "Meeting notes"). */
@@ -455,7 +469,7 @@ function Meet({ account, notify, only }: { account: OnduraAccount; notify: Retur
   const [findOpen, setFindOpen] = useState(false);
   const [section, setSection] = useState<MeetSection>(() => {
     const v = sessionStorage.getItem("ondura.meet.section");
-    return v === "calendar" || v === "activity" || v === "calls" || v === "settings" ? v : "chat";
+    return v === "calendar" || v === "activity" || v === "calls" || v === "settings" || v === "teams" ? v : "chat";
   });
   useEffect(() => sessionStorage.setItem("ondura.meet.section", section), [section]);
   const [folded, setFolded] = useState<Record<string, boolean>>(() => {
@@ -517,6 +531,7 @@ function Meet({ account, notify, only }: { account: OnduraAccount; notify: Retur
       setPins(r.pins ?? []);
       setScheduled(r.scheduled ?? []);
       setMore(r.more);
+      setCursor(r.cursor ?? null);
       setChats((list) => list?.map((c) => (c.id === id ? { ...c, picture: r.picture ?? c.picture, members: r.members, external: r.external ?? c.external, unread: 0, markedUnread: false } : c)) ?? list);
       if (document.hasFocus()) void api.read(id).catch(() => {});
     },
@@ -945,9 +960,22 @@ function Meet({ account, notify, only }: { account: OnduraAccount; notify: Retur
 
   // ------------------------------------------------------------- view --
   const chat = chats?.find((c) => c.id === current) ?? null;
+  // Chat and Teams each keep the conversation they had open; a channel
+  // opened from elsewhere (activity, search) shows under Teams.
+  const lastChat = useRef<number | null>(null);
+  const goSection = (x: MeetSection) => {
+    if (x === "chat" && chat?.kind === "channel") setCurrent(lastChat.current);
+    if (x === "teams" && chat && chat.kind !== "channel") ((lastChat.current = chat.id), setCurrent(null));
+    setSection(x);
+  };
+  useEffect(() => {
+    if (!only && section === "chat" && chat?.kind === "channel") setSection("teams");
+  }, [section, chat?.kind]); // eslint-disable-line react-hooks/exhaustive-deps
   const q = filter.trim().toLowerCase();
+  // Channels live under Teams.
   const matching = (chats ?? []).filter(
     (c) =>
+      c.kind !== "channel" &&
       (!q || chatTitle(c, me, "").toLowerCase().includes(q) || (c.site?.name ?? "").toLowerCase().includes(q) || c.members.some((m) => m.email.toLowerCase().includes(q))) &&
       (!chip || (chip === "unread" ? c.unread > 0 || !!c.markedUnread : chip === "muted" ? !!c.muted : c.kind === chip)),
   );
@@ -1134,9 +1162,10 @@ function Meet({ account, notify, only }: { account: OnduraAccount; notify: Retur
       <div className={s.main}>
         {!only && <MeetRail
           section={section}
-          unread={unread}
+          unread={(chats ?? []).filter((c) => c.kind !== "channel").reduce((n, c) => n + (c.unread || (c.markedUnread ? 1 : 0)), 0)}
+          teams={teamsUnread(chats)}
           activity={feed.unread}
-          onSection={setSection}
+          onSection={goSection}
           me={presence.supported ? <PresencePicker me={presence.me} onChoose={presence.choose} onNote={presence.setNote} report={report} account={{ email: account.email, name: account.name }} /> : null}
         />}
         {section === "calendar" && !only ? (
@@ -1184,7 +1213,9 @@ function Meet({ account, notify, only }: { account: OnduraAccount; notify: Retur
           />
         ) : (
           <>
-        {!only && <nav className={s.list} aria-label={tl("Unterhaltungen")}>
+        {!only && section === "teams" ? (
+          <TeamsPane api={api} account={account} chats={chats} current={chat?.kind === "channel" ? current : null} onOpen={(id) => (setSavedOpen(false), setCurrent(id))} onTeams={() => {}} report={report} />
+        ) : !only && <nav className={s.list} aria-label={tl("Unterhaltungen")}>
           <div className={s.listHead}>
             <span className={s.listTitle}>{tl("Chat")}</span>
             <Tooltip content={tl("Gespeichert")} relationship="label">
@@ -1282,8 +1313,9 @@ function Meet({ account, notify, only }: { account: OnduraAccount; notify: Retur
             onOpen={(chatId, id) => (setSavedOpen(false), setJump(id), setCurrent(chatId), chatId === current && void loadCurrent(chatId).catch(report))}
             report={report}
           />
-        ) : chat ? (
+        ) : chat && (only || (section === "teams") === (chat.kind === "channel")) ? (
           <Conversation
+            account={account}
             key={chat.id}
             tabAsk={tabAsk?.chat === chat.id ? tabAsk.tab : undefined}
             onTabTaken={() => setTabAsk(null)}
@@ -1305,9 +1337,13 @@ function Meet({ account, notify, only }: { account: OnduraAccount; notify: Retur
             activeCall={activeCall}
             inCall={!!call}
             onOlder={async () => {
-              const r = await api.chat(chat.id, messages[0]?.id);
-              setMessages((m) => [...r.messages, ...m]);
+              const r = chat.kind === "channel" && cursor ? await api.chat(chat.id, undefined, cursor) : await api.chat(chat.id, messages[0]?.id);
+              setMessages((m) => {
+                const have = new Set(m.map((x) => x.id));
+                return [...r.messages.filter((x) => !have.has(x.id)), ...m].sort((a, b) => a.id - b.id);
+              });
               setMore(r.more);
+              setCursor(r.cursor ?? null);
             }}
             onChanged={() => void loadCurrent(chat.id).catch(report)}
             onCall={(video) => void startCall(chat, video)}
@@ -1416,6 +1452,7 @@ function Meet({ account, notify, only }: { account: OnduraAccount; notify: Retur
 }
 
 function Conversation(p: {
+  account: OnduraAccount;
   api: MeetApi;
   chat: Chat;
   me: number;
@@ -1468,7 +1505,10 @@ function Conversation(p: {
 }) {
   const s = useStyles();
   const { api, chat, me } = p;
-  const [tab, setTab] = useState<"chat" | "files" | "photos" | "notes">(p.tabAsk ?? "chat");
+  const [tab, setTab] = useState<"chat" | "files" | "photos" | "notes">(() => {
+    if (localStorage.getItem(CHANNEL_TAB_KEY) === String(p.chat.id)) return (localStorage.removeItem(CHANNEL_TAB_KEY), "files");
+    return p.tabAsk ?? "chat";
+  });
   useEffect(() => {
     if (p.tabAsk) (setTab(p.tabAsk), p.onTabTaken?.());
   }, [p.tabAsk]); // eslint-disable-line react-hooks/exhaustive-deps
@@ -1769,29 +1809,33 @@ function Conversation(p: {
     const r = (e.currentTarget as HTMLElement).getBoundingClientRect();
     openContextMenu({ clientX: r.left, clientY: r.bottom + 4, preventDefault: () => {} }, menuItems(null, m));
   };
-  const row = (m: Message, head: boolean, inThreadView: boolean) => {
+  // `card`: a channel post or one of the replies under it (Teams: everyone on
+  // the left with name, no bubbles).
+  const row = (m: Message, head: boolean, inThreadView: boolean, card?: "post" | "reply") => {
     const mine = m.userId === me;
+    const left = !mine || !!card;
+    const av = card === "reply" ? 24 : 32;
     return (
-        <div key={m.id} id={inThreadView ? undefined : `meet-msg-${m.id}`} className={mergeClasses(s.row, mine && s.mine)} style={{ marginTop: head ? 10 : 0 }} onContextMenu={(e) => messageMenu(e, m)}>
-          {!mine &&
+        <div key={m.id} id={inThreadView && card !== "post" ? undefined : `meet-msg-${m.id}`} className={mergeClasses(s.row, !left && s.mine, card && s.cardRow, card === "reply" && s.replyRow)} style={{ marginTop: head && !card ? 10 : 0 }} onContextMenu={(e) => messageMenu(e, m)}>
+          {left &&
             (head ? (
               <button className={s.personBtn} onClick={() => authorEmail(m) && p.onPerson(authorEmail(m)!)} aria-label={m.author}>
                 <PersonHover email={authorEmail(m)} name={m.author}>
-                  <PersonAvatar email={authorEmail(m)} name={m.author} size={32} />
+                  <PersonAvatar email={authorEmail(m)} name={m.author} size={av} />
                 </PersonHover>
               </button>
             ) : (
-              <span style={{ width: 32, flexShrink: 0 }} />
+              <span style={{ width: av, flexShrink: 0 }} />
             ))}
-          <div className={mergeClasses(s.bubble, meetLocal("density") === "compact" && s.bubbleCompact, mine && s.bubbleMine, !m.deleted && m.importance === 1 && s.bubbleImportant, !m.deleted && m.importance === 2 && s.bubbleUrgent)}>
+          <div className={mergeClasses(s.bubble, meetLocal("density") === "compact" && s.bubbleCompact, !left && s.bubbleMine, !m.deleted && m.importance === 1 && s.bubbleImportant, !m.deleted && m.importance === 2 && s.bubbleUrgent, card && s.bubbleFlat)}>
             {head && (
               <div className={s.meta}>
-                {!mine && (
+                {left && (
                   <button className={mergeClasses(s.personBtn, s.personName)} onClick={() => authorEmail(m) && p.onPerson(authorEmail(m)!)}>
                     {m.author}
                   </button>
                 )}
-                <span>{time(m.created)}</span>
+                <span>{card ? postWhen(m.created) : time(m.created)}</span>
                 {m.edited > 0 && !m.deleted && <span>{tl("bearbeitet")}</span>}
                 {m.saved && !m.deleted && (
                   <Tooltip content={tl("Nachricht gespeichert")} relationship="label">
@@ -1803,7 +1847,7 @@ function Conversation(p: {
                     <Pin16Filled style={{ fontSize: 12 }} />
                   </Tooltip>
                 )}
-                {mine && myLast && m.id === myLast.id && (
+                {mine && !card && myLast && m.id === myLast.id && (
                   <Tooltip content={seen.length ? tl("Gesehen") : tl("Gesendet")} relationship="label">
                     <span className={s.status}>{seen.length ? <Eye12Regular /> : <CheckmarkCircle12Regular />}</span>
                   </Tooltip>
@@ -1939,7 +1983,34 @@ function Conversation(p: {
   let prev: Message | null = null;
   const items: ReactNode[] = [];
   const q = (find ?? "").trim().toLowerCase();
-  for (const m of p.messages) {
+  // Channels: each post a card with its two newest replies; the posts with
+  // the newest activity last (like Teams).
+  const hit = (m: Message) => !q || `${m.body} ${m.file?.name ?? ""} ${m.author}`.toLowerCase().includes(q);
+  if (isChannel) {
+    const activity = (m: Message) => Math.max(m.id, ...(threads.get(m.id) ?? []).map((x) => x.id));
+    const posts = p.messages.filter((m) => !inThread(m) && (hit(m) || (threads.get(m.id) ?? []).some(hit))).sort((a, b) => activity(a) - activity(b));
+    for (const m of posts) {
+      const th = threads.get(m.id) ?? [];
+      const shown = th.slice(-2);
+      items.push(
+        <div key={`p${m.id}`} className={s.post}>
+          {row(m, true, true, "post")}
+          {th.length > shown.length && (
+            <button className={s.postMore} onClick={() => openThread(m.id)}>
+              <Comment16Regular />
+              {th.length - shown.length === 1 ? tl("1 weitere Antwort") : tl("{0} weitere Antworten", th.length - shown.length)}
+            </button>
+          )}
+          {shown.length > 0 && <div className={s.postReplies}>{shown.map((r, i) => row(r, i === 0 || shown[i - 1].userId !== r.userId || r.created - shown[i - 1].created > 300, true, "reply"))}</div>}
+          <button className={s.postReply} onClick={() => openThread(m.id)}>
+            <ArrowReply16Regular />
+            {tl("Antworten")}
+          </button>
+        </div>,
+      );
+    }
+  }
+  for (const m of isChannel ? [] : p.messages) {
     if (inThread(m)) continue;
     if (q && !`${m.body} ${m.file?.name ?? ""} ${m.author}`.toLowerCase().includes(q)) continue;
     if (!prev || dayOf(prev.created) !== dayOf(m.created))
@@ -1960,7 +2031,7 @@ function Conversation(p: {
   }
 
   const others = chat.members.filter((m) => m.userId !== me);
-  const subtitle = ext ? `${ext.address} · ${tl("Aus einer anderen Organisation ({0})", ext.domain)}` : chat.kind === "channel" ? (chat.site ? tl("Kanal in {0}", chat.site.name) : tl("Kanal")) : chat.kind === "meeting" ? `${tl("Besprechungschat")} · ${tl("{0} Personen", chat.members.length)}` : chat.kind === "group" ? tl("{0} Personen", chat.members.length) : [presenceLabel(p.presence[others[0]?.userId ?? 0], p.presenceDetails[others[0]?.userId ?? 0]), others[0]?.email ?? ""].filter(Boolean).join(" · ");
+  const subtitle = ext ? `${ext.address} · ${tl("Aus einer anderen Organisation ({0})", ext.domain)}` : chat.kind === "channel" ? (chat.site ? chat.site.name : tl("Kanal")) : chat.kind === "meeting" ? `${tl("Besprechungschat")} · ${tl("{0} Personen", chat.members.length)}` : chat.kind === "group" ? tl("{0} Personen", chat.members.length) : [presenceLabel(p.presence[others[0]?.userId ?? 0], p.presenceDetails[others[0]?.userId ?? 0]), others[0]?.email ?? ""].filter(Boolean).join(" · ");
   return (
     <section className={s.pane} aria-label={title}>
       <div className={s.paneHead}>
@@ -1972,6 +2043,8 @@ function Conversation(p: {
               <PersonAvatar email={others[0].email} name={title} size={36} badge={presenceBadge(p.presence[others[0].userId])} />
             </PersonHover>
           </button>
+        ) : chat.kind === "channel" && chat.site ? (
+          <SiteLogo name={chat.site.name} size={36} />
         ) : (
           <ChatAvatar chat={chat} title={title} size={36} />
         )}
@@ -1995,7 +2068,7 @@ function Conversation(p: {
             </button>
           ) : (
             <Text weight="semibold" size={400} truncate wrap={false}>
-              {chat.kind === "channel" ? `# ${title}` : title}
+              {chat.kind === "channel" && !chat.site ? `# ${title}` : title}
             </Text>
           )}
           <Text size={200} className={s.muted} truncate wrap={false}>
@@ -2003,9 +2076,9 @@ function Conversation(p: {
           </Text>
         </span>
         <TabList size="small" selectedValue={tab} onTabSelect={(_, d) => setTab(d.value as typeof tab)} className={s.headTabs}>
-          <Tab value="chat">{tl("Chat")}</Tab>
+          <Tab value="chat">{chat.kind === "channel" ? tl("Beiträge") : tl("Chat")}</Tab>
           {!ext && <Tab value="files">{tl("Dateien")}</Tab>}
-          {!ext && <Tab value="photos">{tl("Fotos")}</Tab>}
+          {!ext && chat.kind !== "channel" && <Tab value="photos">{tl("Fotos")}</Tab>}
           {chat.kind === "meeting" && <Tab value="notes">{tl("Notizen")}</Tab>}
         </TabList>
         <span style={{ flex: 1 }} />
@@ -2163,6 +2236,8 @@ function Conversation(p: {
       })()}
       {tab === "notes" ? (
         <MeetingNotes api={api} chat={chat.id} report={p.report} />
+      ) : tab === "files" && chat.kind === "channel" ? (
+        <ChannelFilesTab api={api} account={p.account} chat={chat.id} report={p.report} />
       ) : tab !== "chat" ? (
         <ChatFilesTab api={api} chat={chat.id} pictures={tab === "photos"} onPicture={p.onPicture} onSave={(f) => void saveFile(f)} report={p.report} />
       ) : (
@@ -2244,7 +2319,7 @@ function Conversation(p: {
               ref={ed}
               expanded={fmtOpen}
               ctrlEnter={meetLocal("ctrlEnter") === "1"}
-              placeholder={editing ? tl("Nachricht bearbeiten") : tl("Nachricht eingeben")}
+              placeholder={editing ? tl("Nachricht bearbeiten") : isChannel ? tl("Beitrag beginnen. Verwenden Sie @, um jemanden zu erwähnen.") : tl("Nachricht eingeben")}
               people={() => (ext ? [] : chat.members.filter((x) => x.userId !== me).map((x) => ({ label: x.name, email: x.email })))}
               onSend={() => void send()}
               onToggleFormat={() => !ext && setFmtOpen((v) => !v)}

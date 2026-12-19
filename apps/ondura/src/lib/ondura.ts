@@ -159,6 +159,9 @@ export async function joinInMeet(link: string) {
   await api.openApp("meet");
 }
 
+/** Hands a site to the Sites app (a team's site from Meet): { site, at }. */
+export const OPEN_SITE_KEY = "ondura.sites.site.open";
+
 /** Hands a conversation (a site channel) to the Ondura Meet app. */
 export const OPEN_CHAT_KEY = "ondura.meet.chat.open";
 

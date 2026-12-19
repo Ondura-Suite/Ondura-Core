@@ -100,6 +100,11 @@ const events: SiteEvent[] = [
 const files: DriveEntry[] = [
   { id: 50, drive: 30, parent: null, kind: "doc", name: "Einkaufsliste", size: 0, doc: 61, updated: now - day },
   { id: 51, drive: 31, parent: null, kind: "folder", name: "Verträge", size: 0, updated: now - 5 * day },
+  { id: 56, drive: 31, parent: null, kind: "folder", name: "Allgemein", size: 0, updated: now - 2 * day },
+  { id: 57, drive: 31, parent: null, kind: "folder", name: "Vertrieb", size: 0, updated: now - day },
+  { id: 58, drive: 31, parent: 57, kind: "file", name: "Messeplanung Februar.pptx", size: 2_480_000, contentType: "application/vnd.openxmlformats-officedocument.presentationml.presentation", updated: now - 5400 },
+  { id: 59, drive: 31, parent: 57, kind: "file", name: "Preisliste 2027.xlsx", size: 61_300, contentType: "application/vnd.openxmlformats-officedocument.spreadsheetml.sheet", updated: now - 3 * day },
+  { id: 60, drive: 31, parent: 57, kind: "file", name: "Angebot Contoso.docx", size: 38_900, contentType: "application/vnd.openxmlformats-officedocument.wordprocessingml.document", updated: now - 7 * day },
   { id: 52, drive: 31, parent: null, kind: "doc", name: "Teamnotizen", size: 0, doc: 61, updated: now - day },
   { id: 53, drive: 31, parent: null, kind: "file", name: "Angebot Müller.docx", size: 48_200, contentType: "application/vnd.openxmlformats-officedocument.wordprocessingml.document", updated: now - 3 * day },
   { id: 54, drive: 31, parent: null, kind: "file", name: "Budget 2027.xlsx", size: 22_100, contentType: "application/vnd.openxmlformats-officedocument.spreadsheetml.sheet", updated: now - 7 * day },
@@ -110,8 +115,9 @@ const json = (b: unknown) => (typeof b === "object" && b ? (b as Record<string, 
 
 let libraryViews: LibraryView[] = [{ id: 1, driveId: 31, name: "Freigegeben", shared: true, isDefault: false, ownerId: 1, spec: { sort: "modified", descending: true, filter: "2:Freigegeben", grid: false, columns: [2] } }];
 
-export function installDemo() {
-  setOnduraMock((method, path, query, body) => {
+/** The demo answers of Sites; Meet's demo uses them for a channel's Files tab. */
+export function sitesDemo(method: string, path: string, query: string, body: unknown): unknown {
+  {
     const q = new URLSearchParams(query);
     const b = json(body);
     if (path === "/sites")
@@ -209,5 +215,9 @@ export function installDemo() {
       return method === "POST" ? 2 : { name: "Teamnotizen", revision: 1, content: doc, canWrite: true };
     }
     return { ok: true };
-  });
+  }
+}
+
+export function installDemo() {
+  setOnduraMock(sitesDemo);
 }

@@ -1,6 +1,7 @@
 // Demo data of Ondura Meet for the browser preview (no Ondura Server).
 
 import { setOnduraMock } from "../../lib/ondura";
+import { sitesDemo } from "../sites/demo";
 import type { Chat, Message, Pin, ScheduledMessage } from "./api";
 
 const demoRsvp: Record<number, string> = {};
@@ -45,8 +46,41 @@ const chats: Chat[] = [
   { id: 1, kind: "direct", name: "", createdBy: ME, created: now - 90_000, members: [people.me, people.anna], last: null, unread: 1 },
   { id: 2, kind: "group", name: "IT-Team", createdBy: 3, created: now - 900_000, members: [people.me, people.max, people.sophie], last: null, unread: 2 },
   { id: 4, kind: "meeting", name: "Wochenplanung", createdBy: 3, created: now - 3600, members: [people.me, people.max, people.sophie], last: null, unread: 0, meeting: { url: "https://mail.mirranet.de/meet/join/demo-room-token", token: "demo-room-token", title: "Wochenplanung" } },
-  { id: 3, kind: "channel", name: "Allgemein", createdBy: 3, created: now - 900_000, members: [people.me, people.max, people.sophie, people.anna], last: null, unread: 0, site: { id: 1, name: "MirraNET" } },
+  { id: 3, kind: "channel", name: "Allgemein", createdBy: 3, created: now - 900_000, members: [people.me, people.max, people.sophie, people.anna], last: null, unread: 0, site: { id: 1, name: "Team MirraNET" } },
+  { id: 5, kind: "channel", name: "Vertrieb", createdBy: 1, created: now - 600_000, members: [people.me, people.max, people.sophie, people.anna], last: null, unread: 2, site: { id: 1, name: "Team MirraNET" } },
+  { id: 6, kind: "channel", name: "Support", createdBy: 1, created: now - 500_000, members: [people.me, people.max, people.sophie, people.anna], last: null, unread: 0, site: { id: 1, name: "Team MirraNET" } },
+  { id: 7, kind: "channel", name: "Allgemein", createdBy: 2, created: now - 300_000, members: [people.me, people.anna, people.max], last: null, unread: 0, site: { id: 2, name: "Projekt Umzug" } },
 ];
+// Channel posts with replies (Teams: newest activity at the bottom).
+{
+  const q = (m: Message) => ({ id: m.id, author: m.author, text: m.body, deleted: false, file: false });
+  const p1 = msg(5, people.anna, 2 * 86_400, "Die neue Preisliste für 2027 liegt im Dateien-Tab. Bitte bis Freitag durchsehen.");
+  const r1 = msg(5, people.max, 2 * 86_400 - 3600, "Danke, sieht gut aus. Bei den Wartungsverträgen fehlt noch der Rabatt.", { reply: q(p1) });
+  const p2 = msg(5, people.sophie, 86_400, "Contoso fragt nach einem Angebot für 40 Arbeitsplätze. Wer übernimmt?", { reactions: [{ emoji: "👍", users: [2, 3] }] });
+  const r2 = msg(5, people.me, 86_400 - 1800, "Ich mache das, Entwurf kommt morgen.", { reply: q(p2) });
+  const r3 = msg(5, people.sophie, 86_400 - 1200, "Super, danke!", { reply: q(r2) });
+  const r4 = msg(5, people.anna, 5000, "Das Angebot liegt jetzt im Ordner, ich habe die Lizenzpreise ergänzt.", { reply: q(r3) });
+  const p3 = msg(5, people.max, 3000, "**Messe im Februar**: Wir brauchen noch zwei Leute für den Stand am Samstag. @[Niklas Linz](niklas@mirranet.de) hast du Zeit?", { fmt: true });
+  const r5 = msg(5, people.anna, 1800, "Ich bin dabei.", { reply: q(p3) });
+  messages[5] = [p1, r1, p2, r2, r3, r4, p3, r5];
+  messages[6] = [msg(6, people.max, 3 * 86_400, "Hier landen Fragen zum Helpdesk. Bitte Ticketnummer mit angeben.")];
+  messages[7] = [msg(7, people.anna, 86_400 * 2, "Die Umzugskartons kommen am Montag.")];
+}
+const teamsData = () => {
+  sync();
+  const ch = (id: number) => {
+    const c = chats.find((x) => x.id === id)!;
+    const l = c.last;
+    return { id, name: c.name, unread: c.unread, muted: false, last: l ? { author: l.author, created: l.created, body: l.body, deleted: false } : null };
+  };
+  return {
+    teams: [
+      { id: 1, name: "Team MirraNET", description: "Dokumente, Aufgaben und Termine des Teams", role: "owner", members: 4, channels: [ch(3), ch(5), ch(6)] },
+      { id: 2, name: "Projekt Umzug", description: "Umzug ins neue Büro", role: "editor", members: 3, channels: [ch(7)] },
+    ],
+    sites: [{ id: 3, name: "Marketing", description: "" }],
+  };
+};
 {
   const welcome = msg(3, people.sophie, 2 * 86_400, "Willkommen im Kanal von MirraNET!");
   const plan = msg(3, people.max, 5400, "Die Wartung am Samstag beginnt um 8 Uhr. Fragen dazu bitte hier im Thread.");
@@ -124,6 +158,13 @@ export function installDemo() {
         const c = chats.find((x) => x.id === id)!;
         c.unread = 0;
         return { chat: c, members: c.members, messages: structuredClone(messages[id] ?? []).map((m) => ({ ...m, saved: saved.has(m.id) })), more: false, pins: structuredClone(pins[id] ?? []), picture: c.picture, scheduled: scheduled.filter((x) => x.chatId === id) };
+      }
+      case "GET /teams":
+        return teamsData();
+      case "GET /team/files": {
+        const c = chats.find((x) => x.id === Number(q.get("chat")))!;
+        const folder = c.site?.id === 1 ? (c.name === "Vertrieb" ? 57 : c.name === "Allgemein" ? 56 : null) : null;
+        return { drive: 31, driveName: "Dokumente", folder, name: c.name, role: "owner", site: c.site?.id };
       }
       case "GET /presence":
         return { me: meNow(), people: Object.fromEntries((q.get("users") ?? "").split(",").filter(Boolean).map((id) => [id, presence[id] ?? "offline"])), details: Object.fromEntries((q.get("users") ?? "").split(",").filter((id) => details[id]).map((id) => [id, details[id]])), notes, oof };
@@ -372,6 +413,7 @@ export function installDemo() {
       case "GET /call/rooms":
         return { main: 77, mainMembers: [{ id: ME, name: people.me.name, email: people.me.email }, { id: 3, name: people.max.name, email: people.max.email }, { id: 4, name: people.sophie.name, email: people.sophie.email }], rooms: [], until: 0, host: true };
       default:
+        if (/^\/(site|cloud|collab|labels)/.test(path)) return sitesDemo(method, path, query, body);
         if (method === "POST") return { ok: true };
         throw new Error("Im Browser-Vorschaumodus nicht verfügbar.");
     }

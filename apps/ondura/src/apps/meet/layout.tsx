@@ -39,6 +39,8 @@ import {
   ArrowDownload16Regular,
   ArrowUpload16Regular,
   Calendar24Filled,
+  PeopleTeam24Filled,
+  PeopleTeam24Regular,
   Calendar24Regular,
   CalendarAdd20Regular,
   Chat24Filled,
@@ -152,9 +154,9 @@ const useStyles = makeStyles({
 
 // ------------------------------------------------------------------ rail --
 
-export type MeetSection = "activity" | "chat" | "calendar" | "calls" | "settings";
+export type MeetSection = "activity" | "chat" | "teams" | "calendar" | "calls" | "settings";
 
-export function MeetRail({ section, unread, activity, onSection, me }: { section: MeetSection; unread: number; activity: number; onSection: (s: MeetSection) => void; me: ReactNode }) {
+export function MeetRail({ section, unread, teams, activity, onSection, me }: { section: MeetSection; unread: number; teams: number; activity: number; onSection: (s: MeetSection) => void; me: ReactNode }) {
   const s = useStyles();
   const item = (id: MeetSection, label: string, key: string, on: ReactNode, off: ReactNode, badge?: number) => (
     <Tooltip content={`${label} (${tl("Strg")}+${key})`} relationship="description" positioning="after">
@@ -165,11 +167,11 @@ export function MeetRail({ section, unread, activity, onSection, me }: { section
       </button>
     </Tooltip>
   );
-  // Ctrl+1 activity, Ctrl+2 chat, Ctrl+4 calendar, Ctrl+5 calls, as in Teams.
+  // Ctrl+1 activity, Ctrl+2 chat, Ctrl+3 teams, Ctrl+4 calendar, Ctrl+5 calls, as in Teams.
   useEffect(() => {
     const key = (e: KeyboardEvent) => {
       if (!(e.ctrlKey || e.metaKey) || e.altKey || e.shiftKey) return;
-      const to = ({ "1": "activity", "2": "chat", "4": "calendar", "5": "calls" } as Record<string, MeetSection>)[e.key];
+      const to = ({ "1": "activity", "2": "chat", "3": "teams", "4": "calendar", "5": "calls" } as Record<string, MeetSection>)[e.key];
       if (!to) return;
       e.preventDefault();
       onSection(to);
@@ -181,6 +183,7 @@ export function MeetRail({ section, unread, activity, onSection, me }: { section
     <nav className={s.rail} aria-label={tl("Meet")}>
       {item("activity", tl("Aktivität"), "1", <Alert24Filled />, <Alert24Regular />, activity)}
       {item("chat", tl("Chat"), "2", <Chat24Filled />, <Chat24Regular />, unread)}
+      {item("teams", tl("Teams"), "3", <PeopleTeam24Filled />, <PeopleTeam24Regular />, teams)}
       {item("calendar", tl("Kalender"), "4", <Calendar24Filled />, <Calendar24Regular />)}
       {item("calls", tl("Anrufe"), "5", <Call24Filled />, <Call24Regular />)}
       <span style={{ flex: 1 }} />

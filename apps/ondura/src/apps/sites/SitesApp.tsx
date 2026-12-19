@@ -59,7 +59,7 @@ import { splashDone } from "../../shell/splash";
 import { OnduraRequired, useOnduraAccount } from "../../shell/onduraRequired";
 import { errorMessage, isTauri } from "../../lib/api";
 import { LANG, LOCALE, tl } from "../../lib/i18n";
-import { onduraApi, type OnduraAccount } from "../../lib/ondura";
+import { OPEN_SITE_KEY, onduraApi, type OnduraAccount } from "../../lib/ondura";
 import { canWrite, sitesApi, type SavedSiteTemplate, type DriveEntry, type Member, type Page, type Role, type SiteDetails, type SiteEvent, type SitesApi, type SiteSummary } from "./api";
 import { installDemo } from "./demo";
 import { OPEN_DOC_KEY } from "../../lib/cloud";
@@ -131,12 +131,26 @@ function Sites({ account }: { account: OnduraAccount }) {
       }
     };
     take();
-    const onStorage = (e: StorageEvent) => e.key === OPEN_DOC_KEY && take();
+    // A site asked for by another app (a team's site from Meet).
+    const site = () => {
+      try {
+        const raw = localStorage.getItem(OPEN_SITE_KEY);
+        if (!raw) return;
+        const d = JSON.parse(raw) as { site: number; at: number };
+        localStorage.removeItem(OPEN_SITE_KEY);
+        if (Date.now() - d.at < 60_000) (setMyFiles(false), setCurrent(d.site));
+      } catch {
+        /* storage unavailable */
+      }
+    };
+    site();
+    const onStorage = (e: StorageEvent) => (e.key === OPEN_DOC_KEY && take(), e.key === OPEN_SITE_KEY && site());
     window.addEventListener("storage", onStorage);
-    window.addEventListener("focus", take);
+    const focus = () => (take(), site());
+    window.addEventListener("focus", focus);
     return () => {
       window.removeEventListener("storage", onStorage);
-      window.removeEventListener("focus", take);
+      window.removeEventListener("focus", focus);
     };
   }, [account.key]);
   const [error, setError] = useState<string | null>(null);
@@ -957,7 +971,7 @@ function EventDialog({ api, site, event, writable, onClose }: { api: SitesApi; s
 
 const ROLE_LABEL: Record<Role, () => string> = { owner: () => tl("Besitzer"), editor: () => tl("Bearbeiter"), viewer: () => tl("Leser") };
 
-function MembersView({ api, site, onChanged }: { api: SitesApi; site: SiteDetails; onChanged: (m: Member[]) => void }) {
+export function MembersView({ api, site, onChanged }: { api: SitesApi; site: SiteDetails; onChanged: (m: Member[]) => void }) {
   const s = useSiteStyles();
   const owner = site.role === "owner";
   const [email, setEmail] = useState("");
