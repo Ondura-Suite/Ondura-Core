@@ -6,7 +6,7 @@ Screenshots and logos for the four Microsoft Store products
 
 | Folder | Contents | Made by |
 | --- | --- | --- |
-| `screenshots/de`, `en`, `fr` | 1920 × 1080 PNG per language of the listing | `node scripts/store-screenshots.cjs <de\|en\|fr>` |
+| `screenshots/de`, `en`, `fr` | 1920 × 1080 PNG per language of the listing (`launcher-office`: the start page with only the apps of Ondura Office, set through `ondura.demo.apps` in the demo) | `node scripts/store-screenshots.cjs <de\|en\|fr>` |
 | `images/ondura`, `mail`, `pdf` | logos and hero art per product (no language; Ondura Office uses `ondura`) | `node scripts/store-images.cjs` |
 
 Both scripts need Playwright. The screenshot script runs the frontend's browser
@@ -36,8 +36,7 @@ below.
 **Ondura** (suite): `launcher`, `mail`, `calendar`, `text`, `sheets`,
 `slides`, `pdf`, `planner`, `diagram`, `notes`
 
-**Ondura Office**: `text`, `sheets`, `slides`, `pdf`, `diagram`, `notes`
-(not `launcher`: it shows the apps of the whole suite)
+**Ondura Office**: `launcher-office`, `text`, `sheets`, `slides`, `pdf`, `diagram`, `notes`
 
 **Ondura Mail**: `mail`, `calendar`, `contacts`, `tasks`, `mail-dark`
 
@@ -48,6 +47,7 @@ below.
 | File | Deutsch | English | Français |
 | --- | --- | --- | --- |
 | `launcher` | Alle Apps und die zuletzt verwendeten Dokumente auf einer Startseite | All apps and your recent documents on one start page | Toutes les applications et vos documents récents sur une seule page d'accueil |
+| `launcher-office` | Text, Tabellen, Präsentation, PDF, Notizen und Diagramme auf einer Startseite, mit den zuletzt verwendeten Dokumenten | Text, Sheets, Slides, PDF, Notes and Diagrams on one start page, with your recent documents | Texte, Tableur, Présentation, PDF, Notes et Diagrammes sur une seule page d'accueil, avec vos documents récents |
 | `mail` | E-Mail mit IMAP, Exchange und Microsoft 365 – mehrere Konten in einem Fenster | Mail with IMAP, Exchange and Microsoft 365 – several accounts in one window | Messagerie IMAP, Exchange et Microsoft 365 – plusieurs comptes dans une seule fenêtre |
 | `mail-dark` | Ondura Mail im dunklen Design | Ondura Mail in dark mode | Ondura Mail en mode sombre |
 | `calendar` | Kalender mit Tages-, Wochen- und Monatsansicht | Calendar with day, week and month views | Calendrier avec vues jour, semaine et mois |

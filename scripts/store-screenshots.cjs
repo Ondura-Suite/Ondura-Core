@@ -19,6 +19,7 @@ const locale = { de: 'de-DE', en: 'en-US', fr: 'fr-FR' }[lang];
 const esc = async (p) => { await p.keyboard.press('Escape'); await p.waitForTimeout(2500); };
 const SHOTS = [
   ['launcher', 'home', 0, null],
+  ['launcher-office', 'home', 0, null],
   ['mail', 'mail', 0, async (p) => { await p.locator('[role=option]', { hasText: 'Sophie Berger' }).first().click(); }],
   ['mail-dark', 'mail', 1, async (p) => { await p.locator('[role=option]', { hasText: 'Sophie Berger' }).first().click(); }],
   ['calendar', 'mail/calendar', 0, null],
@@ -57,6 +58,8 @@ const RECENT = {
     if (only.length && !only.includes(name)) continue;
     const ctx = await b.newContext({ viewport: { width: 1536, height: 864 }, deviceScaleFactor: 1.25, locale, colorScheme: dark ? 'dark' : 'light', timezoneId: 'Europe/Berlin' });
     await ctx.addInitScript((r) => { if (!localStorage.getItem('ondura.recent.text')) for (const [k, v] of Object.entries(r)) localStorage.setItem(k, JSON.stringify(v)); }, RECENT);
+    // Ondura Office: the start page with only its apps.
+    if (name === 'launcher-office') await ctx.addInitScript(() => localStorage.setItem('ondura.demo.apps', JSON.stringify(['home', 'text', 'sheets', 'slides', 'pdf', 'notes', 'diagram'])));
     const p = await ctx.newPage();
     p.on('pageerror', (e) => console.log(name, 'ERR', e.message.slice(0, 200)));
     await p.goto(URL + '#/' + route);

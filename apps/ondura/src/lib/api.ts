@@ -923,7 +923,16 @@ export const api = {
 
   /** Apps chosen in the installer (Ondura Mail and/or the office apps). */
   async installedApps(): Promise<string[] | null> {
-    if (!isTauri) return null;
+    if (!isTauri) {
+      // Browser demo: `ondura.demo.apps` shows the start page of a smaller
+      // package (Store screenshots of Ondura Office).
+      try {
+        const demo = localStorage.getItem("ondura.demo.apps");
+        return demo ? (JSON.parse(demo) as string[]) : null;
+      } catch {
+        return null;
+      }
+    }
     return invoke<string[]>("installed_apps");
   },
 

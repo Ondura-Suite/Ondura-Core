@@ -84,6 +84,7 @@ The source code is public, but you don't need it to use Ondura – just install 
 | **Ondura Forms** | Surveys, registrations, polls and quizzes on the Ondura Server, answered through a link, with charts of the responses |
 | **Ondura Meet** | Chats, audio and video calls and meetings with the people of your Ondura Server |
 | **Ondura Sites** | The team sites of your Ondura Server: pages and news, lists, document libraries, a calendar and members |
+| **Ondura Archive** | The document archive of your Ondura Server: letters, invoices and contracts with full-text search, correspondents, document types and tags |
 | **Ondura Drive** | Keeps your files and your Desktop, Documents and Pictures folders in sync with your Ondura Server |
 
 The user interface is available in German, English, French, Spanish, Italian, Dutch, Portuguese, Polish, Czech, Russian, Ukrainian, Turkish, Swedish, Danish, Norwegian and Finnish.
@@ -233,6 +234,13 @@ The user interface is available in German, English, French, Spanish, Italian, Du
 - **Document libraries** and *My files*: folders, upload, rename, delete, recycle bin, versions, sharing links, check-out and check-in, favorites, content approval, **metadata columns** (text, number, date, choice, yes/no), sorting by any column, a filter and the columns shown, kept as **saved views** (personal, or shown to everyone and the library's default by its owners), **sensitivity labels** and folders with their own permissions; *Sync* puts a library on the computer with Ondura Drive. *Libraries* lists every library you are a member of, also those outside sites; owners make new ones, add members (owners, editors, readers), rename and delete them. Office files open in Ondura Text, Tabellen and Präsentation and are saved back to the server. Writing `@address` in a comment of such a file (also one synced by Ondura Drive) tells that person when the file is saved – a notice and an e-mail with a link, as in the server's web app. The server's **shared documents** (Markdown, edited by several people at once) are edited right in Ondura Sites, with comments, history and export.
 - *My files* also lists **recent** files, **favorites** and what others **shared with you**, and searches all your files.
 - The site **calendar** with invitations by mail and a subscription link for other calendar apps; the site's **conversations** (channels) open in Ondura Meet.
+
+### Ondura Archive
+
+![Ondura Archive: the inbox with new documents, correspondents, document types and tags](docs/screenshots/archive.png)
+
+- The **document archive** of your Ondura Server in its own window: new documents wait in the *Inbox* until you check them, the archive learns from what you file and assigns correspondent, document type and tags by itself next time.
+- Full-text search through titles, text and notes, duplicates found on upload, recycle bin; documents come in by drag and drop, from Files or from a mail.
 
 ### Ondura Drive
 
