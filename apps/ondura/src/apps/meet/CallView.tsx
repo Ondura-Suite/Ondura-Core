@@ -681,7 +681,7 @@ export function CallView({ call, myName, meetingUrl, onLeave, onAdmit, onError, 
           );
           const tile = (p: (typeof peers)[number], big: boolean) => (
             <div key={p.id} className={mergeClasses(s.tile, p.speaking && s.speaking, big && s.bigTile)} onDoubleClick={() => setPinned(focus === p.id ? null : p.id)}>
-              {hasVideo(p.stream) && p.state?.cam !== false ? <Video stream={p.stream} muted className={mergeClasses(s.video, p.state?.screen && s.contain)} /> : <PersonAvatar email={call.emails[p.id]} name={p.name} size={96} />}
+              {hasVideo(p.stream) && (p.state?.cam !== false || p.state?.screen) ? <Video stream={p.stream} muted className={mergeClasses(s.video, p.state?.screen && s.contain)} /> : <PersonAvatar email={call.emails[p.id]} name={p.name} size={96} />}
               {p.state?.hold && <span className={s.held}>{tl("Gehalten")}</span>}
               {(() => {
                 const flags = [call.spot === p.id ? tl("Hervorgehoben") : pinned === p.id ? tl("Angeheftet") : "", call.role(p.id) === "organizer" ? tl("Organisator") : ""].filter(Boolean);
