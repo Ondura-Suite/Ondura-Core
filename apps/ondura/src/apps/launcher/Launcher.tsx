@@ -12,29 +12,31 @@ const useStyles = makeStyles({
   root: { height: "100vh", display: "flex", flexDirection: "column", backgroundColor: tokens.colorNeutralBackground2 },
   main: { flex: 1, overflow: "auto", padding: "28px 40px" },
   hello: { fontSize: tokens.fontSizeHero700, fontWeight: tokens.fontWeightSemibold, marginBottom: "16px", display: "block" },
-  // Office-like app row: small tiles with logo and short name; the
+  // App tiles like the web hub (a bit smaller): logo and short name; the
   // description shows as a tooltip so the start page stays compact and the
   // recent files are visible without scrolling.
-  grid: { display: "grid", gridTemplateColumns: "repeat(auto-fill, minmax(96px, 1fr))", gap: "8px", maxWidth: "1100px" },
+  grid: { display: "grid", gridTemplateColumns: "repeat(auto-fill, minmax(132px, 1fr))", gap: "14px", maxWidth: "1100px" },
   card: {
     position: "relative",
     display: "flex",
     flexDirection: "column",
     alignItems: "center",
-    gap: "8px",
-    padding: "14px 6px 10px",
-    borderRadius: tokens.borderRadiusLarge,
-    border: "1px solid transparent",
-    backgroundColor: "transparent",
+    gap: "12px",
+    padding: "22px 8px 16px",
+    borderRadius: tokens.borderRadiusXLarge,
+    border: `1px solid ${tokens.colorNeutralStroke2}`,
+    backgroundColor: tokens.colorNeutralBackground1,
+    boxShadow: tokens.shadow2,
     cursor: "pointer",
     fontFamily: "inherit",
     color: tokens.colorNeutralForeground1,
-    ":hover": { backgroundColor: tokens.colorNeutralBackground1, border: `1px solid ${tokens.colorNeutralStroke2}`, boxShadow: tokens.shadow4 },
+    ":hover": { border: `1px solid ${tokens.colorBrandStroke2}`, boxShadow: tokens.shadow8 },
     ":focus-visible": { outline: `2px solid ${tokens.colorStrokeFocus2}`, outlineOffset: "-2px" },
     ":disabled": { cursor: "default", opacity: 0.6, boxShadow: "none" },
   },
   name: {
     fontSize: tokens.fontSizeBase300,
+    fontWeight: tokens.fontWeightSemibold,
     lineHeight: tokens.lineHeightBase300,
     maxWidth: "100%",
     overflow: "hidden",
@@ -74,7 +76,7 @@ export function Launcher() {
           {apps.map((app) => (
             <Tooltip key={app.id} relationship="description" withArrow content={`${app.name}: ${app.description}`}>
               <button className={s.card} disabled={!app.available} onClick={() => api.openApp(app.id)} aria-label={app.name}>
-                <AppTile app={app} size={40} />
+                <AppTile app={app} size={54} />
                 <span className={s.name}>{app.short}</span>
                 {!app.available && (
                   <Badge className={s.soon} appearance="tint" color="informative" size="extra-small" title={tl("In Entwicklung")} />
