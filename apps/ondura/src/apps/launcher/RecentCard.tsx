@@ -11,7 +11,7 @@ import { AppTile, suiteApp } from "../../suite";
 import { tl, LOCALE } from "../../lib/i18n";
 import { cloud, isCloudPath, isSharedDoc, openSharedDoc, OPEN_DOC_KEY } from "../../lib/cloud";
 import { missingFiles, openDocumentWindow, recentFiles, removeRecent, type OfficeApp } from "../../lib/office";
-import { onduraApi, primaryOndura } from "../../lib/ondura";
+import { onduraAccounts, onduraApi, primaryOndura } from "../../lib/ondura";
 import { cloudPath, officeAppFor } from "../sites/api";
 
 const useStyles = makeStyles({
@@ -25,6 +25,8 @@ const useStyles = makeStyles({
     alignItems: "center",
     gap: "12px",
     padding: "8px 14px",
+    // `width: 100%` plus the padding would run past the list's rounded edge.
+    boxSizing: "border-box",
     cursor: "pointer",
     border: "none",
     width: "100%",
@@ -60,7 +62,7 @@ const APPS: OfficeApp[] = ["text", "sheets", "slides", "pdf"];
 const folderOf = (path: string) => path.replace(/[\\/][^\\/]*$/, "");
 
 function local(): Recent[] {
-  return APPS.flatMap((app) => recentFiles(app).map((r) => ({ key: r.path, name: r.name, where: isCloudPath(r.path) ? tl("Cloud") : folderOf(r.path), at: r.opened, app, local: isCloudPath(r.path) ? undefined : r.path, open: () => void openDocumentWindow(app, r.path) })));
+  return APPS.flatMap((app) => recentFiles(app).map((r) => ({ key: r.path, name: r.name, where: isCloudPath(r.path) ? tl("Cloud") : folderOf(r.path), at: r.opened, app, local: isCloudPath(r.path) ? undefined : r.path, open: () => void openDocumentWindow(app, r.path) }))).sort((a, b) => b.at - a.at);
 }
 
 async function server(): Promise<Recent[]> {
@@ -95,6 +97,37 @@ async function server(): Promise<Recent[]> {
     out.push({ key: path, name: x.name, where, at: x.updated * 1000, app, open: () => void openDocumentWindow(app, path) });
   }
   return out;
+}
+
+/**
+ * The recent files of this computer that lie on an Ondura server and are
+ * gone there (deleted, in the trash, no longer shared). They are left out
+ * of the list. A server too old to tell, or one out of reach, drops none.
+ */
+async function goneOnServer(paths: string[]): Promise<Set<string>> {
+  const dec = (s: string) => s.replace(/%2F/g, "/").replace(/%25/g, "%");
+  const byKey = new Map<string, { path: string; id: number }[]>();
+  for (const path of paths) {
+    const [key, , item] = path.replace(/^[a-z]+:\/\//, "").split("/").map(dec);
+    const id = Number(item?.split("@")[0]);
+    if (!key || !Number.isInteger(id)) continue;
+    byKey.set(key, [...(byKey.get(key) ?? []), { path, id }]);
+  }
+  if (!byKey.size) return new Set();
+  const ondura = new Set((await onduraAccounts()).map((a) => a.key));
+  const gone = new Set<string>();
+  await Promise.all(
+    [...byKey].filter(([key]) => ondura.has(key)).map(async ([key, files]) => {
+      try {
+        const r = await onduraApi<{ alive: number[] }>(key, "POST", "/cloud/alive", "", { items: files.map((f) => f.id) });
+        const alive = new Set(r.alive);
+        for (const f of files) if (!alive.has(f.id)) gone.add(f.path);
+      } catch {
+        /* older server or offline: keep them */
+      }
+    }),
+  );
+  return gone;
 }
 
 /** Files of every cloud account whose name matches `query`. */
@@ -156,6 +189,16 @@ export function RecentCard() {
       live = false;
     };
   }, []);
+  // Cloud files of the recent list that were deleted or put in the trash.
+  const [cloudGone, setCloudGone] = useState<Set<string>>(() => new Set());
+  useEffect(() => {
+    let live = true;
+    const paths = APPS.flatMap((app) => recentFiles(app).map((r) => r.path)).filter((p) => isCloudPath(p));
+    void goneOnServer(paths).then((g) => live && setCloudGone(g));
+    return () => {
+      live = false;
+    };
+  }, []);
   // Local recent files that no longer exist are marked instead of opened.
   const [missing, setMissing] = useState<Set<string>>(() => new Set());
   useEffect(() => {
@@ -179,7 +222,7 @@ export function RecentCard() {
     setItems((list) => list.filter((x) => x.key !== r.key));
     setFound((list) => list && list.filter((x) => x.key !== r.key));
   };
-  const shown = q.length >= 2 ? found : items;
+  const shown = (q.length >= 2 ? found : items)?.filter((r) => !cloudGone.has(r.key)) ?? null;
   const when = (t: number) => {
     const d = new Date(t);
     return d.toDateString() === new Date().toDateString() ? d.toLocaleTimeString(LOCALE, { hour: "2-digit", minute: "2-digit" }) : d.toLocaleDateString(LOCALE, { day: "numeric", month: "short", year: "numeric" });
