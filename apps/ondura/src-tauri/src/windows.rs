@@ -37,7 +37,8 @@ pub const APPS: &[(&str, &str)] = &[
 ];
 
 /// Whether an app is installed. The Windows installer writes
-/// `components.ini` next to the binary (`mail=0|1`, `office=0|1`); the
+/// `components.ini` next to the binary (`mail=0|1`, `office=0|1`,
+/// `server=0|1`); the
 /// smaller Store packages write `apps=<ids>` (Ondura Mail, Ondura PDF: one
 /// app; Ondura Office: `home` and the office apps).
 /// Without that file (Linux packages, development) every app is installed.
@@ -60,6 +61,8 @@ fn components() -> &'static [&'static str] {
 pub fn parse_components(text: &str) -> Vec<&'static str> {
     let mut mail = true;
     let mut office = true;
+    // Meet, Drive, Sites, Archive and Forms; before 1.1.105 always installed.
+    let mut server = true;
     let mut only: Option<Vec<&'static str>> = None;
     for line in text.lines() {
         let Some((k, v)) = line.split_once('=') else { continue };
@@ -67,6 +70,7 @@ pub fn parse_components(text: &str) -> Vec<&'static str> {
         match k.trim().to_ascii_lowercase().as_str() {
             "mail" => mail = on,
             "office" => office = on,
+            "server" => server = on,
             "apps" => {
                 let ids: Vec<&'static str> = v.split(',').filter_map(|a| APPS.iter().map(|(id, _)| *id).find(|id| id.eq_ignore_ascii_case(a.trim()))).collect();
                 // The start page only together with apps (Ondura Office), first.
@@ -82,14 +86,14 @@ pub fn parse_components(text: &str) -> Vec<&'static str> {
         return ids;
     }
     // A broken file must not leave the user without any app.
-    if !mail && !office {
-        (mail, office) = (true, true);
+    if !mail && !office && !server {
+        (mail, office, server) = (true, true, true);
     }
     APPS.iter()
         .map(|(id, _)| *id)
         .filter(|id| match *id {
-            // Ondura Meet comes with every installation of the suite.
-            "home" | "meet" | "drive" | "sites" | "archive" => true,
+            "home" => true,
+            "meet" | "drive" | "sites" | "archive" | "forms" => server,
             "mail" => mail,
             _ => office,
         })
@@ -1053,9 +1057,12 @@ mod tests {
     fn parses_installer_components() {
         use super::parse_components;
         let all: Vec<_> = super::APPS.iter().map(|(id, _)| *id).collect();
-        assert_eq!(parse_components("[Apps]\r\nmail=1\r\noffice=0\r\n"), vec!["home", "mail", "meet", "drive", "sites", "archive"]);
+        assert_eq!(parse_components("[Apps]\r\nmail=1\r\noffice=0\r\n"), vec!["home", "mail", "forms", "meet", "drive", "sites", "archive"]);
+        assert_eq!(parse_components("[Apps]\nmail=1\noffice=0\nserver=0\n"), vec!["home", "mail"]);
+        assert_eq!(parse_components("[Apps]\nmail=0\noffice=1\nserver=0\n"), vec!["home", "text", "sheets", "slides", "pdf", "notes", "planner", "diagram"]);
+        assert_eq!(parse_components("[Apps]\nmail=0\noffice=0\nserver=1\n"), vec!["home", "forms", "meet", "drive", "sites", "archive"]);
+        assert_eq!(parse_components("mail=0\noffice=0\nserver=0"), all);
         assert_eq!(parse_components("[Apps]\nmail=0\noffice=1\n"), all.iter().copied().filter(|id| *id != "mail").collect::<Vec<_>>());
-        assert_eq!(parse_components("mail=0\noffice=0"), all);
         assert_eq!(parse_components(""), all);
         // Standalone Store packages.
         assert_eq!(parse_components("[Apps]\napps=pdf\n"), vec!["pdf"]);

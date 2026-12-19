@@ -2,8 +2,8 @@
 //!
 //! The actual installation is done by the NSIS installer of `apps/ondura`,
 //! which is embedded as payload (see build.rs) and run silently. This program
-//! only provides the user interface: it lets the user choose the apps (Ondura Mail
-//! on its own and/or the office apps together), detects an existing
+//! only provides the user interface: it lets the user choose the apps (Ondura Mail,
+//! the office apps and the apps for an Ondura Server, each group on its own), detects an existing
 //! installation and offers an update, shows real progress (the growing
 //! `ondura.exe` in the install folder) and starts the suite at the end.
 //!
@@ -56,6 +56,8 @@ struct Installed {
 struct Components {
     mail: bool,
     office: bool,
+    /// Meet, Drive, Sites, Archive and Forms (need an Ondura Server).
+    server: bool,
     desktop: bool,
 }
 
@@ -120,7 +122,9 @@ mod platform {
         let mail: String = key.get_value("Mail").ok()?;
         let office: String = key.get_value("Office").unwrap_or_else(|_| "1".into());
         let desktop: String = key.get_value("Desktop").unwrap_or_else(|_| "1".into());
-        Some(Components { mail: mail != "0", office: office != "0", desktop: desktop != "0" })
+        // Before 1.1.105 the server apps came with every installation.
+        let server: String = key.get_value("Server").unwrap_or_else(|_| "1".into());
+        Some(Components { mail: mail != "0", office: office != "0", server: server != "0", desktop: desktop != "0" })
     }
 
     pub fn default_dir() -> PathBuf {
@@ -267,7 +271,7 @@ fn setup_info(lang: Option<String>) -> SetupInfo {
         installed,
         compare,
         running: platform::running(),
-        components: platform::components().unwrap_or(Components { mail: true, office: true, desktop: true }),
+        components: platform::components().unwrap_or(Components { mail: true, office: true, server: true, desktop: true }),
     }
 }
 
@@ -302,11 +306,11 @@ fn payload_path() -> PathBuf {
 }
 
 #[tauri::command]
-async fn install(app: AppHandle, mail: bool, office: bool, desktop: bool) -> Result<String, String> {
+async fn install(app: AppHandle, mail: bool, office: bool, server: bool, desktop: bool) -> Result<String, String> {
     if PAYLOAD.is_empty() {
         return Err(ondura_i18n::tr!("Dieses Setup enthält kein Installationspaket."));
     }
-    if !mail && !office {
+    if !mail && !office && !server {
         return Err(ondura_i18n::tr!("Bitte wählen Sie mindestens eine App aus."));
     }
     // An earlier per-user installation is removed first (as this user; the
@@ -342,15 +346,12 @@ async fn install(app: AppHandle, mail: bool, office: bool, desktop: bool) -> Res
     watch_progress(app.clone(), core, started, done.clone());
 
     let _ = app.emit("setup-progress", Progress { fraction: None, step: ondura_i18n::tr!("Bitte bestätigen Sie die Administratorrechte …") });
-    // `/S` = silent; NSIS closes a running Ondura itself. `/MAILONLY` and
-    // `/OFFICEONLY` select the apps, `/DESKTOP` and `/NODESKTOP` the desktop
-    // shortcuts (installer-hooks.nsh). `/D=` must come last and unquoted,
-    // even with spaces.
-    let components = match (mail, office) {
-        (true, false) => "/MAILONLY ",
-        (false, true) => "/OFFICEONLY ",
-        _ => "",
-    };
+    // `/S` = silent; NSIS closes a running Ondura itself. `/APPS=` selects
+    // the groups, `/DESKTOP` and `/NODESKTOP` the desktop shortcuts
+    // (installer-hooks.nsh). `/D=` must come last and unquoted, even with
+    // spaces.
+    let groups: Vec<&str> = [(mail, "mail"), (office, "office"), (server, "server")].into_iter().filter(|(on, _)| *on).map(|(_, g)| g).collect();
+    let components = format!("/APPS={} ", groups.join(","));
     let shortcuts = if desktop { "/DESKTOP " } else { "/NODESKTOP " };
     let args = format!("/S {components}{shortcuts}/D={}", dir.display());
     let result = tauri::async_runtime::spawn_blocking(move || platform::run_elevated(&payload, &args).map(|code| (code, payload)))

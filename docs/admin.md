@@ -32,13 +32,14 @@ Ondura is always installed **per machine** into `C:\Program Files\Ondura` and ne
 Silent installation with the NSIS installer:
 
 ```bat
-Ondura_<version>_x64_SilentInstall.exe /S                 :: all apps
-Ondura_<version>_x64_SilentInstall.exe /S /MAILONLY       :: Ondura Mail only
-Ondura_<version>_x64_SilentInstall.exe /S /OFFICEONLY     :: Text, Tabellen, Präsentation only
-Ondura_<version>_x64_SilentInstall.exe /S /D=D:\Apps\Ondura   :: other folder (/D= must be last)
+Ondura_<version>_x64_SilentInstall.exe /S                       :: all apps
+Ondura_<version>_x64_SilentInstall.exe /S /APPS=mail            :: Ondura Mail only
+Ondura_<version>_x64_SilentInstall.exe /S /APPS=office          :: the office apps only
+Ondura_<version>_x64_SilentInstall.exe /S /APPS=mail,server     :: any combination of mail, office, server
+Ondura_<version>_x64_SilentInstall.exe /S /D=D:\Apps\Ondura      :: other folder (/D= must be last)
 ```
 
-Without `/MAILONLY` or `/OFFICEONLY`, an update keeps the apps chosen at the last installation (stored in `HKLM\Software\MirraNET\Ondura`). Running Ondura apps are closed by the installer. Uninstall silently with `"C:\Program Files\Ondura\uninstall.exe" /S`; user data stays in the user profiles (see [Data and credentials](#data-and-credentials)).
+The apps come in three groups, each can be installed on its own: **mail** (Ondura Mail with calendar, contacts and tasks), **office** (Text, Tabellen, Präsentation, PDF, Notizen, Planer, Diagramme; they need no server) and **server** (Meet, Drive, Sites, Archiv, Formulare; they need an account on an Ondura Server). Ondura Setup and the installer's own page offer the same three groups. `/MAILONLY` and `/OFFICEONLY` from earlier versions still work and leave the server group as it was. Without `/APPS=`, an update keeps the groups chosen at the last installation (stored in `HKLM\Software\MirraNET\Ondura`; installations from before 1.1.105 get the server group, which they always had). Running Ondura apps are closed by the installer. Uninstall silently with `"C:\Program Files\Ondura\uninstall.exe" /S`; user data stays in the user profiles (see [Data and credentials](#data-and-credentials)).
 
 Desktop shortcuts: `/DESKTOP` creates them, `/NODESKTOP` removes them; the choice is remembered. A silent installation over an existing one (an update, or the installer run by the Microsoft Store) creates desktop shortcuts only if an Ondura shortcut is still on the desktop, so shortcuts a user deleted are not brought back.
 

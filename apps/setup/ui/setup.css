@@ -86,9 +86,9 @@ button.secondary { background: rgba(255, 255, 255, 0.7); color: inherit; box-sha
 .apps { display: flex; gap: 10px; align-items: center; }
 .apps img { width: 32px; height: 32px; }
 
-.choices { display: flex; flex-direction: column; gap: 8px; margin-bottom: 18px; }
+.choices { display: flex; flex-direction: column; gap: 6px; margin-bottom: 14px; }
 .choice {
-  display: flex; align-items: center; gap: 12px; padding: 9px 12px; border-radius: 10px; cursor: pointer;
+  display: flex; align-items: center; gap: 12px; padding: 7px 12px; border-radius: 10px; cursor: pointer;
   background: rgba(255, 255, 255, 0.55); box-shadow: inset 0 0 0 1px rgba(60, 60, 110, 0.14);
   transition: box-shadow 0.15s, background 0.15s;
 }
@@ -100,8 +100,11 @@ button.secondary { background: rgba(255, 255, 255, 0.7); color: inherit; box-sha
   .choice:has(input:checked) { background: color-mix(in srgb, var(--accent) 14%, transparent); }
 }
 .choice input { width: 16px; height: 16px; margin: 0; accent-color: var(--accent); flex-shrink: 0; }
-.choice img { width: 30px; height: 30px; flex-shrink: 0; }
-.choice b { display: block; font-size: 14px; font-weight: 600; }
+.choice .text { display: flex; flex-direction: column; min-width: 0; flex: 1; }
+.choice .head { display: flex; align-items: center; justify-content: space-between; gap: 8px; margin-bottom: 1px; }
+.choice .icons { display: flex; gap: 3px; }
+.choice .icons img { width: 20px; height: 20px; flex-shrink: 0; }
+.choice b { display: block; font-size: 13.5px; font-weight: 600; }
 .choice small { display: block; font-size: 12px; opacity: 0.7; line-height: 1.3; }
 .choice .stack { display: flex; flex-shrink: 0; }
 .choice .stack img { width: 26px; height: 26px; margin-right: -8px; filter: drop-shadow(1px 0 1px rgba(0, 0, 0, 0.18)); }

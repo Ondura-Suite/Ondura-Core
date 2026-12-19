@@ -6,12 +6,15 @@
 ; When a new app becomes available, add it to the hooks below, to
 ; `bundle.resources` in tauri.conf.json and to src-tauri/linux/.
 ;
-; Components: Ondura Mail can be installed on its own; the office apps (Text,
-; Tabellen, Präsentation) are only installed together. The choice is made on
-; a page of installer.nsi (functions below), with `/MAILONLY` or `/OFFICEONLY`
-; on the command line for silent installs, and remembered in the registry. It
-; is written to components.ini next to the binary, which the app reads to hide
-; the apps that are not installed.
+; Components: three groups, each can be installed on its own: Ondura Mail,
+; the office apps (Text, Tabellen, Pr${U+00E4}sentation, PDF, Notizen, Planer,
+; Diagramme; no server needed) and the apps for an Ondura Server (Meet,
+; Drive, Sites, Archiv, Formulare). The choice is made on a page of
+; installer.nsi (functions below), with `/APPS=mail,office,server` (any of
+; them) on the command line for silent installs (Ondura Setup passes it;
+; `/MAILONLY` and `/OFFICEONLY` still work and leave the server apps as they
+; were), and remembered in the registry. It is written to components.ini next
+; to the binary, which the app reads to hide the apps that are not installed.
 ;
 ; Desktop shortcuts are optional (checkbox on the same page, `/NODESKTOP` or
 ; `/DESKTOP` on the command line) and remembered in the registry as well, so
@@ -28,6 +31,8 @@
 
 Var OnduraMail
 Var OnduraOffice
+Var OnduraServer
+Var OnduraServerBox
 Var OnduraMailBox
 Var OnduraOfficeBox
 Var OnduraDefault
@@ -61,12 +66,19 @@ Function OnduraDefaults
   ${EndIf}
   StrCpy $OnduraMail 1
   StrCpy $OnduraOffice 1
+  StrCpy $OnduraServer 1
   StrCpy $OnduraDesktop 1
   ClearErrors
   ReadRegStr $0 HKLM "${ONDURA_KEY}" "Mail"
   ${IfNot} ${Errors}
     StrCpy $OnduraMail $0
     ReadRegStr $OnduraOffice HKLM "${ONDURA_KEY}" "Office"
+    ; Before 1.1.105 the server apps came with every installation.
+    ClearErrors
+    ReadRegStr $0 HKLM "${ONDURA_KEY}" "Server"
+    ${IfNot} ${Errors}
+      StrCpy $OnduraServer $0
+    ${EndIf}
   ${EndIf}
   ClearErrors
   ReadRegStr $0 HKLM "${ONDURA_KEY}" "Desktop"
@@ -112,8 +124,28 @@ Function OnduraDefaults
     StrCpy $OnduraMail 0
     StrCpy $OnduraOffice 1
   ${EndIf}
+  ClearErrors
+  ${GetOptions} $CMDLINE "/APPS=" $1
+  ${IfNot} ${Errors}
+    StrCpy $OnduraMail 0
+    StrCpy $OnduraOffice 0
+    StrCpy $OnduraServer 0
+    ${StrLoc} $0 "$1" "mail" ">"
+    ${If} $0 != ""
+      StrCpy $OnduraMail 1
+    ${EndIf}
+    ${StrLoc} $0 "$1" "office" ">"
+    ${If} $0 != ""
+      StrCpy $OnduraOffice 1
+    ${EndIf}
+    ${StrLoc} $0 "$1" "server" ">"
+    ${If} $0 != ""
+      StrCpy $OnduraServer 1
+    ${EndIf}
+  ${EndIf}
   ${If} $OnduraMail != 1
   ${AndIf} $OnduraOffice != 1
+  ${AndIf} $OnduraServer != 1
     StrCpy $OnduraMail 1
   ${EndIf}
   ; Offered on a fresh installation; updates keep what the user has chosen.
@@ -138,17 +170,21 @@ Function OnduraComponentsPage
   Pop $OnduraMailBox
   ${NSD_CreateLabel} 14u 12u -14u 18u "$(OnduraMailText)"
   Pop $0
-  ${NSD_CreateCheckbox} 0 32u 100% 12u "$(OnduraOfficeApps)"
+  ${NSD_CreateCheckbox} 0 30u 100% 12u "$(OnduraOfficeApps)"
   Pop $OnduraOfficeBox
-  ${NSD_CreateLabel} 14u 44u -14u 18u "$(OnduraOfficeText)"
+  ${NSD_CreateLabel} 14u 42u -14u 16u "$(OnduraOfficeText)"
   Pop $0
-  ${NSD_CreateLabel} 0 64u 100% 18u "$(OnduraAppsHint)"
+  ${NSD_CreateCheckbox} 0 60u 100% 12u "$(OnduraServerApps)"
+  Pop $OnduraServerBox
+  ${NSD_CreateLabel} 14u 72u -14u 16u "$(OnduraServerText)"
   Pop $0
-  ${NSD_CreateCheckbox} 0 86u 100% 12u "$(OnduraDesktopShortcuts)"
+  ${NSD_CreateLabel} 0 90u 100% 16u "$(OnduraAppsHint)"
+  Pop $0
+  ${NSD_CreateCheckbox} 0 108u 100% 12u "$(OnduraDesktopShortcuts)"
   Pop $OnduraDesktopBox
-  ${NSD_CreateCheckbox} 0 104u 100% 12u "$(OnduraDefaultApps)"
+  ${NSD_CreateCheckbox} 0 122u 100% 12u "$(OnduraDefaultApps)"
   Pop $OnduraDefaultBox
-  ${NSD_CreateLabel} 14u 116u -14u 20u "$(OnduraDefaultAppsText)"
+  ${NSD_CreateLabel} 14u 134u -14u 16u "$(OnduraDefaultAppsText)"
   Pop $0
   ${If} $OnduraDesktop == 1
     ${NSD_Check} $OnduraDesktopBox
@@ -162,19 +198,28 @@ Function OnduraComponentsPage
   ${If} $OnduraOffice == 1
     ${NSD_Check} $OnduraOfficeBox
   ${EndIf}
+  ${If} $OnduraServer == 1
+    ${NSD_Check} $OnduraServerBox
+  ${EndIf}
   nsDialogs::Show
 FunctionEnd
 
 Function OnduraComponentsLeave
   ${NSD_GetState} $OnduraMailBox $0
   ${NSD_GetState} $OnduraOfficeBox $1
+  ${NSD_GetState} $OnduraServerBox $2
   ${If} $0 != ${BST_CHECKED}
   ${AndIf} $1 != ${BST_CHECKED}
+  ${AndIf} $2 != ${BST_CHECKED}
     MessageBox MB_ICONEXCLAMATION|MB_OK "$(OnduraAppsNone)"
     Abort
   ${EndIf}
   StrCpy $OnduraMail 0
   StrCpy $OnduraOffice 0
+  StrCpy $OnduraServer 0
+  ${If} $2 == ${BST_CHECKED}
+    StrCpy $OnduraServer 1
+  ${EndIf}
   ${If} $0 == ${BST_CHECKED}
     StrCpy $OnduraMail 1
   ${EndIf}
@@ -216,6 +261,8 @@ FunctionEnd
     !insertmacro ONDURA_CAP_FILE "odp" "Ondura.Praesentation.odp"
     !insertmacro ONDURA_CAP_FILE "pdf" "Ondura.PDF.pdf"
     !insertmacro ONDURA_CAP_FILE "drawio" "Ondura.Diagramme.drawio"
+  ${EndIf}
+  ${If} $OnduraServer == 1
     !insertmacro ONDURA_CAP_FILE "ondform" "Ondura.Formulare.ondform"
   ${EndIf}
   DeleteRegKey HKLM "Software\Classes\Ondura.Mail.mailto"
@@ -310,6 +357,9 @@ FunctionEnd
   !insertmacro ONDURA_APP_REMOVE "Ondura Diagramme"
   !insertmacro ONDURA_APP_REMOVE "Ondura Diagrams"
   !insertmacro ONDURA_APP_REMOVE "Ondura Diagrammes"
+!macroend
+
+!macro ONDURA_FORMS_REMOVE
   !insertmacro ONDURA_APP_REMOVE "Ondura Formulare"
   !insertmacro ONDURA_APP_REMOVE "Ondura Forms"
   !insertmacro ONDURA_APP_REMOVE "Ondura Formulaires"
@@ -368,15 +418,25 @@ FunctionEnd
 
 !macro NSIS_HOOK_POSTINSTALL
   CreateDirectory "$SMPROGRAMS\Ondura"
-  ; Ondura Meet comes with every installation (chat and calls of the
-  ; Ondura account).
-  !insertmacro ONDURA_APP_SHORTCUT "Ondura Meet" "meet"
-  !insertmacro ONDURA_APP_SHORTCUT "Ondura Drive" "drive"
-  !insertmacro ONDURA_APP_SHORTCUT "Ondura Sites" "sites"
-  ; Removed first in every language, so a language change leaves no stale
-  ; shortcut behind.
+  ; Archive and Forms shortcuts are removed first in every language, so a
+  ; language change leaves no stale shortcut behind.
   !insertmacro ONDURA_ARCHIVE_REMOVE
-  !insertmacro ONDURA_APP_SHORTCUT "$(OnduraNameArchive)" "archive"
+  !insertmacro ONDURA_FORMS_REMOVE
+  ${If} $OnduraServer == 1
+    !insertmacro ONDURA_APP_SHORTCUT "Ondura Meet" "meet"
+    !insertmacro ONDURA_APP_SHORTCUT "Ondura Drive" "drive"
+    !insertmacro ONDURA_APP_SHORTCUT "Ondura Sites" "sites"
+    !insertmacro ONDURA_APP_SHORTCUT "$(OnduraNameArchive)" "archive"
+    !insertmacro ONDURA_APP_SHORTCUT "$(OnduraNameForms)" "forms"
+    !insertmacro ONDURA_DOC_ICON "Ondura.Formulare.ondform" "forms"
+  ${Else}
+    !insertmacro ONDURA_APP_REMOVE "Ondura Meet"
+    !insertmacro ONDURA_APP_REMOVE "Ondura Drive"
+    !insertmacro ONDURA_APP_REMOVE "Ondura Sites"
+    !insertmacro APP_UNASSOCIATE "ondform" "Ondura.Formulare.ondform"
+    ; Ondura Drive starts with Windows for the signed-in user; not without it.
+    DeleteRegValue HKCU "Software\Microsoft\Windows\CurrentVersion\Run" "Ondura Drive"
+  ${EndIf}
   ${If} $OnduraMail == 1
     !insertmacro ONDURA_APP_SHORTCUT "Ondura Mail" "mail"
   ${Else}
@@ -391,7 +451,6 @@ FunctionEnd
     !insertmacro ONDURA_APP_SHORTCUT "$(OnduraNameNotes)" "notes"
     !insertmacro ONDURA_APP_SHORTCUT "$(OnduraNamePlanner)" "planner"
     !insertmacro ONDURA_APP_SHORTCUT "$(OnduraNameDiagram)" "diagram"
-    !insertmacro ONDURA_APP_SHORTCUT "$(OnduraNameForms)" "forms"
     ; Tauri registers every file type with the suite icon; documents show the
     ; icon of the app that opens them instead (written after Tauri's keys).
     !insertmacro ONDURA_DOC_ICON "Ondura.Text.docx" "text"
@@ -402,7 +461,6 @@ FunctionEnd
     !insertmacro ONDURA_DOC_ICON "Ondura.Praesentation.odp" "slides"
     !insertmacro ONDURA_DOC_ICON "Ondura.PDF.pdf" "pdf"
     !insertmacro ONDURA_DOC_ICON "Ondura.Diagramme.drawio" "diagram"
-    !insertmacro ONDURA_DOC_ICON "Ondura.Formulare.ondform" "forms"
     !insertmacro UPDATEFILEASSOC
   ${Else}
     ; Without the office apps Ondura does not open Office files.
@@ -414,7 +472,6 @@ FunctionEnd
     !insertmacro APP_UNASSOCIATE "odp" "Ondura.Praesentation.odp"
     !insertmacro APP_UNASSOCIATE "pdf" "Ondura.PDF.pdf"
     !insertmacro APP_UNASSOCIATE "drawio" "Ondura.Diagramme.drawio"
-    !insertmacro APP_UNASSOCIATE "ondform" "Ondura.Formulare.ondform"
     !insertmacro UPDATEFILEASSOC
   ${EndIf}
   !insertmacro ONDURA_SERVICE_INSTALL
@@ -422,8 +479,10 @@ FunctionEnd
   !insertmacro ONDURA_OFFER_DEFAULTS
   WriteINIStr "$INSTDIR\components.ini" "Apps" "mail" $OnduraMail
   WriteINIStr "$INSTDIR\components.ini" "Apps" "office" $OnduraOffice
+  WriteINIStr "$INSTDIR\components.ini" "Apps" "server" $OnduraServer
   WriteRegStr HKLM "${ONDURA_KEY}" "Mail" $OnduraMail
   WriteRegStr HKLM "${ONDURA_KEY}" "Office" $OnduraOffice
+  WriteRegStr HKLM "${ONDURA_KEY}" "Server" $OnduraServer
   WriteRegStr HKLM "${ONDURA_KEY}" "Desktop" $OnduraDesktop
 !macroend
 
@@ -438,6 +497,7 @@ FunctionEnd
   !insertmacro ONDURA_APP_REMOVE "Ondura Drive"
   !insertmacro ONDURA_APP_REMOVE "Ondura Sites"
   !insertmacro ONDURA_ARCHIVE_REMOVE
+  !insertmacro ONDURA_FORMS_REMOVE
   !insertmacro ONDURA_OFFICE_REMOVE
   RMDir "$SMPROGRAMS\Ondura"
   Delete "$INSTDIR\components.ini"
