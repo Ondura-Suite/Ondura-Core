@@ -148,7 +148,7 @@ jobs:
           & pwsh -NoProfile -File scripts/windows-sign.ps1 "target/release/bundle/setup/Ondura_${version}_x64_Setup.exe"
           if ($LASTEXITCODE -ne 0) { throw "signing Ondura Setup failed" }
       - name: Build the MSIX packages (Microsoft Store)
-        # Ondura, Ondura Mail and Ondura PDF: uploaded to Partner Center (the
+        # Ondura, Ondura Office, Ondura Mail and Ondura PDF: uploaded to Partner Center (the
         # Store signs them) and attached to the GitHub release
         # (scripts/windows-msix.ps1, docs/store.md). The identity values are
         # repository variables (Settings › Secrets and variables › Variables).
@@ -161,6 +161,8 @@ jobs:
           MSIX_PUBLISHER: ${{ vars.MSIX_PUBLISHER }}
           MSIX_PUBLISHER_DISPLAY_NAME: ${{ vars.MSIX_PUBLISHER_DISPLAY_NAME }}
           MSIX_DISPLAY_NAME: ${{ vars.MSIX_DISPLAY_NAME }}
+          MSIX_OFFICE_IDENTITY_NAME: ${{ vars.MSIX_OFFICE_IDENTITY_NAME }}
+          MSIX_OFFICE_DISPLAY_NAME: ${{ vars.MSIX_OFFICE_DISPLAY_NAME }}
           MSIX_MAIL_IDENTITY_NAME: ${{ vars.MSIX_MAIL_IDENTITY_NAME }}
           MSIX_MAIL_DISPLAY_NAME: ${{ vars.MSIX_MAIL_DISPLAY_NAME }}
           MSIX_PDF_IDENTITY_NAME: ${{ vars.MSIX_PDF_IDENTITY_NAME }}
@@ -248,15 +250,6 @@ jobs:
           # collect all files flat for the release.
           mkdir -p release
           find dist -type f -exec cp {} release/ \;
-          # Ondura 0.1.1 and older look for `…_x64-setup.exe` (the name before
-          # the silent installer was renamed): publish it under that name too,
-          # so those installations can still update themselves.
-          for f in release/*_x64_SilentInstall.exe; do
-            [ -e "$f" ] || continue
-            old="${f%_SilentInstall.exe}-setup.exe"
-            cp "$f" "$old"
-            [ -e "$f.sig" ] && cp "$f.sig" "$old.sig"
-          done
           ls -la release
           if ! ls release/*.sig >/dev/null 2>&1; then echo "::warning::No .sig files – set the TAURI_SIGNING_PRIVATE_KEY secret, otherwise Ondura can't install this update by itself."; fi
           # Re-running the workflow replaces the files of an existing release.
@@ -271,7 +264,7 @@ jobs:
           > - **Windows:** *Windows protected your PC* › **More info** › **Run anyway**.
           > - **macOS:** close the message, then *System Settings › Privacy & Security* › **Open Anyway** next to Ondura (on macOS 14 and older: right-click Ondura in *Applications* › **Open**).
           >
-          > The `.msix` files (Ondura, Ondura Mail, Ondura PDF) are the packages for the Microsoft Store; they are not signed and cannot be installed by double-clicking. To install Ondura on Windows, use `…_Setup.exe`.
+          > **Windows:** install with `…_x64_Setup.exe` (choose the apps). `…_x64_SilentInstall.exe` installs everything without questions (`/S`, software distribution) and is what Ondura downloads for updates. The `.msix` files (Ondura, Ondura Office, Ondura Mail, Ondura PDF) are the packages for the Microsoft Store; they are not signed and cannot be installed by double-clicking.
           >
           > **Erste Installation:** Windows SmartScreen bzw. macOS Gatekeeper warnt vor einem unbekannten Herausgeber, weil Ondura noch nicht mit einem kostenpflichtigen Zertifikat signiert ist. Updates installieren sich ohne diese Warnung.
           > - **Windows:** *Der Computer wurde durch Windows geschützt* › **Weitere Informationen** › **Trotzdem ausführen**.

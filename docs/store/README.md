@@ -1,13 +1,13 @@
 # Store listing images
 
-Screenshots and logos for the three Microsoft Store products
+Screenshots and logos for the four Microsoft Store products
 (see [store.md](../store.md)). Upload them in Partner Center under
 *Store listings › <language> › Screenshots* and *Store logos*.
 
 | Folder | Contents | Made by |
 | --- | --- | --- |
 | `screenshots/de`, `en`, `fr` | 1920 × 1080 PNG per language of the listing | `node scripts/store-screenshots.cjs <de\|en\|fr>` |
-| `images/ondura`, `mail`, `pdf` | logos and hero art per product (no language) | `node scripts/store-images.cjs` |
+| `images/ondura`, `mail`, `pdf` | logos and hero art per product (no language; Ondura Office uses `ondura`) | `node scripts/store-images.cjs` |
 
 Both scripts need Playwright. The screenshot script runs the frontend's browser
 demo: start `npm run dev` in `apps/ondura` first (it uses the demo data of
@@ -35,6 +35,9 @@ below.
 
 **Ondura** (suite): `launcher`, `mail`, `calendar`, `text`, `sheets`,
 `slides`, `pdf`, `planner`, `diagram`, `notes`
+
+**Ondura Office**: `text`, `sheets`, `slides`, `pdf`, `diagram`, `notes`
+(not `launcher`: it shows the apps of the whole suite)
 
 **Ondura Mail**: `mail`, `calendar`, `contacts`, `tasks`, `mail-dark`
 

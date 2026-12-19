@@ -5,11 +5,12 @@ MSIX packages for the Microsoft Store. The Store signs them after
 certification, distributes them and installs updates, so the Store versions
 need no code signing certificate and show no SmartScreen warning.
 
-There are three packages, each its own product in the Store:
+There are four packages, each its own product in the Store:
 
 | Package | File | Contents |
 | --- | --- | --- |
 | **Ondura** | `Ondura_<version>_x64.msix` | the whole suite ([Store page](https://apps.microsoft.com/detail/9nzhmbcz0v85), product ID `9NZHMBCZ0V85`) |
+| **Ondura Office** | `OnduraOffice_<version>_x64.msix` | the office apps only: start page, Text, Sheets, Slides, PDF, Notes and Diagrams (no Mail, Meet, Drive, Sites, Archive, Planner, Forms) |
 | **Ondura Mail** | `OnduraMail_<version>_x64.msix` | Ondura Mail on its own (mail, calendar, contacts, tasks) |
 | **Ondura PDF** | `OnduraPDF_<version>_x64.msix` | Ondura PDF on its own |
 
@@ -21,7 +22,7 @@ There are three packages, each its own product in the Store:
 | Texts (de-DE, en-US, fr-FR) | `apps/ondura/src-tauri/msix/Strings/<language>/Resources.resw` |
 | Logos | rendered from the app icons by `scripts/msix-assets.py` |
 | Check | the MSIX step fails if a logo of the manifest is missing or not indexed in `resources.pri` (the dump is the artifact `msix-resources-dump`) |
-| Build | `scripts/windows-msix.ps1` → `target/release/bundle/msix/*.msix` (`-Package suite\|mail\|pdf` for one) |
+| Build | `scripts/windows-msix.ps1` → `target/release/bundle/msix/*.msix` (`-Package suite\|office\|mail\|pdf` for one) |
 
 - The Store accepts at most 8 `Application`s (Start entries) per package.
   Ondura (start page), Ondura Mail, Text, Sheets, Slides, PDF, Notes and
@@ -39,6 +40,14 @@ There are three packages, each its own product in the Store:
   `apps=mail` (or `apps=pdf`) tells the app that it is the only one: the
   start page is never shown, and a document of another app (a `.docx` from
   Ondura PDF, say) opens in the program Windows has for it.
+- Ondura Office contains `ondura.exe`, `ondura_core.dll` and the programs
+  of Text, Sheets, Slides, PDF, Notes and Diagrams, with their seven Start
+  entries; the start page entry is called *Ondura Office*. Its
+  `components.ini` says `apps=home,text,sheets,slides,pdf,notes,diagram`:
+  the start page shows only these apps, the Meet background process does
+  not run, and links to apps that are not there (a meeting link, a site)
+  open the start page. The Forms extension of the start page entry is left
+  out (no `ondura-forms.exe`).
 - The package depends on `Microsoft.VCLibs.140.00.UWPDesktop` (C/C++
   runtime); the Store installs it automatically.
 - The manifest declares `runFullTrust`, as every packaged desktop program
@@ -70,7 +79,7 @@ the package identity):
 
 1. **Developer account** in [Partner Center](https://partner.microsoft.com/dashboard)
    (free for individuals and companies).
-2. **Reserve the names** *Ondura*, *Ondura Mail* and *Ondura PDF* (Apps
+2. **Reserve the names** *Ondura*, *Ondura Office*, *Ondura Mail* and *Ondura PDF* (Apps
    and games › New product › MSIX or PWA app), one product each.
 3. **Product identity** (Product management › Product identity of each
    product): set these values as repository variables in GitHub (Settings ›
@@ -78,17 +87,19 @@ the package identity):
 
    | Variable | Partner Center |
    | --- | --- |
-   | `MSIX_PUBLISHER` | Package/Identity/Publisher (`CN=…`, the same for all three) |
+   | `MSIX_PUBLISHER` | Package/Identity/Publisher (`CN=…`, the same for all four) |
    | `MSIX_PUBLISHER_DISPLAY_NAME` | Package/Properties/PublisherDisplayName |
    | `MSIX_IDENTITY_NAME` | Package/Identity/Name of *Ondura* |
    | `MSIX_DISPLAY_NAME` | reserved name (optional, default *Ondura*) |
+   | `MSIX_OFFICE_IDENTITY_NAME` | Package/Identity/Name of *Ondura Office* |
+   | `MSIX_OFFICE_DISPLAY_NAME` | reserved name (optional, default *Ondura Office*) |
    | `MSIX_MAIL_IDENTITY_NAME` | Package/Identity/Name of *Ondura Mail* |
    | `MSIX_MAIL_DISPLAY_NAME` | reserved name (optional, default *Ondura Mail*) |
    | `MSIX_PDF_IDENTITY_NAME` | Package/Identity/Name of *Ondura PDF* |
    | `MSIX_PDF_DISPLAY_NAME` | reserved name (optional, default *Ondura PDF*) |
 
 4. **Build**: run the release as usual (Actions › Release › Run workflow).
-   The three `.msix` files are attached to the GitHub release and are the
+   The four `.msix` files are attached to the GitHub release and are the
    artifact `ondura-msix` of the *Build* run. If the MSIX step fails,
    the installers and the release are still made (the step is marked with
    a warning).
@@ -118,7 +129,7 @@ package layout:
 ```powershell
 # Developer Mode on: Settings › System › For developers
 pwsh scripts/windows-msix.ps1        # after a release build (npx tauri build)
-Add-AppxPackage -Register target\msix\suite\layout\AppxManifest.xml   # or mail, pdf
+Add-AppxPackage -Register target\msix\suite\layout\AppxManifest.xml   # or office, mail, pdf
 ```
 
 The apps then appear in the Start menu. Remove them with

@@ -45,5 +45,9 @@
   <data name="FileDrawio" xml:space="preserve"><value>draw.io diagram</value></data>
   <data name="FileOndform" xml:space="preserve"><value>Ondura form</value></data>
   <data name="MailtoName" xml:space="preserve"><value>Email link (mailto)</value></data>
+  <data name="OfficeName" xml:space="preserve"><value>Ondura Office</value></data>
+  <data name="OfficeShort" xml:space="preserve"><value>Office</value></data>
+  <data name="OfficeDescription" xml:space="preserve"><value>Home of Ondura Office: recent files and the office apps.</value></data>
+  <data name="OfficePackageDescription" xml:space="preserve"><value>Documents, spreadsheets, presentations, PDF, notes and diagrams in one suite.</value></data>
   <data name="PackageDescription" xml:space="preserve"><value>Mail, calendar, contacts, tasks and office apps in one suite.</value></data>
 </root>

@@ -2,11 +2,13 @@
 # build (target/release: ondura.exe, ondura_core.dll and the per-app
 # programs, see scripts/windows-binaries.ps1):
 #
-#   suite  Ondura_<version>_x64.msix       every app (Store product "Ondura")
-#   mail   OnduraMail_<version>_x64.msix   Ondura Mail on its own
-#   pdf    OnduraPDF_<version>_x64.msix    Ondura PDF on its own
+#   suite   Ondura_<version>_x64.msix        every app (Store product "Ondura")
+#   office  OnduraOffice_<version>_x64.msix  start page, Text, Sheets, Slides,
+#                                            PDF, Notes and Diagrams only
+#   mail    OnduraMail_<version>_x64.msix    Ondura Mail on its own
+#   pdf     OnduraPDF_<version>_x64.msix     Ondura PDF on its own
 #
-#   pwsh scripts/windows-msix.ps1 [-Package all|suite|mail|pdf] [-Out target/release/bundle/msix]
+#   pwsh scripts/windows-msix.ps1 [-Package all|suite|office|mail|pdf] [-Out target/release/bundle/msix]
 #
 # Each package is its own Store product with its own identity from Partner
 # Center (Apps and games › <product> › Product identity), set through these
@@ -17,14 +19,16 @@
 #   MSIX_PUBLISHER_DISPLAY_NAME   Package/Properties/PublisherDisplayName (all packages)
 #   MSIX_IDENTITY_NAME            Package/Identity/Name of Ondura, e.g. 12345MirraNET.Ondura
 #   MSIX_DISPLAY_NAME             reserved name of Ondura (default: Ondura)
+#   MSIX_OFFICE_IDENTITY_NAME     … of Ondura Office
+#   MSIX_OFFICE_DISPLAY_NAME      (default: Ondura Office)
 #   MSIX_MAIL_IDENTITY_NAME       … of Ondura Mail
 #   MSIX_MAIL_DISPLAY_NAME        (default: Ondura Mail)
 #   MSIX_PDF_IDENTITY_NAME        … of Ondura PDF
 #   MSIX_PDF_DISPLAY_NAME         (default: Ondura PDF)
 #
-# The standalone packages take their Start entry from the suite manifest
-# (msix/AppxManifest.xml) and a components.ini with `apps=<id>`, so the app
-# knows that the other apps are not installed (src-tauri/src/windows.rs).
+# The smaller packages keep only their Start entries of the suite manifest
+# (msix/AppxManifest.xml) and get a components.ini with `apps=<ids>`, so the
+# app knows that the other apps are not installed (src-tauri/src/windows.rs).
 #
 # The packages are not signed: the Store signs them after certification.
 # The unpacked layout (target/msix/<package>/layout) can be registered for a
@@ -32,7 +36,7 @@
 # (Settings › System › For developers › Developer Mode).
 
 param(
-  [ValidateSet("all", "suite", "mail", "pdf")]
+  [ValidateSet("all", "suite", "office", "mail", "pdf")]
   [string]$Package = "all",
   [string]$Out = "target/release/bundle/msix"
 )
@@ -59,12 +63,15 @@ try {
   $makeappx = Join-Path $sdk.FullName "x64\makeappx.exe"
   $makepri = Join-Path $sdk.FullName "x64\makepri.exe"
 
-  # Id, Store name, file name, environment prefix, apps, Start entry
-  # (standalone only) and the app whose icon is the Store logo.
+  # Id, Store name, file name, environment prefix, apps (`home`: the start
+  # page), Start entries of the manifest to keep (all if $null), the text
+  # resource of the package description, the resource prefix of the start
+  # page entry and the app whose icon is the Store logo.
   $packages = @(
-    @{ Id = "suite"; Name = "Ondura"; File = "Ondura"; Env = ""; Apps = @("mail", "text", "sheets", "slides", "pdf", "notes", "planner", "diagram", "forms", "meet", "drive", "sites", "archive"); Entry = $null; Logo = "ondura" },
-    @{ Id = "mail"; Name = "Ondura Mail"; File = "OnduraMail"; Env = "MAIL"; Apps = @("mail"); Entry = "Mail"; Logo = "mail" },
-    @{ Id = "pdf"; Name = "Ondura PDF"; File = "OnduraPDF"; Env = "PDF"; Apps = @("pdf"); Entry = "Pdf"; Logo = "pdf" }
+    @{ Id = "suite"; Name = "Ondura"; File = "Ondura"; Env = ""; Apps = @("mail", "text", "sheets", "slides", "pdf", "notes", "planner", "diagram", "forms", "meet", "drive", "sites", "archive"); Entries = $null; Description = $null; Home = $null; Logo = "ondura" },
+    @{ Id = "office"; Name = "Ondura Office"; File = "OnduraOffice"; Env = "OFFICE"; Apps = @("home", "text", "sheets", "slides", "pdf", "notes", "diagram"); Entries = @("Ondura", "Text", "Sheets", "Slides", "Pdf", "Notes", "Diagram"); Description = "OfficePackageDescription"; Home = "Office"; Logo = "ondura" },
+    @{ Id = "mail"; Name = "Ondura Mail"; File = "OnduraMail"; Env = "MAIL"; Apps = @("mail"); Entries = @("Mail"); Description = "MailDescription"; Home = $null; Logo = "mail" },
+    @{ Id = "pdf"; Name = "Ondura PDF"; File = "OnduraPDF"; Env = "PDF"; Apps = @("pdf"); Entries = @("Pdf"); Description = "PdfDescription"; Home = $null; Logo = "pdf" }
   ) | Where-Object { $Package -eq "all" -or $_.Id -eq $Package }
 
   foreach ($p in $packages) {
@@ -83,7 +90,8 @@ try {
     if (Test-Path $layout) { Remove-Item -Recurse -Force $layout }
     New-Item -ItemType Directory -Force "$layout/icons" | Out-Null
 
-    $apps = $p.Apps
+    $all = $p.Apps
+    $apps = @($all | Where-Object { $_ -ne "home" })
     $binaries = @("ondura.exe", "ondura_core.dll") + ($apps | ForEach-Object { "ondura-$_.exe" })
     foreach ($b in $binaries) {
       if (-not (Test-Path "target/release/$b")) { throw "target/release/$b is missing (build Ondura first)" }
@@ -94,8 +102,8 @@ try {
     Copy-Item "LICENSE" "$layout/LICENSE.txt"
     Copy-Item -Recurse "$tauri/msix/Strings" "$layout/Strings"
     if ($p.Id -ne "suite") {
-      # Tells the app that it is the only one installed.
-      [System.IO.File]::WriteAllText((Join-Path $root "$layout/components.ini"), "[Apps]`r`napps=$($apps -join ',')`r`n", (New-Object System.Text.UTF8Encoding $false))
+      # Tells the app which apps are installed.
+      [System.IO.File]::WriteAllText((Join-Path $root "$layout/components.ini"), "[Apps]`r`napps=$($all -join ',')`r`n", (New-Object System.Text.UTF8Encoding $false))
     }
 
     $esc = { param($s) [System.Security.SecurityElement]::Escape($s) }
@@ -106,18 +114,37 @@ try {
     $manifest = $manifest.Replace("{{DISPLAY_NAME}}", (& $esc $displayName))
     $manifest = $manifest.Replace("{{VERSION}}", $msixVersion)
     if ($manifest -match '\{\{[A-Z_]+\}\}') { throw "unfilled placeholder in AppxManifest.xml: $($Matches[0])" }
-    if ($p.Entry) {
-      # Standalone: only the Start entry of its app, described by that app.
+    if ($p.Entries) {
+      # Only the Start entries of the package's apps.
       $xml = New-Object System.Xml.XmlDocument
       $xml.PreserveWhitespace = $true
       $xml.LoadXml($manifest)
-      $entries = @($xml.SelectNodes("//*[local-name()='Application']"))
-      foreach ($e in $entries) {
-        if ($e.GetAttribute("Id") -ne $p.Entry) { [void]$e.ParentNode.RemoveChild($e) }
+      foreach ($e in @($xml.SelectNodes("//*[local-name()='Application']"))) {
+        if ($p.Entries -notcontains $e.GetAttribute("Id")) { [void]$e.ParentNode.RemoveChild($e) }
       }
-      if (@($xml.SelectNodes("//*[local-name()='Application']")).Count -ne 1) { throw "Application $($p.Entry) not found in AppxManifest.xml" }
-      $xml.SelectSingleNode("//*[local-name()='Properties']/*[local-name()='Description']").InnerText = "ms-resource:$($p.Entry)Description"
+      if (@($xml.SelectNodes("//*[local-name()='Application']")).Count -ne $p.Entries.Count) { throw "not every Application of $($p.Entries -join ', ') is in AppxManifest.xml" }
+      # Extensions with their own program (.ondform files open in Forms)
+      # go when that program is not in the package.
+      foreach ($x in @($xml.SelectNodes("//*[local-name()='Extension'][@Executable]"))) {
+        if ($binaries -notcontains $x.GetAttribute("Executable")) {
+          $parent = $x.ParentNode
+          [void]$parent.RemoveChild($x)
+          if (-not $parent.SelectSingleNode("*")) { [void]$parent.ParentNode.RemoveChild($parent) }
+        }
+      }
+      $xml.SelectSingleNode("//*[local-name()='Properties']/*[local-name()='Description']").InnerText = "ms-resource:$($p.Description)"
+      if ($p.Home) {
+        # The start page entry carries the package's name (Ondura Office).
+        $startPage = $xml.SelectSingleNode("//*[local-name()='Application'][@Id='Ondura']/*[local-name()='VisualElements']")
+        $startPage.SetAttribute("DisplayName", "ms-resource:$($p.Home)Name")
+        $startPage.SetAttribute("Description", "ms-resource:$($p.Home)Description")
+        $startPage.SelectSingleNode("*[local-name()='DefaultTile']").SetAttribute("ShortName", "ms-resource:$($p.Home)Short")
+      }
       $manifest = $xml.OuterXml
+    }
+    # Every Start entry and extension must find its program in the package.
+    foreach ($m in [regex]::Matches($manifest, 'Executable="([^"]+)"')) {
+      if ($binaries -notcontains $m.Groups[1].Value) { throw "$($p.File): the manifest names $($m.Groups[1].Value), which is not in the package" }
     }
     [System.IO.File]::WriteAllText((Join-Path $root "$layout/AppxManifest.xml"), $manifest, (New-Object System.Text.UTF8Encoding $false))
 

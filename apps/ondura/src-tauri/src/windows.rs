@@ -38,7 +38,8 @@ pub const APPS: &[(&str, &str)] = &[
 
 /// Whether an app is installed. The Windows installer writes
 /// `components.ini` next to the binary (`mail=0|1`, `office=0|1`); the
-/// standalone Store packages (Ondura Mail, Ondura PDF) write `apps=<id>`.
+/// smaller Store packages write `apps=<ids>` (Ondura Mail, Ondura PDF: one
+/// app; Ondura Office: `home` and the office apps).
 /// Without that file (Linux packages, development) every app is installed.
 pub fn installed(app_id: &str) -> bool {
     let app_id = if MAIL_MODULES.contains(&app_id) { "mail" } else { app_id };
@@ -67,8 +68,12 @@ pub fn parse_components(text: &str) -> Vec<&'static str> {
             "mail" => mail = on,
             "office" => office = on,
             "apps" => {
-                let ids: Vec<&'static str> = v.split(',').filter_map(|a| APPS.iter().map(|(id, _)| *id).find(|id| *id != "home" && id.eq_ignore_ascii_case(a.trim()))).collect();
-                only = (!ids.is_empty()).then_some(ids);
+                let ids: Vec<&'static str> = v.split(',').filter_map(|a| APPS.iter().map(|(id, _)| *id).find(|id| id.eq_ignore_ascii_case(a.trim()))).collect();
+                // The start page only together with apps (Ondura Office), first.
+                if ids.iter().any(|id| *id != "home") {
+                    let home = ids.contains(&"home");
+                    only = Some(home.then_some("home").into_iter().chain(ids.into_iter().filter(|id| *id != "home")).collect());
+                }
             }
             _ => {}
         }
@@ -1056,6 +1061,8 @@ mod tests {
         assert_eq!(parse_components("[Apps]\napps=pdf\n"), vec!["pdf"]);
         assert_eq!(parse_components("[Apps]\napps=Mail\n"), vec!["mail"]);
         assert_eq!(parse_components("[Apps]\napps=home,nonsense\n"), all);
+        // Ondura Office: the start page and the office apps.
+        assert_eq!(parse_components("[Apps]\napps=text,sheets,home,pdf\n"), vec!["home", "text", "sheets", "pdf"]);
     }
 
     #[test]
