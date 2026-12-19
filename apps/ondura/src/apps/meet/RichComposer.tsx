@@ -339,8 +339,9 @@ export const RichComposer = forwardRef<RichHandle, Props>(function RichComposer(
           e.preventDefault();
           const html = e.clipboardData.getData("text/html");
           if (html) {
-            const tmp = document.createElement("div");
-            tmp.innerHTML = html.replace(/<(script|style)[\s\S]*?<\/\1>/gi, "");
+            // Parsed into a document of its own: pasted markup neither runs nor loads anything.
+            const tmp = new DOMParser().parseFromString(html, "text/html").body;
+            tmp.querySelectorAll("script,style").forEach((x) => x.remove());
             document.execCommand("insertHTML", false, chatMdEditHtml(chatDomToMd(tmp)));
           } else document.execCommand("insertText", false, e.clipboardData.getData("text/plain"));
           sync();
