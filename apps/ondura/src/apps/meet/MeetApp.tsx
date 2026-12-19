@@ -53,6 +53,7 @@ import {
   Copy16Regular,
   Link16Regular,
   Open16Regular,
+  Prohibited16Regular,
   Pin16Regular,
   PinOff16Regular,
   Alert16Regular,
@@ -125,7 +126,8 @@ import { CallSession } from "./call";
 import { callSound } from "./sounds";
 import { CallView } from "./CallView";
 import { installDemo } from "./demo";
-import { ChatFilesTab, EmojiButton, GifButton, MeetCalendar, MeetRail, type MeetSection } from "./layout";
+import { ChatFilesTab, EmojiButton, GifButton, JoinIdDialog, MeetCalendar, MeetRail, NewMeetingDialog, type MeetSection } from "./layout";
+import { KeysDialog, loadMeetPrefs, meetLocal, meetPrefs, MeetSettings, useMeetLocal } from "./settings";
 import { MeetActivity, MeetCalls, useMeetActivity } from "./activity";
 import { RecipientInput } from "../mail/RecipientInput";
 import { addressesIn, suggestOnduraPeople } from "../../lib/onduraPeople";
@@ -187,6 +189,7 @@ const useStyles = makeStyles({
   mine: { alignSelf: "flex-end", flexDirection: "row-reverse" },
   bubble: { position: "relative", padding: "8px 12px", borderRadius: "10px", backgroundColor: tokens.colorNeutralBackground1, boxShadow: tokens.shadow2, minWidth: 0, maxWidth: "100%", wordBreak: "break-word" },
   bubbleMine: { backgroundColor: tokens.colorBrandBackground2 },
+  bubbleCompact: { padding: "3px 10px" },
   meta: { display: "flex", gap: "8px", fontSize: tokens.fontSizeBase200, color: tokens.colorNeutralForeground3, marginBottom: "2px" },
   text: { whiteSpace: "pre-wrap", lineHeight: "1.45" },
   rich: {
@@ -465,7 +468,7 @@ function Meet({ account, notify, only }: { account: OnduraAccount; notify: Retur
   const [findOpen, setFindOpen] = useState(false);
   const [section, setSection] = useState<MeetSection>(() => {
     const v = sessionStorage.getItem("ondura.meet.section");
-    return v === "calendar" || v === "activity" || v === "calls" ? v : "chat";
+    return v === "calendar" || v === "activity" || v === "calls" || v === "settings" ? v : "chat";
   });
   useEffect(() => sessionStorage.setItem("ondura.meet.section", section), [section]);
   const [folded, setFolded] = useState<Record<string, boolean>>(() => {
@@ -486,6 +489,13 @@ function Meet({ account, notify, only }: { account: OnduraAccount; notify: Retur
   const [, redraw] = useState(0);
   const [activeCall, setActiveCall] = useState<Call | null>(null);
   const [newChat, setNewChat] = useState(false);
+  const [joinId, setJoinId] = useState(false);
+  const [keysOpen, setKeysOpen] = useState(false);
+  const [planOpen, setPlanOpen] = useState(false);
+  // Re-render the chat when these change in Meet > Settings.
+  useMeetLocal("density");
+  useMeetLocal("ctrlEnter");
+  useMeetLocal("noPreviews");
   const [joinMeeting, setJoinMeeting] = useState(false);
   const [webinars, setWebinars] = useState(false);
   const [viewer, setViewer] = useState<string | null>(null);
@@ -598,7 +608,7 @@ function Meet({ account, notify, only }: { account: OnduraAccount; notify: Retur
     // A popped-out chat leaves ringing to the main window.
     if (only || answering.current.has(r.call)) return;
     stopRing.current?.();
-    stopRing.current = callSound("ring", 0.8);
+    stopRing.current = meetPrefs.sound ? callSound("ring", 0.8) : null;
     setRinging(r);
     setTimeout(() => setRinging((x) => (x?.call === r.call ? (stopRing.current?.(), null) : x)), 45_000);
   }, [only]);
@@ -728,7 +738,7 @@ function Meet({ account, notify, only }: { account: OnduraAccount; notify: Retur
   const enter = useCallback(
     async (c: Call, video: boolean, title: string, room: string | null, webinar?: { qa: boolean; presenter: boolean; attendee: boolean }, meetChat?: number) => {
       try {
-        const session = await CallSession.enter(api, c, me, video, title, room, () => redraw((n) => n + 1), true, !!webinar?.attendee);
+        const session = await CallSession.enter(api, c, me, video, title, room, () => redraw((n) => n + 1), !(room && meetLocal("joinMuted") === "1"), !!webinar?.attendee);
         session.meetChat = meetChat ?? 0;
         session.notice = (text, error) => notify(text, undefined, error ? "error" : "info");
         if (webinar) session.webinar = { qa: webinar.qa, presenter: webinar.presenter };
@@ -866,7 +876,7 @@ function Meet({ account, notify, only }: { account: OnduraAccount; notify: Retur
       throw new Error(tl("Sie warten darauf, eingelassen zu werden. Versuchen Sie es gleich noch einmal."));
     }
     const webinar = info.webinar ? { qa: info.webinar.qa, presenter: !!r.presenter, attendee: !!r.attendee } : undefined;
-    await enter(r.call, video && !r.attendee, info.title || tl("Besprechung"), token, webinar, r.chat);
+    await enter(r.call, video && !r.attendee && meetLocal("joinCamOff") !== "1", info.title || tl("Besprechung"), token, webinar, r.chat);
   };
   // A meeting link handed over by another app (calendar "Join").
   const joinRef = useRef(joinRoom);
@@ -988,6 +998,17 @@ function Meet({ account, notify, only }: { account: OnduraAccount; notify: Retur
       c.kind !== "channel" && { label: tl("Ausblenden"), icon: <EyeOff16Regular />, onClick: set({ hidden: true }, true) },
       other && !c.external && { label: tl("Profil anzeigen"), icon: <Person16Regular />, onClick: () => setProfile(other.email) },
       other && { label: tl("E-Mail-Adresse kopieren"), icon: <Copy16Regular />, onClick: () => void writeClipboardText(other.email).then(() => notify(tl("Kopiert")), report) },
+      other && !c.external && (() => {
+        const on = meetPrefs.blocked.includes(other.email.toLowerCase());
+        return {
+          label: on ? tl("Blockierung aufheben") : tl("Kontakt blockieren"),
+          icon: <Prohibited16Regular />,
+          onClick: () =>
+            void (on ? Promise.resolve(true) : askConfirm(tl("Kontakt blockieren"), tl("{0} kann Ihnen dann keine Einzelnachrichten mehr senden, Sie nicht anrufen und sieht Sie als offline. Aufheben können Sie das unter Einstellungen > Datenschutz.", other.name || other.email), tl("Blockieren")))
+              .then((yes) => (yes ? api.block(other.email, !on).then(() => loadMeetPrefs(api)).then(() => notify(on ? tl("Blockierung aufgehoben") : tl("Blockiert"))) : undefined))
+              .catch(report),
+        };
+      })(),
       c.kind !== "channel" && "divider",
       c.kind === "group" && {
         label: tl("Unterhaltung verlassen"),
@@ -1083,6 +1104,35 @@ function Meet({ account, notify, only }: { account: OnduraAccount; notify: Retur
     onProfile: setProfile,
   };
 
+  // Meet's keyboard shortcuts, like Teams (calls: CallView; sections: MeetRail).
+  const keyActs = useRef({ answer, decline, ringing });
+  keyActs.current = { answer, decline, ringing };
+  useEffect(() => {
+    if (only) return;
+    void loadMeetPrefs(api);
+    const key = (e: KeyboardEvent) => {
+      const ctrl = e.ctrlKey || e.metaKey;
+      if (!ctrl) return;
+      const k = e.key.length === 1 ? e.key.toLowerCase() : e.key;
+      const { ringing: r, answer: ans, decline: dec } = keyActs.current;
+      if (e.shiftKey && r && ["s", "a", "d"].includes(k)) {
+        e.preventDefault();
+        if (k === "d") void dec();
+        else void ans(k === "a" && r.video);
+        return;
+      }
+      if (e.altKey && (k === "m" || e.code === "KeyM")) return (e.preventDefault(), setPlanOpen(true));
+      if (e.altKey) return;
+      if (k === "." || e.code === "Period") return (e.preventDefault(), setKeysOpen(true));
+      if (k === "," || e.code === "Comma") return (e.preventDefault(), setSection("settings"));
+      if (!e.shiftKey && k === "e") return (e.preventDefault(), document.getElementById("meetTopSearch")?.focus());
+      if (!e.shiftKey && k === "n") return (e.preventDefault(), setSection("chat"), setNewChat(true));
+      if (e.shiftKey && k === "f") return (e.preventDefault(), setSection("chat"), setFindOpen(true));
+    };
+    window.addEventListener("keydown", key);
+    return () => window.removeEventListener("keydown", key);
+  }, [api, only]);
+
   return (
     <PersonCardContext.Provider value={presence.supported ? cardHost : null}>
     <div className={s.root}>
@@ -1100,7 +1150,23 @@ function Meet({ account, notify, only }: { account: OnduraAccount; notify: Retur
           me={presence.supported ? <PresencePicker me={presence.me} onChoose={presence.choose} onNote={presence.setNote} report={report} account={{ email: account.email, name: account.name }} /> : null}
         />}
         {section === "calendar" && !only ? (
-          <MeetCalendar api={api} busy={!!call} onJoin={(url) => void joinRoom(url, true).catch(report)} onMeetNow={() => void newMeeting()} report={report} />
+          <MeetCalendar
+            api={api}
+            busy={!!call}
+            onJoin={(url) => void joinRoom(url, true).catch(report)}
+            onJoinId={() => setJoinId(true)}
+            onMeetNow={() => void newMeeting()}
+            onChatWith={(emails, name) => {
+              if (!emails.length) return notify(tl("Sonst ist niemand eingeladen."));
+              void api
+                .open(emails, emails.length > 1 ? name : "")
+                .then((r) => (setSection("chat"), loadChats().then(() => setCurrent(r.id))))
+                .catch(report);
+            }}
+            report={report}
+          />
+        ) : section === "settings" && !only ? (
+          <MeetSettings api={api} rulesReceipts={rules.readReceipts !== false} onOpenCalls={() => setSection("calls")} report={report} notify={(t) => notify(t)} />
         ) : section === "activity" && !only ? (
           <MeetActivity
             api={api}
@@ -1278,6 +1344,9 @@ function Meet({ account, notify, only }: { account: OnduraAccount; notify: Retur
           </>
         )}
       </div>
+      {joinId && <JoinIdDialog onClose={() => setJoinId(false)} onJoin={(token) => (setJoinId(false), void joinToken(token, true).catch(report))} />}
+      {keysOpen && <KeysDialog onClose={() => setKeysOpen(false)} />}
+      {planOpen && <NewMeetingDialog api={api} onClose={() => setPlanOpen(false)} onCreated={() => (setPlanOpen(false), notify(tl("Gespeichert")))} report={report} />}
       {ringing && (
         <div className={s.ring} role="alertdialog" aria-label={tl("Eingehender Anruf")}>
           <PersonAvatar email={ringing.email || chats?.find((c) => c.id === ringing.chat)?.members.find((m) => m.userId !== me && m.name === ringing.name)?.email} name={ringing.name} size={48} />
@@ -1721,7 +1790,7 @@ function Conversation(p: {
             ) : (
               <span style={{ width: 32, flexShrink: 0 }} />
             ))}
-          <div className={mergeClasses(s.bubble, mine && s.bubbleMine, !m.deleted && m.importance === 1 && s.bubbleImportant, !m.deleted && m.importance === 2 && s.bubbleUrgent)}>
+          <div className={mergeClasses(s.bubble, meetLocal("density") === "compact" && s.bubbleCompact, mine && s.bubbleMine, !m.deleted && m.importance === 1 && s.bubbleImportant, !m.deleted && m.importance === 2 && s.bubbleUrgent)}>
             {head && (
               <div className={s.meta}>
                 {!mine && (
@@ -1797,7 +1866,7 @@ function Conversation(p: {
                 ) : (
                   m.body && (m.fmt ? <div className={s.rich} onClick={richClick} dangerouslySetInnerHTML={{ __html: chatMdHtml(m.body, { email: p.myEmail }) }} /> : <RichText text={m.body} mentionOf={mentionOf} />)
                 )}
-                {!m.deleted && !m.poll && !m.file && p.rules.linkPreviews !== false && !chat.external && (() => {
+                {!m.deleted && !m.poll && !m.file && p.rules.linkPreviews !== false && meetLocal("noPreviews") !== "1" && !chat.external && (() => {
                   const url = firstLink(m.body);
                   return url ? <LinkPreviewCard api={api} url={url} onOpen={(u) => void openExternal(u)} onShown={() => stick.current && list.current && (list.current.scrollTop = list.current.scrollHeight)} /> : null;
                 })()}
@@ -2181,6 +2250,7 @@ function Conversation(p: {
             <RichComposer
               ref={ed}
               expanded={fmtOpen}
+              ctrlEnter={meetLocal("ctrlEnter") === "1"}
               placeholder={editing ? tl("Nachricht bearbeiten") : tl("Nachricht eingeben")}
               people={() => (ext ? [] : chat.members.filter((x) => x.userId !== me).map((x) => ({ label: x.name, email: x.email })))}
               onSend={() => void send()}

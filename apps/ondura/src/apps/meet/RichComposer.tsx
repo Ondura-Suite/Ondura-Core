@@ -94,6 +94,8 @@ export interface RichHandle {
 
 type Props = {
   expanded: boolean;
+  /** Enter makes a new line and Ctrl+Enter sends (Meet > Settings). */
+  ctrlEnter?: boolean;
   placeholder: string;
   people: () => MentionPerson[];
   onSend: () => void;
@@ -322,7 +324,7 @@ export const RichComposer = forwardRef<RichHandle, Props>(function RichComposer(
             const n = getSelection()?.anchorNode;
             const x = n && (n.nodeType === 1 ? (n as Element) : n.parentElement);
             const inBlock = !!x?.closest("li,pre");
-            if (mod || (!e.shiftKey && !p.expanded && !inBlock)) {
+            if (mod || (!e.shiftKey && !p.expanded && !p.ctrlEnter && !inBlock)) {
               e.preventDefault();
               p.onSend();
             }

@@ -53,6 +53,45 @@ struct Shown {
     presence: bool,
 }
 
+/// The account's personal Meet settings (Meet > Settings > Notifications),
+/// read from the server now and then.
+#[derive(Clone, Copy)]
+struct Prefs {
+    messages: bool,
+    previews: bool,
+    mentions: bool,
+    meeting_started: bool,
+    sound: bool,
+}
+
+impl Default for Prefs {
+    fn default() -> Self {
+        Prefs { messages: true, previews: true, mentions: true, meeting_started: true, sound: true }
+    }
+}
+
+static PREFS: std::sync::Mutex<(Option<std::time::Instant>, Prefs)> = std::sync::Mutex::new((None, Prefs { messages: true, previews: true, mentions: true, meeting_started: true, sound: true }));
+
+fn prefs() -> Prefs {
+    PREFS.lock().map(|p| p.1).unwrap_or_default()
+}
+
+/// Reads the settings again when they are older than two minutes.
+async fn refresh_prefs(req: &Request<'_>) {
+    let stale = PREFS.lock().map(|p| p.0.is_none_or(|t| t.elapsed() > Duration::from_secs(120))).unwrap_or(true);
+    if !stale {
+        return;
+    }
+    if let Ok(v) = req.json("GET", "/settings", "", None).await {
+        let m = &v["meet"];
+        let on = |k: &str| m[k].as_bool().unwrap_or(true);
+        let p = Prefs { messages: on("messages"), previews: on("previews"), mentions: on("mentions"), meeting_started: on("meetingStarted"), sound: on("sound") };
+        if let Ok(mut g) = PREFS.lock() {
+            *g = (Some(std::time::Instant::now()), p);
+        }
+    }
+}
+
 fn shown() -> std::sync::MutexGuard<'static, Shown> {
     static S: Mutex<Shown> = Mutex::new(Shown { status: String::new(), choice: String::new(), unread: 0, presence: false });
     S.lock().unwrap_or_else(|e| e.into_inner())
@@ -333,11 +372,15 @@ fn news(before: &HashMap<i64, ChatState>, after: &HashMap<i64, ChatState>, me: i
         if dnd && !c.urgent {
             continue;
         }
-        if (c.kind == "channel" || c.mentions_only) && !mentions(&c.last_raw, acc) && !mentions(&c.last_text, acc) {
+        let p = prefs();
+        let mentioned = p.mentions && (mentions(&c.last_raw, acc) || mentions(&c.last_text, acc));
+        // Channels, "only @mentions" chats and message notices turned off
+        // (Meet > Settings): only mentions and urgent messages.
+        if (c.kind == "channel" || c.mentions_only || !p.messages) && !mentioned && !c.urgent {
             continue;
         }
         let title = if c.kind == "direct" { "" } else { c.title.as_str() };
-        let text: String = c.last_text.chars().take(300).collect();
+        let text: String = if p.previews { c.last_text.chars().take(300).collect() } else { "…".into() };
         out.push(crate::meet_notice::Notice::message(*id, &c.last_author, &c.last_email, title, &text));
     }
     out
@@ -380,6 +423,7 @@ async fn watch_chats(app: AppHandle) {
                 }
                 seq = new_seq;
                 let Ok(list) = req.json("GET", "/chats", "", None).await else { continue };
+                refresh_prefs(&req).await;
                 let after = chat_states(&list);
                 let me = list["me"].as_i64().unwrap_or(a.user_id);
                 set_unread(&app, list["unread"].as_i64().unwrap_or(0));
@@ -446,7 +490,8 @@ async fn watch_calls(app: AppHandle) {
                     // A meeting started (or a call in a channel or large group):
                     // a notice with "Join", unless the Meet window is in front.
                     if s["kind"] == "started" {
-                        if notifications_on(&app) && !meet_in_front(&app) {
+                        refresh_prefs(&req).await;
+                        if notifications_on(&app) && prefs().meeting_started && !meet_in_front(&app) {
                             let n = crate::meet_notice::Notice::started(s);
                             if let Err(e) = crate::meet_notice::show(&app, n) {
                                 warn!(error = %e, "Meet: notice window unavailable");
@@ -459,7 +504,8 @@ async fn watch_calls(app: AppHandle) {
                     }
                     // Without a Meet window it rings here (a window rings itself).
                     // "Do not disturb": the call shows, but nothing rings.
-                    if app.get_webview_window("meet").is_none() && shown().choice != "dnd" {
+                    refresh_prefs(&req).await;
+                    if app.get_webview_window("meet").is_none() && shown().choice != "dnd" && prefs().sound {
                         crate::call_sound::ring(&app, call);
                     }
                     // The Meet window in front shows the call itself.

@@ -3,6 +3,10 @@
 import { setOnduraMock } from "../../lib/ondura";
 import type { Chat, Message, Pin, ScheduledMessage } from "./api";
 
+const demoRsvp: Record<number, string> = {};
+const demoPrefs: Record<string, unknown> = { readReceipts: true, messages: true, previews: true, mentions: true, replies: true, reactions: true, meetingStarted: true, sound: true };
+const demoBlocked: { id: number; name: string; email: string }[] = [{ id: 98, name: "Werbung GmbH", email: "werbung@example.com" }];
+
 const ME = 1;
 const now = Math.floor(Date.now() / 1000);
 const people = {
@@ -308,14 +312,33 @@ export function installDemo() {
         day.setHours(0, 0, 0, 0);
         const at = (d: number, h: number) => Math.floor(day.getTime() / 1000) + d * 86_400 + h * 3600;
         const url = "https://mail.mirranet.de/meet/join/demo-room-token";
-        return {
-          events: [
-            { subject: "Projekt-Jour-fixe", start: now + 1800, end: now + 5400, meetUrl: url },
-            { subject: "Wochenplanung", start: at(1, 9), end: at(1, 10), meetUrl: url },
-            { subject: "Kundentermin Kiel", start: at(-1, 14), end: at(-1, 15.5), location: "Kiel" },
-            { subject: "Release-Besprechung", start: at(2, 11), end: at(2, 12), meetUrl: url },
-          ],
-        };
+        const org = { name: "Anna Becker", email: "anna@mirranet.de" };
+        const all = [
+          { id: 1, subject: "Projekt-Jour-fixe", start: now + 1800, end: now + 5400, meetUrl: url, organizer: org, response: demoRsvp[1] ?? "notresponded", hasAttendees: true },
+          { id: 2, subject: "Wochenplanung", start: at(1, 9), end: at(1, 10), meetUrl: url, organizer: org, response: demoRsvp[2] ?? "accepted", hasAttendees: true },
+          { id: 3, subject: "Kundentermin Kiel", start: at(-1, 14), end: at(-1, 15.5), location: "Kiel", response: "organizer", hasAttendees: true },
+          { id: 4, subject: "Release-Besprechung", start: at(2, 11), end: at(2, 12), meetUrl: url, organizer: org, response: demoRsvp[4] ?? "tentative", hasAttendees: true },
+          { id: 5, subject: "Monatsabschluss", start: at(9, 10), end: at(9, 11), meetUrl: url, organizer: org, response: "accepted", hasAttendees: true },
+        ];
+        const from = Number(q.get("from")), to = Number(q.get("to"));
+        return { events: all.filter((e) => e.end > from && e.start < to) };
+      }
+      case "GET /event":
+        return { event: { subject: "Projekt-Jour-fixe", start: now + 1800, end: now + 5400, location: "https://mail.mirranet.de/meet/join/demo-room-token", body: "Stand der Projekte, Risiken, nächste Schritte.", organizer: { name: "Anna Becker", email: "anna@mirranet.de" }, attendees: [{ name: "Niklas Linz", email: "niklas@mirranet.de", status: "none" }, { name: "Max Schmidt", email: "max@mirranet.de", status: "accepted" }, { name: "Sophie Berger", email: "sophie@mirranet.de", status: "tentative" }] }, isOrganizer: false };
+      case "POST /event/respond":
+        demoRsvp[Number(b.id)] = String(b.response);
+        return { ok: true };
+      case "GET /settings":
+        return { meet: demoPrefs, meetBlocked: demoBlocked };
+      case "POST /settings":
+        Object.assign(demoPrefs, b.meet ?? {});
+        return { ok: true };
+      case "POST /chat/block": {
+        const em = String(b.email);
+        const i = demoBlocked.findIndex((x) => x.email === em);
+        if (b.block && i < 0) demoBlocked.push({ id: 99, name: em.split("@")[0].replace(/^./, (c) => c.toUpperCase()), email: em });
+        if (!b.block && i >= 0) demoBlocked.splice(i, 1);
+        return { ok: true, blocked: !!b.block };
       }
       case "GET /chat/files": {
         const pictures = q.get("pictures") === "1";

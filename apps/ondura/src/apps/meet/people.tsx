@@ -223,6 +223,7 @@ export function MeetSearch({
   return (
     <div ref={box} className={s.box}>
       <Input
+        id="meetTopSearch"
         style={{ width: "100%" }}
         contentBefore={<Search20Regular />}
         placeholder={tl("Personen und Unterhaltungen suchen")}

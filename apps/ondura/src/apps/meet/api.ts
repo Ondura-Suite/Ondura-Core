@@ -170,6 +170,33 @@ export interface CalEvent {
   location?: string;
   meetUrl?: string;
   cancelled?: boolean;
+  organizer?: { name?: string; email?: string } | null;
+  /** One's answer: none, organizer, accepted, tentative, declined, notresponded. */
+  response?: string;
+  hasAttendees?: boolean;
+  isRecurring?: boolean;
+  occurrenceStart?: number;
+  /** Someone else's busy time only (no details). */
+  blocksOnly?: boolean;
+}
+
+/** One calendar event with its people (GET /event). */
+export interface EventDetail {
+  event: { subject?: string; location?: string; body?: string; start: number; end: number; all_day?: boolean; organizer?: { name?: string; email?: string } | null; attendees?: { name?: string; email: string; kind?: string; status?: string }[] };
+  isOrganizer?: boolean;
+}
+
+/** Personal Meet settings (Meet > Settings), kept by the server for all devices. */
+export interface MeetPrefs {
+  readReceipts: boolean;
+  messages: boolean;
+  previews: boolean;
+  mentions: boolean;
+  replies: boolean;
+  reactions: boolean;
+  meetingStarted: boolean;
+  sound: boolean;
+  blocked?: number[];
 }
 
 /** The server's chat rules (Admin Center → Settings → Meet); the server enforces them. */
@@ -381,6 +408,13 @@ export function meetApi(key: string) {
     gifPreview: (id: string) => onduraBlob(key, `/chat/gif/preview/${id}`, "image/gif"),
     sendGif: (chat: number, id: string, title: string, text: string) => call<{ message: Message }>("POST", "/chat/gif", {}, { chat, id, title, text }),
     events: (from: number, to: number) => call<{ events?: CalEvent[] }>("GET", "/calendar", { from, to }).then((r) => r.events ?? []),
+    event: (id: number) => call<EventDetail>("GET", "/event", { id }),
+    /** Accept, tentatively accept or decline an invitation (one occurrence of a series with `occurrence`). */
+    respond: (id: number, response: "accepted" | "tentative" | "declined", occurrence?: number) => call("POST", "/event/respond", {}, occurrence ? { id, response, occurrence } : { id, response }),
+    prefs: () => call<{ meet?: Partial<MeetPrefs>; meetBlocked?: { id: number; name: string; email: string }[] }>("GET", "/settings"),
+    savePrefs: (meet: MeetPrefs) => call("POST", "/settings", {}, { meet }),
+    /** Block or unblock someone (one-to-one messages, calls, status). */
+    block: (email: string, block: boolean) => call("POST", "/chat/block", {}, { email, block }),
     saveEvent: (event: Record<string, unknown>) => call<{ id: number }>("POST", "/event", {}, { event }),
     open: (emails: string[], name: string) => call<{ id: number }>("POST", "/chat", {}, emails.length === 1 && !name ? { email: emails[0] } : { emails, name }),
     send: (chat: number, body: string, replyTo?: number, o: SendOptions = {}) => call<{ message: Message }>("POST", "/chat/message", {}, { chat, body, reply_to: replyTo ?? null, fmt: !!o.fmt, importance: o.importance ?? 0 }),

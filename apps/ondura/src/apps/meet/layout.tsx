@@ -15,6 +15,11 @@ import {
   DialogTitle,
   Field,
   Input,
+  Menu,
+  MenuDivider,
+  MenuItem,
+  MenuList,
+  MenuPopover,
   Popover,
   PopoverSurface,
   PopoverTrigger,
@@ -38,7 +43,18 @@ import {
   CalendarAdd20Regular,
   Chat24Filled,
   Chat24Regular,
+  Chat20Regular,
+  Checkmark20Filled,
+  Checkmark20Regular,
   ChevronLeft20Regular,
+  Dismiss20Regular,
+  Key20Regular,
+  Link20Regular,
+  Open20Regular,
+  QuestionCircle20Regular,
+  Settings24Filled,
+  Settings24Regular,
+  Video20Regular,
   ChevronRight20Regular,
   Emoji20Regular,
   Gif20Regular,
@@ -51,7 +67,7 @@ import { formatSize } from "../../lib/cloud";
 import { FileIcon } from "../../shell/fileIcon";
 import { RecipientInput } from "../mail/RecipientInput";
 import { addressesIn, suggestOnduraPeople } from "../../lib/onduraPeople";
-import type { CalEvent, ChatFile, Gif, MeetApi, Message } from "./api";
+import { meetingToken, type CalEvent, type ChatFile, type EventDetail, type Gif, type MeetApi, type Message } from "./api";
 
 const useStyles = makeStyles({
   rail: { width: "68px", flexShrink: 0, display: "flex", flexDirection: "column", alignItems: "center", gap: "2px", padding: "8px 0 10px", backgroundColor: tokens.colorNeutralBackground3, borderRight: `1px solid ${tokens.colorNeutralStroke2}` },
@@ -104,6 +120,17 @@ const useStyles = makeStyles({
   },
   evJoin: { position: "absolute", top: "3px", right: "4px", minWidth: 0, height: "24px", padding: "0 10px" },
   now: { position: "absolute", left: 0, right: 0, height: "2px", backgroundColor: tokens.colorPaletteRedBackground3, zIndex: 2 },
+  evTent: { backgroundImage: `repeating-linear-gradient(135deg, transparent 0 6px, ${tokens.colorNeutralStroke2} 6px 9px)` },
+  evOpen: { backgroundColor: tokens.colorNeutralBackground1, border: `1px dashed ${tokens.colorBrandStroke1}`, borderLeftWidth: "3px", borderLeftStyle: "solid" },
+  evDeclined: { opacity: 0.55, textDecoration: "line-through" },
+  month: { flex: 1, minHeight: 0, display: "grid", gridTemplateColumns: "repeat(7, minmax(0, 1fr))", gridTemplateRows: "auto repeat(6, minmax(0, 1fr))", position: "relative", borderTop: `1px solid ${tokens.colorNeutralStroke2}` },
+  monthDow: { padding: "6px 8px", fontSize: tokens.fontSizeBase200, color: tokens.colorNeutralForeground3, textAlign: "center", borderBottom: `1px solid ${tokens.colorNeutralStroke2}` },
+  monthCell: { borderRight: `1px solid ${tokens.colorNeutralStroke2}`, borderBottom: `1px solid ${tokens.colorNeutralStroke2}`, padding: "4px", display: "flex", flexDirection: "column", gap: "2px", minHeight: 0, overflow: "hidden" },
+  monthOther: { backgroundColor: tokens.colorNeutralBackground2, color: tokens.colorNeutralForeground3 },
+  monthNum: { alignSelf: "flex-end", border: "none", background: "transparent", color: "inherit", fontFamily: "inherit", fontSize: tokens.fontSizeBase200, cursor: "pointer", borderRadius: "12px", minWidth: "24px", height: "24px", padding: "0 6px", ":hover": { backgroundColor: tokens.colorSubtleBackgroundHover } },
+  monthToday: { backgroundColor: tokens.colorBrandBackground, color: tokens.colorNeutralForegroundOnBrand, ":hover": { backgroundColor: tokens.colorBrandBackgroundHover } },
+  monthEv: { fontSize: tokens.fontSizeBase200, padding: "1px 6px", borderRadius: "3px", backgroundColor: tokens.colorBrandBackground2, borderLeft: `3px solid ${tokens.colorBrandStroke1}`, whiteSpace: "nowrap", overflow: "hidden", textOverflow: "ellipsis", cursor: "pointer" },
+  monthMore: { border: "none", background: "transparent", color: tokens.colorBrandForeground1, fontFamily: "inherit", fontSize: tokens.fontSizeBase200, textAlign: "left", cursor: "pointer", padding: "0 6px" },
   files: { flex: 1, overflowY: "auto", padding: "12px 18px" },
   fileRow: { display: "grid", gridTemplateColumns: "28px minmax(0, 1fr) minmax(90px, 220px) 120px 80px 32px", alignItems: "center", gap: "12px", padding: "7px 8px", borderRadius: tokens.borderRadiusMedium, ":hover": { backgroundColor: tokens.colorSubtleBackgroundHover } },
   fileHead: { color: tokens.colorNeutralForeground3, fontSize: tokens.fontSizeBase200, ":hover": { backgroundColor: "transparent" } },
@@ -125,7 +152,7 @@ const useStyles = makeStyles({
 
 // ------------------------------------------------------------------ rail --
 
-export type MeetSection = "activity" | "chat" | "calendar" | "calls";
+export type MeetSection = "activity" | "chat" | "calendar" | "calls" | "settings";
 
 export function MeetRail({ section, unread, activity, onSection, me }: { section: MeetSection; unread: number; activity: number; onSection: (s: MeetSection) => void; me: ReactNode }) {
   const s = useStyles();
@@ -157,6 +184,12 @@ export function MeetRail({ section, unread, activity, onSection, me }: { section
       {item("calendar", tl("Kalender"), "4", <Calendar24Filled />, <Calendar24Regular />)}
       {item("calls", tl("Anrufe"), "5", <Call24Filled />, <Call24Regular />)}
       <span style={{ flex: 1 }} />
+      <Tooltip content={`${tl("Einstellungen")} (${tl("Strg")}+,)`} relationship="description" positioning="after">
+        <button className={mergeClasses(s.railBtn, section === "settings" && s.railOn)} onClick={() => onSection("settings")} aria-pressed={section === "settings"}>
+          {section === "settings" ? <Settings24Filled /> : <Settings24Regular />}
+          <span>{tl("Einstell.")}</span>
+        </button>
+      </Tooltip>
       {me}
     </nav>
   );
@@ -167,21 +200,40 @@ export function MeetRail({ section, unread, activity, onSection, me }: { section
 const HOUR = 48;
 const dayStart = (d: Date) => new Date(d.getFullYear(), d.getMonth(), d.getDate());
 
-/** Meet → Calendar: the own calendar as a week or a day; meetings with an Ondura Meet link have Join. */
-export function MeetCalendar({ api, onJoin, onMeetNow, busy, report }: { api: MeetApi; onJoin: (url: string) => void; onMeetNow: () => void; busy: boolean; report: (e: unknown) => void }) {
+type CalMode = "day" | "workweek" | "week" | "month";
+const CAL_MODE_KEY = "ondura.meet.calMode";
+const fmtTime = (t: number) => new Date(t * 1000).toLocaleTimeString(LOCALE, { hour: "2-digit", minute: "2-digit" });
+/** An invitation one can answer (not one's own meeting, not a cancelled one). */
+const isInvite = (e: CalEvent) => !e.blocksOnly && !!e.organizer && !!e.response && e.response !== "organizer" && !e.cancelled;
+
+/** Meet → Calendar, like Teams: day, work week, week or month; meetings with
+ * an Ondura Meet link have Join; a right-click or a click offers open,
+ * join, copy link, chat with the participants and the RSVP answers. */
+export function MeetCalendar({ api, onJoin, onJoinId, onMeetNow, onChatWith, busy, report }: { api: MeetApi; onJoin: (url: string) => void; onJoinId: () => void; onMeetNow: () => void; onChatWith: (emails: string[], name: string) => void; busy: boolean; report: (e: unknown) => void }) {
   const s = useStyles();
   const [ref, setRef] = useState(() => new Date());
-  const [mode, setMode] = useState<"day" | "week">("week");
+  const [mode, setModeState] = useState<CalMode>(() => {
+    const m = localStorage.getItem(CAL_MODE_KEY);
+    return m === "day" || m === "week" || m === "month" || m === "workweek" ? m : "workweek";
+  });
+  const setMode = (m: CalMode) => (localStorage.setItem(CAL_MODE_KEY, m), setModeState(m));
   const [events, setEvents] = useState<CalEvent[] | null>(null);
   const [create, setCreate] = useState<number | null>(null);
   const [tick, setTick] = useState(0);
+  const [ctx, setCtx] = useState<{ e: CalEvent; x: number; y: number } | null>(null);
+  const [open, setOpen] = useState<CalEvent | null>(null);
   const body = useRef<HTMLDivElement>(null);
   const first = useMemo(() => {
     const d = dayStart(ref);
-    if (mode === "week") d.setDate(d.getDate() - ((d.getDay() + 6) % 7));
+    if (mode === "month") {
+      const m1 = new Date(d.getFullYear(), d.getMonth(), 1);
+      m1.setDate(1 - ((m1.getDay() + 6) % 7));
+      return m1;
+    }
+    if (mode !== "day") d.setDate(d.getDate() - ((d.getDay() + 6) % 7));
     return d;
   }, [ref, mode]);
-  const days = mode === "week" ? 7 : 1;
+  const days = mode === "month" ? 42 : mode === "week" ? 7 : mode === "workweek" ? 5 : 1;
   const from = Math.floor(first.getTime() / 1000);
   const to = Math.floor(new Date(first.getFullYear(), first.getMonth(), first.getDate() + days).getTime() / 1000);
   useEffect(() => {
@@ -193,119 +245,248 @@ export function MeetCalendar({ api, onJoin, onMeetNow, busy, report }: { api: Me
     };
   }, [api, from, to, tick, report]);
   useEffect(() => {
-    if (body.current) body.current.scrollTop = 7.5 * HOUR;
+    if (body.current && mode !== "month") body.current.scrollTop = 7.5 * HOUR;
   }, [mode]);
   const now = Date.now() / 1000;
   const dayList = Array.from({ length: days }, (_, i) => new Date(first.getFullYear(), first.getMonth(), first.getDate() + i));
   const last = dayList[dayList.length - 1];
   const title =
-    mode === "day"
-      ? first.toLocaleDateString(LOCALE, { weekday: "long", day: "numeric", month: "long", year: "numeric" })
-      : `${first.toLocaleDateString(LOCALE, { day: "numeric", month: "short" })} – ${last.toLocaleDateString(LOCALE, { day: "numeric", month: "short", year: "numeric" })}`;
+    mode === "month"
+      ? new Date(ref.getFullYear(), ref.getMonth(), 1).toLocaleDateString(LOCALE, { month: "long", year: "numeric" })
+      : mode === "day"
+        ? first.toLocaleDateString(LOCALE, { weekday: "long", day: "numeric", month: "long", year: "numeric" })
+        : `${first.toLocaleDateString(LOCALE, { day: "numeric", month: "short" })} – ${last.toLocaleDateString(LOCALE, { day: "numeric", month: "short", year: "numeric" })}`;
   const cols = `56px repeat(${days}, minmax(0, 1fr))`;
-  const step = (n: number) => setRef(new Date(ref.getFullYear(), ref.getMonth(), ref.getDate() + n * days));
+  const step = (n: number) => setRef(mode === "month" ? new Date(ref.getFullYear(), ref.getMonth() + n, 1) : new Date(ref.getFullYear(), ref.getMonth(), ref.getDate() + n * (mode === "day" ? 1 : 7)));
   const todayKey = new Date().toDateString();
+  const respond = async (e: CalEvent, r: "accepted" | "tentative" | "declined") => {
+    try {
+      await api.respond(e.id, r, e.isRecurring ? e.occurrenceStart : undefined);
+      setTick((t) => t + 1);
+    } catch (x) {
+      report(x);
+    }
+  };
+  const chatWith = async (e: CalEvent) => {
+    try {
+      const d = await api.event(e.id);
+      const emails = [...new Set([d.event.organizer?.email ?? "", ...(d.event.attendees ?? []).filter((a) => a.kind !== "resource").map((a) => a.email)].map((x) => x.toLowerCase()).filter(Boolean))];
+      onChatWith(emails, e.subject || "");
+    } catch (x) {
+      report(x);
+    }
+  };
+  const look = (e: CalEvent) => mergeClasses(e.response === "tentative" && s.evTent, (e.response === "notresponded" || e.response === "none") && isInvite(e) && s.evOpen, e.response === "declined" && s.evDeclined);
+  const evProps = (e: CalEvent) => ({
+    onClick: (ev: React.MouseEvent) => (ev.stopPropagation(), !e.blocksOnly && setOpen(e)),
+    onContextMenu: (ev: React.MouseEvent) => (ev.preventDefault(), ev.stopPropagation(), !e.blocksOnly && setCtx({ e, x: ev.clientX, y: ev.clientY })),
+  });
+  const modes: [CalMode, string, string][] = [
+    ["day", tl("Tag"), tl("Einen Tag anzeigen")],
+    ["workweek", tl("Arbeitswoche"), tl("Montag bis Freitag anzeigen")],
+    ["week", tl("Woche"), tl("Die ganze Woche anzeigen")],
+    ["month", tl("Monat"), tl("Den Monat anzeigen")],
+  ];
+  const prevTip = mode === "month" ? tl("Vorheriger Monat") : mode === "day" ? tl("Vorheriger Tag") : tl("Vorherige Woche");
+  const nextTip = mode === "month" ? tl("Nächster Monat") : mode === "day" ? tl("Nächster Tag") : tl("Nächste Woche");
   return (
     <section className={s.cal} aria-label={tl("Kalender")}>
       <div className={s.calBar}>
         <Text size={500} weight="semibold" style={{ flex: 1 }}>
           {tl("Kalender")}
         </Text>
-        <Button icon={<VideoAdd20Regular />} disabled={busy} onClick={onMeetNow}>
-          {tl("Jetzt besprechen")}
-        </Button>
-        <Button appearance="primary" icon={<CalendarAdd20Regular />} onClick={() => setCreate(0)}>
-          {tl("Neue Besprechung")}
-        </Button>
+        <Tooltip content={tl("Einer Besprechung über ihren Link oder ihre Besprechungs-ID beitreten")} relationship="description">
+          <Button icon={<Key20Regular />} disabled={busy} onClick={onJoinId}>
+            {tl("Mit ID beitreten")}
+          </Button>
+        </Tooltip>
+        <Tooltip content={tl("Jetzt eine Besprechung starten und den Link kopieren")} relationship="description">
+          <Button icon={<VideoAdd20Regular />} disabled={busy} onClick={onMeetNow}>
+            {tl("Jetzt besprechen")}
+          </Button>
+        </Tooltip>
+        <Tooltip content={tl("Eine Besprechung planen (Strg+Alt+M)")} relationship="description">
+          <Button appearance="primary" icon={<CalendarAdd20Regular />} onClick={() => setCreate(0)}>
+            {tl("Neue Besprechung")}
+          </Button>
+        </Tooltip>
       </div>
       <div className={s.calNav}>
-        <Button onClick={() => setRef(new Date())}>{tl("Heute")}</Button>
-        <Button appearance="subtle" icon={<ChevronLeft20Regular />} aria-label={tl("Zurück")} onClick={() => step(-1)} />
-        <Button appearance="subtle" icon={<ChevronRight20Regular />} aria-label={tl("Weiter")} onClick={() => step(1)} />
+        <Tooltip content={tl("Zu heute wechseln")} relationship="description">
+          <Button onClick={() => setRef(new Date())}>{tl("Heute")}</Button>
+        </Tooltip>
+        <Tooltip content={prevTip} relationship="label">
+          <Button appearance="subtle" icon={<ChevronLeft20Regular />} onClick={() => step(-1)} />
+        </Tooltip>
+        <Tooltip content={nextTip} relationship="label">
+          <Button appearance="subtle" icon={<ChevronRight20Regular />} onClick={() => step(1)} />
+        </Tooltip>
         <Text weight="semibold" style={{ flex: 1, marginLeft: 6 }}>
           {title}
         </Text>
-        <Button appearance={mode === "day" ? "primary" : "subtle"} size="small" onClick={() => setMode("day")}>
-          {tl("Tag")}
-        </Button>
-        <Button appearance={mode === "week" ? "primary" : "subtle"} size="small" onClick={() => setMode("week")}>
-          {tl("Woche")}
-        </Button>
-      </div>
-      <div className={s.calHead} style={{ gridTemplateColumns: cols }}>
-        <span />
-        {dayList.map((d) => (
-          <span key={d.toDateString()} className={mergeClasses(s.dayHead, d.toDateString() === todayKey && s.today)} onClick={() => (setRef(d), setMode("day"))}>
-            {d.toLocaleDateString(LOCALE, { weekday: "short" })}
-            <span className={mergeClasses(s.dayNum, d.toDateString() === todayKey && s.today)}>{d.getDate()}</span>
-          </span>
+        {modes.map(([k, label, tip]) => (
+          <Tooltip key={k} content={tip} relationship="description">
+            <Button appearance={mode === k ? "primary" : "subtle"} size="small" onClick={() => setMode(k)}>
+              {label}
+            </Button>
+          </Tooltip>
         ))}
       </div>
-      <div className={s.calBody} ref={body}>
-        {events === null && <Spinner size="small" style={{ position: "absolute", top: 12, left: "50%" }} />}
-        <div className={s.calCols} style={{ gridTemplateColumns: cols }}>
-          <div>
-            {Array.from({ length: 24 }, (_, h) => (
-              <div key={h} className={s.hour}>
-                {h ? `${String(h).padStart(2, "0")}:00` : ""}
-              </div>
-            ))}
-          </div>
+      {mode === "month" ? (
+        <div className={s.month}>
+          {dayList.slice(0, 7).map((d) => (
+            <span key={`h${d.getDay()}`} className={s.monthDow}>
+              {d.toLocaleDateString(LOCALE, { weekday: "short" })}
+            </span>
+          ))}
           {dayList.map((d) => {
             const ds = Math.floor(d.getTime() / 1000);
-            const de = ds + 86_400;
-            const evs = (events ?? []).filter((e) => !e.allDay && e.start < de && e.end > ds).sort((a, b) => a.start - b.start);
-            // Overlapping events side by side.
-            const lanes: number[] = [];
-            const placed = evs.map((e) => {
-              let lane = lanes.findIndex((end) => end <= e.start);
-              if (lane < 0) lane = lanes.push(e.end) - 1;
-              else lanes[lane] = e.end;
-              return { e, lane };
-            });
-            const n = Math.max(1, lanes.length);
+            const evs = (events ?? []).filter((e) => e.start < ds + 86_400 && e.end > ds).sort((a, b) => a.start - b.start);
+            const other = d.getMonth() !== ref.getMonth();
             return (
-              <div
-                key={ds}
-                className={s.day}
-                style={{ height: 24 * HOUR }}
-                onDoubleClick={(ev) => {
-                  const y = ev.clientY - ev.currentTarget.getBoundingClientRect().top;
-                  setCreate(ds + Math.floor(y / (HOUR / 2)) * 1800);
-                }}
-              >
-                {placed.map(({ e, lane }) => {
-                  const st = Math.max(e.start, ds);
-                  const en = Math.min(Math.max(e.end, e.start + 900), de);
-                  const join = e.meetUrl && e.end > now;
-                  return (
-                    <div
-                      key={`${e.id}-${e.start}`}
-                      className={s.ev}
-                      title={e.subject}
-                      style={{ top: ((st - ds) / 3600) * HOUR, height: Math.max(((en - st) / 3600) * HOUR - 2, 20), left: `calc(${(lane * 100) / n}% + 3px)`, width: `calc(${100 / n}% - 6px)`, right: "auto", paddingRight: join ? 92 : 6 }}
-                    >
-                      <Text block weight="semibold" size={200} truncate wrap={false}>
-                        {e.subject || tl("Besprechung")}
-                      </Text>
-                      <Text block size={100} truncate wrap={false}>
-                        {new Date(e.start * 1000).toLocaleTimeString(LOCALE, { hour: "2-digit", minute: "2-digit" })} – {new Date(e.end * 1000).toLocaleTimeString(LOCALE, { hour: "2-digit", minute: "2-digit" })}
-                        {e.location ? ` · ${e.location}` : ""}
-                      </Text>
-                      {join && (
-                        <Button className={s.evJoin} size="small" appearance="primary" disabled={busy} onClick={() => onJoin(e.meetUrl!)}>
-                          {tl("Teilnehmen")}
-                        </Button>
-                      )}
-                    </div>
-                  );
-                })}
-                {now >= ds && now < de && <div className={s.now} style={{ top: ((now - ds) / 3600) * HOUR }} />}
+              <div key={ds} className={mergeClasses(s.monthCell, other && s.monthOther)} onDoubleClick={() => setCreate(ds + 9 * 3600)}>
+                <button className={mergeClasses(s.monthNum, d.toDateString() === todayKey && s.monthToday)} onClick={() => (setRef(d), setMode("day"))}>
+                  {d.getDate()}
+                </button>
+                {evs.slice(0, 4).map((e) => (
+                  <div key={`${e.id}-${e.start}`} className={mergeClasses(s.monthEv, look(e))} title={e.subject} {...evProps(e)}>
+                    {e.allDay ? "" : `${fmtTime(e.start)} `}
+                    {e.subject || tl("Besprechung")}
+                  </div>
+                ))}
+                {evs.length > 4 && (
+                  <button className={s.monthMore} onClick={() => (setRef(d), setMode("day"))}>
+                    {tl("{0} weitere", evs.length - 4)}
+                  </button>
+                )}
               </div>
             );
           })}
+          {events === null && <Spinner size="small" style={{ position: "absolute", top: 12, left: "50%" }} />}
         </div>
-      </div>
+      ) : (
+        <>
+          <div className={s.calHead} style={{ gridTemplateColumns: cols }}>
+            <span />
+            {dayList.map((d) => (
+              <span key={d.toDateString()} className={mergeClasses(s.dayHead, d.toDateString() === todayKey && s.today)} onClick={() => (setRef(d), setMode("day"))}>
+                {d.toLocaleDateString(LOCALE, { weekday: "short" })}
+                <span className={mergeClasses(s.dayNum, d.toDateString() === todayKey && s.today)}>{d.getDate()}</span>
+              </span>
+            ))}
+          </div>
+          <div className={s.calBody} ref={body}>
+            {events === null && <Spinner size="small" style={{ position: "absolute", top: 12, left: "50%" }} />}
+            <div className={s.calCols} style={{ gridTemplateColumns: cols }}>
+              <div>
+                {Array.from({ length: 24 }, (_, h) => (
+                  <div key={h} className={s.hour}>
+                    {h ? `${String(h).padStart(2, "0")}:00` : ""}
+                  </div>
+                ))}
+              </div>
+              {dayList.map((d) => {
+                const ds = Math.floor(d.getTime() / 1000);
+                const de = ds + 86_400;
+                const evs = (events ?? []).filter((e) => !e.allDay && e.start < de && e.end > ds).sort((a, b) => a.start - b.start);
+                // Overlapping events side by side.
+                const lanes: number[] = [];
+                const placed = evs.map((e) => {
+                  let lane = lanes.findIndex((end) => end <= e.start);
+                  if (lane < 0) lane = lanes.push(e.end) - 1;
+                  else lanes[lane] = e.end;
+                  return { e, lane };
+                });
+                const n = Math.max(1, lanes.length);
+                return (
+                  <div
+                    key={ds}
+                    className={s.day}
+                    style={{ height: 24 * HOUR }}
+                    onDoubleClick={(ev) => {
+                      const y = ev.clientY - ev.currentTarget.getBoundingClientRect().top;
+                      setCreate(ds + Math.floor(y / (HOUR / 2)) * 1800);
+                    }}
+                  >
+                    {placed.map(({ e, lane }) => {
+                      const st = Math.max(e.start, ds);
+                      const en = Math.min(Math.max(e.end, e.start + 900), de);
+                      const join = e.meetUrl && e.end > now && e.response !== "declined";
+                      return (
+                        <div
+                          key={`${e.id}-${e.start}`}
+                          className={mergeClasses(s.ev, look(e))}
+                          title={e.subject}
+                          {...evProps(e)}
+                          style={{ top: ((st - ds) / 3600) * HOUR, height: Math.max(((en - st) / 3600) * HOUR - 2, 20), left: `calc(${(lane * 100) / n}% + 3px)`, width: `calc(${100 / n}% - 6px)`, right: "auto", paddingRight: join ? 92 : 6, cursor: "pointer" }}
+                        >
+                          <Text block weight="semibold" size={200} truncate wrap={false}>
+                            {e.subject || tl("Besprechung")}
+                          </Text>
+                          <Text block size={100} truncate wrap={false}>
+                            {fmtTime(e.start)} – {fmtTime(e.end)}
+                            {e.location && !e.meetUrl ? ` · ${e.location}` : ""}
+                            {e.organizer?.name && e.response !== "organizer" ? ` · ${e.organizer.name}` : ""}
+                          </Text>
+                          {join && (
+                            <Tooltip content={tl("An dieser Besprechung teilnehmen")} relationship="description">
+                              <Button className={s.evJoin} size="small" appearance="primary" disabled={busy} onClick={(ev) => (ev.stopPropagation(), onJoin(e.meetUrl!))}>
+                                {tl("Teilnehmen")}
+                              </Button>
+                            </Tooltip>
+                          )}
+                        </div>
+                      );
+                    })}
+                    {now >= ds && now < de && <div className={s.now} style={{ top: ((now - ds) / 3600) * HOUR }} />}
+                  </div>
+                );
+              })}
+            </div>
+          </div>
+        </>
+      )}
+      {ctx && (
+        <Menu open onOpenChange={(_, d) => !d.open && setCtx(null)} positioning={{ target: { getBoundingClientRect: () => ({ x: ctx.x, y: ctx.y, left: ctx.x, top: ctx.y, right: ctx.x, bottom: ctx.y, width: 0, height: 0 }) as DOMRect } }}>
+          <MenuPopover>
+            <MenuList>
+              {ctx.e.meetUrl && ctx.e.end > now && (
+                <MenuItem icon={<Video20Regular />} disabled={busy} onClick={() => onJoin(ctx.e.meetUrl!)}>
+                  {tl("Teilnehmen")}
+                </MenuItem>
+              )}
+              <MenuItem icon={<Open20Regular />} onClick={() => setOpen(ctx.e)}>
+                {tl("Öffnen")}
+              </MenuItem>
+              {ctx.e.meetUrl && (
+                <MenuItem icon={<Link20Regular />} onClick={() => void navigator.clipboard.writeText(ctx.e.meetUrl!).catch(report)}>
+                  {tl("Link kopieren")}
+                </MenuItem>
+              )}
+              {ctx.e.hasAttendees && (
+                <MenuItem icon={<Chat20Regular />} onClick={() => void chatWith(ctx.e)}>
+                  {tl("Chat mit Teilnehmern")}
+                </MenuItem>
+              )}
+              {isInvite(ctx.e) && (
+                <>
+                  <MenuDivider />
+                  <MenuItem icon={ctx.e.response === "accepted" ? <Checkmark20Filled /> : <Checkmark20Regular />} onClick={() => void respond(ctx.e, "accepted")}>
+                    {tl("Zusagen")}
+                  </MenuItem>
+                  <MenuItem icon={ctx.e.response === "tentative" ? <Checkmark20Filled /> : <QuestionCircle20Regular />} onClick={() => void respond(ctx.e, "tentative")}>
+                    {tl("Mit Vorbehalt")}
+                  </MenuItem>
+                  <MenuItem icon={ctx.e.response === "declined" ? <Checkmark20Filled /> : <Dismiss20Regular />} onClick={() => void respond(ctx.e, "declined")}>
+                    {tl("Absagen")}
+                  </MenuItem>
+                </>
+              )}
+            </MenuList>
+          </MenuPopover>
+        </Menu>
+      )}
+      {open && <EventDialog api={api} ev={open} busy={busy} onClose={() => setOpen(null)} onJoin={onJoin} onChat={() => void chatWith(open)} onRespond={(r) => void respond(open, r).then(() => setOpen(null))} report={report} />}
       {create !== null && (
         <NewMeetingDialog
           api={api}
@@ -316,6 +497,126 @@ export function MeetCalendar({ api, onJoin, onMeetNow, busy, report }: { api: Me
         />
       )}
     </section>
+  );
+}
+
+const RESPONSE_LABEL: Record<string, () => string> = {
+  accepted: () => tl("Zugesagt"),
+  tentative: () => tl("Mit Vorbehalt"),
+  declined: () => tl("Abgesagt"),
+  organizer: () => tl("Organisator"),
+};
+
+/** A meeting opened from the Meet calendar: when, who (with their answers), Join and RSVP. */
+function EventDialog({ api, ev, busy, onClose, onJoin, onChat, onRespond, report }: { api: MeetApi; ev: CalEvent; busy: boolean; onClose: () => void; onJoin: (url: string) => void; onChat: () => void; onRespond: (r: "accepted" | "tentative" | "declined") => void; report: (e: unknown) => void }) {
+  const s = useStyles();
+  const [d, setD] = useState<EventDetail | null>(null);
+  useEffect(() => {
+    api.event(ev.id).then(setD, report);
+  }, [api, ev.id, report]);
+  const start = new Date(ev.start * 1000);
+  const when = ev.allDay ? start.toLocaleDateString(LOCALE, { dateStyle: "full" }) : `${start.toLocaleDateString(LOCALE, { weekday: "long", day: "numeric", month: "long" })}, ${fmtTime(ev.start)} – ${fmtTime(ev.end)}`;
+  const people = d ? [...(d.event.organizer?.email ? [{ name: d.event.organizer.name, email: d.event.organizer.email, status: "organizer" }] : []), ...(d.event.attendees ?? []).filter((a) => a.kind !== "resource")] : [];
+  return (
+    <Dialog open onOpenChange={(_, x) => !x.open && onClose()}>
+      <DialogSurface style={{ maxWidth: 680 }}>
+        <DialogBody>
+          <DialogTitle>{ev.subject || tl("Besprechung")}</DialogTitle>
+          <DialogContent style={{ display: "flex", flexDirection: "column", gap: 10 }}>
+            <Text>{when}</Text>
+            {ev.location && !ev.meetUrl && <Text className={s.muted}>{ev.location}</Text>}
+            {isInvite(ev) && (
+              <div style={{ display: "flex", gap: 6, alignItems: "center", flexWrap: "wrap" }}>
+                <Text size={200} className={s.muted} style={{ marginRight: 4 }}>
+                  {ev.response && RESPONSE_LABEL[ev.response] ? RESPONSE_LABEL[ev.response]() : tl("Noch nicht beantwortet")}
+                </Text>
+                <Button size="small" icon={<Checkmark20Regular />} appearance={ev.response === "accepted" ? "primary" : "secondary"} onClick={() => onRespond("accepted")}>
+                  {tl("Zusagen")}
+                </Button>
+                <Button size="small" icon={<QuestionCircle20Regular />} appearance={ev.response === "tentative" ? "primary" : "secondary"} onClick={() => onRespond("tentative")}>
+                  {tl("Mit Vorbehalt")}
+                </Button>
+                <Button size="small" icon={<Dismiss20Regular />} appearance={ev.response === "declined" ? "primary" : "secondary"} onClick={() => onRespond("declined")}>
+                  {tl("Absagen")}
+                </Button>
+              </div>
+            )}
+            {d === null ? (
+              <Spinner size="tiny" />
+            ) : (
+              <>
+                {!!people.length && (
+                  <div>
+                    <Text weight="semibold" size={200}>
+                      {tl("Teilnehmer ({0})", people.length)}
+                    </Text>
+                    {people.map((p) => (
+                      <div key={p.email} style={{ display: "flex", justifyContent: "space-between", gap: 12, padding: "3px 0" }}>
+                        <Text truncate wrap={false}>{p.name || p.email}</Text>
+                        <Text size={200} className={s.muted}>
+                          {p.status && RESPONSE_LABEL[p.status] ? RESPONSE_LABEL[p.status]() : tl("Keine Antwort")}
+                        </Text>
+                      </div>
+                    ))}
+                  </div>
+                )}
+                {d.event.body && (
+                  <Text size={200} style={{ whiteSpace: "pre-wrap" }}>
+                    {d.event.body}
+                  </Text>
+                )}
+              </>
+            )}
+          </DialogContent>
+          <DialogActions>
+            {ev.hasAttendees && (
+              <Button icon={<Chat20Regular />} onClick={() => (onClose(), onChat())}>
+                {tl("Chat mit Teilnehmern")}
+              </Button>
+            )}
+            {ev.meetUrl && (
+              <Button icon={<Link20Regular />} onClick={() => void navigator.clipboard.writeText(ev.meetUrl!).catch(report)}>
+                {tl("Link kopieren")}
+              </Button>
+            )}
+            {ev.meetUrl && ev.end > Date.now() / 1000 && (
+              <Button appearance="primary" disabled={busy} onClick={() => (onClose(), onJoin(ev.meetUrl!))}>
+                {tl("Teilnehmen")}
+              </Button>
+            )}
+            <Button onClick={onClose}>{tl("Schließen")}</Button>
+          </DialogActions>
+        </DialogBody>
+      </DialogSurface>
+    </Dialog>
+  );
+}
+
+/** Teams' "Join with an ID": a meeting link or the ID from it. */
+export function JoinIdDialog({ onJoin, onClose }: { onJoin: (token: string) => void; onClose: () => void }) {
+  const [v, setV] = useState("");
+  const token = meetingToken(v);
+  return (
+    <Dialog open onOpenChange={(_, d) => !d.open && onClose()}>
+      <DialogSurface style={{ maxWidth: 460 }}>
+        <form onSubmit={(e) => (e.preventDefault(), token && onJoin(token))}>
+          <DialogBody>
+            <DialogTitle>{tl("Mit ID beitreten")}</DialogTitle>
+            <DialogContent>
+              <Field label={tl("Fügen Sie den Besprechungslink ein oder geben Sie die Besprechungs-ID daraus ein.")} validationMessage={v.trim() && !token ? tl("Das ist kein Besprechungslink und keine ID.") : undefined}>
+                <Input autoFocus value={v} placeholder={tl("Besprechungslink oder ID")} onChange={(_, d) => setV(d.value)} />
+              </Field>
+            </DialogContent>
+            <DialogActions>
+              <Button onClick={onClose}>{tl("Abbrechen")}</Button>
+              <Button appearance="primary" type="submit" disabled={!token}>
+                {tl("Besprechung beitreten")}
+              </Button>
+            </DialogActions>
+          </DialogBody>
+        </form>
+      </DialogSurface>
+    </Dialog>
   );
 }
 
