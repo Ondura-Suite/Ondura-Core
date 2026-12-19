@@ -21,7 +21,7 @@ use crate::ondura_account::{self, Request};
 
 pub const LABEL: &str = "meet-ring";
 /// Size of the window in logical pixels.
-const SIZE: (f64, f64) = (420.0, 128.0);
+const SIZE: (f64, f64) = (320.0, 272.0);
 /// Rings stop by themselves after this long, like on the server.
 const LONGEST: Duration = Duration::from_secs(45);
 
