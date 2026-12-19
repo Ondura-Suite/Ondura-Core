@@ -5444,5 +5444,11 @@
  "Sehen Sie sich vor einem Anruf an, wie Sie aussehen": "Подивіться, як ви виглядаєте, перед дзвінком",
  "Hand heben oder senken": "Підняти або опустити руку",
  "Die Vorschau konnte nicht geladen werden.": "Не вдалося завантажити попередній перегляд.",
- "Weitere {0} Seiten in der Datei": "Ще сторінок у файлі: {0}"
+ "Weitere {0} Seiten in der Datei": "Ще сторінок у файлі: {0}",
+ "Anmeldung erforderlich": "Потрібен вхід",
+ "Bitte melden Sie sich am Ondura Server an": "Увійдіть на свій сервер Ondura",
+ "{0} arbeitet mit Ihrem Ondura Server. Um diese App zu nutzen, melden Sie sich mit Ihrem Ondura-Konto an.": "{0} працює з вашим сервером Ondura. Щоб користуватися цим застосунком, увійдіть з обліковим записом Ondura.",
+ "Diese App": "Цей застосунок",
+ "Am Ondura Server anmelden": "Увійти на сервер Ondura",
+ "Ihr Konto erhalten Sie von der Verwaltung Ihres Ondura Servers.": "Обліковий запис видають адміністратори вашого сервера Ondura."
 }

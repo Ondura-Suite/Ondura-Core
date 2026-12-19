@@ -108,12 +108,12 @@ import { ChatStatusNote, PersonCardContext, PersonHover, PresencePicker, presenc
 import { PersonAvatar } from "../mail/personPhoto";
 import { splashDone } from "../../shell/splash";
 import { useNotify } from "../../shell/notify";
-import { CloudSignInDialog } from "../../shell/cloud";
+import { OnduraRequired, useOnduraAccount } from "../../shell/onduraRequired";
 import { setWindowTitle } from "../../lib/office";
 import { errorMessage, isTauri } from "../../lib/api";
 import { LOCALE, tl, tlc } from "../../lib/i18n";
 import { openContextMenu, writeClipboardText, type MenuEntry } from "../../shell/contextMenu";
-import { JOIN_MEETING_KEY, OPEN_CHAT_KEY, onduraAccounts, onduraDownloadTo, type OnduraAccount } from "../../lib/ondura";
+import { JOIN_MEETING_KEY, OPEN_CHAT_KEY, onduraDownloadTo, type OnduraAccount } from "../../lib/ondura";
 import { formatSize } from "../../lib/cloud";
 import { chatTitle, mayChange, meetApi, meetingToken, REACTIONS, UNDO_DELETE_SECS, type MeetRules, type Call, type Chat, type ChatFile, type MeetApi, type Message, type Pin, type ScheduledMessage, type Saved, type Signal } from "./api";
 import { chatMdEscape, chatMdHtml, chatMdPlain, chatMsgText } from "./chatfmt";
@@ -406,16 +406,10 @@ function Picture({ api, file, onOpen }: { api: MeetApi; file: ChatFile; onOpen: 
 export function MeetApp({ only }: { only?: number } = {}) {
   const s = useStyles();
   const notify = useNotify();
-  const [account, setAccount] = useState<OnduraAccount | null | undefined>(undefined);
-  const [signIn, setSignIn] = useState(false);
   useEffect(() => {
     if (!isTauri) installDemo();
-    const load = () => void onduraAccounts().then((l) => setAccount(l[0] ?? null));
-    load();
-    window.addEventListener("ondura-accounts-changed", load);
-    window.addEventListener("storage", (e) => e.key === "ondura.accounts.changed" && load());
-    return () => window.removeEventListener("ondura-accounts-changed", load);
   }, []);
+  const account = useOnduraAccount();
   useEffect(() => {
     if (account !== undefined) setTimeout(splashDone, 50);
   }, [account]);
@@ -425,17 +419,7 @@ export function MeetApp({ only }: { only?: number } = {}) {
     return (
       <div className={s.root}>
         <SuiteHeader appName={tl("Meet")} logo="/meet.svg" />
-        <div className={s.empty}>
-          <img src="/meet.svg" alt="" width={72} height={72} />
-          <Text size={500} weight="semibold">
-            {tl("Ondura Meet")}
-          </Text>
-          <Text style={{ maxWidth: 460 }}>{tl("Chats, Anrufe und Besprechungen mit den Personen Ihres Ondura Servers. Melden Sie sich dazu mit Ihrem Ondura-Konto an.")}</Text>
-          <Button appearance="primary" onClick={() => setSignIn(true)}>
-            {tl("Mit Ondura-Konto anmelden")}
-          </Button>
-        </div>
-        <CloudSignInDialog open={signIn} onClose={() => setSignIn(false)} onSignedIn={() => window.dispatchEvent(new Event("ondura-accounts-changed"))} />
+        <OnduraRequired app="meet" />
       </div>
     );
   return <Meet key={account.key} account={account} notify={notify} only={only} />;

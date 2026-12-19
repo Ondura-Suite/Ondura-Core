@@ -5444,5 +5444,11 @@
  "Sehen Sie sich vor einem Anruf an, wie Sie aussehen": "Katso, miltä näytät ennen puhelua",
  "Hand heben oder senken": "Nosta tai laske käsi",
  "Die Vorschau konnte nicht geladen werden.": "Esikatselua ei voitu ladata.",
- "Weitere {0} Seiten in der Datei": "{0} sivua lisää tiedostossa"
+ "Weitere {0} Seiten in der Datei": "{0} sivua lisää tiedostossa",
+ "Anmeldung erforderlich": "Kirjautuminen vaaditaan",
+ "Bitte melden Sie sich am Ondura Server an": "Kirjaudu Ondura-palvelimellesi",
+ "{0} arbeitet mit Ihrem Ondura Server. Um diese App zu nutzen, melden Sie sich mit Ihrem Ondura-Konto an.": "{0} toimii Ondura-palvelimesi kanssa. Kirjaudu Ondura-tililläsi käyttääksesi tätä sovellusta.",
+ "Diese App": "Tämä sovellus",
+ "Am Ondura Server anmelden": "Kirjaudu Ondura-palvelimelle",
+ "Ihr Konto erhalten Sie von der Verwaltung Ihres Ondura Servers.": "Saat tilisi Ondura-palvelimesi ylläpitäjiltä."
 }

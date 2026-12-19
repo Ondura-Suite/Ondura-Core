@@ -5444,5 +5444,11 @@
  "Sehen Sie sich vor einem Anruf an, wie Sie aussehen": "Bekijk hoe je eruitziet vóór een oproep",
  "Hand heben oder senken": "Hand opsteken of laten zakken",
  "Die Vorschau konnte nicht geladen werden.": "Het voorbeeld kon niet worden geladen.",
- "Weitere {0} Seiten in der Datei": "Nog {0} pagina’s in het bestand"
+ "Weitere {0} Seiten in der Datei": "Nog {0} pagina’s in het bestand",
+ "Anmeldung erforderlich": "Aanmelden vereist",
+ "Bitte melden Sie sich am Ondura Server an": "Meld u aan bij uw Ondura Server",
+ "{0} arbeitet mit Ihrem Ondura Server. Um diese App zu nutzen, melden Sie sich mit Ihrem Ondura-Konto an.": "{0} werkt met uw Ondura Server. Meld u aan met uw Ondura-account om deze app te gebruiken.",
+ "Diese App": "Deze app",
+ "Am Ondura Server anmelden": "Aanmelden bij Ondura Server",
+ "Ihr Konto erhalten Sie von der Verwaltung Ihres Ondura Servers.": "Uw account krijgt u van de beheerders van uw Ondura Server."
 }

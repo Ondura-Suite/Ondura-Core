@@ -5444,5 +5444,11 @@
  "Sehen Sie sich vor einem Anruf an, wie Sie aussehen": "Voyez de quoi vous avez l’air avant un appel",
  "Hand heben oder senken": "Lever ou baisser la main",
  "Die Vorschau konnte nicht geladen werden.": "L’aperçu n’a pas pu être chargé.",
- "Weitere {0} Seiten in der Datei": "{0} pages de plus dans le fichier"
+ "Weitere {0} Seiten in der Datei": "{0} pages de plus dans le fichier",
+ "Anmeldung erforderlich": "Connexion requise",
+ "Bitte melden Sie sich am Ondura Server an": "Veuillez vous connecter à votre serveur Ondura",
+ "{0} arbeitet mit Ihrem Ondura Server. Um diese App zu nutzen, melden Sie sich mit Ihrem Ondura-Konto an.": "{0} fonctionne avec votre serveur Ondura. Pour utiliser cette application, connectez-vous avec votre compte Ondura.",
+ "Diese App": "Cette application",
+ "Am Ondura Server anmelden": "Se connecter au serveur Ondura",
+ "Ihr Konto erhalten Sie von der Verwaltung Ihres Ondura Servers.": "Votre compte vous est fourni par les administrateurs de votre serveur Ondura."
 }

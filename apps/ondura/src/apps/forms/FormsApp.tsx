@@ -54,11 +54,11 @@ import { api, errorMessage, isTauri } from "../../lib/api";
 import { LANG, LOCALE, tl, tlc } from "../../lib/i18n";
 import { guardClose, initialFile, setWindowTitle } from "../../lib/office";
 import { openTextFile, pickSaveFile, readTextFile, saveFile, type FileFilter } from "../../lib/files";
-import { onduraAccounts, type OnduraAccount } from "../../lib/ondura";
+import { type OnduraAccount } from "../../lib/ondura";
 import { SuiteHeader } from "../../shell/SuiteHeader";
 import { useNotify } from "../../shell/notify";
 import { splashDone } from "../../shell/splash";
-import { CloudSignInDialog } from "../../shell/cloud";
+import { OnduraRequired, useOnduraAccount } from "../../shell/onduraRequired";
 import { formsApi, type FormsApi } from "./api";
 import { installFormsDemo } from "./demo";
 import {
@@ -143,20 +143,10 @@ const copy = (text: string) => navigator.clipboard.writeText(text);
 
 export function FormsApp() {
   const s = useStyles();
-  const [account, setAccount] = useState<OnduraAccount | null | undefined>(undefined);
-  const [signIn, setSignIn] = useState(false);
   useEffect(() => {
     if (!isTauri) installFormsDemo();
-    const load = () => void onduraAccounts().then((l) => setAccount(l[0] ?? null));
-    load();
-    const onStorage = (e: StorageEvent) => e.key === "ondura.accounts.changed" && load();
-    window.addEventListener("ondura-accounts-changed", load);
-    window.addEventListener("storage", onStorage);
-    return () => {
-      window.removeEventListener("ondura-accounts-changed", load);
-      window.removeEventListener("storage", onStorage);
-    };
   }, []);
+  const account = useOnduraAccount();
   useEffect(() => {
     if (account !== undefined) setTimeout(splashDone, 50);
   }, [account]);
@@ -167,17 +157,7 @@ export function FormsApp() {
     return (
       <div className={s.root}>
         <SuiteHeader appName={tlc("app", "Formulare")} logo="/forms.svg" />
-        <div className={s.empty}>
-          <img src="/forms.svg" alt="" width={72} height={72} />
-          <Text size={500} weight="semibold">
-            {tl("Ondura Formulare")}
-          </Text>
-          <Text style={{ maxWidth: 480 }}>{tl("Umfragen, Anmeldungen und Quizze auf Ihrem Ondura Server: Sie teilen einen Link, die Antworten kommen direkt auf dem Server an und werden hier ausgewertet. Melden Sie sich dazu mit Ihrem Ondura-Konto an.")}</Text>
-          <Button appearance="primary" onClick={() => setSignIn(true)}>
-            {tl("Mit Ondura-Konto anmelden")}
-          </Button>
-        </div>
-        <CloudSignInDialog open={signIn} onClose={() => setSignIn(false)} onSignedIn={() => window.dispatchEvent(new Event("ondura-accounts-changed"))} />
+        <OnduraRequired app="forms" />
       </div>
     );
   return <Forms key={account.key} account={account} />;

@@ -5444,5 +5444,11 @@
  "Sehen Sie sich vor einem Anruf an, wie Sie aussehen": "Se hvordan du ser ut før et anrop",
  "Hand heben oder senken": "Rekk opp eller senk hånden",
  "Die Vorschau konnte nicht geladen werden.": "Forhåndsvisningen kunne ikke lastes inn.",
- "Weitere {0} Seiten in der Datei": "{0} sider til i filen"
+ "Weitere {0} Seiten in der Datei": "{0} sider til i filen",
+ "Anmeldung erforderlich": "Pålogging kreves",
+ "Bitte melden Sie sich am Ondura Server an": "Logg på Ondura-serveren din",
+ "{0} arbeitet mit Ihrem Ondura Server. Um diese App zu nutzen, melden Sie sich mit Ihrem Ondura-Konto an.": "{0} arbeider med Ondura-serveren din. Logg på med Ondura-kontoen din for å bruke denne appen.",
+ "Diese App": "Denne appen",
+ "Am Ondura Server anmelden": "Logg på Ondura-serveren",
+ "Ihr Konto erhalten Sie von der Verwaltung Ihres Ondura Servers.": "Du får kontoen fra administratorene av Ondura-serveren din."
 }

@@ -5444,5 +5444,11 @@
  "Sehen Sie sich vor einem Anruf an, wie Sie aussehen": "See how you look before a call",
  "Hand heben oder senken": "Raise or lower your hand",
  "Die Vorschau konnte nicht geladen werden.": "The preview could not be loaded.",
- "Weitere {0} Seiten in der Datei": "{0} more pages in the file"
+ "Weitere {0} Seiten in der Datei": "{0} more pages in the file",
+ "Anmeldung erforderlich": "Sign-in required",
+ "Bitte melden Sie sich am Ondura Server an": "Please sign in to your Ondura Server",
+ "{0} arbeitet mit Ihrem Ondura Server. Um diese App zu nutzen, melden Sie sich mit Ihrem Ondura-Konto an.": "{0} works with your Ondura Server. To use this app, sign in with your Ondura account.",
+ "Diese App": "This app",
+ "Am Ondura Server anmelden": "Sign in to Ondura Server",
+ "Ihr Konto erhalten Sie von der Verwaltung Ihres Ondura Servers.": "You get your account from the administrators of your Ondura Server."
 }

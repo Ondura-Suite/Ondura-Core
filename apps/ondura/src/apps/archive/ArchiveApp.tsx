@@ -64,11 +64,11 @@ import { LOCALE, tl, tlc } from "../../lib/i18n";
 import { setWindowTitle } from "../../lib/office";
 import { pickSaveFile } from "../../lib/files";
 import { formatSize } from "../../lib/format";
-import { onduraAccounts, onduraImageUrl, type OnduraAccount } from "../../lib/ondura";
+import { onduraImageUrl, type OnduraAccount } from "../../lib/ondura";
 import { SuiteHeader } from "../../shell/SuiteHeader";
 import { useNotify } from "../../shell/notify";
 import { splashDone } from "../../shell/splash";
-import { CloudSignInDialog } from "../../shell/cloud";
+import { OnduraRequired, useOnduraAccount } from "../../shell/onduraRequired";
 import { FileIcon } from "../../shell/fileIcon";
 import { DropOverlay, useFileDrop } from "../../shell/fileDrop";
 import { openContextMenu, type MenuEntry } from "../../shell/contextMenu";
@@ -182,20 +182,10 @@ const autoOf = (d: Doc): Auto => (d.auto && typeof d.auto === "object" ? d.auto 
 
 export function ArchiveApp() {
   const s = useStyles();
-  const [account, setAccount] = useState<OnduraAccount | null | undefined>(undefined);
-  const [signIn, setSignIn] = useState(false);
   useEffect(() => {
     if (!isTauri) installArchiveDemo();
-    const load = () => void onduraAccounts().then((l) => setAccount(l[0] ?? null));
-    load();
-    const onStorage = (e: StorageEvent) => e.key === "ondura.accounts.changed" && load();
-    window.addEventListener("ondura-accounts-changed", load);
-    window.addEventListener("storage", onStorage);
-    return () => {
-      window.removeEventListener("ondura-accounts-changed", load);
-      window.removeEventListener("storage", onStorage);
-    };
   }, []);
+  const account = useOnduraAccount();
   useEffect(() => {
     if (account !== undefined) setTimeout(splashDone, 50);
   }, [account]);
@@ -206,19 +196,7 @@ export function ArchiveApp() {
     return (
       <div className={s.root}>
         <SuiteHeader appName={tlc("app", "Archiv")} logo="/archive.svg" />
-        <div className={s.empty} style={{ flex: 1, justifyContent: "center" }}>
-          <img src="/archive.svg" alt="" width={72} height={72} />
-          <Text size={500} weight="semibold">
-            {tl("Ondura Archiv")}
-          </Text>
-          <Text style={{ maxWidth: 480 }}>
-            {tl("Briefe, Rechnungen und Verträge auf Ihrem Ondura Server: durchsuchbar, nach Korrespondent, Typ und Tags geordnet, und mit der Zeit ordnet das Archiv neue Dokumente selbst zu. Melden Sie sich dazu mit Ihrem Ondura-Konto an.")}
-          </Text>
-          <Button appearance="primary" onClick={() => setSignIn(true)}>
-            {tl("Mit Ondura-Konto anmelden")}
-          </Button>
-        </div>
-        <CloudSignInDialog open={signIn} onClose={() => setSignIn(false)} onSignedIn={() => window.dispatchEvent(new Event("ondura-accounts-changed"))} />
+        <OnduraRequired app="archive" />
       </div>
     );
   return <ArchiveMain key={account.key} account={account} />;

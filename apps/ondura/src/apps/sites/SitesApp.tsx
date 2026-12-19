@@ -56,10 +56,10 @@ import {
 import { invoke } from "@tauri-apps/api/core";
 import { SuiteHeader } from "../../shell/SuiteHeader";
 import { splashDone } from "../../shell/splash";
-import { CloudSignInDialog } from "../../shell/cloud";
+import { OnduraRequired, useOnduraAccount } from "../../shell/onduraRequired";
 import { errorMessage, isTauri } from "../../lib/api";
 import { LANG, LOCALE, tl } from "../../lib/i18n";
-import { onduraAccounts, onduraApi, type OnduraAccount } from "../../lib/ondura";
+import { onduraApi, type OnduraAccount } from "../../lib/ondura";
 import { canWrite, sitesApi, type SavedSiteTemplate, type DriveEntry, type Member, type Page, type Role, type SiteDetails, type SiteEvent, type SitesApi, type SiteSummary } from "./api";
 import { installDemo } from "./demo";
 import { OPEN_DOC_KEY } from "../../lib/cloud";
@@ -90,20 +90,10 @@ const LAST_KEY = "ondura.sites.last";
 
 export function SitesApp() {
   const s = useSiteStyles();
-  const [account, setAccount] = useState<OnduraAccount | null | undefined>(undefined);
-  const [signIn, setSignIn] = useState(false);
   useEffect(() => {
     if (!isTauri) installDemo();
-    const load = () => void onduraAccounts().then((l) => setAccount(l[0] ?? null));
-    load();
-    const onStorage = (e: StorageEvent) => e.key === "ondura.accounts.changed" && load();
-    window.addEventListener("ondura-accounts-changed", load);
-    window.addEventListener("storage", onStorage);
-    return () => {
-      window.removeEventListener("ondura-accounts-changed", load);
-      window.removeEventListener("storage", onStorage);
-    };
   }, []);
+  const account = useOnduraAccount();
   useEffect(() => {
     if (account !== undefined) setTimeout(splashDone, 50);
   }, [account]);
@@ -113,17 +103,7 @@ export function SitesApp() {
     return (
       <div className={s.root}>
         <SuiteHeader appName={tl("Sites")} logo="/sites.svg" />
-        <div className={s.empty}>
-          <img src="/sites.svg" alt="" width={72} height={72} />
-          <Text size={500} weight="semibold">
-            {tl("Ondura Sites")}
-          </Text>
-          <Text style={{ maxWidth: 460 }}>{tl("Die Websites Ihrer Teams auf dem Ondura Server: Seiten und Neuigkeiten, Listen, Dokumente und Termine. Melden Sie sich dazu mit Ihrem Ondura-Konto an.")}</Text>
-          <Button appearance="primary" onClick={() => setSignIn(true)}>
-            {tl("Mit Ondura-Konto anmelden")}
-          </Button>
-        </div>
-        <CloudSignInDialog open={signIn} onClose={() => setSignIn(false)} onSignedIn={() => window.dispatchEvent(new Event("ondura-accounts-changed"))} />
+        <OnduraRequired app="sites" />
       </div>
     );
   return <Sites key={account.key} account={account} />;

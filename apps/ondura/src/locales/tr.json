@@ -5444,5 +5444,11 @@
  "Sehen Sie sich vor einem Anruf an, wie Sie aussehen": "Aramadan önce nasıl göründüğünüze bakın",
  "Hand heben oder senken": "El kaldır veya indir",
  "Die Vorschau konnte nicht geladen werden.": "Önizleme yüklenemedi.",
- "Weitere {0} Seiten in der Datei": "Dosyada {0} sayfa daha var"
+ "Weitere {0} Seiten in der Datei": "Dosyada {0} sayfa daha var",
+ "Anmeldung erforderlich": "Oturum açmanız gerekiyor",
+ "Bitte melden Sie sich am Ondura Server an": "Lütfen Ondura Sunucunuzda oturum açın",
+ "{0} arbeitet mit Ihrem Ondura Server. Um diese App zu nutzen, melden Sie sich mit Ihrem Ondura-Konto an.": "{0}, Ondura Sunucunuzla çalışır. Bu uygulamayı kullanmak için Ondura hesabınızla oturum açın.",
+ "Diese App": "Bu uygulama",
+ "Am Ondura Server anmelden": "Ondura Sunucusunda oturum aç",
+ "Ihr Konto erhalten Sie von der Verwaltung Ihres Ondura Servers.": "Hesabınızı Ondura Sunucunuzun yöneticilerinden alırsınız."
 }

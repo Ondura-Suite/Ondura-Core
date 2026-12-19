@@ -82,7 +82,7 @@ import {
 import { invoke } from "@tauri-apps/api/core";
 import { SuiteHeader } from "../../shell/SuiteHeader";
 import { splashDone } from "../../shell/splash";
-import { CloudSignInDialog } from "../../shell/cloud";
+import { OnduraRequired } from "../../shell/onduraRequired";
 import { DRIVE_TOOL, DriveTool } from "./DriveVersions";
 import { api, errorMessage, isTauri } from "../../lib/api";
 import { LOCALE, tl } from "../../lib/i18n";
@@ -662,7 +662,6 @@ function DriveMain() {
   const s = useStyles();
   const [accounts, setAccounts] = useState<OnduraAccount[] | undefined>(undefined);
   const [info, setInfo] = useState<DriveInfo | null>(null);
-  const [signIn, setSignIn] = useState(false);
   const [error, setError] = useState<string | null>(null);
   const [page, setPage] = useState<Page>(SETTINGS ? "sync" : "overview");
 
@@ -763,17 +762,7 @@ function DriveMain() {
 
   if (!accounts.length)
     return shell(
-      <div className={s.empty}>
-        <img src="/drive.svg" alt="" width={64} height={64} />
-        <Text size={500} weight="semibold">
-          {tl("Ondura Drive")}
-        </Text>
-        <Text style={{ maxWidth: 420 }}>{tl("Ihre Dateien auf dem Ondura Server – auf diesem Computer immer aktuell, auch ohne Verbindung. Melden Sie sich dazu mit Ihrem Ondura-Konto an.")}</Text>
-        <Button appearance="primary" onClick={() => setSignIn(true)}>
-          {tl("Mit Ondura-Konto anmelden")}
-        </Button>
-        <CloudSignInDialog open={signIn} initial="ondura" onClose={() => setSignIn(false)} onSignedIn={() => window.dispatchEvent(new Event("ondura-accounts-changed"))} />
-      </div>,
+      <OnduraRequired app="drive" />,
     );
 
   if (!account)
