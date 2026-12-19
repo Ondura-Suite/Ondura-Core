@@ -5442,5 +5442,7 @@
  "Anruf verlassen": "Poistu puhelusta",
  "Blockierte Kontakte": "Estetyt yhteyshenkilöt",
  "Sehen Sie sich vor einem Anruf an, wie Sie aussehen": "Katso, miltä näytät ennen puhelua",
- "Hand heben oder senken": "Nosta tai laske käsi"
+ "Hand heben oder senken": "Nosta tai laske käsi",
+ "Die Vorschau konnte nicht geladen werden.": "Esikatselua ei voitu ladata.",
+ "Weitere {0} Seiten in der Datei": "{0} sivua lisää tiedostossa"
 }

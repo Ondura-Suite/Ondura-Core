@@ -72,6 +72,9 @@ import { CloudSignInDialog } from "../../shell/cloud";
 import { FileIcon } from "../../shell/fileIcon";
 import { DropOverlay, useFileDrop } from "../../shell/fileDrop";
 import { openContextMenu, type MenuEntry } from "../../shell/contextMenu";
+import { PdfPages } from "./PdfPages";
+import { RecipientInput } from "../mail/RecipientInput";
+import { suggestOnduraPeople } from "../../lib/onduraPeople";
 import { archiveApi, type Algorithm, type Archive, type ArchiveApi, type Auto, type Bulk, type Doc, type Kind, type Label, type Learning, type Share } from "./api";
 import { installArchiveDemo } from "./demo";
 
@@ -152,7 +155,6 @@ const useStyles = makeStyles({
   docHead: { display: "flex", alignItems: "center", gap: "4px", padding: "6px 8px", borderBottom: `1px solid ${tokens.colorNeutralStroke2}` },
   docBody: { flex: 1, overflowY: "auto", minHeight: 0 },
   preview: { height: "55vh", minHeight: "260px", backgroundColor: tokens.colorNeutralBackground3, borderBottom: `1px solid ${tokens.colorNeutralStroke2}`, display: "grid", placeItems: "center", overflow: "hidden" },
-  frame: { width: "100%", height: "100%", border: "none", backgroundColor: "#fff" },
   previewImg: { maxWidth: "100%", maxHeight: "100%", objectFit: "contain" },
   pre: { margin: 0, padding: "14px", whiteSpace: "pre-wrap", fontFamily: tokens.fontFamilyMonospace, fontSize: tokens.fontSizeBase200, width: "100%", height: "100%", overflow: "auto", boxSizing: "border-box", alignSelf: "stretch" },
   fields: { padding: "14px 16px 30px", display: "flex", flexDirection: "column", gap: "10px" },
@@ -810,7 +812,7 @@ function ArchiveMain({ account }: { account: OnduraAccount }) {
         />
       )}
       {dialog?.kind === "learning" && <LearningDialog api={api} archive={owner} canWrite={canWrite} ocr={ocr} onClose={() => setDialog(null)} />}
-      {dialog?.kind === "share" && <ShareDialog api={api} doc={dialog.doc} title={dialog.title} onClose={() => setDialog(null)} />}
+      {dialog?.kind === "share" && <ShareDialog api={api} accountKey={account.key} doc={dialog.doc} title={dialog.title} onClose={() => setDialog(null)} />}
     </div>
   );
 }
@@ -907,22 +909,31 @@ function DocPane({ id, api, labels, onOpen, onClose, onChanged, onNewLabel, onSh
   const [doc, setDoc] = useState<Doc | null>(null);
   const [edit, setEdit] = useState<Partial<Doc>>({});
   const [url, setUrl] = useState<string | null>(null);
+  const [pdfData, setPdfData] = useState<ArrayBuffer | null>(null);
   const [showText, setShowText] = useState(false);
   const [saving, setSaving] = useState(false);
 
   const load = useCallback(() => api.doc(id).then((d) => (setDoc(d), setEdit({})), (e) => notify(tl("Öffnen fehlgeschlagen"), errorMessage(e), "error")), [api, id, notify]);
   useEffect(() => void load(), [load]);
+  // PDFs are drawn with pdf.js (no server preview needed), pictures shown as they are.
+  const isPdf = !!doc && (doc.contentType === "application/pdf" || doc.fileName.toLowerCase().endsWith(".pdf"));
   useEffect(() => {
-    if (!doc?.preview || !isTauri) return;
+    if (!doc || !isTauri || !(isPdf || (doc.preview && doc.contentType.startsWith("image/")))) return;
     let made: string | null = null;
-    void api.fileBlob(doc.id).then((b) => {
-      made = URL.createObjectURL(new Blob([b], { type: doc.contentType }));
-      setUrl(made);
+    let alive = true;
+    void api.fileBlob(doc.id).then(async (b) => {
+      if (!alive) return;
+      if (isPdf) setPdfData(await b.arrayBuffer());
+      else {
+        made = URL.createObjectURL(new Blob([b], { type: doc.contentType }));
+        setUrl(made);
+      }
     });
     return () => {
+      alive = false;
       if (made) URL.revokeObjectURL(made);
     };
-  }, [api, doc?.id, doc?.preview, doc?.contentType]);
+  }, [api, doc?.id, doc?.preview, doc?.contentType, isPdf]); // eslint-disable-line react-hooks/exhaustive-deps
 
   if (!doc)
     return (
@@ -1055,8 +1066,8 @@ function DocPane({ id, api, labels, onOpen, onClose, onChanged, onNewLabel, onSh
       </div>
       <div className={s.docBody}>
         <div className={s.preview}>
-          {url && pdf ? (
-            <iframe className={s.frame} src={url} title={doc.title} />
+          {pdfData && pdf ? (
+            <PdfPages data={pdfData} />
           ) : url && image ? (
             <img className={s.previewImg} src={url} alt="" />
           ) : doc.content ? (
@@ -1441,7 +1452,7 @@ function LearningDialog({ api, archive, canWrite, ocr, onClose }: { api: Archive
   );
 }
 
-function ShareDialog({ api, doc, title, onClose }: { api: ArchiveApi; doc: number; title: string; onClose: () => void }) {
+function ShareDialog({ api, accountKey, doc, title, onClose }: { api: ArchiveApi; accountKey: string; doc: number; title: string; onClose: () => void }) {
   const s = useStyles();
   const notify = useNotify();
   const [shares, setShares] = useState<Share[] | null>(null);
@@ -1492,7 +1503,17 @@ function ShareDialog({ api, doc, title, onClose }: { api: ArchiveApi; doc: numbe
         ))
       )}
       <div style={{ display: "flex", gap: 6, marginTop: 8 }}>
-        <Input style={{ flex: 1 }} type="email" placeholder={tl("E-Mail-Adresse")} value={email} onChange={(_, d) => setEmail(d.value)} onKeyDown={(e) => e.key === "Enter" && email.trim() && void add()} />
+        <RecipientInput
+          single
+          autoFocus
+          appearance="outline"
+          style={{ flex: 1 }}
+          value={email}
+          onChange={setEmail}
+          suggest={(q) => suggestOnduraPeople(accountKey, q)}
+          placeholder={tl("Name oder E-Mail-Adresse")}
+          onEnter={() => email.trim() && void add()}
+        />
         <Dropdown style={{ minWidth: 140 }} value={roleName(role)} selectedOptions={[role]} onOptionSelect={(_, d) => setRole(d.optionValue as "viewer" | "editor")}>
           <Option value="viewer">{tl("Darf lesen")}</Option>
           <Option value="editor">{editorName}</Option>

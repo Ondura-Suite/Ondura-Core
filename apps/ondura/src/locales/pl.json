@@ -5442,5 +5442,7 @@
  "Anruf verlassen": "Opuść połączenie",
  "Blockierte Kontakte": "Zablokowane kontakty",
  "Sehen Sie sich vor einem Anruf an, wie Sie aussehen": "Zobacz, jak wyglądasz przed połączeniem",
- "Hand heben oder senken": "Podnieś lub opuść rękę"
+ "Hand heben oder senken": "Podnieś lub opuść rękę",
+ "Die Vorschau konnte nicht geladen werden.": "Nie udało się wczytać podglądu.",
+ "Weitere {0} Seiten in der Datei": "Kolejne strony w pliku: {0}"
 }

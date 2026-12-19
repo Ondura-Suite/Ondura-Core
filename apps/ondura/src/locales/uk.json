@@ -5442,5 +5442,7 @@
  "Anruf verlassen": "Вийти з дзвінка",
  "Blockierte Kontakte": "Заблоковані контакти",
  "Sehen Sie sich vor einem Anruf an, wie Sie aussehen": "Подивіться, як ви виглядаєте, перед дзвінком",
- "Hand heben oder senken": "Підняти або опустити руку"
+ "Hand heben oder senken": "Підняти або опустити руку",
+ "Die Vorschau konnte nicht geladen werden.": "Не вдалося завантажити попередній перегляд.",
+ "Weitere {0} Seiten in der Datei": "Ще сторінок у файлі: {0}"
 }
