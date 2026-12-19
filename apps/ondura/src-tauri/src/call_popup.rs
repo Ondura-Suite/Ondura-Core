@@ -106,13 +106,20 @@ pub fn show(app: &AppHandle, ring: Ring) -> tauri::Result<()> {
 
 /// Closes the window if it shows `call`.
 pub fn hide(app: &AppHandle, call: i64) {
-    let mut shown = SHOWN.lock().unwrap_or_else(|e| e.into_inner());
-    if shown.as_ref().is_some_and(|r| r.call == call) {
-        *shown = None;
+    // The lock is let go before the window goes: destroying waits for the
+    // main thread, which must never wait for this lock in turn.
+    let mine = {
+        let mut shown = SHOWN.lock().unwrap_or_else(|e| e.into_inner());
+        let mine = shown.as_ref().is_some_and(|r| r.call == call);
+        if mine {
+            *shown = None;
+        }
+        mine
+    };
+    if mine {
         if let Some(w) = app.get_webview_window(LABEL) {
             let _ = w.destroy();
         }
-        drop(shown);
         crate::meet_notice::layout(app);
     }
 }
@@ -122,8 +129,10 @@ fn shown_call(call: i64) -> Option<Ring> {
 }
 
 /// "Answer" (with video or without): the Meet window opens and joins the call.
+// Async: it destroys this window and may open the Meet window (see
+// meet_notice.rs).
 #[tauri::command]
-pub fn meet_ring_answer(app: AppHandle, call: i64, video: bool) -> Result<(), String> {
+pub async fn meet_ring_answer(app: AppHandle, call: i64, video: bool) -> Result<(), String> {
     // Gone already (stopped ringing meanwhile): nothing to answer.
     let Some(ring) = shown_call(call) else { return Ok(()) };
     crate::call_sound::stop(call);
@@ -157,7 +166,7 @@ pub async fn meet_ring_decline(app: AppHandle, call: i64) -> Result<(), String> 
 
 /// Closes the window without declining (the call goes on ringing elsewhere).
 #[tauri::command]
-pub fn meet_ring_dismiss(app: AppHandle, call: i64) {
+pub async fn meet_ring_dismiss(app: AppHandle, call: i64) {
     crate::call_sound::stop(call);
     hide(&app, call);
 }

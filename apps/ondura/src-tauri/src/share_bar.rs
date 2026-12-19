@@ -11,6 +11,7 @@ use serde::{Deserialize, Serialize};
 use tauri::{AppHandle, Emitter, Manager, PhysicalPosition, Position, WebviewUrl, WebviewWindowBuilder};
 
 const LABEL: &str = "meet-share";
+static BUSY: tokio::sync::Mutex<()> = tokio::sync::Mutex::const_new(());
 /// Size of the window in logical pixels.
 const SIZE: (f64, f64) = (460.0, 52.0);
 
@@ -24,8 +25,15 @@ pub struct Share {
 }
 
 /// Shows or updates the bar (`share`), or closes it (`None`).
+///
+/// Async: a synchronous command runs on the main thread, and a window
+/// created there deadlocks WebView2 on Windows; all of Ondura froze and the
+/// Meet window could no longer be moved while sharing. `BUSY` keeps two
+/// calls in a row (sharing starts, the microphone changes) from building
+/// the window twice.
 #[tauri::command]
-pub fn meet_share_bar(app: AppHandle, share: Option<Share>) -> Result<(), String> {
+pub async fn meet_share_bar(app: AppHandle, share: Option<Share>) -> Result<(), String> {
+    let _busy = BUSY.lock().await;
     let Some(share) = share else {
         if let Some(w) = app.get_webview_window(LABEL) {
             let _ = w.destroy();
@@ -75,7 +83,7 @@ pub fn meet_share_bar(app: AppHandle, share: Option<Share>) -> Result<(), String
 
 /// A button of the bar: `stop`, `mic`, `show` (back to the call) or `leave`.
 #[tauri::command]
-pub fn meet_share_action(app: AppHandle, action: String) -> Result<(), String> {
+pub async fn meet_share_action(app: AppHandle, action: String) -> Result<(), String> {
     if action == "show"
         && let Some(w) = app.get_webview_window("meet")
     {

@@ -187,16 +187,21 @@ fn notice(id: u64) -> Option<Notice> {
     shown().iter().find(|(n, _)| n.id == id).map(|(n, _)| n.clone())
 }
 
+// Async, like every command here that opens, closes or moves windows: a
+// synchronous command runs on the main thread, and on Windows a window
+// created or destroyed from there deadlocks WebView2 and freezes all of
+// Ondura (see commands::open_app).
+
 /// Closes a notice (its X, or its time is up).
 #[tauri::command]
-pub fn meet_note_close(app: AppHandle, id: u64) {
+pub async fn meet_note_close(app: AppHandle, id: u64) {
     remove(&app, id, true);
 }
 
 /// The notice got taller or smaller (the reply box); `focus`: it takes the
 /// keyboard for typing.
 #[tauri::command]
-pub fn meet_note_height(app: AppHandle, id: u64, height: f64, focus: bool) {
+pub async fn meet_note_height(app: AppHandle, id: u64, height: f64, focus: bool) {
     {
         let mut list = shown();
         let Some(entry) = list.iter_mut().find(|(n, _)| n.id == id) else { return };
@@ -213,7 +218,7 @@ pub fn meet_note_height(app: AppHandle, id: u64, height: f64, focus: bool) {
 
 /// Opens the notice's conversation in Ondura Meet.
 #[tauri::command]
-pub fn meet_note_open(app: AppHandle, id: u64) -> Result<(), String> {
+pub async fn meet_note_open(app: AppHandle, id: u64) -> Result<(), String> {
     let Some(n) = notice(id) else { return Ok(()) };
     remove(&app, id, true);
     open_chat(&app, n.chat)
@@ -255,7 +260,7 @@ pub async fn meet_note_reply(app: AppHandle, id: u64, text: String) -> Result<()
 
 /// "Join" a meeting that started: Ondura Meet opens and goes in.
 #[tauri::command]
-pub fn meet_note_join(app: AppHandle, id: u64) -> Result<(), String> {
+pub async fn meet_note_join(app: AppHandle, id: u64) -> Result<(), String> {
     let Some(n) = notice(id) else { return Ok(()) };
     remove(&app, id, true);
     let ring = Ring { call: n.call, chat: n.chat, name: n.name, email: n.email, video: n.video, group: n.title, room: n.room };
