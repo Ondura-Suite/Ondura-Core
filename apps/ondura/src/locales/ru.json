@@ -5450,5 +5450,7 @@
  "{0} arbeitet mit Ihrem Ondura Server. Um diese App zu nutzen, melden Sie sich mit Ihrem Ondura-Konto an.": "{0} работает с вашим сервером Ondura. Чтобы пользоваться этим приложением, войдите с учётной записью Ondura.",
  "Diese App": "Это приложение",
  "Am Ondura Server anmelden": "Войти на сервер Ondura",
- "Ihr Konto erhalten Sie von der Verwaltung Ihres Ondura Servers.": "Учётную запись выдают администраторы вашего сервера Ondura."
+ "Ihr Konto erhalten Sie von der Verwaltung Ihres Ondura Servers.": "Учётную запись выдают администраторы вашего сервера Ondura.",
+ "Niemand hat abgenommen.": "Никто не ответил.",
+ "Nicht abgenommen": "Нет ответа"
 }

@@ -632,6 +632,8 @@ function Meet({ account, notify, only }: { account: OnduraAccount; notify: Retur
       }
       if (sig.kind === "ring-end" || sig.kind === "ended") {
         setRinging((r) => (r?.call === sig.call ? (stopRing.current?.(), null) : r));
+        // One's own call that nobody answered in time (the server ends it).
+        if (sig.kind === "ended" && cur?.id === sig.call) void leaveCall(tl("Niemand hat abgenommen."));
         if (currentRef.current === sig.chat) setActiveCall(null);
         return;
       }
@@ -659,7 +661,7 @@ function Meet({ account, notify, only }: { account: OnduraAccount; notify: Retur
         cur.drop(sig.from);
         if (chat?.kind === "direct") void leaveCall(tl("Anruf beendet"));
       } else if (sig.kind === "declined") {
-        notify(tl("Anruf abgelehnt"), cur.names[sig.from] ?? "");
+        notify(sig.data.noanswer ? tl("Nicht abgenommen") : tl("Anruf abgelehnt"), cur.names[sig.from] ?? "");
         const chat = chatsRef.current?.find((c) => c.id === cur.chat);
         if (chat?.kind === "direct" && cur.peerCount === 0) void leaveCall();
       } else if (sig.kind === "signal") await cur.onMessage(sig.from, sig.data as never, (name) => notify(tl("Hand gehoben"), name));

@@ -109,7 +109,7 @@ const useStyles = makeStyles({
   full: { position: "fixed", inset: 0, zIndex: 1000, display: "flex", flexDirection: "column", backgroundColor: "#16161d", color: "#fff" },
   // The window has no title bar of its own (see SuiteHeader): this one is
   // dragged by its empty parts and carries the window buttons.
-  top: { display: "flex", alignItems: "center", gap: "12px", height: "48px", flexShrink: 0, padding: "0 0 0 16px", userSelect: "none" },
+  top: { display: "flex", alignItems: "center", gap: "6px", height: "48px", flexShrink: 0, padding: "0 0 0 16px", userSelect: "none" },
   title: { flex: 1, fontWeight: tokens.fontWeightSemibold, overflow: "hidden", textOverflow: "ellipsis", whiteSpace: "nowrap" },
   body: { flex: 1, display: "flex", minHeight: 0, position: "relative" },
   grid: { flex: 1, display: "grid", gap: "10px", padding: "10px", alignContent: "center", justifyContent: "center", minWidth: 0, minHeight: 0, overflow: "hidden" },
@@ -182,6 +182,20 @@ const useStyles = makeStyles({
     ":hover": { backgroundColor: "#a5283f" },
     ":active": { backgroundColor: "#8f2236" },
   },
+  // Buttons in the title bar: flat like the window buttons beside them (Teams).
+  hdBtn: {
+    height: "32px",
+    minWidth: "32px",
+    padding: "0 8px",
+    borderRadius: "6px",
+    border: "none",
+    backgroundColor: "transparent",
+    color: "#e6e6ee",
+    fontWeight: tokens.fontWeightRegular,
+    ":hover": { backgroundColor: "rgba(255,255,255,0.08)", color: "#fff" },
+    ":hover:active": { backgroundColor: "rgba(255,255,255,0.14)", color: "#fff" },
+  },
+  hdSep: { width: "1px", height: "20px", backgroundColor: "#3a3a48", margin: "0 2px", flexShrink: 0 },
   btn: { minWidth: "48px", height: "44px", borderRadius: "22px", color: "#fff", backgroundColor: "#2f2f3a", border: "none", ":hover": { backgroundColor: "#3d3d4a", color: "#fff" } },
   on: { backgroundColor: "#ffffff", color: "#16161d", ":hover": { backgroundColor: "#e6e6e6", color: "#16161d" } },
   end: { backgroundColor: "#c4314b", ":hover": { backgroundColor: "#a5283f", color: "#fff" } },
@@ -591,13 +605,15 @@ export function CallView({ call, myName, meetingUrl, onLeave, onAdmit, onError, 
         {watching && <Text style={{ color: "#bbb" }}>{tl("Sie sehen und hören zu")}</Text>}
         {meetingUrl && (
           <Tooltip content={tl("Besprechungslink kopieren")} relationship="label">
-            <Button className={s.btn} icon={<Link20Regular />} onClick={run(() => navigator.clipboard.writeText(meetingUrl))} />
+            <Button className={s.hdBtn} icon={<Link20Regular />} onClick={run(() => navigator.clipboard.writeText(meetingUrl))} />
           </Tooltip>
         )}
         <Menu positioning="below-end">
           <MenuTrigger disableButtonEnhancement>
             <Tooltip content={tl("Ansicht")} relationship="label">
-              <Button className={s.btn} icon={<LayoutColumnTwo20Regular />} />
+              <Button className={s.hdBtn} icon={<LayoutColumnTwo20Regular />}>
+                {tl("Ansicht")}
+              </Button>
             </Tooltip>
           </MenuTrigger>
           <MenuPopover>
@@ -618,9 +634,16 @@ export function CallView({ call, myName, meetingUrl, onLeave, onAdmit, onError, 
           </MenuPopover>
         </Menu>
         <Tooltip content={tl("Verkleinern")} relationship="label">
-          <Button className={s.btn} icon={<ArrowMinimize20Regular />} onClick={() => setMini(true)} />
+          <Button className={s.hdBtn} icon={<ArrowMinimize20Regular />} onClick={() => setMini(true)} />
         </Tooltip>
-        {isTauri && !IS_MAC ? <WindowControls onDark /> : <span style={{ width: 8 }} />}
+        {isTauri && !IS_MAC ? (
+          <>
+            <span className={s.hdSep} />
+            <WindowControls onDark />
+          </>
+        ) : (
+          <span style={{ width: 8 }} />
+        )}
       </div>
       {(call.breakout || call.roomsLive) && (
         <div className={s.banner}>
@@ -937,7 +960,7 @@ export function CallView({ call, myName, meetingUrl, onLeave, onAdmit, onError, 
               </Tooltip>
               {"getDisplayMedia" in (navigator.mediaDevices ?? {}) && (
                 <Tooltip content={`${me.screen ? tl("Freigabe beenden") : tl("Bildschirm freigeben")} (Strg+Umschalt+E)`} relationship="label">
-                  <ToolButton icon={me.screen ? <ShareScreenStop24Regular /> : <ShareScreenStart24Regular />} label={me.screen ? tl("Beenden") : tl("Teilen")} on={me.screen} onClick={run(() => call.toggleScreen())} />
+                  <ToolButton icon={me.screen ? <ShareScreenStop24Regular /> : <ShareScreenStart24Regular />} label={me.screen ? tl("Beenden") : tl("Freigeben")} on={me.screen} onClick={run(() => call.toggleScreen())} />
                 </Tooltip>
               )}
             </>

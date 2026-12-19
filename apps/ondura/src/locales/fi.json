@@ -5450,5 +5450,7 @@
  "{0} arbeitet mit Ihrem Ondura Server. Um diese App zu nutzen, melden Sie sich mit Ihrem Ondura-Konto an.": "{0} toimii Ondura-palvelimesi kanssa. Kirjaudu Ondura-tililläsi käyttääksesi tätä sovellusta.",
  "Diese App": "Tämä sovellus",
  "Am Ondura Server anmelden": "Kirjaudu Ondura-palvelimelle",
- "Ihr Konto erhalten Sie von der Verwaltung Ihres Ondura Servers.": "Saat tilisi Ondura-palvelimesi ylläpitäjiltä."
+ "Ihr Konto erhalten Sie von der Verwaltung Ihres Ondura Servers.": "Saat tilisi Ondura-palvelimesi ylläpitäjiltä.",
+ "Niemand hat abgenommen.": "Kukaan ei vastannut.",
+ "Nicht abgenommen": "Ei vastausta"
 }
