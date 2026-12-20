@@ -779,7 +779,7 @@ export function MailApp() {
 
   const print = async (m: MessageSummary) => {
     const d = detail?.summary.id === m.id ? detail : await api.getMessage(m.id).catch(() => null);
-    if (d) printMessage(d);
+    if (d) printMessage(d, !!settings?.loadRemoteImages);
   };
 
   /** Run a quick step on a message, action by action. */
@@ -1198,7 +1198,7 @@ export function MailApp() {
       else if (ctrl && e.key.toLowerCase() === "r" && detail) (e.preventDefault(), startCompose("reply"));
       else if (ctrl && e.key.toLowerCase() === "f" && detail) (e.preventDefault(), startCompose("forward"));
       else if (ctrl && e.key.toLowerCase() === "q" && pickedMessages.length) (e.preventDefault(), bulk.read());
-      else if (ctrl && e.key.toLowerCase() === "p" && detail) (e.preventDefault(), printMessage(detail));
+      else if (ctrl && e.key.toLowerCase() === "p" && detail) (e.preventDefault(), printMessage(detail, !!settings?.loadRemoteImages));
       else if (e.key === "F5" || (ctrl && e.key.toLowerCase() === "m")) (e.preventDefault(), syncAll());
       else if ((e.key === "ArrowDown" || e.key === "ArrowUp") && messages.length && !compose) {
         e.preventDefault();
@@ -1262,7 +1262,7 @@ export function MailApp() {
       thread={conversations ? thread : undefined}
       accounts={accounts ?? []}
       onReplyTo={(d, mode) => setCompose({ mode, accountId: d.summary.accountId, original: d })}
-      onPrint={() => detail && printMessage(detail)}
+      onPrint={() => detail && printMessage(detail, !!settings?.loadRemoteImages)}
     />
   );
 
@@ -1330,7 +1330,7 @@ export function MailApp() {
                 onSnoozeMenu={(e) => selected && openContextMenu(e, snoozeMenu((at) => snooze(selected, at), () => setSnoozeFor(selected), !!selected.snoozedUntil || snoozedOnServer(selected)))}
                 onSweep={() => selected && setSweepFor(selected)}
                 onBlock={() => selected && blockSender(selected)}
-                onPrint={() => detail && printMessage(detail)}
+                onPrint={() => detail && printMessage(detail, !!settings?.loadRemoteImages)}
                 quickSteps={stepsFor(selected).map((q) => ({ id: q.id, name: q.name, title: q.actions.map((a) => actionLabel(a, allFolders)).join(" › ") }))}
                 onQuickStep={(id) => {
                   const q = stepsFor(selected).find((x) => x.id === id);

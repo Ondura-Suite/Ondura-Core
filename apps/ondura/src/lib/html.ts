@@ -27,6 +27,18 @@ export function sanitizeHtml(html: string): string {
   return doc.body.innerHTML;
 }
 
+// Messages whose pictures from the web the user chose to load (until the
+// app is closed): printing such a message may load them too.
+const remoteAllowed = new Set<string>();
+
+export function allowRemoteFor(messageId: string): void {
+  remoteAllowed.add(messageId);
+}
+
+export function remoteAllowedFor(messageId: string): boolean {
+  return remoteAllowed.has(messageId);
+}
+
 /** True if the HTML references images or other resources from the web. */
 export function hasRemoteContent(html: string): boolean {
   return /<img[^>]+src\s*=\s*["']?\s*https?:/i.test(html) || /url\(\s*["']?https?:/i.test(html);

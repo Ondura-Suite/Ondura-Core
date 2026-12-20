@@ -139,7 +139,7 @@ export function MessageWindow({ messageId }: { messageId: string }) {
       else if (ctrl && e.shiftKey && k === "r") (e.preventDefault(), reply("replyAll"));
       else if (ctrl && k === "r") (e.preventDefault(), reply("reply"));
       else if (ctrl && k === "f") (e.preventDefault(), reply("forward"));
-      else if (ctrl && k === "p" && detail) (e.preventDefault(), printMessage(detail));
+      else if (ctrl && k === "p" && detail) (e.preventDefault(), printMessage(detail, !!settings?.loadRemoteImages));
     };
     window.addEventListener("keydown", onKey);
     return () => window.removeEventListener("keydown", onKey);
@@ -193,7 +193,7 @@ export function MessageWindow({ messageId }: { messageId: string }) {
           >
             {tl("Kennzeichnen")}
           </ToolbarButton>
-          <ToolbarButton icon={<Print20Regular />} disabled={!detail} onClick={() => detail && printMessage(detail)}>
+          <ToolbarButton icon={<Print20Regular />} disabled={!detail} onClick={() => detail && printMessage(detail, !!settings?.loadRemoteImages)}>
             {tl("Drucken")}
           </ToolbarButton>
         </Toolbar>
@@ -211,7 +211,7 @@ export function MessageWindow({ messageId }: { messageId: string }) {
             onNotify={notify}
             accounts={accounts}
             onReplyTo={(d, mode) => setCompose({ mode, accountId: d.summary.accountId, original: d })}
-            onPrint={() => detail && printMessage(detail)}
+            onPrint={() => detail && printMessage(detail, !!settings?.loadRemoteImages)}
           />
         )}
       </div>

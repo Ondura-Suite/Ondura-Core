@@ -26,7 +26,7 @@ import {
 } from "@fluentui/react-icons";
 import type { MessageDetail, MessageSummary } from "../../lib/types";
 import { displayName, formatSize, longDate } from "../../lib/format";
-import { buildMailDocument, hasRemoteContent, mailBackdrop } from "../../lib/html";
+import { allowRemoteFor, buildMailDocument, hasRemoteContent, mailBackdrop, remoteAllowedFor } from "../../lib/html";
 import { api, isTauri } from "../../lib/api";
 import { dragOutProps } from "../../shell/fileDrop";
 import { CategoryChips } from "./Categories";
@@ -274,7 +274,7 @@ export function ReadingPane({ detail, alwaysLoadRemote, loading, onReply, onDele
   const s = useStyles();
   const [allowRemote, setAllowRemote] = useState(false);
 
-  useEffect(() => setAllowRemote(!!alwaysLoadRemote), [detail?.summary.id, alwaysLoadRemote]);
+  useEffect(() => setAllowRemote(!!alwaysLoadRemote || (!!detail && remoteAllowedFor(detail.summary.id))), [detail?.summary.id, alwaysLoadRemote]);
 
   if (!detail) {
     return (
@@ -361,7 +361,7 @@ export function ReadingPane({ detail, alwaysLoadRemote, loading, onReply, onDele
           <MessageBar intent="info" style={{ marginBottom: 12 }}>
             <MessageBarBody>{tl("Externe Bilder wurden zum Schutz Ihrer Privatsphäre blockiert.")}</MessageBarBody>
             <MessageBarActions>
-              <Button size="small" icon={<Image20Regular />} onClick={() => setAllowRemote(true)}>
+              <Button size="small" icon={<Image20Regular />} onClick={() => (allowRemoteFor(detail.summary.id), setAllowRemote(true))}>
                 {tl("Bilder anzeigen")}
               </Button>
             </MessageBarActions>
