@@ -178,26 +178,11 @@ pub fn serve(listener: Listener, handler: impl Fn(Message) + Send + Sync + 'stat
 
 #[cfg(unix)]
 fn endpoint_dir() -> Option<std::path::PathBuf> {
-    use std::os::unix::fs::{MetadataExt, PermissionsExt};
     if let Some(dir) = std::env::var_os("XDG_RUNTIME_DIR").map(std::path::PathBuf::from).filter(|d| d.is_dir()) {
         return Some(dir);
     }
-    // SAFETY: getuid has no preconditions.
-    let uid = unsafe { libc_getuid() };
-    let dir = std::env::temp_dir().join(format!("ondura-{uid}"));
-    if !dir.exists() {
-        std::fs::create_dir_all(&dir).ok()?;
-        std::fs::set_permissions(&dir, std::fs::Permissions::from_mode(0o700)).ok()?;
-    }
     // Only a private directory of our own user.
-    let meta = std::fs::symlink_metadata(&dir).ok()?;
-    (meta.is_dir() && meta.uid() == uid && meta.mode() & 0o077 == 0).then_some(dir)
-}
-
-#[cfg(unix)]
-unsafe extern "C" {
-    #[link_name = "getuid"]
-    fn libc_getuid() -> u32;
+    crate::private::unix::own_in(&std::env::temp_dir())
 }
 
 #[cfg(unix)]

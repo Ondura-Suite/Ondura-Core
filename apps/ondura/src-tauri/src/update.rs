@@ -208,8 +208,17 @@ struct Progress {
     total: u64,
 }
 
+/// Where a download waits for its installation: a folder nobody else can
+/// write to, or the file could be swapped after its signature was checked.
+/// On Linux it is in the data folder: `/tmp` is shared there, and the update
+/// helper has a `/tmp` of its own (PrivateTmp) in which it wouldn't find a
+/// package left in ours.
 fn download_dir() -> PathBuf {
-    std::env::temp_dir().join("ondura-update")
+    #[cfg(target_os = "linux")]
+    if let Some(dir) = auto_dir() {
+        return dir.join("download");
+    }
+    crate::private::temp_dir().join("ondura-update")
 }
 
 /// Verifies a minisign signature (both values base64-encoded as written by
@@ -261,6 +270,12 @@ pub async fn update_download(app: AppHandle, asset: Asset) -> CmdResult<String> 
     }
     verify(PUBKEY.ok_or_else(|| ondura_i18n::tr!("Diese Version wurde ohne Update-Schlüssel gebaut."))?, &data, &sig)?;
     tokio::fs::create_dir_all(&dir).await.map_err(|e| e.to_string())?;
+    // Packages of earlier versions go: nothing else clears this folder.
+    if let Ok(mut old) = tokio::fs::read_dir(&dir).await {
+        while let Ok(Some(entry)) = old.next_entry().await {
+            let _ = tokio::fs::remove_file(entry.path()).await;
+        }
+    }
     tokio::fs::write(&path, &data).await.map_err(|e| ondura_i18n::tr!("Das Update konnte nicht gespeichert werden: {0}", e))?;
     // The privileged helper checks the signature again.
     tokio::fs::write(&sig_path, &sig).await.map_err(|e| ondura_i18n::tr!("Das Update konnte nicht gespeichert werden: {0}", e))?;
@@ -498,7 +513,7 @@ fn mac_bundle() -> Option<PathBuf> {
 /// standard user), macOS asks for an administrator password once.
 async fn install_macos(app: &AppHandle, path: &Path) -> CmdResult<()> {
     let bundle = mac_bundle().ok_or_else(|| ondura_i18n::tr!("Die Installationsart wurde nicht erkannt."))?;
-    let staging = std::env::temp_dir().join(format!("ondura-update-{}", std::process::id()));
+    let staging = crate::private::temp_dir().join(format!("ondura-update-{}", std::process::id()));
     let _ = std::fs::remove_dir_all(&staging);
     std::fs::create_dir_all(&staging).map_err(|e| e.to_string())?;
     let unpacked = std::process::Command::new("/usr/bin/tar").arg("-xzf").arg(path).arg("-C").arg(&staging).status().map_err(|e| e.to_string())?;

@@ -65,18 +65,18 @@ pub async fn printers_list() -> CmdResult<Vec<Printer>> {
     Ok(list)
 }
 
-/// A path for a temporary file in the system's temp folder.
+/// A path for a temporary file in this user's temp folder.
 #[tauri::command]
 pub fn temp_file(ext: String) -> String {
     let ext: String = ext.chars().filter(|c| c.is_ascii_alphanumeric()).collect();
-    std::env::temp_dir().join(format!("ondura-{}.{ext}", uuid::Uuid::new_v4())).to_string_lossy().into_owned()
+    crate::private::temp_dir().join(format!("ondura-{}.{ext}", uuid::Uuid::new_v4())).to_string_lossy().into_owned()
 }
 
 /// Deletes a temporary file made by [`temp_file`] (other paths are ignored).
 #[tauri::command]
 pub fn temp_remove(path: String) {
     let p = std::path::Path::new(&path);
-    let ours = p.parent() == Some(std::env::temp_dir().as_path()) && p.file_name().and_then(|n| n.to_str()).is_some_and(|n| n.starts_with("ondura-"));
+    let ours = p.parent() == Some(crate::private::temp_dir().as_path()) && p.file_name().and_then(|n| n.to_str()).is_some_and(|n| n.starts_with("ondura-"));
     if ours {
         let _ = std::fs::remove_file(p);
     }

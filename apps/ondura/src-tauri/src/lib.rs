@@ -9,6 +9,7 @@ mod ondura_server;
 mod package;
 mod pdf;
 mod printing;
+mod private;
 mod cloud;
 mod ondura_account;
 mod ondura_pim;
@@ -807,7 +808,7 @@ fn init_logging() {
     let filter = || tracing_subscriber::EnvFilter::try_from_default_env().unwrap_or_else(|_| "info,ondura=debug,ondura_app=debug".into());
     let file = directories::ProjectDirs::from("de", "MirraNET", "Ondura").and_then(|d| {
         let dir = d.data_local_dir().join("logs");
-        std::fs::create_dir_all(&dir).ok()?;
+        private::keep_private(&dir).ok()?;
         let path = dir.join("ondura.log");
         let fresh = std::fs::metadata(&path).is_ok_and(|m| m.len() > 5 * 1024 * 1024);
         std::fs::OpenOptions::new().create(true).append(!fresh).write(true).truncate(fresh).open(path).ok()
@@ -841,7 +842,9 @@ fn data_dir() -> Option<std::path::PathBuf> {
     if let Some(old) = directories::ProjectDirs::from("de", "MirraNET", "Nexora") {
         migrate_dir(old.data_dir(), &dir);
     }
-    std::fs::create_dir_all(&dir).ok()?;
+    // Mail, calendars and (without a keyring) passwords: not for other
+    // users of the computer, whatever the home folder allows.
+    private::keep_private(&dir).ok()?;
     Some(dir)
 }
 
@@ -851,6 +854,13 @@ fn migrate_webview_profile() {
     if let Some(base) = directories::BaseDirs::new() {
         let root = base.data_local_dir();
         migrate_dir(&root.join("de.mirranet.nexora"), &root.join("de.mirranet.ondura"));
+        // What the web view keeps (settings, cached pages of the apps) is
+        // not for other users of the computer either.
+        #[cfg(unix)]
+        {
+            let _ = private::keep_private(&root.join("de.mirranet.ondura"));
+            let _ = private::keep_private(&base.cache_dir().join("de.mirranet.ondura"));
+        }
     }
 }
 

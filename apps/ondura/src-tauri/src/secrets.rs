@@ -67,12 +67,18 @@ impl FileSecretStore {
     fn persist(&self, map: &HashMap<String, String>) -> Result<()> {
         let data = serde_json::to_vec(map)?;
         let tmp = self.path.with_extension("tmp");
-        std::fs::write(&tmp, data).map_err(|e| Error::Secrets(e.to_string()))?;
+        // Closed to others from the first byte, not only once written.
+        let mut options = std::fs::OpenOptions::new();
+        options.write(true).create(true).truncate(true);
         #[cfg(unix)]
         {
-            use std::os::unix::fs::PermissionsExt;
-            let _ = std::fs::set_permissions(&tmp, std::fs::Permissions::from_mode(0o600));
+            use std::os::unix::fs::OpenOptionsExt;
+            options.mode(0o600);
         }
+        let _ = std::fs::remove_file(&tmp);
+        let mut file = options.open(&tmp).map_err(|e| Error::Secrets(e.to_string()))?;
+        std::io::Write::write_all(&mut file, &data).map_err(|e| Error::Secrets(e.to_string()))?;
+        drop(file);
         std::fs::rename(&tmp, &self.path).map_err(|e| Error::Secrets(e.to_string()))
     }
 }

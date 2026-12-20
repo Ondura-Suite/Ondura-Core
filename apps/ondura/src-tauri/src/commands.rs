@@ -679,7 +679,7 @@ fn runs_code(name: &str) -> bool {
 /// A fresh temporary folder for files dragged out of Ondura (older ones
 /// are cleaned up on the way).
 fn drag_dir() -> Result<PathBuf, String> {
-    let base = std::env::temp_dir().join("ondura-drag");
+    let base = crate::private::temp_dir().join("ondura-drag");
     if let Ok(entries) = std::fs::read_dir(&base) {
         for e in entries.flatten() {
             let old = e.metadata().and_then(|m| m.modified()).is_ok_and(|t| t.elapsed().is_ok_and(|d| d.as_secs() > 24 * 3600));
