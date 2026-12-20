@@ -104,6 +104,44 @@ fn http() -> &'static reqwest::Client {
     })
 }
 
+/// The installation's headers (see `net::client_device_headers`) and
+/// whether `key` is the main account here, the first one signed in.
+fn device_headers(key: &str) -> reqwest::header::HeaderMap {
+    let mut h = reqwest::header::HeaderMap::new();
+    for (k, v) in ondura_mail_core::net::client_device_headers() {
+        if let Ok(v) = reqwest::header::HeaderValue::from_str(&v) {
+            h.insert(k, v);
+        }
+    }
+    if !h.is_empty() {
+        let main = accounts().first().is_some_and(|a| a.key == key);
+        h.insert("X-Ondura-Main-Account", reqwest::header::HeaderValue::from_static(if main { "1" } else { "0" }));
+    }
+    h
+}
+
+/// Random id of this installation, made on first start and kept in the
+/// settings (all apps of the installation share them).
+pub fn device_id(store: &Store) -> String {
+    const KEY: &str = "client.deviceId";
+    if let Some(id) = store.setting(KEY).ok().flatten().filter(|v| !v.is_empty()) {
+        return id;
+    }
+    let id = uuid::Uuid::new_v4().simple().to_string();
+    let _ = store.set_setting(KEY, &id);
+    id
+}
+
+/// The computer's name for the server's client list. macOS keeps it
+/// outside the environment ("Niklas' MacBook Pro").
+pub fn device_name() -> String {
+    #[cfg(target_os = "macos")]
+    if let Some(n) = std::process::Command::new("scutil").args(["--get", "ComputerName"]).output().ok().filter(|o| o.status.success()).map(|o| String::from_utf8_lossy(&o.stdout).trim().to_string()).filter(|n| !n.is_empty()) {
+        return n;
+    }
+    crate::drive_sync::computer_name()
+}
+
 /// A path below `/api/v1`: starts with `/`, no `..`, no scheme.
 fn api_path(path: &str) -> CmdResult<&str> {
     if !path.starts_with('/') || path.contains("..") || path.contains("://") || path.contains('#') {
@@ -125,7 +163,8 @@ impl Request<'_> {
         Ok(http()
             .request(method, format!("{}/api/v1{path}{q}", self.account.server))
             .basic_auth(&self.account.email, Some(&self.password))
-            .header("X-Ondura-Client", concat!("Ondura/", env!("CARGO_PKG_VERSION"))))
+            .header("X-Ondura-Client", concat!("Ondura/", env!("CARGO_PKG_VERSION")))
+            .headers(device_headers(&self.account.key)))
     }
 
     async fn send(rb: reqwest::RequestBuilder) -> CmdResult<reqwest::Response> {

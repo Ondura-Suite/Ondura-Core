@@ -474,7 +474,11 @@ impl OnduraProvider {
     }
 
     fn request(&self, method: Method, path: &str) -> reqwest::RequestBuilder {
-        self.http.request(method, format!("{}/api/v1{path}", self.origin)).basic_auth(&self.username, Some(&self.password)).header(CLIENT_HEADER, CLIENT_NAME)
+        let mut rb = self.http.request(method, format!("{}/api/v1{path}", self.origin)).basic_auth(&self.username, Some(&self.password)).header(CLIENT_HEADER, CLIENT_NAME);
+        for (k, v) in ondura_mail_core::net::client_device_headers() {
+            rb = rb.header(k, v);
+        }
+        rb
     }
 
     async fn send_req(&self, req: reqwest::RequestBuilder) -> Result<reqwest::Response> {

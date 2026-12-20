@@ -17,6 +17,41 @@ use tokio::net::TcpStream;
 
 use crate::{Error, Result};
 
+/// Which installation of Ondura this is, as Ondura servers are told (the
+/// Admin Center lists the clients using a server, with version and account).
+#[derive(Debug, Clone, Default)]
+pub struct ClientDevice {
+    /// Random id of the installation, the same for all its apps.
+    pub id: String,
+    /// The computer's name.
+    pub name: String,
+}
+
+static DEVICE: OnceLock<ClientDevice> = OnceLock::new();
+
+/// Set once at start-up.
+pub fn set_client_device(device: ClientDevice) {
+    let _ = DEVICE.set(device);
+}
+
+/// Percent-encodes everything but visible ASCII, so any computer name fits
+/// in a header.
+fn header_text(s: &str) -> String {
+    s.bytes().map(|b| if b.is_ascii_graphic() && b != b'%' || b == b' ' { (b as char).to_string() } else { format!("%{b:02X}") }).collect()
+}
+
+/// The headers that tell an Ondura server which installation a request
+/// comes from: `X-Ondura-Device`, `X-Ondura-Device-Name`, `X-Ondura-Platform`.
+/// Empty before [`set_client_device`].
+pub fn client_device_headers() -> Vec<(&'static str, String)> {
+    let Some(d) = DEVICE.get().filter(|d| !d.id.is_empty()) else { return Vec::new() };
+    vec![
+        ("X-Ondura-Device", header_text(&d.id)),
+        ("X-Ondura-Device-Name", header_text(&d.name)),
+        ("X-Ondura-Platform", format!("{} {}", std::env::consts::OS, std::env::consts::ARCH)),
+    ]
+}
+
 fn trusted() -> &'static RwLock<HashSet<String>> {
     static TRUSTED: OnceLock<RwLock<HashSet<String>>> = OnceLock::new();
     TRUSTED.get_or_init(Default::default)
@@ -247,4 +282,15 @@ pub async fn probe_certificate(host: &str, port: u16, mode: ProbeMode) -> Result
 pub fn is_certificate_error(message: &str) -> bool {
     let m = message.to_ascii_lowercase();
     m.contains("certificate") || m.contains("unknownissuer") || m.contains("zertifikat")
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn computer_names_fit_in_a_header() {
+        assert_eq!(header_text("NIKLAS-PC"), "NIKLAS-PC");
+        assert_eq!(header_text("Niklas’ MacBook 100%"), "Niklas%E2%80%99 MacBook 100%25");
+    }
 }

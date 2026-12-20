@@ -139,6 +139,12 @@ async fn connection(s: &Arc<Shared>, weak: &Weak<Shared>) -> Result<()> {
     let mut req = ws_url.as_str().into_client_request().map_err(|e| Error::Other(e.to_string()))?;
     req.headers_mut().insert("Authorization", HeaderValue::from_str(&s.auth).map_err(|e| Error::Other(e.to_string()))?);
     req.headers_mut().insert(CLIENT_HEADER, HeaderValue::from_static(CLIENT_NAME));
+    // Which installation: while this socket is open the Admin Center shows it as connected.
+    for (k, v) in ondura_mail_core::net::client_device_headers() {
+        if let Ok(v) = HeaderValue::from_str(&v) {
+            req.headers_mut().insert(k, v);
+        }
+    }
 
     let tcp = tokio::time::timeout(Duration::from_secs(20), TcpStream::connect((host.as_str(), port)))
         .await

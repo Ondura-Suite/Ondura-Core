@@ -160,6 +160,7 @@ pub fn run() -> i32 {
             smime::load(&store, secrets.as_ref());
             cloud::init(Arc::clone(&store), Arc::clone(&secrets));
             ondura_account::init(Arc::clone(&store), Arc::clone(&secrets));
+            ondura_mail_core::net::set_client_device(ondura_mail_core::net::ClientDevice { id: ondura_account::device_id(&store), name: ondura_account::device_name() });
             appdata::init(data_dir.clone());
             drive_sync::init(Arc::clone(&store), &data_dir);
             // Ondura Drive syncs the folders of the computer with the Ondura
