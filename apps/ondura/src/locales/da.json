@@ -5493,5 +5493,10 @@
  "„{0}“ verlassen? Sie sehen dann seine Kanäle, Dateien und Website nicht mehr.": "Forlad “{0}”? Du ser derefter ikke længere dets kanaler, filer og websted.",
  "Alle im Team können darin lesen und schreiben. Seine Dateien liegen in einem gleichnamigen Ordner in der Bibliothek des Teams.": "Alle i teamet kan læse og skrive i den. Dens filer ligger i en mappe med samme navn i teamets bibliotek.",
  "Ihr Kontopasswort": "Din kontoadgangskode",
- "Ein neues App-Passwort braucht Ihr Kontopasswort. Konten ohne eigenes Passwort (Single Sign-on) erstellen es in der Web-App.": "En ny app-adgangskode kræver din kontoadgangskode. Konti uden egen adgangskode (single sign-on) opretter den i webappen."
+ "Ein neues App-Passwort braucht Ihr Kontopasswort. Konten ohne eigenes Passwort (Single Sign-on) erstellen es in der Web-App.": "En ny app-adgangskode kræver din kontoadgangskode. Konti uden egen adgangskode (single sign-on) opretter den i webappen.",
+ "Updates durch Ihre Organisation verwalten?": "Lad din organisation administrere opdateringer?",
+ "„{0}“ ({1}) möchte die Updates von Ondura auf diesem Gerät verwalten. Die Organisation kann dann ein Update auf eine bestimmte Version anstoßen, das Ondura im Hintergrund installiert.": "“{0}” ({1}) vil gerne administrere Onduras opdateringer på denne enhed. Organisationen kan så starte en opdatering til en bestemt version, som Ondura installerer i baggrunden.",
+ "Die Updates selbst kommen weiter direkt von Ondura und werden vor der Installation wie immer geprüft. Wenn Sie ablehnen, kann die Organisation keine Updates anstoßen, und Ondura aktualisiert sich weiter selbst.": "Selve opdateringerne kommer stadig direkte fra Ondura og kontrolleres som altid før installation. Hvis du afviser, kan organisationen ikke starte opdateringer, og Ondura opdaterer fortsat sig selv.",
+ "Erlauben": "Tillad",
+ "Nicht erlauben": "Tillad ikke"
 }

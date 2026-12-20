@@ -173,6 +173,11 @@ pub async fn update_check() -> CmdResult<Option<UpdateInfo>> {
     if rel.draft || rel.prerelease || !newer(&rel.tag_name, CURRENT) {
         return Ok(None);
     }
+    Ok(Some(info_from(rel)))
+}
+
+/// What a release offers this installation.
+fn info_from(rel: GhRelease) -> UpdateInfo {
     let kind = install_kind();
     let asset = pick_asset(kind, &rel.assets);
     let sig = asset.and_then(|a| rel.assets.iter().find(|s| s.name == format!("{}.sig", a.name)));
@@ -187,7 +192,7 @@ pub async fn update_check() -> CmdResult<Option<UpdateInfo>> {
     } else {
         None
     };
-    Ok(Some(UpdateInfo {
+    UpdateInfo {
         version: rel.tag_name.trim_start_matches('v').to_string(),
         current: CURRENT.to_string(),
         notes: rel.body.unwrap_or_default(),
@@ -198,7 +203,7 @@ pub async fn update_check() -> CmdResult<Option<UpdateInfo>> {
             _ => None,
         },
         manual_reason,
-    }))
+    }
 }
 
 #[derive(Clone, Serialize)]
@@ -670,6 +675,7 @@ fn installs_silently(kind: Kind) -> bool {
 
 /// Starts the automatic updates of this process.
 pub fn start_auto(app: &AppHandle) {
+    let _ = APP.set(app.clone());
     if crate::package::is_packaged() || PUBKEY.is_none() {
         return;
     }
@@ -734,6 +740,89 @@ async fn auto_round(app: &AppHandle, kind: Kind, gap: Duration) -> bool {
     }
     drop(lock);
     false
+}
+
+// ------------------------------------------------------------ updates asked for by an Ondura server
+//
+// Where the person allowed it (asked once, see `managed_updates.rs`), the
+// organisation's Ondura server can ask for an update to a version: its
+// answers carry `X-Ondura-Update: <version>`. The release still comes from
+// GitHub and is checked like any other; only a newer version than the
+// running one is installed, and like an automatic update it waits for calls
+// and unsaved work.
+
+static APP: std::sync::OnceLock<AppHandle> = std::sync::OnceLock::new();
+/// The version being fetched for a server's request (one at a time).
+static ASKED: std::sync::Mutex<Option<String>> = std::sync::Mutex::new(None);
+
+/// This installation updates itself without any prompt (not the Store package).
+pub fn self_updating() -> bool {
+    static S: std::sync::OnceLock<bool> = std::sync::OnceLock::new();
+    *S.get_or_init(|| !crate::package::is_packaged() && PUBKEY.is_some() && installs_silently(install_kind()))
+}
+
+/// A release by its version (tag `v1.2.3` or `1.2.3`).
+async fn release(version: &str) -> CmdResult<UpdateInfo> {
+    for tag in [format!("v{version}"), version.to_string()] {
+        let url = format!("https://api.github.com/repos/{REPO}/releases/tags/{tag}");
+        let resp = client(Some(Duration::from_secs(30))).get(&url).header("Accept", "application/vnd.github+json").send().await.map_err(|e| e.to_string())?;
+        if resp.status() == reqwest::StatusCode::NOT_FOUND {
+            continue;
+        }
+        if !resp.status().is_success() {
+            return Err(format!("HTTP {}", resp.status().as_u16()));
+        }
+        let rel: GhRelease = resp.json().await.map_err(|e| e.to_string())?;
+        if rel.draft || rel.prerelease {
+            break;
+        }
+        return Ok(info_from(rel));
+    }
+    Err(format!("no release {version}"))
+}
+
+/// An Ondura server whose organisation may manage the updates asked for `version`.
+pub fn requested_by_server(version: &str) {
+    let version = version.trim().trim_start_matches('v').to_string();
+    if !self_updating() || !newer(&version, CURRENT) || version.len() > 20 || !version.bytes().all(|b| b.is_ascii_digit() || b == b'.') {
+        return;
+    }
+    let Some(app) = APP.get().cloned() else { return };
+    {
+        let mut asked = ASKED.lock().unwrap_or_else(|e| e.into_inner());
+        if asked.as_deref() == Some(version.as_str()) {
+            return;
+        }
+        *asked = Some(version.clone());
+    }
+    tauri::async_runtime::spawn(async move {
+        if let Err(e) = install_requested(&app, &version).await {
+            tracing::warn!(version, error = %e, "update asked for by the server failed");
+            // A later answer of the server may ask again.
+            tokio::time::sleep(Duration::from_secs(30 * 60)).await;
+        }
+        ASKED.lock().unwrap_or_else(|e| e.into_inner()).take();
+    });
+}
+
+async fn install_requested(app: &AppHandle, version: &str) -> CmdResult<()> {
+    let info = release(version).await?;
+    let asset = info.asset.ok_or_else(|| info.manual_reason.unwrap_or_else(|| "no installation file".into()))?;
+    let dir = auto_dir().ok_or("no data folder")?;
+    let path = PathBuf::from(update_download(app.clone(), asset).await?);
+    loop {
+        // One app at a time, as with the automatic updates.
+        let lock = std::fs::OpenOptions::new().create(true).truncate(false).write(true).open(dir.join("auto.lock")).map_err(|e| e.to_string())?;
+        if lock.try_lock().is_ok() && suite_idle() {
+            tracing::info!(version, "installing the update the server asked for");
+            install_auto(app, install_kind(), &path, version).await?;
+            drop(lock);
+            return Ok(());
+        }
+        drop(lock);
+        tracing::info!(version, "update asked for by the server waits for a call or unsaved work");
+        tokio::time::sleep(Duration::from_secs(60)).await;
+    }
 }
 
 /// Installs without a prompt; this app and the others of the suite quit

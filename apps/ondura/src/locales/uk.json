@@ -5493,5 +5493,10 @@
  "„{0}“ verlassen? Sie sehen dann seine Kanäle, Dateien und Website nicht mehr.": "Вийти з «{0}»? Ви більше не бачитимете його канали, файли й сайт.",
  "Alle im Team können darin lesen und schreiben. Seine Dateien liegen in einem gleichnamigen Ordner in der Bibliothek des Teams.": "Усі в команді можуть читати й писати в ньому. Його файли зберігаються в однойменній папці в бібліотеці команди.",
  "Ihr Kontopasswort": "Пароль вашого облікового запису",
- "Ein neues App-Passwort braucht Ihr Kontopasswort. Konten ohne eigenes Passwort (Single Sign-on) erstellen es in der Web-App.": "Для нового пароля застосунку потрібен пароль вашого облікового запису. Облікові записи без власного пароля (єдиний вхід) створюють його у вебзастосунку."
+ "Ein neues App-Passwort braucht Ihr Kontopasswort. Konten ohne eigenes Passwort (Single Sign-on) erstellen es in der Web-App.": "Для нового пароля застосунку потрібен пароль вашого облікового запису. Облікові записи без власного пароля (єдиний вхід) створюють його у вебзастосунку.",
+ "Updates durch Ihre Organisation verwalten?": "Дозволити організації керувати оновленнями?",
+ "„{0}“ ({1}) möchte die Updates von Ondura auf diesem Gerät verwalten. Die Organisation kann dann ein Update auf eine bestimmte Version anstoßen, das Ondura im Hintergrund installiert.": "«{0}» ({1}) хоче керувати оновленнями Ondura на цьому пристрої. Тоді організація зможе запускати оновлення до певної версії, яке Ondura встановить у фоні.",
+ "Die Updates selbst kommen weiter direkt von Ondura und werden vor der Installation wie immer geprüft. Wenn Sie ablehnen, kann die Organisation keine Updates anstoßen, und Ondura aktualisiert sich weiter selbst.": "Самі оновлення й далі надходять безпосередньо від Ondura і, як завжди, перевіряються перед встановленням. Якщо ви відмовитеся, організація не зможе запускати оновлення, а Ondura й надалі оновлюватиметься сама.",
+ "Erlauben": "Дозволити",
+ "Nicht erlauben": "Не дозволяти"
 }

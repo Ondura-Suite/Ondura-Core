@@ -5493,5 +5493,10 @@
  "„{0}“ verlassen? Sie sehen dann seine Kanäle, Dateien und Website nicht mehr.": "“{0}” ekibinden ayrılınsın mı? Artık kanallarını, dosyalarını ve sitesini görmezsiniz.",
  "Alle im Team können darin lesen und schreiben. Seine Dateien liegen in einem gleichnamigen Ordner in der Bibliothek des Teams.": "Ekipteki herkes okuyup yazabilir. Dosyaları ekibin kitaplığında aynı adlı bir klasörde tutulur.",
  "Ihr Kontopasswort": "Hesap parolanız",
- "Ein neues App-Passwort braucht Ihr Kontopasswort. Konten ohne eigenes Passwort (Single Sign-on) erstellen es in der Web-App.": "Yeni bir uygulama parolası için hesap parolanız gerekir. Kendi parolası olmayan hesaplar (çoklu oturum açma) bunu web uygulamasında oluşturur."
+ "Ein neues App-Passwort braucht Ihr Kontopasswort. Konten ohne eigenes Passwort (Single Sign-on) erstellen es in der Web-App.": "Yeni bir uygulama parolası için hesap parolanız gerekir. Kendi parolası olmayan hesaplar (çoklu oturum açma) bunu web uygulamasında oluşturur.",
+ "Updates durch Ihre Organisation verwalten?": "Kuruluşunuzun güncellemeleri yönetmesine izin verilsin mi?",
+ "„{0}“ ({1}) möchte die Updates von Ondura auf diesem Gerät verwalten. Die Organisation kann dann ein Update auf eine bestimmte Version anstoßen, das Ondura im Hintergrund installiert.": "“{0}” ({1}), bu cihazdaki Ondura güncellemelerini yönetmek istiyor. Kuruluş böylece belirli bir sürüme güncelleme başlatabilir; Ondura bunu arka planda yükler.",
+ "Die Updates selbst kommen weiter direkt von Ondura und werden vor der Installation wie immer geprüft. Wenn Sie ablehnen, kann die Organisation keine Updates anstoßen, und Ondura aktualisiert sich weiter selbst.": "Güncellemeler yine doğrudan Ondura’dan gelir ve her zamanki gibi yüklenmeden önce denetlenir. Reddederseniz kuruluş güncelleme başlatamaz ve Ondura kendini güncellemeye devam eder.",
+ "Erlauben": "İzin ver",
+ "Nicht erlauben": "İzin verme"
 }

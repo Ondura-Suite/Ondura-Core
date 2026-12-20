@@ -5493,5 +5493,10 @@
  "„{0}“ verlassen? Sie sehen dann seine Kanäle, Dateien und Website nicht mehr.": "¿Salir de «{0}»? Ya no verá sus canales, archivos ni sitio.",
  "Alle im Team können darin lesen und schreiben. Seine Dateien liegen in einem gleichnamigen Ordner in der Bibliothek des Teams.": "Todos en el equipo pueden leer y escribir en él. Sus archivos están en una carpeta con el mismo nombre en la biblioteca del equipo.",
  "Ihr Kontopasswort": "La contraseña de su cuenta",
- "Ein neues App-Passwort braucht Ihr Kontopasswort. Konten ohne eigenes Passwort (Single Sign-on) erstellen es in der Web-App.": "Una nueva contraseña de aplicación requiere la contraseña de su cuenta. Las cuentas sin contraseña propia (inicio de sesión único) la crean en la aplicación web."
+ "Ein neues App-Passwort braucht Ihr Kontopasswort. Konten ohne eigenes Passwort (Single Sign-on) erstellen es in der Web-App.": "Una nueva contraseña de aplicación requiere la contraseña de su cuenta. Las cuentas sin contraseña propia (inicio de sesión único) la crean en la aplicación web.",
+ "Updates durch Ihre Organisation verwalten?": "¿Permitir que tu organización gestione las actualizaciones?",
+ "„{0}“ ({1}) möchte die Updates von Ondura auf diesem Gerät verwalten. Die Organisation kann dann ein Update auf eine bestimmte Version anstoßen, das Ondura im Hintergrund installiert.": "«{0}» ({1}) quiere gestionar las actualizaciones de Ondura en este dispositivo. La organización podrá iniciar una actualización a una versión concreta, que Ondura instalará en segundo plano.",
+ "Die Updates selbst kommen weiter direkt von Ondura und werden vor der Installation wie immer geprüft. Wenn Sie ablehnen, kann die Organisation keine Updates anstoßen, und Ondura aktualisiert sich weiter selbst.": "Las actualizaciones siguen llegando directamente de Ondura y se comprueban antes de instalarse, como siempre. Si no lo permites, la organización no podrá iniciar actualizaciones y Ondura seguirá actualizándose por sí mismo.",
+ "Erlauben": "Permitir",
+ "Nicht erlauben": "No permitir"
 }

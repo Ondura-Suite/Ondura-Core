@@ -12,6 +12,7 @@ import { UpdateDialog, checkForUpdates, installUpdate, openUpdateDialog, useAuto
 import { useThemeMode } from "./theme";
 import { tl, tlc } from "../lib/i18n";
 import { AccountButton } from "./accountMenu";
+import { ManagedUpdatesQuestion } from "./managedUpdates";
 
 // The window has no native decorations (see src-tauri/src/windows.rs): this
 // header is the title bar. Empty parts carry
@@ -130,6 +131,7 @@ export function SuiteHeader({ appName, logo = "/mail.svg", searchPlaceholder, on
         </MenuPopover>
       </Menu>
       <UpdateDialog />
+      <ManagedUpdatesQuestion />
       <LanguageDialog open={language} onClose={() => setLanguageOpen(false)} />
       <AppearanceDialog open={appearance} onClose={() => setAppearanceOpen(false)} />
       <AboutDialog open={about} version={version} onClose={() => setAbout(false)} />

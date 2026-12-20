@@ -21,6 +21,7 @@ mod autoconfig;
 mod legal;
 mod look;
 mod macos;
+mod managed_updates;
 mod call_popup;
 mod call_sound;
 mod share_bar;
@@ -257,6 +258,9 @@ pub fn run() -> i32 {
         })
         .invoke_handler(tauri::generate_handler![
             update::update_check,
+            managed_updates::managed_updates_pending,
+            managed_updates::managed_updates_answer,
+            managed_updates::managed_updates_choices,
             update::update_via_store,
             update::update_download,
             update::update_install,

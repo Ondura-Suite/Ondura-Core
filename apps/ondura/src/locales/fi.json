@@ -5493,5 +5493,10 @@
  "„{0}“ verlassen? Sie sehen dann seine Kanäle, Dateien und Website nicht mehr.": "Poistutaanko tiimistä ”{0}”? Et näe enää sen kanavia, tiedostoja etkä sivustoa.",
  "Alle im Team können darin lesen und schreiben. Seine Dateien liegen in einem gleichnamigen Ordner in der Bibliothek des Teams.": "Kaikki tiimissä voivat lukea ja kirjoittaa siihen. Sen tiedostot ovat samannimisessä kansiossa tiimin kirjastossa.",
  "Ihr Kontopasswort": "Tilisi salasana",
- "Ein neues App-Passwort braucht Ihr Kontopasswort. Konten ohne eigenes Passwort (Single Sign-on) erstellen es in der Web-App.": "Uusi sovellussalasana vaatii tilisi salasanan. Tilit, joilla ei ole omaa salasanaa (kertakirjautuminen), luovat sen verkkosovelluksessa."
+ "Ein neues App-Passwort braucht Ihr Kontopasswort. Konten ohne eigenes Passwort (Single Sign-on) erstellen es in der Web-App.": "Uusi sovellussalasana vaatii tilisi salasanan. Tilit, joilla ei ole omaa salasanaa (kertakirjautuminen), luovat sen verkkosovelluksessa.",
+ "Updates durch Ihre Organisation verwalten?": "Annetaanko organisaatiosi hallita päivityksiä?",
+ "„{0}“ ({1}) möchte die Updates von Ondura auf diesem Gerät verwalten. Die Organisation kann dann ein Update auf eine bestimmte Version anstoßen, das Ondura im Hintergrund installiert.": "”{0}” ({1}) haluaa hallita Onduran päivityksiä tällä laitteella. Organisaatio voi silloin käynnistää päivityksen tiettyyn versioon, jonka Ondura asentaa taustalla.",
+ "Die Updates selbst kommen weiter direkt von Ondura und werden vor der Installation wie immer geprüft. Wenn Sie ablehnen, kann die Organisation keine Updates anstoßen, und Ondura aktualisiert sich weiter selbst.": "Päivitykset tulevat edelleen suoraan Ondurasta, ja ne tarkistetaan ennen asennusta kuten aina. Jos kieltäydyt, organisaatio ei voi käynnistää päivityksiä, ja Ondura päivittää itsensä edelleen itse.",
+ "Erlauben": "Salli",
+ "Nicht erlauben": "Älä salli"
 }

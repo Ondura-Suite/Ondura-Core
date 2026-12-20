@@ -5493,5 +5493,10 @@
  "„{0}“ verlassen? Sie sehen dann seine Kanäle, Dateien und Website nicht mehr.": "Leave “{0}”? You will no longer see its channels, files and site.",
  "Alle im Team können darin lesen und schreiben. Seine Dateien liegen in einem gleichnamigen Ordner in der Bibliothek des Teams.": "Everyone in the team can read and write in it. Its files are kept in a folder of the same name in the team’s library.",
  "Ihr Kontopasswort": "Your account password",
- "Ein neues App-Passwort braucht Ihr Kontopasswort. Konten ohne eigenes Passwort (Single Sign-on) erstellen es in der Web-App.": "A new app password takes your account password. Accounts without a password of their own (single sign-on) create it in the web app."
+ "Ein neues App-Passwort braucht Ihr Kontopasswort. Konten ohne eigenes Passwort (Single Sign-on) erstellen es in der Web-App.": "A new app password takes your account password. Accounts without a password of their own (single sign-on) create it in the web app.",
+ "Updates durch Ihre Organisation verwalten?": "Let your organization manage updates?",
+ "„{0}“ ({1}) möchte die Updates von Ondura auf diesem Gerät verwalten. Die Organisation kann dann ein Update auf eine bestimmte Version anstoßen, das Ondura im Hintergrund installiert.": "“{0}” ({1}) would like to manage Ondura’s updates on this device. The organization can then start an update to a specific version, which Ondura installs in the background.",
+ "Die Updates selbst kommen weiter direkt von Ondura und werden vor der Installation wie immer geprüft. Wenn Sie ablehnen, kann die Organisation keine Updates anstoßen, und Ondura aktualisiert sich weiter selbst.": "The updates still come directly from Ondura and are checked before installing, as always. If you decline, the organization can’t start updates, and Ondura keeps updating itself.",
+ "Erlauben": "Allow",
+ "Nicht erlauben": "Don’t allow"
 }

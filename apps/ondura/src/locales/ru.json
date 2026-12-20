@@ -5493,5 +5493,10 @@
  "„{0}“ verlassen? Sie sehen dann seine Kanäle, Dateien und Website nicht mehr.": "Покинуть «{0}»? Вы больше не увидите его каналы, файлы и сайт.",
  "Alle im Team können darin lesen und schreiben. Seine Dateien liegen in einem gleichnamigen Ordner in der Bibliothek des Teams.": "Все в команде могут читать и писать в нём. Его файлы хранятся в одноимённой папке в библиотеке команды.",
  "Ihr Kontopasswort": "Пароль вашей учётной записи",
- "Ein neues App-Passwort braucht Ihr Kontopasswort. Konten ohne eigenes Passwort (Single Sign-on) erstellen es in der Web-App.": "Для нового пароля приложения нужен пароль вашей учётной записи. Учётные записи без собственного пароля (единый вход) создают его в веб-приложении."
+ "Ein neues App-Passwort braucht Ihr Kontopasswort. Konten ohne eigenes Passwort (Single Sign-on) erstellen es in der Web-App.": "Для нового пароля приложения нужен пароль вашей учётной записи. Учётные записи без собственного пароля (единый вход) создают его в веб-приложении.",
+ "Updates durch Ihre Organisation verwalten?": "Разрешить организации управлять обновлениями?",
+ "„{0}“ ({1}) möchte die Updates von Ondura auf diesem Gerät verwalten. Die Organisation kann dann ein Update auf eine bestimmte Version anstoßen, das Ondura im Hintergrund installiert.": "«{0}» ({1}) хочет управлять обновлениями Ondura на этом устройстве. Тогда организация сможет запускать обновление до определённой версии, которое Ondura установит в фоне.",
+ "Die Updates selbst kommen weiter direkt von Ondura und werden vor der Installation wie immer geprüft. Wenn Sie ablehnen, kann die Organisation keine Updates anstoßen, und Ondura aktualisiert sich weiter selbst.": "Сами обновления по-прежнему приходят напрямую от Ondura и, как всегда, проверяются перед установкой. Если вы откажетесь, организация не сможет запускать обновления, а Ondura продолжит обновляться сама.",
+ "Erlauben": "Разрешить",
+ "Nicht erlauben": "Не разрешать"
 }

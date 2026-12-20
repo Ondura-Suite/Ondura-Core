@@ -105,8 +105,9 @@ fn http() -> &'static reqwest::Client {
 }
 
 /// The installation's headers (see `net::client_device_headers`) and
-/// whether `key` is the main account here, the first one signed in.
-fn device_headers(key: &str) -> reqwest::header::HeaderMap {
+/// whether `account` is the main account here (the first one signed in)
+/// and what the person chose for updates managed by its server.
+fn device_headers(account: &OnduraAccount) -> reqwest::header::HeaderMap {
     let mut h = reqwest::header::HeaderMap::new();
     for (k, v) in ondura_mail_core::net::client_device_headers() {
         if let Ok(v) = reqwest::header::HeaderValue::from_str(&v) {
@@ -114,10 +115,20 @@ fn device_headers(key: &str) -> reqwest::header::HeaderMap {
         }
     }
     if !h.is_empty() {
-        let main = accounts().first().is_some_and(|a| a.key == key);
+        let main = accounts().first().is_some_and(|a| a.key == account.key);
         h.insert("X-Ondura-Main-Account", reqwest::header::HeaderValue::from_static(if main { "1" } else { "0" }));
+        h.insert("X-Ondura-Updates", reqwest::header::HeaderValue::from_static(crate::managed_updates::header_value(&account.server)));
     }
     h
+}
+
+/// A setting of the store the accounts are kept in.
+pub fn setting(key: &str) -> Option<String> {
+    hub().ok()?.store.setting(key).ok().flatten()
+}
+
+pub fn set_setting(key: &str, value: &str) -> CmdResult<()> {
+    hub()?.store.set_setting(key, value).map_err(|e| e.to_string())
 }
 
 /// Random id of this installation, made on first start and kept in the
@@ -164,10 +175,15 @@ impl Request<'_> {
             .request(method, format!("{}/api/v1{path}{q}", self.account.server))
             .basic_auth(&self.account.email, Some(&self.password))
             .header("X-Ondura-Client", concat!("Ondura/", env!("CARGO_PKG_VERSION")))
-            .headers(device_headers(&self.account.key)))
+            .headers(device_headers(self.account)))
     }
 
     async fn send(rb: reqwest::RequestBuilder) -> CmdResult<reqwest::Response> {
+        Self::send_for(None, rb).await
+    }
+
+    /// `server`: the answer may carry an update the organisation asks for.
+    async fn send_for(server: Option<&str>, rb: reqwest::RequestBuilder) -> CmdResult<reqwest::Response> {
         let resp = rb.send().await.map_err(|e| {
             if e.is_timeout() {
                 ondura_i18n::tr!("Der Ondura Server antwortet nicht.")
@@ -177,6 +193,10 @@ impl Request<'_> {
                 e.to_string()
             }
         })?;
+        // The organisation asks for an update (only followed where allowed).
+        if let (Some(server), Some(v)) = (server, resp.headers().get("X-Ondura-Update").and_then(|v| v.to_str().ok())) {
+            crate::managed_updates::server_asks(server, v);
+        }
         let status = resp.status();
         if status.is_success() {
             return Ok(resp);
@@ -202,7 +222,7 @@ impl Request<'_> {
         if method != reqwest::Method::GET {
             rb = rb.json(body.unwrap_or(&json!({})));
         }
-        let resp = Self::send(rb).await?;
+        let resp = Self::send_for(Some(&self.account.server), rb).await?;
         let text = resp.text().await.map_err(|e| e.to_string())?;
         if text.trim().is_empty() {
             return Ok(Value::Null);
@@ -212,7 +232,7 @@ impl Request<'_> {
 
     /// Binary download: `(content type, bytes)`.
     pub async fn bytes(&self, path: &str, query: &str) -> CmdResult<(String, Vec<u8>)> {
-        let resp = Self::send(self.builder(reqwest::Method::GET, path, query)?).await?;
+        let resp = Self::send_for(Some(&self.account.server), self.builder(reqwest::Method::GET, path, query)?).await?;
         let ct = resp.headers().get(reqwest::header::CONTENT_TYPE).and_then(|v| v.to_str().ok()).unwrap_or("application/octet-stream").to_string();
         Ok((ct, resp.bytes().await.map_err(|e| e.to_string())?.to_vec()))
     }
@@ -221,7 +241,7 @@ impl Request<'_> {
     /// files never sit in memory as a whole); the number of bytes.
     pub async fn download_to(&self, path: &str, query: &str, mut sink: impl FnMut(&[u8]) -> CmdResult<()>) -> CmdResult<u64> {
         // A big file takes longer than the usual request timeout.
-        let mut resp = Self::send(self.builder(reqwest::Method::GET, path, query)?.timeout(Duration::from_secs(6 * 3600))).await?;
+        let mut resp = Self::send_for(Some(&self.account.server), self.builder(reqwest::Method::GET, path, query)?.timeout(Duration::from_secs(6 * 3600))).await?;
         let mut total = 0u64;
         while let Some(chunk) = resp.chunk().await.map_err(|e| ondura_i18n::tr!("Der Download wurde unterbrochen: {0}", e))? {
             sink(&chunk)?;
@@ -235,7 +255,7 @@ impl Request<'_> {
         // Large bodies (pieces of big files) get time for slow connections.
         let slow = Duration::from_secs(120 + (data.len() as u64 / (64 * 1024)));
         let rb = self.builder(reqwest::Method::POST, path, query)?.timeout(slow).header(reqwest::header::CONTENT_TYPE, content_type).body(data);
-        let resp = Self::send(rb).await?;
+        let resp = Self::send_for(Some(&self.account.server), rb).await?;
         let text = resp.text().await.map_err(|e| e.to_string())?;
         Ok(serde_json::from_str(&text).unwrap_or(Value::Null))
     }

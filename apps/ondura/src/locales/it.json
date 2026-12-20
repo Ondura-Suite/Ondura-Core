@@ -5493,5 +5493,10 @@
  "„{0}“ verlassen? Sie sehen dann seine Kanäle, Dateien und Website nicht mehr.": "Abbandonare «{0}»? Non vedrai più i suoi canali, file e sito.",
  "Alle im Team können darin lesen und schreiben. Seine Dateien liegen in einem gleichnamigen Ordner in der Bibliothek des Teams.": "Tutti nel team possono leggere e scrivere. I suoi file sono in una cartella con lo stesso nome nella raccolta del team.",
  "Ihr Kontopasswort": "La password del tuo account",
- "Ein neues App-Passwort braucht Ihr Kontopasswort. Konten ohne eigenes Passwort (Single Sign-on) erstellen es in der Web-App.": "Una nuova password per app richiede la password del tuo account. Gli account senza una password propria (single sign-on) la creano nell'app web."
+ "Ein neues App-Passwort braucht Ihr Kontopasswort. Konten ohne eigenes Passwort (Single Sign-on) erstellen es in der Web-App.": "Una nuova password per app richiede la password del tuo account. Gli account senza una password propria (single sign-on) la creano nell'app web.",
+ "Updates durch Ihre Organisation verwalten?": "Consentire alla tua organizzazione di gestire gli aggiornamenti?",
+ "„{0}“ ({1}) möchte die Updates von Ondura auf diesem Gerät verwalten. Die Organisation kann dann ein Update auf eine bestimmte Version anstoßen, das Ondura im Hintergrund installiert.": "«{0}» ({1}) vuole gestire gli aggiornamenti di Ondura su questo dispositivo. L’organizzazione potrà avviare un aggiornamento a una versione specifica, che Ondura installa in background.",
+ "Die Updates selbst kommen weiter direkt von Ondura und werden vor der Installation wie immer geprüft. Wenn Sie ablehnen, kann die Organisation keine Updates anstoßen, und Ondura aktualisiert sich weiter selbst.": "Gli aggiornamenti arrivano sempre direttamente da Ondura e vengono verificati prima dell’installazione, come sempre. Se rifiuti, l’organizzazione non può avviare aggiornamenti e Ondura continua ad aggiornarsi da solo.",
+ "Erlauben": "Consenti",
+ "Nicht erlauben": "Non consentire"
 }
