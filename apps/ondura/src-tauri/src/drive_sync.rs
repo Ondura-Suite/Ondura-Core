@@ -528,6 +528,14 @@ pub fn ignored(name: &str) -> bool {
     name.starts_with("~$") || name.starts_with(".~lock") || name.starts_with(".ondura") || lower.ends_with(".tmp") || lower.ends_with(".partial") || matches!(lower.as_str(), "desktop.ini" | ".directory" | "thumbs.db" | ".ds_store" | "$recycle.bin")
 }
 
+/// A name from the server that could lead out of the folder it belongs to
+/// (`..`, a path separator), or that the file system reads as something
+/// else (on Windows `a:b` is a stream of the file `a`). The server refuses
+/// such names itself; the folder on this computer must not depend on that.
+fn leaves_folder(name: &str) -> bool {
+    name.is_empty() || name == "." || name == ".." || name.contains(['/', '\\']) || name.chars().any(char::is_control) || (cfg!(windows) && name.contains(':'))
+}
+
 fn mtime(meta: &std::fs::Metadata) -> i64 {
     meta.modified().ok().and_then(|t| t.duration_since(UNIX_EPOCH).ok()).map(|d| d.as_secs() as i64).unwrap_or(0)
 }
@@ -618,7 +626,7 @@ impl Remote<'_> {
                 let name = it["name"].as_str().unwrap_or_default().to_string();
                 let kind = it["kind"].as_str().unwrap_or("file");
                 // Documents of the web app have no file on disk.
-                if kind == "doc" || ignored(&name) || (rel.is_empty() && skip.contains(&name)) {
+                if kind == "doc" || ignored(&name) || leaves_folder(&name) || (rel.is_empty() && skip.contains(&name)) {
                     continue;
                 }
                 let Some(id) = it["id"].as_i64() else { continue };
@@ -754,7 +762,7 @@ fn tree_paths(items: &[Value], base: Option<i64>, skip: &HashSet<String>) -> BTr
         for it in children.get(&p).map(Vec::as_slice).unwrap_or_default() {
             let name = it["name"].as_str().unwrap_or_default().to_string();
             let kind = it["kind"].as_str().unwrap_or("file");
-            if kind == "doc" || ignored(&name) || (rel.is_empty() && skip.contains(&name)) {
+            if kind == "doc" || ignored(&name) || leaves_folder(&name) || (rel.is_empty() && skip.contains(&name)) {
                 continue;
             }
             let Some(id) = it["id"].as_i64() else { continue };
@@ -2933,6 +2941,24 @@ mod live {
         assert!(notice_text("doc_shared", "Anna", "Bericht").contains("Bericht"));
         assert_eq!(notice_text("something_new", "Anna", "X"), "Anna: X");
         assert_eq!(notice_text("something_new", "", "X"), "X");
+    }
+
+    #[test]
+    fn names_that_leave_the_folder_are_not_synced() {
+        let items: Vec<Value> = serde_json::from_value(json!([
+            { "id": 1, "parent": null, "name": "Berichte", "kind": "folder" },
+            { "id": 2, "parent": 1, "name": "q1.pdf", "kind": "file", "size": 3 },
+            { "id": 3, "parent": 1, "name": "..", "kind": "folder" },
+            { "id": 4, "parent": 3, "name": "start.bat", "kind": "file" },
+            { "id": 5, "parent": null, "name": "../../start.bat", "kind": "file" },
+            { "id": 6, "parent": null, "name": "..\\..\\start.bat", "kind": "file" },
+            { "id": 7, "parent": null, "name": "a\nb.txt", "kind": "file" },
+            { "id": 8, "parent": null, "name": "", "kind": "file" }
+        ]))
+        .unwrap();
+        let paths: Vec<String> = tree_paths(&items, None, &HashSet::new()).into_keys().collect();
+        assert_eq!(paths, ["Berichte", "Berichte/q1.pdf"]);
+        assert!(leaves_folder(".") && leaves_folder("a/b") && !leaves_folder("Notizen v2 (final).txt") && !leaves_folder("…"));
     }
 
     #[test]
