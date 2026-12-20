@@ -67,7 +67,7 @@
  "Der Server hat ein anderes Zertifikat gezeigt als das, dem du vertraust. Die Nachricht wurde nicht gesendet.": "Сервер показав не той сертифікат, якому ви довіряєте. Повідомлення не надіслано.",
  "Der Server plant keine Nachrichten": "Сервер не підтримує заплановане надсилання повідомлень",
  "Der Update-Dienst antwortet nicht.": "Служба оновлення не відповідає.",
- "Der Update-Dienst hat das Update abgelehnt (Details in %ProgramData%\\Ondura\\update.log).": "Служба оновлення відхилила оновлення (подробиці в %ProgramData%\\Ondura\\update.log).",
+ "Der Update-Dienst hat das Update abgelehnt (Details in update.log im Programmordner von Ondura).": "Служба оновлення відхилила оновлення (подробиці у файлі update.log у теці програми Ondura).",
  "Der private Schlüssel des Zertifikats fehlt": "Бракує закритого ключа сертифіката",
  "Desktop": "Робочий стіл",
  "Diagrammblätter werden nicht unterstützt.": "Аркуші діаграм не підтримуються.",

@@ -67,7 +67,7 @@
  "Der Server hat ein anderes Zertifikat gezeigt als das, dem du vertraust. Die Nachricht wurde nicht gesendet.": "Serveren viste et andet certifikat end det, du har tillid til. Meddelelsen blev ikke sendt.",
  "Der Server plant keine Nachrichten": "Serveren planlægger ikke meddelelser",
  "Der Update-Dienst antwortet nicht.": "Opdateringstjenesten svarer ikke.",
- "Der Update-Dienst hat das Update abgelehnt (Details in %ProgramData%\\Ondura\\update.log).": "Opdateringstjenesten afviste opdateringen (detaljer i %ProgramData%\\Ondura\\update.log).",
+ "Der Update-Dienst hat das Update abgelehnt (Details in update.log im Programmordner von Ondura).": "Opdateringstjenesten afviste opdateringen (detaljer i update.log i Onduras programmappe).",
  "Der private Schlüssel des Zertifikats fehlt": "Certifikatets private nøgle mangler",
  "Desktop": "Skrivebord",
  "Diagrammblätter werden nicht unterstützt.": "Diagramark understøttes ikke.",

@@ -67,7 +67,7 @@
  "Der Server hat ein anderes Zertifikat gezeigt als das, dem du vertraust. Die Nachricht wurde nicht gesendet.": "El servidor mostró un certificado distinto del que usted confía. El mensaje no se envió.",
  "Der Server plant keine Nachrichten": "El servidor no programa mensajes",
  "Der Update-Dienst antwortet nicht.": "El servicio de actualización no responde.",
- "Der Update-Dienst hat das Update abgelehnt (Details in %ProgramData%\\Ondura\\update.log).": "El servicio de actualización rechazó la actualización (detalles en %ProgramData%\\Ondura\\update.log).",
+ "Der Update-Dienst hat das Update abgelehnt (Details in update.log im Programmordner von Ondura).": "El servicio de actualización rechazó la actualización (detalles en update.log en la carpeta del programa Ondura).",
  "Der private Schlüssel des Zertifikats fehlt": "Falta la clave privada del certificado",
  "Desktop": "Escritorio",
  "Diagrammblätter werden nicht unterstützt.": "Las hojas de gráfico no son compatibles.",

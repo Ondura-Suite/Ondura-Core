@@ -21,18 +21,106 @@ use std::path::Path;
 
 use crate::update::{CURRENT, PUBKEY, newer, verify};
 
+/// The largest update file the helpers read.
+const MAX_PACKAGE: u64 = 1024 * 1024 * 1024;
+
 /// Read a downloaded file and its `.sig` and check the signature.
 fn verified(path: &Path) -> Result<Vec<u8>, String> {
     let key = PUBKEY.ok_or("built without update key")?;
-    // Regular files only (no FIFOs or devices that would block the helper).
-    if !std::fs::metadata(path).map_err(|e| format!("read {}: {e}", path.display()))?.is_file() {
-        return Err(format!("not a file: {}", path.display()));
-    }
-    let data = std::fs::read(path).map_err(|e| format!("read {}: {e}", path.display()))?;
+    let data = read_file(path, MAX_PACKAGE)?;
     let sig_path = path.with_file_name(format!("{}.sig", path.file_name().and_then(|n| n.to_str()).unwrap_or_default()));
-    let sig = std::fs::read_to_string(&sig_path).map_err(|e| format!("read {}: {e}", sig_path.display()))?;
+    let sig = String::from_utf8(read_file(&sig_path, 64 * 1024)?).map_err(|_| "the signature file is not text".to_string())?;
     verify(key, &data, &sig)?;
     Ok(data)
+}
+
+/// The contents of a regular file of at most `max` bytes. The helpers run
+/// with more rights than whoever names the file, so it is opened once and
+/// looked at through that handle (nothing can be put in its place in
+/// between), a FIFO or device doesn't hold the helper up, and the answer
+/// doesn't tell what there is in folders the person can't see.
+fn read_file(path: &Path, max: u64) -> Result<Vec<u8>, String> {
+    use std::io::Read;
+    let unreadable = || "the update file can't be read".to_string();
+    let mut options = std::fs::OpenOptions::new();
+    options.read(true);
+    #[cfg(target_os = "linux")]
+    {
+        use std::os::unix::fs::OpenOptionsExt;
+        options.custom_flags(libc::O_NONBLOCK);
+    }
+    let file = options.open(path).map_err(|_| unreadable())?;
+    let meta = file.metadata().map_err(|_| unreadable())?;
+    if !meta.is_file() || meta.len() > max {
+        return Err(unreadable());
+    }
+    let mut data = Vec::new();
+    file.take(max + 1).read_to_end(&mut data).map_err(|_| unreadable())?;
+    if data.len() as u64 > max {
+        return Err(unreadable());
+    }
+    Ok(data)
+}
+
+/// One line for the log: what a request says may hold line breaks and other
+/// control characters, and must not write lines of its own.
+#[cfg_attr(not(windows), allow(dead_code))]
+fn log_line(text: &str) -> String {
+    text.chars().map(|c| if c.is_control() { ' ' } else { c }).take(500).collect()
+}
+
+/// Whether a Windows path names something on a local drive: `C:\…`, also
+/// written `\\?\C:\…`. A network path (`\\server\share`, `\\?\UNC\…`)
+/// or a device path is not. The update service runs as the machine: sent to
+/// a network path it would sign in there with the machine's account, which
+/// whoever runs that server can use against this computer.
+#[cfg_attr(not(windows), allow(dead_code))]
+fn on_local_drive(path: &str) -> bool {
+    let p = path.strip_prefix(r"\\?\").unwrap_or(path);
+    let b = p.as_bytes();
+    b.len() >= 3 && b[0].is_ascii_alphabetic() && b[1] == b':' && (b[2] == b'\\' || b[2] == b'/')
+}
+
+/// Whether a link's target stays on this computer: a relative target, a
+/// local drive or a local volume. `\RPC Control` and other places of the
+/// object manager, from where a link can lead anywhere, do not.
+#[cfg_attr(not(windows), allow(dead_code))]
+fn link_stays_local(target: &str) -> bool {
+    // An absolute target in the kernel's spelling: a drive or a volume.
+    if let Some(t) = target.strip_prefix(r"\??\").or_else(|| target.strip_prefix(r"\\?\")) {
+        return t.starts_with("Volume{") || on_local_drive(t);
+    }
+    let t = target;
+    if t.starts_with('\\') || t.starts_with('/') {
+        return false;
+    }
+    // `C:…` must be a full local path; anything else is relative.
+    t.as_bytes().get(1) != Some(&b':') || on_local_drive(t)
+}
+
+/// Checks that the way to `path` doesn't leave this computer: a local
+/// drive, and no link on the way that leads elsewhere. Each folder is looked
+/// at only after the ones above it were found fine, so nothing outside is
+/// touched while checking.
+#[cfg(windows)]
+fn stays_local(path: &Path) -> Result<(), String> {
+    if !on_local_drive(&path.to_string_lossy()) {
+        return Err("the installer is not on a local drive".into());
+    }
+    let mut steps: Vec<&Path> = path.ancestors().collect();
+    steps.reverse();
+    for step in steps {
+        // What can't be looked at is left to the read that follows.
+        let Ok(meta) = std::fs::symlink_metadata(step) else { continue };
+        if !meta.file_type().is_symlink() {
+            continue;
+        }
+        let local = std::fs::read_link(step).is_ok_and(|t| link_stays_local(&t.to_string_lossy()));
+        if !local {
+            return Err("the way to the installer leads off this computer".into());
+        }
+    }
+    Ok(())
 }
 
 fn random_suffix() -> String {
@@ -52,13 +140,16 @@ fn version_in_name(name: &str) -> Option<String> {
 #[cfg(windows)]
 pub const SERVICE: &str = "OnduraUpdate";
 
+/// The service's log: `update.log` beside the program. Only administrators
+/// write to that folder. (It was `%ProgramData%\Ondura` before, where every
+/// user may add things: a folder put there first could send what the service
+/// writes, as the system, to any file.)
 #[cfg(windows)]
 fn log(line: &str) {
     use std::io::Write;
-    let dir = std::env::var_os("ProgramData").map(std::path::PathBuf::from).unwrap_or_else(std::env::temp_dir).join("Ondura");
-    let _ = std::fs::create_dir_all(&dir);
+    let Some(dir) = std::env::current_exe().ok().and_then(|exe| exe.parent().map(Path::to_path_buf)) else { return };
     if let Ok(mut f) = std::fs::OpenOptions::new().create(true).append(true).open(dir.join("update.log")) {
-        let _ = writeln!(f, "{} {line}", chrono::Utc::now().to_rfc3339());
+        let _ = writeln!(f, "{} {}", chrono::Utc::now().to_rfc3339(), log_line(line));
     }
 }
 
@@ -77,7 +168,7 @@ pub fn start_service(path: &Path) -> Result<(), String> {
         if status.current_state == ServiceState::Stopped {
             return match status.exit_code {
                 ServiceExitCode::Win32(0) => Ok(()),
-                _ => Err(ondura_i18n::tr!("Der Update-Dienst hat das Update abgelehnt (Details in %ProgramData%\\Ondura\\update.log).").into()),
+                _ => Err(ondura_i18n::tr!("Der Update-Dienst hat das Update abgelehnt (Details in update.log im Programmordner von Ondura).").into()),
             };
         }
     }
@@ -135,6 +226,8 @@ fn service_main(args: Vec<std::ffi::OsString>) {
 fn apply_windows(path: &Path) -> Result<(), String> {
     use std::io::Write;
     use std::os::windows::process::CommandExt;
+    // Any user may start the service with any text as the path.
+    stays_local(path)?;
     let name = path.file_name().and_then(|n| n.to_str()).ok_or("bad file name")?;
     let lower = name.to_ascii_lowercase();
     if !lower.ends_with("_silentinstall.exe") && !lower.ends_with("-setup.exe") {
@@ -256,7 +349,12 @@ pub fn apply_linux_requests() -> i32 {
         }
         let path = entry.path();
         let text = read_regular(&path).unwrap_or_default();
-        let _ = std::fs::remove_file(&path);
+        // Whatever it is, it goes: a folder left here (anyone can make one)
+        // would start this helper again and again until systemd gives up on
+        // it, and nobody on the computer would get updates any more.
+        if std::fs::remove_file(&path).is_err() {
+            let _ = std::fs::remove_dir_all(&path);
+        }
         let package = serde_json::from_str::<serde_json::Value>(&text).ok().and_then(|v| v["package"].as_str().map(String::from));
         let result = match package {
             Some(p) => apply_linux(Path::new(&p)),
@@ -301,7 +399,13 @@ fn write_status(status: &Status) {
     let Ok(mut f) = std::fs::OpenOptions::new().write(true).create_new(true).mode(0o644).open(&tmp) else { return };
     if f.write_all(serde_json::to_string(status).unwrap_or_default().as_bytes()).is_ok() {
         drop(f);
-        if std::fs::rename(&tmp, Path::new(REQUEST_DIR).join("status.json")).is_ok() {
+        let target = Path::new(REQUEST_DIR).join("status.json");
+        if std::fs::rename(&tmp, &target).is_ok() {
+            return;
+        }
+        // A folder of that name in the way (anyone can make one) goes.
+        let _ = std::fs::remove_dir_all(&target);
+        if std::fs::rename(&tmp, &target).is_ok() {
             return;
         }
     }
@@ -365,5 +469,65 @@ mod tests {
         assert_eq!(version_in_name("ondura_1.10.0_amd64.deb").as_deref(), Some("1.10.0"));
         assert_eq!(version_in_name("ondura-0.2.0-1.x86_64.rpm").as_deref(), Some("0.2.0"));
         assert_eq!(version_in_name("setup.exe"), None);
+    }
+
+    #[test]
+    fn the_update_service_reads_local_drives_only() {
+        for local in [r"C:\Users\anna\AppData\Local\Temp\ondura-update\Ondura_1.2.3_x64_SilentInstall.exe", r"d:\x\y.exe", r"\\?\C:\Users\anna\y.exe", "C:/Users/anna/y.exe"] {
+            assert!(on_local_drive(local), "{local}");
+        }
+        for remote in [
+            r"\\collector.example\share\Ondura_9.9.9_x64_SilentInstall.exe",
+            r"\\?\UNC\collector.example\share\y.exe",
+            r"\\.\pipe\x",
+            r"\\?\GLOBALROOT\Device\Mup\collector.example\share\y.exe",
+            "//collector.example/share/y.exe",
+            r"\Device\Mup\collector.example\y.exe",
+            "y.exe",
+            r"C:y.exe",
+            "",
+        ] {
+            assert!(!on_local_drive(remote), "{remote}");
+        }
+    }
+
+    #[test]
+    fn links_on_the_way_must_stay_on_the_computer() {
+        for local in [r"\??\D:\Users", r"D:\Users\anna", r"\??\Volume{b75e2c83-0000-0000-0000-602200000000}\", r"..\other", "folder"] {
+            assert!(link_stays_local(local), "{local}");
+        }
+        for away in [r"\RPC Control", r"\??\UNC\collector.example\share", r"\\collector.example\share", r"\Device\Mup\collector.example\share", r"\??\GLOBALROOT\Device\Mup\x", r"C:relative"] {
+            assert!(!link_stays_local(away), "{away}");
+        }
+    }
+
+    #[test]
+    fn a_request_writes_one_line_into_the_log() {
+        assert_eq!(log_line("not an Ondura installer: x\r\n2026-01-01 installing 9.9.9\u{0}\t."), "not an Ondura installer: x  2026-01-01 installing 9.9.9  .");
+        assert_eq!(log_line(&"a".repeat(2000)).len(), 500);
+    }
+
+    #[test]
+    fn only_plain_files_of_a_sane_size_are_read() {
+        let dir = std::env::temp_dir().join(format!("ondura-helper-test-{}", random_suffix()));
+        std::fs::create_dir_all(&dir).unwrap();
+        let file = dir.join("a.deb");
+        std::fs::write(&file, b"12345").unwrap();
+        assert_eq!(read_file(&file, 5).unwrap(), b"12345");
+        // Too large, a folder, nothing there: the same answer, which names no path.
+        let too_large = read_file(&file, 4).unwrap_err();
+        assert_eq!(read_file(&dir, 100).unwrap_err(), too_large);
+        assert_eq!(read_file(&dir.join("missing"), 100).unwrap_err(), too_large);
+        assert!(!too_large.contains("ondura-helper-test"));
+        #[cfg(unix)]
+        {
+            // A FIFO nobody writes to doesn't hold the helper up.
+            let fifo = dir.join("fifo");
+            let made = std::process::Command::new("mkfifo").arg(&fifo).status().is_ok_and(|s| s.success());
+            if made && cfg!(target_os = "linux") {
+                assert!(read_file(&fifo, 100).is_err());
+            }
+        }
+        let _ = std::fs::remove_dir_all(&dir);
     }
 }
