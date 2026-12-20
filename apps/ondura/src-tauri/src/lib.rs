@@ -134,7 +134,9 @@ pub fn run() -> i32 {
             if let Some(l) = store.setting("ui.language").ok().flatten().and_then(|c| ondura_i18n::Lang::parse(&c)) {
                 ondura_i18n::set_language(l);
             }
-            ondura_mail_core::net::set_trusted_certificates(commands::load_trusted(&store));
+            // Signed-in Ondura accounts are kept in this store too.
+            let ondura_servers: Vec<String> = store.setting("ondura.accounts").ok().flatten().and_then(|v| serde_json::from_str::<Vec<serde_json::Value>>(&v).ok()).unwrap_or_default().iter().filter_map(|a| a["server"].as_str().map(String::from)).collect();
+            ondura_mail_core::net::set_trusted_certificates(commands::load_trusted(&store, &ondura_servers));
             let engine = SyncEngine::new(Arc::clone(&store));
             let pim = PimEngine::new(Arc::new(PimStore::open(data_dir.join("pim.sqlite"))?))?;
             smime::load(&store, secrets.as_ref());

@@ -392,7 +392,7 @@ impl ImapProvider {
                 c
             }
         };
-        let trusted = conn.peer_certificate().is_ok_and(|der| ondura_mail_core::net::is_trusted(&ondura_mail_core::net::fingerprint(&der)));
+        let trusted = conn.peer_certificate().is_ok_and(|der| ondura_mail_core::net::is_trusted_for(&self.config.smtp_host, &ondura_mail_core::net::fingerprint(&der)));
         if !conn.is_encrypted() || !trusted {
             conn.abort().await;
             return Err(Error::Network(ondura_i18n::tr!("Der Server hat ein anderes Zertifikat gezeigt als das, dem du vertraust. Die Nachricht wurde nicht gesendet.")));

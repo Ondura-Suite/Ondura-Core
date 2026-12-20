@@ -27,22 +27,51 @@ pub fn fingerprint(der: &[u8]) -> String {
     Sha256::digest(der).iter().map(|b| format!("{b:02X}")).collect::<Vec<_>>().join(":")
 }
 
-/// Replace the set of certificates the user explicitly trusts.
-pub fn set_trusted_certificates<I: IntoIterator<Item = String>>(fps: I) {
-    *trusted().write().unwrap() = fps.into_iter().map(|f| f.to_uppercase()).collect();
+/// How a trusted certificate is kept: `host|FINGERPRINT`. Trust is for the
+/// server that showed the certificate, not for the certificate anywhere:
+/// whoever holds the key of a self-signed certificate someone once accepted
+/// for a home server could otherwise stand in for every other server too.
+pub fn trust_key(host: &str, fp: &str) -> String {
+    format!("{}|{}", host.trim().trim_end_matches('.').to_ascii_lowercase(), fp.trim().to_uppercase())
+}
+
+/// The host of a server name or URL (`mail.example.com:993`,
+/// `https://mail.example.com/EWS/Exchange.asmx`), as [`trust_key`] wants it.
+pub fn host_of(server: &str) -> Option<String> {
+    let s = server.trim();
+    let s = s.split_once("://").map(|(_, rest)| rest).unwrap_or(s);
+    let s = s.split(['/', '?', '#']).next().unwrap_or(s);
+    let s = s.rsplit_once('@').map(|(_, host)| host).unwrap_or(s);
+    let host = match s.strip_prefix('[') {
+        // [2001:db8::1]:993
+        Some(v6) => v6.split(']').next().unwrap_or(v6),
+        None => match s.rsplit_once(':') {
+            Some((h, port)) if !h.contains(':') && port.chars().all(|c| c.is_ascii_digit()) => h,
+            _ => s,
+        },
+    };
+    let host = host.trim_end_matches('.').to_ascii_lowercase();
+    (!host.is_empty()).then_some(host)
+}
+
+/// Replace the set of certificates the user explicitly trusts
+/// ([`trust_key`] entries; anything else is ignored).
+pub fn set_trusted_certificates<I: IntoIterator<Item = String>>(entries: I) {
+    *trusted().write().unwrap() = entries.into_iter().filter_map(|e| e.split_once('|').map(|(host, fp)| trust_key(host, fp))).collect();
 }
 
 pub fn has_trusted_certificates() -> bool {
     !trusted().read().unwrap().is_empty()
 }
 
-pub fn is_trusted(fp: &str) -> bool {
-    trusted().read().unwrap().contains(&fp.to_uppercase())
+/// Whether the user trusts this certificate for this server.
+pub fn is_trusted_for(host: &str, fp: &str) -> bool {
+    trusted().read().unwrap().contains(&trust_key(host, fp))
 }
 
-/// Web PKI verification with the Mozilla roots; certificates whose
-/// fingerprint the user has approved are accepted even if the chain or
-/// host name does not verify.
+/// Web PKI verification with the Mozilla roots; a certificate the user has
+/// approved for this server is accepted even if the chain or host name does
+/// not verify.
 #[derive(Debug)]
 struct PinningVerifier {
     inner: Arc<WebPkiServerVerifier>,
@@ -59,7 +88,7 @@ impl ServerCertVerifier for PinningVerifier {
     ) -> std::result::Result<ServerCertVerified, rustls::Error> {
         match self.inner.verify_server_cert(end_entity, intermediates, server_name, ocsp, now) {
             Ok(v) => Ok(v),
-            Err(e) if is_trusted(&fingerprint(end_entity)) => {
+            Err(e) if is_trusted_for(&server_name.to_str(), &fingerprint(end_entity)) => {
                 tracing::debug!("accepting user-trusted certificate despite: {e}");
                 Ok(ServerCertVerified::assertion())
             }
@@ -209,7 +238,7 @@ pub async fn probe_certificate(host: &str, port: u16, mode: ProbeMode) -> Result
         let name = ServerName::try_from(host.to_string()).map_err(|e| Error::Other(ondura_i18n::tr!("Ungültiger Servername: {0}", e)))?;
         let _ = tokio_rustls::TlsConnector::from(Arc::new(config)).connect(name, tcp).await;
         let (fp, problem) = capture.seen.lock().unwrap().clone().ok_or_else(|| Error::Network(ondura_i18n::tr!("Der Server hat kein Zertifikat gesendet")))?;
-        Ok(CertificateInfo { host: host.to_string(), port, trusted: is_trusted(&fp), fingerprint: fp, problem })
+        Ok(CertificateInfo { host: host.to_string(), port, trusted: is_trusted_for(host, &fp), fingerprint: fp, problem })
     };
     tokio::time::timeout(Duration::from_secs(15), run).await.map_err(|_| Error::Network(ondura_i18n::tr!("Zeitüberschreitung beim Abrufen des Zertifikats")))?
 }

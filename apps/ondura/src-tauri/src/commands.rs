@@ -978,8 +978,41 @@ pub fn installed_apps() -> Vec<&'static str> {
 
 const TRUSTED_CERTS_KEY: &str = "trustedCertificates";
 
-pub fn load_trusted(store: &ondura_mail_core::Store) -> Vec<String> {
-    store.setting(TRUSTED_CERTS_KEY).ok().flatten().and_then(|v| serde_json::from_str(&v).ok()).unwrap_or_default()
+/// The trusted certificates, each for one server (`host|fingerprint`, see
+/// `net::trust_key`).
+///
+/// Earlier versions kept the fingerprint alone and accepted the certificate
+/// from any server. Such an entry becomes one entry per server of the
+/// accounts set up here (`extra`: servers that are not in the mail store),
+/// so nobody is asked again, and is no longer accepted anywhere else.
+pub fn load_trusted(store: &ondura_mail_core::Store, extra: &[String]) -> Vec<String> {
+    let kept: Vec<String> = store.setting(TRUSTED_CERTS_KEY).ok().flatten().and_then(|v| serde_json::from_str(&v).ok()).unwrap_or_default();
+    if kept.iter().all(|e| e.contains('|')) {
+        return kept;
+    }
+    let mut hosts: Vec<String> = store.list_accounts().unwrap_or_default().iter().flat_map(|a| a.server_hosts()).collect();
+    hosts.extend(extra.iter().filter_map(|s| ondura_mail_core::net::host_of(s)));
+    let bound = bind_to_servers(&kept, &hosts);
+    if let Ok(json) = serde_json::to_string(&bound) {
+        let _ = store.set_setting(TRUSTED_CERTS_KEY, &json);
+    }
+    bound
+}
+
+fn bind_to_servers(kept: &[String], hosts: &[String]) -> Vec<String> {
+    let mut out: Vec<String> = Vec::new();
+    for entry in kept {
+        let entries = match entry.split_once('|') {
+            Some((host, fp)) => vec![ondura_mail_core::net::trust_key(host, fp)],
+            None => hosts.iter().map(|h| ondura_mail_core::net::trust_key(h, entry)).collect(),
+        };
+        for e in entries {
+            if !out.contains(&e) {
+                out.push(e);
+            }
+        }
+    }
+    out
 }
 
 /// Fetch the certificate of a server so the user can decide to trust it.
@@ -997,20 +1030,49 @@ pub async fn probe_certificate(host: String, port: u16, mode: String) -> CmdResu
 
 #[tauri::command]
 pub fn trusted_certificates(state: State<'_, AppState>) -> Vec<String> {
-    load_trusted(state.store())
+    load_trusted(state.store(), &[])
 }
 
+/// Trust (or stop trusting) the certificate `fingerprint` for `host`, the
+/// server that showed it.
 #[tauri::command]
-pub fn set_certificate_trust(state: State<'_, AppState>, fingerprint: String, trusted: bool) -> CmdResult<()> {
-    let fp = fingerprint.trim().to_uppercase();
-    let mut all = load_trusted(state.store());
-    all.retain(|f| f != &fp);
+pub fn set_certificate_trust(state: State<'_, AppState>, host: String, fingerprint: String, trusted: bool) -> CmdResult<()> {
+    let host = ondura_mail_core::net::host_of(&host).ok_or("no server name")?;
+    let entry = ondura_mail_core::net::trust_key(&host, &fingerprint);
+    let mut all = load_trusted(state.store(), &[]);
+    all.retain(|e| e != &entry);
     if trusted {
-        all.push(fp);
+        all.push(entry);
     }
     state.store().set_setting(TRUSTED_CERTS_KEY, &serde_json::to_string(&all).map_err(err)?).map_err(err)?;
     ondura_mail_core::net::set_trusted_certificates(all);
     Ok(())
+}
+
+#[cfg(test)]
+mod trust_tests {
+    use ondura_mail_core::net::{host_of, is_trusted_for, set_trusted_certificates, trust_key};
+
+    #[test]
+    fn a_trusted_certificate_is_for_its_server() {
+        assert_eq!(host_of("https://Mail.Example.com:8443/EWS/Exchange.asmx").as_deref(), Some("mail.example.com"));
+        assert_eq!(host_of("imap.example.com.").as_deref(), Some("imap.example.com"));
+        assert_eq!(host_of("[2001:db8::1]:993").as_deref(), Some("2001:db8::1"));
+        assert_eq!(host_of("2001:db8::1").as_deref(), Some("2001:db8::1"));
+        assert_eq!(host_of("  "), None);
+        // An entry of an earlier version: one for each server set up here.
+        let hosts = ["imap.home.example".to_string(), "smtp.home.example".to_string()];
+        let bound = super::bind_to_servers(&["aa:bb".to_string(), "Other.Example|cc:dd".to_string()], &hosts);
+        assert_eq!(bound, ["imap.home.example|AA:BB", "smtp.home.example|AA:BB", "other.example|CC:DD"]);
+        set_trusted_certificates(bound);
+        assert!(is_trusted_for("IMAP.home.example", "aa:bb") && is_trusted_for("other.example", "CC:DD"));
+        // The same certificate shown by another server is a stranger's.
+        assert!(!is_trusted_for("login.microsoftonline.com", "AA:BB") && !is_trusted_for("imap.home.example", "CC:DD"));
+        // A bare fingerprint no longer counts.
+        set_trusted_certificates(["AA:BB".to_string(), trust_key("a.example", "11")]);
+        assert!(!is_trusted_for("a.example", "AA:BB") && is_trusted_for("a.example", "11"));
+        set_trusted_certificates(Vec::new());
+    }
 }
 
 #[cfg(test)]

@@ -43,6 +43,23 @@ pub struct Account {
 }
 
 impl Account {
+    /// The servers this account talks to (host names, lower case).
+    pub fn server_hosts(&self) -> Vec<String> {
+        let mut servers: Vec<&str> = match &self.kind {
+            AccountKind::Imap(c) => vec![&c.imap_host, &c.smtp_host],
+            AccountKind::Ews(c) => vec![&c.url],
+            AccountKind::Dav(c) => vec![&c.url],
+            AccountKind::Graph(_) => Vec::new(),
+        };
+        if let Some(dav) = &self.dav {
+            servers.push(&dav.url);
+        }
+        let mut hosts: Vec<String> = servers.into_iter().filter_map(crate::net::host_of).collect();
+        hosts.sort();
+        hosts.dedup();
+        hosts
+    }
+
     /// `false` for calendar/contacts-only accounts.
     pub fn has_mail(&self) -> bool {
         !matches!(self.kind, AccountKind::Dav(_))

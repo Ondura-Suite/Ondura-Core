@@ -244,7 +244,7 @@ async fn trusted_certificate_pinning() {
     let provider = ImapProvider::new(cfg.clone(), from.clone(), pass.clone());
     assert!(provider.test_login().await.is_err(), "untrusted certificate must be rejected");
 
-    net::set_trusted_certificates([direct.fingerprint.clone()]);
+    net::set_trusted_certificates([net::trust_key(&host, &direct.fingerprint)]);
     let provider = ImapProvider::new(cfg, from, pass);
     provider.test_login().await.expect("pinned certificate accepted");
     net::set_trusted_certificates(Vec::<String>::new());

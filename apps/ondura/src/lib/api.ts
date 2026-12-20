@@ -845,9 +845,10 @@ export const api = {
     return invoke("probe_certificate", { host, port, mode });
   },
 
-  async setCertificateTrust(fingerprint: string, trusted: boolean): Promise<void> {
+  /** Trust is kept for the server (`host`) that showed the certificate. */
+  async setCertificateTrust(host: string, fingerprint: string, trusted: boolean): Promise<void> {
     if (!isTauri) return;
-    return invoke("set_certificate_trust", { fingerprint, trusted });
+    return invoke("set_certificate_trust", { host, fingerprint, trusted });
   },
 
   async trustedCertificates(): Promise<string[]> {

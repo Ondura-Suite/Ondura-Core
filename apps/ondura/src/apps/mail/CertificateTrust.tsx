@@ -60,7 +60,7 @@ export function CertificateTrust({ targets, compact, onTrusted }: { targets: Cer
   const trust = async () => {
     setBusy(true);
     try {
-      for (const p of untrusted) await api.setCertificateTrust(p.info!.fingerprint, true);
+      for (const p of untrusted) await api.setCertificateTrust(p.info!.host, p.info!.fingerprint, true);
       setAccept(false);
       load();
       onTrusted?.();
@@ -69,8 +69,8 @@ export function CertificateTrust({ targets, compact, onTrusted }: { targets: Cer
     }
   };
 
-  const revoke = async (fp: string) => {
-    await api.setCertificateTrust(fp, false);
+  const revoke = async (host: string, fp: string) => {
+    await api.setCertificateTrust(host, fp, false);
     load();
   };
 
@@ -91,7 +91,7 @@ export function CertificateTrust({ targets, compact, onTrusted }: { targets: Cer
                 {p.info!.trusted ? tl("Von dir als vertrauenswürdig markiert. ") : tl("Nicht vertrauenswürdig: ")}
                 {!p.info!.trusted && describe(p.info!.problem)}
                 {p.info!.trusted && (
-                  <Button appearance="transparent" size="small" style={{ padding: 0, minWidth: 0 }} onClick={() => revoke(p.info!.fingerprint)}>
+                  <Button appearance="transparent" size="small" style={{ padding: 0, minWidth: 0 }} onClick={() => revoke(p.info!.host, p.info!.fingerprint)}>
                     {tl("Vertrauen entziehen")}
                   </Button>
                 )}
