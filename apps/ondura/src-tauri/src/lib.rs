@@ -588,6 +588,9 @@ fn pick_up_accounts(handle: &AppHandle) {
             error!(account = %account.email, error = %e, "could not activate account");
         }
     }
+    // An Ondura account that signed in again in another app: its mailbox
+    // goes on with the new sign-in.
+    ondura_account::refresh_mailboxes(&state);
     let _ = handle.emit("mail-accounts-changed", ());
 }
 

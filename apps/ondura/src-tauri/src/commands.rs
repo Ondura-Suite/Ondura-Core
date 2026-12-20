@@ -390,7 +390,7 @@ pub fn account_statuses(state: State<'_, AppState>) -> Vec<AccountStatus> {
     state.engine.statuses()
 }
 
-fn sync_now(state: &AppState, account_id: String) {
+pub(crate) fn sync_now(state: &AppState, account_id: String) {
     let engine = Arc::clone(&state.engine);
     tauri::async_runtime::spawn(async move {
         let _ = engine.sync_account(&account_id).await;

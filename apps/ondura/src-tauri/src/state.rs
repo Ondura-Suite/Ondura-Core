@@ -137,7 +137,11 @@ pub fn build_providers(account: &Account, secrets: &Arc<dyn SecretStore>) -> Res
             Providers { mail: Some(g.clone()), pim: Some(g) }
         }
         AccountKind::Ews(cfg) => {
-            let pw = password(account, secrets)?;
+            // An Ondura Server mailbox signs in as the suite's Ondura account.
+            let pw = match crate::ondura_account::mailbox_password(account) {
+                Some(pw) => pw,
+                None => password(account, secrets)?,
+            };
             let e = EwsProvider::new(cfg.clone(), me.clone(), pw.clone());
             // An Ondura Server's own mailbox: mail over the native client API
             // where the server has it (EWS stays the fallback and serves

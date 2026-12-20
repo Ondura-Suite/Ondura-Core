@@ -12,7 +12,8 @@
 //! The accounts are kept in the settings (`ondura.accounts`), the
 //! passwords in the system's credential store.
 
-use std::sync::{Arc, OnceLock};
+use std::collections::HashMap;
+use std::sync::{Arc, Mutex, OnceLock};
 use std::time::Duration;
 
 use ondura_mail_core::model::{Account, AccountKind};
@@ -201,6 +202,70 @@ impl Request<'_> {
     }
 }
 
+/// The Ondura account a mail account signs in with: a mailbox of an Ondura
+/// Server (the account's own or a shared one) under that account's address.
+pub fn account_of_mailbox(account: &Account) -> Option<OnduraAccount> {
+    let AccountKind::Ews(cfg) = &account.kind else { return None };
+    if !cfg.is_ondura_server() {
+        return None;
+    }
+    let login = if cfg.username.is_empty() { account.email.as_str() } else { cfg.username.as_str() };
+    let origin = crate::ondura_server::origin(&cfg.url)?;
+    accounts().into_iter().find(|a| a.email.eq_ignore_ascii_case(login) && a.server == origin)
+}
+
+/// What each mailbox was last started with (a fingerprint of the secret).
+fn started_with() -> &'static Mutex<HashMap<String, u64>> {
+    static STARTED: OnceLock<Mutex<HashMap<String, u64>>> = OnceLock::new();
+    STARTED.get_or_init(Default::default)
+}
+
+fn fingerprint(secret: &str) -> u64 {
+    use std::hash::{Hash, Hasher};
+    let mut h = std::collections::hash_map::DefaultHasher::new();
+    secret.hash(&mut h);
+    h.finish()
+}
+
+fn mailbox_secret(account: &Account) -> Option<String> {
+    let acc = account_of_mailbox(account)?;
+    hub().ok()?.secrets.get(&secret_key(&acc.key)).ok().flatten()
+}
+
+/// The password an Ondura Server mailbox signs in with: the one of the
+/// suite's Ondura account, so Ondura Mail has no sign-in of its own to go
+/// stale. `None` for every other mail account, and while no Ondura account
+/// is signed in for it (the mailbox then uses the password stored with it).
+pub fn mailbox_password(account: &Account) -> Option<String> {
+    let pw = mailbox_secret(account)?;
+    started_with().lock().unwrap_or_else(|e| e.into_inner()).insert(account.id.clone(), fingerprint(&pw));
+    Some(pw)
+}
+
+/// Whether the Ondura account signed in anew since the mailbox was started.
+fn mailbox_sign_in_changed(account: &Account) -> bool {
+    let Some(pw) = mailbox_secret(account) else { return false };
+    started_with().lock().unwrap_or_else(|e| e.into_inner()).get(&account.id) != Some(&fingerprint(&pw))
+}
+
+/// Starts the mailboxes again whose Ondura account signed in anew (in this
+/// app or another), so they go on with its new sign-in.
+pub fn refresh_mailboxes(state: &AppState) {
+    for m in state.store().list_accounts().unwrap_or_default() {
+        if !mailbox_sign_in_changed(&m) {
+            continue;
+        }
+        match state.activate(&m) {
+            Ok(()) if crate::windows::syncs() => {
+                let _ = state.engine.retry_pending(&m.id);
+                crate::commands::sync_now(state, m.id.clone());
+            }
+            Ok(()) => {}
+            Err(e) => tracing::warn!(account = %m.email, error = %e, "the mailbox could not start with the new sign-in"),
+        }
+    }
+}
+
 /// A request for the account `key`.
 pub fn request(key: &str) -> CmdResult<(OnduraAccount, String)> {
     let a = account(key)?;
@@ -248,6 +313,13 @@ const SIGN_IN_LIMIT: Duration = Duration::from_secs(30);
 /// mail account in Ondura Mail, unless there is one already.
 #[tauri::command]
 pub async fn ondura_sign_in(state: State<'_, AppState>, server: String, email: String, password: String) -> CmdResult<OnduraAccount> {
+    sign_in(&state, server, email, password, false).await
+}
+
+/// The sign-in itself. `issued`: `password` is an app password the server
+/// just made for this device (the browser sign-in), not one the person
+/// typed.
+async fn sign_in(state: &AppState, server: String, email: String, password: String, issued: bool) -> CmdResult<OnduraAccount> {
     let email = email.trim().to_string();
     if !email.contains('@') {
         return Err(ondura_i18n::tr!("Bitte die E-Mail-Adresse des Ondura-Kontos eingeben."));
@@ -272,9 +344,9 @@ pub async fn ondura_sign_in(state: State<'_, AppState>, server: String, email: S
     acc.cloud = me["cloud"].as_bool().unwrap_or(false);
     acc.collab = me["collab"].as_bool().unwrap_or(false);
     // Keep an app password of this device rather than the account password.
-    let password = match trade_for_app_password(&acc, &password).await {
-        Ok(Some(app)) => app,
-        _ => password,
+    let (password, issued) = match trade_for_app_password(&acc, &password).await {
+        Ok(Some(app)) => (app, true),
+        _ => (password, issued),
     };
     tracing::info!(ms = started.elapsed().as_millis() as u64, "sign-in: app password");
 
@@ -283,26 +355,53 @@ pub async fn ondura_sign_in(state: State<'_, AppState>, server: String, email: S
     // Signing in again replaces the old entry of the same address and server.
     let old: Vec<OnduraAccount> = list.iter().filter(|a| a.email.eq_ignore_ascii_case(&acc.email) && a.server == acc.server).cloned().collect();
     acc.key = old.first().map(|a| a.key.clone()).unwrap_or_else(|| format!("{PREFIX}{}", uuid::Uuid::new_v4()));
+    // Only an app password the server made for this device is given back
+    // below; one the person typed may be in use elsewhere.
+    let previous = old.first().filter(|a| made_for_device(&a.key)).and_then(|a| h.secrets.get(&secret_key(&a.key)).ok().flatten()).filter(|p| *p != password);
+    let place = list.iter().position(|a| a.email.eq_ignore_ascii_case(&acc.email) && a.server == acc.server);
     list.retain(|a| !(a.email.eq_ignore_ascii_case(&acc.email) && a.server == acc.server));
     h.secrets.set(&secret_key(&acc.key), &password).map_err(|e| e.to_string())?;
-    // The primary account comes first.
-    list.insert(0, acc.clone());
+    // A new account becomes the primary one (it comes first); one that
+    // signs in again keeps its place.
+    list.insert(place.unwrap_or(0).min(list.len()), acc.clone());
     save(&list)?;
+    set_made_for_device(&acc.key, issued);
     tracing::info!(ms = started.elapsed().as_millis() as u64, "sign-in: account saved");
 
     if acc.mail {
         // Signing in on purpose brings the mailbox back even if it was removed.
         forget_removed(&acc.email);
-        if let Some(account) = create_mail_account(&state, &acc, &password) {
-            if let Err(e) = state.activate(&account) {
-                tracing::warn!(error = %e, "the Ondura mail account could not start");
-            }
-            // Ondura Mail runs in its own process when the sign-in was in another app.
-            // Told in the background: the sign-in doesn't wait for it.
-            if !crate::windows::syncs() {
-                std::thread::spawn(|| crate::instance::send("mail", &crate::instance::Message::AccountsChanged));
-            }
+        if let Some(account) = create_mail_account(state, &acc, &password)
+            && let Err(e) = state.activate(&account)
+        {
+            tracing::warn!(error = %e, "the Ondura mail account could not start");
         }
+    }
+    // Its mailboxes in Ondura Mail sign in with the account: they follow a
+    // new sign-in, and keep it for the time the account is signed out.
+    for m in state.store().list_accounts().unwrap_or_default() {
+        if account_of_mailbox(&m).is_some_and(|a| a.key == acc.key) {
+            let _ = state.secrets.set(&ondura_mail_core::secrets::password_key(&m.id), &password);
+        }
+    }
+    refresh_mailboxes(state);
+    // Ondura Mail runs in its own process when the sign-in was in another app.
+    // Told in the background: the sign-in doesn't wait for it.
+    if !crate::windows::syncs() {
+        std::thread::spawn(|| crate::instance::send("mail", &crate::instance::Message::AccountsChanged));
+    }
+    // The app password this device used before goes back to the server, so
+    // the account's list keeps one entry per device, not one per sign-in.
+    // (An older server doesn't know the path; nothing is lost then.)
+    if let Some(previous) = previous {
+        let acc = acc.clone();
+        tauri::async_runtime::spawn(async move {
+            match (Request { account: &acc, password: previous }).json("POST", "/app-password/revoke", "", None).await {
+                Ok(v) if v["revoked"] == true => tracing::info!(account = %acc.email, "the app password used before was given back"),
+                Ok(_) => {}
+                Err(e) => tracing::info!(account = %acc.email, error = %e, "the app password used before could not be given back"),
+            }
+        });
     }
     tracing::info!(ms = started.elapsed().as_millis() as u64, "sign-in: done");
     Ok(acc)
@@ -339,7 +438,7 @@ pub async fn ondura_sign_in_browser(app: tauri::AppHandle, state: State<'_, AppS
         if r.status().is_success() {
             let v: Value = r.json().await.map_err(|e| e.to_string())?;
             let (email, password) = (v["email"].as_str().unwrap_or_default().to_string(), v["appPassword"].as_str().unwrap_or_default().to_string());
-            return ondura_sign_in(state, origin, email, password).await;
+            return sign_in(&state, origin, email, password, true).await;
         }
     }
     Err(ondura_i18n::tr!("Die Anmeldung im Browser wurde nicht abgeschlossen."))
@@ -380,6 +479,24 @@ pub fn mail_account_removed(account: &Account) {
 
 /// Accounts whose password was already offered for an app password (keys).
 const APP_PW_CHECKED_KEY: &str = "ondura.appPasswordChecked";
+/// Accounts (keys) whose stored secret is an app password the server made
+/// for this device, by the exchange or the browser sign-in.
+const APP_PW_OWN_KEY: &str = "ondura.appPasswordOwn";
+
+fn made_for_device(key: &str) -> bool {
+    let Ok(h) = hub() else { return false };
+    h.store.setting(APP_PW_OWN_KEY).ok().flatten().and_then(|v| serde_json::from_str::<Vec<String>>(&v).ok()).unwrap_or_default().iter().any(|k| k == key)
+}
+
+fn set_made_for_device(key: &str, made: bool) {
+    let Ok(h) = hub() else { return };
+    let mut keys: Vec<String> = h.store.setting(APP_PW_OWN_KEY).ok().flatten().and_then(|v| serde_json::from_str(&v).ok()).unwrap_or_default();
+    keys.retain(|k| k != key);
+    if made {
+        keys.push(key.to_string());
+    }
+    let _ = h.store.set_setting(APP_PW_OWN_KEY, &serde_json::to_string(&keys).unwrap_or_default());
+}
 
 /// Asks the server for an app password of this device in exchange for the
 /// password `acc` signed in with. `Ok(None)`: the password already is an app
@@ -431,6 +548,7 @@ pub async fn upgrade_to_app_passwords(state: &AppState) {
                     let _ = state.secrets.set(&key, &new);
                 }
             }
+            set_made_for_device(&acc.key, true);
             tracing::info!(account = %acc.email, "signed in with an app password of this device now");
         }
         checked.push(acc.key.clone());
@@ -536,6 +654,7 @@ pub fn ondura_sign_out(key: String) -> CmdResult<()> {
     list.retain(|a| a.key != key);
     save(&list)?;
     let _ = hub()?.secrets.delete(&secret_key(&key));
+    set_made_for_device(&key, false);
     crate::cloud::forget(&key);
     Ok(())
 }
@@ -682,5 +801,48 @@ mod tests {
         assert_eq!(query(&[("drive", "3".into()), ("name", "Bericht März.docx".into())]), "drive=3&name=Bericht+M%C3%A4rz.docx");
         assert_eq!(urlencoding_decode("Bericht%20M%C3%A4rz.docx"), "Bericht März.docx");
         assert_eq!(urlencoding_decode("a+b"), "a+b");
+    }
+
+    /// The one test that uses the (process-wide) account store.
+    #[test]
+    fn a_mailbox_signs_in_as_its_ondura_account() {
+        use ondura_mail_core::model::EwsConfig;
+        let store = Arc::new(Store::open_in_memory().unwrap());
+        let secrets: Arc<dyn SecretStore> = Arc::new(ondura_mail_core::secrets::MemorySecretStore::default());
+        init(store, secrets);
+        let key = test_account("https://mail.example.com", "anna@example.com", "abcdabcdabcdabcd");
+        let mailbox = |email: &str, url: &str, username: &str, shared: Option<&str>, product: Option<&str>| Account {
+            id: format!("{email}/{username}/{url}"),
+            display_name: email.to_string(),
+            email: email.to_string(),
+            kind: AccountKind::Ews(EwsConfig { url: url.to_string(), username: username.to_string(), mailbox: shared.map(str::to_string), product: product.map(str::to_string) }),
+            color: None,
+            signature: None,
+            dav: None,
+        };
+        let ews = "https://mail.example.com/EWS/Exchange.asmx";
+        let ondura = Some(ondura_mail_core::ONDURA_SERVER);
+        // The account's own mailbox and a shared one opened under its address.
+        let own = mailbox("Anna@example.com", ews, "", None, ondura);
+        assert_eq!(mailbox_password(&own).as_deref(), Some("abcdabcdabcdabcd"));
+        assert_eq!(mailbox_password(&mailbox("team@example.com", ews, "anna@example.com", Some("team@example.com"), ondura)).as_deref(), Some("abcdabcdabcdabcd"));
+        // Another person, another server, a plain Exchange server: their own password.
+        assert!(mailbox_password(&mailbox("bert@example.com", ews, "", None, ondura)).is_none());
+        assert!(mailbox_password(&mailbox("anna@example.com", ews, "bert@example.com", None, ondura)).is_none());
+        assert!(mailbox_password(&mailbox("anna@example.com", "https://other.example.com/EWS/Exchange.asmx", "", None, ondura)).is_none());
+        assert!(mailbox_password(&mailbox("anna@example.com", ews, "", None, None)).is_none());
+        // A new sign-in of the account is noticed until the mailbox started with it.
+        assert!(!mailbox_sign_in_changed(&own));
+        hub().unwrap().secrets.set(&secret_key(&key), "wxyzwxyzwxyzwxyz").unwrap();
+        assert!(mailbox_sign_in_changed(&own));
+        assert_eq!(mailbox_password(&own).as_deref(), Some("wxyzwxyzwxyzwxyz"));
+        assert!(!mailbox_sign_in_changed(&own));
+        // Which app passwords the server made for this device.
+        assert!(!made_for_device(&key));
+        set_made_for_device(&key, true);
+        set_made_for_device("u-other", true);
+        assert!(made_for_device(&key));
+        set_made_for_device(&key, false);
+        assert!(!made_for_device(&key) && made_for_device("u-other"));
     }
 }
