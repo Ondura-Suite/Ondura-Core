@@ -115,6 +115,23 @@ pub fn run() -> i32 {
         .plugin(tauri_plugin_notification::init())
         .plugin(tauri_plugin_dialog::init())
         .plugin(tauri_plugin_clipboard_manager::init())
+        .plugin(
+            tauri::plugin::Builder::<tauri::Wry>::new("stay-in-app")
+                .on_navigation(|webview, url| {
+                    if stays_in_app(url) {
+                        return true;
+                    }
+                    // A link in a message, note or document that nothing
+                    // else caught: the browser shows it, not this window.
+                    warn!(window = webview.label(), scheme = url.scheme(), host = url.host_str().unwrap_or(""), "kept a window from leaving the app");
+                    if matches!(url.scheme(), "http" | "https") {
+                        use tauri_plugin_opener::OpenerExt;
+                        let _ = webview.app_handle().opener().open_url(url.as_str(), None::<&str>);
+                    }
+                    false
+                })
+                .build(),
+        )
         .setup(move |app| {
             let data_dir = data_dir().ok_or("no home directory")?;
             let db = data_dir.join("mail.sqlite");
@@ -801,6 +818,21 @@ fn init_logging() {
     };
 }
 
+/// Whether a window may load `url`: the app's own pages and what they make
+/// themselves (the mail frame is `about:srcdoc`, downloads are `blob:`).
+/// A window that followed a link to a web page would show that page in
+/// Ondura's frame, where "please sign in again" looks like it comes from
+/// Ondura.
+fn stays_in_app(url: &tauri::Url) -> bool {
+    match url.scheme() {
+        "tauri" | "about" | "blob" => true,
+        // Windows serves the app from http(s)://tauri.localhost; a
+        // development build loads it from the dev server.
+        "http" | "https" => url.host_str() == Some("tauri.localhost") || (cfg!(debug_assertions) && url.host_str() == Some("localhost")),
+        _ => false,
+    }
+}
+
 /// Data directory of the suite.
 fn data_dir() -> Option<std::path::PathBuf> {
     let dir = directories::ProjectDirs::from("de", "MirraNET", "Ondura")?.data_dir().to_path_buf();
@@ -833,5 +865,20 @@ fn migrate_dir(old: &std::path::Path, new: &std::path::Path) {
     match std::fs::rename(old, new) {
         Ok(()) => info!(from = %old.display(), to = %new.display(), "migrated directory"),
         Err(e) => warn!(error = %e, from = %old.display(), "could not migrate directory"),
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::stays_in_app;
+
+    #[test]
+    fn windows_load_the_app_and_nothing_else() {
+        let ok = |u: &str| stays_in_app(&tauri::Url::parse(u).unwrap());
+        assert!(ok("tauri://localhost/index.html") && ok("http://tauri.localhost/index.html") && ok("https://tauri.localhost/"));
+        assert!(ok("about:srcdoc") && ok("about:blank") && ok("blob:tauri://localhost/0d6c7e1e"));
+        for elsewhere in ["https://example.org/login", "http://tauri.localhost.example.org/", "https://example.org/tauri.localhost", "data:text/html,<h1>x</h1>", "file:///etc/passwd", "javascript:alert(1)", "ms-settings:x"] {
+            assert!(!ok(elsewhere), "{elsewhere}");
+        }
     }
 }
