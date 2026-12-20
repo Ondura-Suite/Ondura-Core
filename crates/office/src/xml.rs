@@ -4,6 +4,7 @@
 //! based on the namespace URI, so documents that use unusual prefixes
 //! parse the same way.
 
+use quick_xml::XmlVersion;
 use quick_xml::events::Event;
 use quick_xml::name::ResolveResult;
 use quick_xml::reader::NsReader;
@@ -177,6 +178,11 @@ impl Element {
     }
 }
 
+/// How deep elements may nest. Real documents stay far below this; the
+/// readers walk the tree by calling themselves, and a file nested a hundred
+/// thousand deep would otherwise overflow the stack and take the app down.
+pub const MAX_DEPTH: usize = 200;
+
 pub fn parse(bytes: &[u8]) -> Result<Element> {
     let mut reader = NsReader::from_reader(bytes);
     reader.config_mut().trim_text(false);
@@ -201,7 +207,7 @@ pub fn parse(bytes: &[u8]) -> Result<Element> {
                 };
                 let mut attrs = Vec::new();
                 for a in start.attributes().flatten() {
-                    let (rns, lname) = reader.resolve_attribute(a.key);
+                    let (rns, lname) = reader.resolver().resolve_attribute(a.key);
                     let lname = String::from_utf8_lossy(lname.as_ref()).into_owned();
                     let key = match rns {
                         ResolveResult::Bound(n) => match canonical(n.as_ref()) {
@@ -219,7 +225,7 @@ pub fn parse(bytes: &[u8]) -> Result<Element> {
                         }
                     };
                     let value = a
-                        .unescape_value()
+                        .normalized_value(XmlVersion::Implicit1_0)
                         .map(|v| v.into_owned())
                         .unwrap_or_default();
                     attrs.push((key, value));
@@ -232,6 +238,9 @@ pub fn parse(bytes: &[u8]) -> Result<Element> {
                 if empty {
                     stack.last_mut().unwrap().children.push(Node::Element(el));
                 } else {
+                    if stack.len() > MAX_DEPTH {
+                        return Err(Error::Xml("elements are nested too deeply".into()));
+                    }
                     stack.push(el);
                 }
             }
@@ -314,4 +323,17 @@ pub fn esc(s: &str) -> String {
         }
     }
     o
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn endless_nesting_is_refused() {
+        let deep = format!("{}{}", "<a>".repeat(200_000), "</a>".repeat(200_000));
+        assert!(parse(deep.as_bytes()).is_err());
+        let fine = format!("{}{}", "<a>".repeat(150), "</a>".repeat(150));
+        assert!(parse(fine.as_bytes()).is_ok());
+    }
 }

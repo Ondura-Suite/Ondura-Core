@@ -20,6 +20,11 @@ fn local(name: &[u8]) -> String {
     }
 }
 
+/// How deep elements may nest. Server answers stay far below this; the tree
+/// is searched and freed by functions that call themselves, and an answer
+/// nested a hundred thousand deep would otherwise overflow the stack.
+pub const MAX_DEPTH: usize = 200;
+
 impl Node {
     pub fn parse(xml: &str) -> Result<Node, String> {
         let mut reader = Reader::from_str(xml);
@@ -30,15 +35,18 @@ impl Node {
                 Event::Start(e) => {
                     let mut n = Node { name: local(e.name().as_ref()), ..Default::default() };
                     for a in e.attributes().flatten() {
-                        let v = a.unescape_value().map(|v| v.into_owned()).unwrap_or_default();
+                        let v = a.normalized_value(quick_xml::XmlVersion::Implicit1_0).map(|v| v.into_owned()).unwrap_or_default();
                         n.attrs.push((local(a.key.as_ref()), v));
+                    }
+                    if stack.len() > MAX_DEPTH {
+                        return Err("elements are nested too deeply".into());
                     }
                     stack.push(n);
                 }
                 Event::Empty(e) => {
                     let mut n = Node { name: local(e.name().as_ref()), ..Default::default() };
                     for a in e.attributes().flatten() {
-                        let v = a.unescape_value().map(|v| v.into_owned()).unwrap_or_default();
+                        let v = a.normalized_value(quick_xml::XmlVersion::Implicit1_0).map(|v| v.into_owned()).unwrap_or_default();
                         n.attrs.push((local(a.key.as_ref()), v));
                     }
                     stack.last_mut().expect("root").children.push(n);
@@ -131,6 +139,14 @@ pub fn escape(s: &str) -> String {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn endless_nesting_is_refused() {
+        let deep = format!("{}{}", "<a>".repeat(200_000), "</a>".repeat(200_000));
+        assert!(Node::parse(&deep).is_err());
+        let fine = format!("{}{}", "<a>".repeat(150), "</a>".repeat(150));
+        assert!(Node::parse(&fine).is_ok());
+    }
 
     #[test]
     fn parses_namespaced_soap() {

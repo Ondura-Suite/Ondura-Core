@@ -127,7 +127,7 @@ fn parse_info(info: &[u8]) -> Result<Params> {
                     e.attributes()
                         .flatten()
                         .find(|a| a.key.local_name().as_ref() == k.as_bytes())
-                        .and_then(|a| a.unescape_value().ok())
+                        .and_then(|a| a.normalized_value(quick_xml::XmlVersion::Implicit1_0).ok())
                         .map(|v| v.into_owned())
                 };
                 let b64 = |k: &str| {
