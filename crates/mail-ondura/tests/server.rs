@@ -7,6 +7,9 @@
 //! ```sh
 //! cargo test -p ondura-mail-ondura --test server -- --ignored --test-threads=1
 //! ```
+//!
+//! `ONDURA_SERVER_TEST_URL` names another address and
+//! `ONDURA_SERVER_TEST_PASS` another password of the two mailboxes.
 
 use std::collections::HashSet;
 use std::sync::Arc;
@@ -20,6 +23,11 @@ use ondura_mail_ondura::OnduraProvider;
 
 fn url() -> String {
     std::env::var("ONDURA_SERVER_TEST_URL").unwrap_or_else(|_| "http://127.0.0.1:8080".into())
+}
+
+/// The password of the test mailboxes, for every request of these tests.
+fn password() -> String {
+    std::env::var("ONDURA_SERVER_TEST_PASS").unwrap_or_else(|_| "secret".into())
 }
 
 /// The fallback must never be used against a server with the client API.
@@ -66,7 +74,7 @@ impl MailProvider for NoFallback {
 }
 
 fn provider(user: &str) -> Arc<OnduraProvider> {
-    OnduraProvider::new(&format!("{}/EWS/Exchange.asmx", url()), user, &std::env::var("ONDURA_SERVER_TEST_PASS").unwrap_or_else(|_| "secret".into()), Address::new(Some(user.into()), user), Arc::new(NoFallback))
+    OnduraProvider::new(&format!("{}/EWS/Exchange.asmx", url()), user, &password(), Address::new(Some(user.into()), user), Arc::new(NoFallback))
 }
 
 fn engine_for(user: &str) -> (Arc<SyncEngine>, Arc<Store>, Arc<OnduraProvider>) {
@@ -309,12 +317,12 @@ async fn categories_follow_the_server_list() {
         categories: Vec<Cat>,
     }
     let http = reqwest::Client::builder().tls_backend_preconfigured((*ondura_mail_core::net::tls_client_config()).clone()).build().unwrap();
-    let cats: Cats = http.get(format!("{}/api/v1/categories", url())).basic_auth("test@example.com", Some("secret")).header("X-Ondura-Client", "test").send().await.unwrap().json().await.unwrap();
+    let cats: Cats = http.get(format!("{}/api/v1/categories", url())).basic_auth("test@example.com", Some(password())).header("X-Ondura-Client", "test").send().await.unwrap().json().await.unwrap();
     let id = cats.categories.iter().find(|c| c.name == name).unwrap().id;
     let renamed = format!("{name} neu");
     let r = http
         .post(format!("{}/api/v1/category", url()))
-        .basic_auth("test@example.com", Some("secret"))
+        .basic_auth("test@example.com", Some(password()))
         .header("X-Ondura-Client", "test")
         .json(&serde_json::json!({ "id": id, "name": renamed, "color": "teal" }))
         .send()

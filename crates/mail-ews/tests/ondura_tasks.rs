@@ -4,6 +4,9 @@
 //! ```sh
 //! cargo test -p ondura-mail-ews --test ondura_tasks -- --ignored
 //! ```
+//!
+//! `ONDURA_SERVER_TEST_URL` and `ONDURA_SERVER_TEST_PASS` name another
+//! address and password, as there.
 
 use chrono::NaiveDate;
 use ondura_mail_core::model::{Address, EwsConfig};
@@ -14,7 +17,8 @@ use ondura_pim_core::{CollectionKind, Known, Task, TaskImportance};
 fn provider() -> std::sync::Arc<EwsProvider> {
     let base = std::env::var("ONDURA_SERVER_TEST_URL").unwrap_or_else(|_| "http://127.0.0.1:8080".into());
     let cfg = EwsConfig { url: format!("{base}/EWS/Exchange.asmx"), username: "test@example.com".into(), mailbox: None, product: Some("ondura-server".into()) };
-    EwsProvider::new(cfg, Address::new(None, "test@example.com"), "secret".into())
+    let password = std::env::var("ONDURA_SERVER_TEST_PASS").unwrap_or_else(|_| "secret".into());
+    EwsProvider::new(cfg, Address::new(None, "test@example.com"), password)
 }
 
 #[tokio::test]

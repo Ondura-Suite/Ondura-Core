@@ -1,0 +1,25 @@
+# Test files are read byte for byte (signatures and encrypted parts of the
+# test mails cover their line endings): Git leaves them exactly as they are.
+*.eml -text
+**/fixtures/** -text
+
+# Run on Linux, whatever system checked them out.
+*.sh      text eol=lf
+*.desktop text eol=lf
+*.service text eol=lf
+*.path    text eol=lf
+
+# Never text, also where the content looks like it.
+*.png  binary
+*.bmp  binary
+*.ico  binary
+*.icns binary
+*.wav  binary
+*.wasm binary
+*.gz   binary
+*.der  binary
+*.p12  binary
+*.pdf  binary
+*.docx binary
+*.xlsx binary
+*.pptx binary
