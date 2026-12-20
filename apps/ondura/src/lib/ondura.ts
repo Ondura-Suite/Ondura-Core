@@ -6,6 +6,7 @@
 import { invoke } from "@tauri-apps/api/core";
 import { isTauri } from "./api";
 import { tl } from "./i18n";
+import type { Account } from "./types";
 
 export interface OnduraAccount {
   key: string;
@@ -43,6 +44,28 @@ export function onduraChanged() {
 export async function onduraAccounts(): Promise<OnduraAccount[]> {
   if (!isTauri) return demoSignedIn() ? [DEMO] : [];
   return invoke<OnduraAccount[]>("ondura_accounts").catch(() => []);
+}
+
+/**
+ * The sign-in of an Ondura Server mailbox in Ondura Mail (its own or a
+ * shared one): the address it signs in with and the server. Such a mailbox
+ * uses the sign-in of the suite's Ondura account of that address.
+ */
+export function onduraMailbox(account: Account): { email: string; server: string } | null {
+  const k = account.kind;
+  if (k.type !== "ews" || k.product !== "ondura-server") return null;
+  try {
+    return { email: k.username || account.email, server: new URL(k.url).origin };
+  } catch {
+    return null;
+  }
+}
+
+/** The signed-in Ondura account an Ondura Server mailbox belongs to, if there is one. */
+export async function onduraOfMailbox(account: Account): Promise<OnduraAccount | null> {
+  const m = onduraMailbox(account);
+  if (!m) return null;
+  return (await onduraAccounts()).find((o) => o.email.toLowerCase() === m.email.toLowerCase() && o.server === m.server) ?? null;
 }
 
 /** The primary Ondura account, if one is signed in. */

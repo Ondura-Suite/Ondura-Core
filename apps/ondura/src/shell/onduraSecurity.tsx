@@ -204,8 +204,9 @@ function TwoStep({ call, run, onInfo }: { call: Call; run: Run; onInfo: (t: stri
 
 function AppPasswords({ call, run }: { call: Call; run: Run }) {
   const s = useStyles();
-  const [data, setData] = useState<{ items: { id: string; name: string; created: number; lastUsed: number }[]; appPasswordsOnly: boolean } | null>(null);
+  const [data, setData] = useState<{ items: { id: string; name: string; created: number; lastUsed: number }[]; appPasswordsOnly: boolean; required?: boolean } | null>(null);
   const [name, setName] = useState("");
+  const [password, setPassword] = useState("");
   const [made, setMade] = useState<{ name: string; password: string } | null>(null);
   const load = useCallback(() => run(async () => setData(await call("GET", "/security/app-passwords"))), [call, run]);
   useEffect(() => void load(), [load]);
@@ -228,14 +229,18 @@ function AppPasswords({ call, run }: { call: Call; run: Run }) {
       )}
       <div className={s.row}>
         <Input style={{ flex: 1 }} value={name} placeholder={tl("Name, z. B. Telefon")} onChange={(_, d) => setName(d.value)} />
+        <Input style={{ flex: 1 }} type="password" value={password} placeholder={tl("Ihr Kontopasswort")} autoComplete="current-password" onChange={(_, d) => setPassword(d.value)} />
         <Button
           appearance="primary"
-          disabled={!name.trim()}
+          disabled={!name.trim() || !password}
           onClick={() =>
             void run(async () => {
-              const r = await call<{ password: string }>("POST", "/security/app-password", { name: name.trim() });
+              // The app is signed in with an app password itself; a further
+              // one takes the account password (see the server's client-api.md).
+              const r = await call<{ password: string }>("POST", "/security/app-password", { name: name.trim(), password });
               setMade({ name: name.trim(), password: r.password });
               setName("");
+              setPassword("");
               await load();
             })
           }
@@ -243,6 +248,9 @@ function AppPasswords({ call, run }: { call: Call; run: Run }) {
           {tl("Erstellen")}
         </Button>
       </div>
+      <Text size={200} className={s.muted}>
+        {tl("Ein neues App-Passwort braucht Ihr Kontopasswort. Konten ohne eigenes Passwort (Single Sign-on) erstellen es in der Web-App.")}
+      </Text>
       {!data.items.length && <Text className={s.muted}>{tl("Noch keine App-Passwörter.")}</Text>}
       {data.items.map((p) => (
         <div key={p.id} className={s.item}>
@@ -255,7 +263,7 @@ function AppPasswords({ call, run }: { call: Call; run: Run }) {
           <Button size="small" appearance="subtle" icon={<Delete16Regular />} aria-label={tl("Widerrufen")} onClick={() => void run(async () => (confirm(tl("Das App-Passwort „{0}“ widerrufen? Programme damit können sich nicht mehr anmelden.", p.name)) ? (await call("POST", "/security/app-password/delete", { id: p.id }), await load()) : undefined))} />
         </div>
       ))}
-      <Switch checked={data.appPasswordsOnly} label={tl("Mail-Programme (IMAP, SMTP, Exchange) nur mit App-Passwörtern")} onChange={(_, d) => void run(async () => (await call("POST", "/security/app-passwords-only", { on: d.checked }), await load()))} />
+      <Switch checked={data.appPasswordsOnly} disabled={!!data.required} label={tl("Mail-Programme (IMAP, SMTP, Exchange) nur mit App-Passwörtern")} onChange={(_, d) => void run(async () => (await call("POST", "/security/app-passwords-only", { on: d.checked }), await load()))} />
     </>
   );
 }

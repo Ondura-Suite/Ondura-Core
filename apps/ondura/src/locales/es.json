@@ -5491,5 +5491,7 @@
  "Website": "Sitio",
  "„{0}“ mit Kanälen, Listen und Seiten löschen? Die Bibliotheken bleiben.": "¿Eliminar «{0}» con sus canales, listas y páginas? Las bibliotecas se conservan.",
  "„{0}“ verlassen? Sie sehen dann seine Kanäle, Dateien und Website nicht mehr.": "¿Salir de «{0}»? Ya no verá sus canales, archivos ni sitio.",
- "Alle im Team können darin lesen und schreiben. Seine Dateien liegen in einem gleichnamigen Ordner in der Bibliothek des Teams.": "Todos en el equipo pueden leer y escribir en él. Sus archivos están en una carpeta con el mismo nombre en la biblioteca del equipo."
+ "Alle im Team können darin lesen und schreiben. Seine Dateien liegen in einem gleichnamigen Ordner in der Bibliothek des Teams.": "Todos en el equipo pueden leer y escribir en él. Sus archivos están en una carpeta con el mismo nombre en la biblioteca del equipo.",
+ "Ihr Kontopasswort": "La contraseña de su cuenta",
+ "Ein neues App-Passwort braucht Ihr Kontopasswort. Konten ohne eigenes Passwort (Single Sign-on) erstellen es in der Web-App.": "Una nueva contraseña de aplicación requiere la contraseña de su cuenta. Las cuentas sin contraseña propia (inicio de sesión único) la crean en la aplicación web."
 }

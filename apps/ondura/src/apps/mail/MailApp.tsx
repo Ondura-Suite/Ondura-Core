@@ -36,7 +36,8 @@ import { FollowUpDialog, followUpMenu } from "./followUp";
 import { QuickStepsDialog, SnoozeDialog, SweepDialog, actionLabel, loadQuickSteps, printMessage, snoozeMenu, taskFromMessage, type QuickStep } from "./MailExtras";
 import { setCategoryColors } from "../../lib/categories";
 import { FocusedSendersDialog, QuarantineDialog, RecallDialog, useQuarantine, useServerQuickSteps } from "./onduraMail";
-import { onduraApi, onduraFor, type OnduraAccount } from "../../lib/ondura";
+import { onduraApi, onduraFor, onduraMailbox, onduraOfMailbox, type OnduraAccount } from "../../lib/ondura";
+import { CloudSignInDialog } from "../../shell/cloud";
 
 const useStyles = makeStyles({
   root: { height: "100vh", display: "flex", flexDirection: "column", backgroundColor: tokens.colorNeutralBackground3 },
@@ -104,6 +105,7 @@ export function MailApp() {
   const [accountDialog, setAccountDialog] = useState(false);
   const [settingsFor, setSettingsFor] = useState<{ accountId: string | null } | null>(null);
   const [reauth, setReauth] = useState<Account | null>(null);
+  const [signInAgain, setSignInAgain] = useState<{ email: string; server: string } | null>(null);
   const [outboxFor, setOutboxFor] = useState<Account | null>(null);
   const [readingPane, setReadingPane] = useState<ReadingPanePosition>(loadPanePosition);
   const [conversations, setConversations] = useState(loadConversations);
@@ -222,6 +224,13 @@ export function MailApp() {
       setListLoading(false);
       splashDone();
     }
+  }, []);
+
+  // A mailbox whose sign-in was refused: an Ondura Server mailbox signs in
+  // as the suite's Ondura account, so that account signs in again (for
+  // every app at once); any other mailbox gets its new password.
+  const fixAccount = useCallback((a: Account) => {
+    void onduraOfMailbox(a).then((o) => (o ? setSignInAgain(onduraMailbox(a)) : setReauth(a)));
   }, []);
 
   const loadStatuses = useCallback(async () => {
@@ -1432,7 +1441,7 @@ export function MailApp() {
                     onRemoveAccount={removeAccount}
                     onMoveAccount={moveAccount}
                     onSyncAccount={syncAccount}
-                    onFixAccount={setReauth}
+                    onFixAccount={fixAccount}
                     onOpenOutbox={setOutboxFor}
                     onAccountSettings={(a) => setSettingsFor({ accountId: a.id })}
                     onMarkAccountRead={(a) => void markAccountRead(a)}
@@ -1545,7 +1554,7 @@ export function MailApp() {
         onAccountsChanged={() => loadAccounts()}
         onRemoveAccount={removeAccount}
         onMoveAccount={(a, by) => moveAccount(a, { by })}
-        onReauth={(a) => (setSettingsFor(null), setReauth(a))}
+        onReauth={(a) => (setSettingsFor(null), fixAccount(a))}
         onSettingsChanged={setSettings}
       />
       <MailboxTransferDialog
@@ -1602,6 +1611,7 @@ export function MailApp() {
       {sendersOpen && <FocusedSendersDialog accounts={(accounts ?? []).filter((a) => onduraIds.has(a.id))} onClose={() => setSendersOpen(false)} />}
       <QuickStepsDialog open={quickStepsOpen} folders={allFolders} serverSteps={[...new Set(Object.values(serverSteps).flat().map((q) => q.name))]} onClose={(list) => (setQuickSteps(list), setQuickStepsOpen(false))} />
       <ReauthDialog account={reauth} onClose={() => setReauth(null)} onDone={() => (notify(tl("Konto verbunden"), reauth?.email, "success"), loadStatuses())} />
+      <CloudSignInDialog open={!!signInAgain} again={signInAgain} onClose={() => setSignInAgain(null)} onSignedIn={(a) => (notify(tl("Konto verbunden"), a.email, "success"), void loadStatuses())} />
       <OutboxDialog
         account={outboxFor}
         onClose={() => (setOutboxFor(null), loadStatuses())}

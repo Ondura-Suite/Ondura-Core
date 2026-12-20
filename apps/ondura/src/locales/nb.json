@@ -5491,5 +5491,7 @@
  "Website": "Nettsted",
  "„{0}“ mit Kanälen, Listen und Seiten löschen? Die Bibliotheken bleiben.": "Slette «{0}» med kanaler, lister og sider? Bibliotekene blir værende.",
  "„{0}“ verlassen? Sie sehen dann seine Kanäle, Dateien und Website nicht mehr.": "Forlate «{0}»? Du ser da ikke lenger kanalene, filene og nettstedet.",
- "Alle im Team können darin lesen und schreiben. Seine Dateien liegen in einem gleichnamigen Ordner in der Bibliothek des Teams.": "Alle i teamet kan lese og skrive i den. Filene ligger i en mappe med samme navn i teamets bibliotek."
+ "Alle im Team können darin lesen und schreiben. Seine Dateien liegen in einem gleichnamigen Ordner in der Bibliothek des Teams.": "Alle i teamet kan lese og skrive i den. Filene ligger i en mappe med samme navn i teamets bibliotek.",
+ "Ihr Kontopasswort": "Kontopassordet ditt",
+ "Ein neues App-Passwort braucht Ihr Kontopasswort. Konten ohne eigenes Passwort (Single Sign-on) erstellen es in der Web-App.": "Et nytt app-passord krever kontopassordet ditt. Kontoer uten eget passord (enkel pålogging) oppretter det i nettappen."
 }

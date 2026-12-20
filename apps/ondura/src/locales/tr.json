@@ -5491,5 +5491,7 @@
  "Website": "Site",
  "„{0}“ mit Kanälen, Listen und Seiten löschen? Die Bibliotheken bleiben.": "“{0}” kanalları, listeleri ve sayfalarıyla silinsin mi? Kitaplıklar kalır.",
  "„{0}“ verlassen? Sie sehen dann seine Kanäle, Dateien und Website nicht mehr.": "“{0}” ekibinden ayrılınsın mı? Artık kanallarını, dosyalarını ve sitesini görmezsiniz.",
- "Alle im Team können darin lesen und schreiben. Seine Dateien liegen in einem gleichnamigen Ordner in der Bibliothek des Teams.": "Ekipteki herkes okuyup yazabilir. Dosyaları ekibin kitaplığında aynı adlı bir klasörde tutulur."
+ "Alle im Team können darin lesen und schreiben. Seine Dateien liegen in einem gleichnamigen Ordner in der Bibliothek des Teams.": "Ekipteki herkes okuyup yazabilir. Dosyaları ekibin kitaplığında aynı adlı bir klasörde tutulur.",
+ "Ihr Kontopasswort": "Hesap parolanız",
+ "Ein neues App-Passwort braucht Ihr Kontopasswort. Konten ohne eigenes Passwort (Single Sign-on) erstellen es in der Web-App.": "Yeni bir uygulama parolası için hesap parolanız gerekir. Kendi parolası olmayan hesaplar (çoklu oturum açma) bunu web uygulamasında oluşturur."
 }

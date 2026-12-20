@@ -5491,5 +5491,7 @@
  "Website": "Web",
  "„{0}“ mit Kanälen, Listen und Seiten löschen? Die Bibliotheken bleiben.": "Smazat „{0}“ s kanály, seznamy a stránkami? Knihovny zůstanou.",
  "„{0}“ verlassen? Sie sehen dann seine Kanäle, Dateien und Website nicht mehr.": "Opustit „{0}“? Jeho kanály, soubory a web pak už neuvidíte.",
- "Alle im Team können darin lesen und schreiben. Seine Dateien liegen in einem gleichnamigen Ordner in der Bibliothek des Teams.": "Všichni v týmu v něm mohou číst a psát. Jeho soubory jsou ve stejnojmenné složce v knihovně týmu."
+ "Alle im Team können darin lesen und schreiben. Seine Dateien liegen in einem gleichnamigen Ordner in der Bibliothek des Teams.": "Všichni v týmu v něm mohou číst a psát. Jeho soubory jsou ve stejnojmenné složce v knihovně týmu.",
+ "Ihr Kontopasswort": "Heslo k vašemu účtu",
+ "Ein neues App-Passwort braucht Ihr Kontopasswort. Konten ohne eigenes Passwort (Single Sign-on) erstellen es in der Web-App.": "Nové heslo aplikace vyžaduje heslo k vašemu účtu. Účty bez vlastního hesla (jednotné přihlášení) je vytvoří ve webové aplikaci."
 }

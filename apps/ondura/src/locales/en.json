@@ -5491,5 +5491,7 @@
  "Website": "Site",
  "„{0}“ mit Kanälen, Listen und Seiten löschen? Die Bibliotheken bleiben.": "Delete “{0}” with its channels, lists and pages? The libraries stay.",
  "„{0}“ verlassen? Sie sehen dann seine Kanäle, Dateien und Website nicht mehr.": "Leave “{0}”? You will no longer see its channels, files and site.",
- "Alle im Team können darin lesen und schreiben. Seine Dateien liegen in einem gleichnamigen Ordner in der Bibliothek des Teams.": "Everyone in the team can read and write in it. Its files are kept in a folder of the same name in the team’s library."
+ "Alle im Team können darin lesen und schreiben. Seine Dateien liegen in einem gleichnamigen Ordner in der Bibliothek des Teams.": "Everyone in the team can read and write in it. Its files are kept in a folder of the same name in the team’s library.",
+ "Ihr Kontopasswort": "Your account password",
+ "Ein neues App-Passwort braucht Ihr Kontopasswort. Konten ohne eigenes Passwort (Single Sign-on) erstellen es in der Web-App.": "A new app password takes your account password. Accounts without a password of their own (single sign-on) create it in the web app."
 }

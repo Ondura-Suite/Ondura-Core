@@ -5491,5 +5491,7 @@
  "Website": "Сайт",
  "„{0}“ mit Kanälen, Listen und Seiten löschen? Die Bibliotheken bleiben.": "Видалити «{0}» з каналами, списками й сторінками? Бібліотеки залишаться.",
  "„{0}“ verlassen? Sie sehen dann seine Kanäle, Dateien und Website nicht mehr.": "Вийти з «{0}»? Ви більше не бачитимете його канали, файли й сайт.",
- "Alle im Team können darin lesen und schreiben. Seine Dateien liegen in einem gleichnamigen Ordner in der Bibliothek des Teams.": "Усі в команді можуть читати й писати в ньому. Його файли зберігаються в однойменній папці в бібліотеці команди."
+ "Alle im Team können darin lesen und schreiben. Seine Dateien liegen in einem gleichnamigen Ordner in der Bibliothek des Teams.": "Усі в команді можуть читати й писати в ньому. Його файли зберігаються в однойменній папці в бібліотеці команди.",
+ "Ihr Kontopasswort": "Пароль вашого облікового запису",
+ "Ein neues App-Passwort braucht Ihr Kontopasswort. Konten ohne eigenes Passwort (Single Sign-on) erstellen es in der Web-App.": "Для нового пароля застосунку потрібен пароль вашого облікового запису. Облікові записи без власного пароля (єдиний вхід) створюють його у вебзастосунку."
 }

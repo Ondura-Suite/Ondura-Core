@@ -19,6 +19,7 @@ import {
   Clock20Regular,
 } from "@fluentui/react-icons";
 import type { Account, AccountStatus, Folder, FolderRole } from "../../lib/types";
+import { onduraMailbox } from "../../lib/ondura";
 import { tl, LOCALE } from "../../lib/i18n";
 import { folderLabel } from "../../lib/format";
 
@@ -326,7 +327,7 @@ export function FolderPane(p: FolderPaneProps) {
                 <span style={{ display: "flex", gap: 4 }}>
                   {st.needsAuth ? (
                     <Button size="small" appearance="primary" onClick={() => p.onFixAccount(account)}>
-                      {account.kind.type === "graph" ? tl("Neu anmelden") : tl("Passwort eingeben")}
+                      {account.kind.type === "graph" || onduraMailbox(account) ? tl("Neu anmelden") : tl("Passwort eingeben")}
                     </Button>
                   ) : (
                     <Button size="small" onClick={() => p.onSyncAccount(account)}>{tl("Erneut versuchen")}</Button>

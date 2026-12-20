@@ -5491,5 +5491,7 @@
  "Website": "Sivusto",
  "„{0}“ mit Kanälen, Listen und Seiten löschen? Die Bibliotheken bleiben.": "Poistetaanko ”{0}” kanavineen, luetteloineen ja sivuineen? Kirjastot säilyvät.",
  "„{0}“ verlassen? Sie sehen dann seine Kanäle, Dateien und Website nicht mehr.": "Poistutaanko tiimistä ”{0}”? Et näe enää sen kanavia, tiedostoja etkä sivustoa.",
- "Alle im Team können darin lesen und schreiben. Seine Dateien liegen in einem gleichnamigen Ordner in der Bibliothek des Teams.": "Kaikki tiimissä voivat lukea ja kirjoittaa siihen. Sen tiedostot ovat samannimisessä kansiossa tiimin kirjastossa."
+ "Alle im Team können darin lesen und schreiben. Seine Dateien liegen in einem gleichnamigen Ordner in der Bibliothek des Teams.": "Kaikki tiimissä voivat lukea ja kirjoittaa siihen. Sen tiedostot ovat samannimisessä kansiossa tiimin kirjastossa.",
+ "Ihr Kontopasswort": "Tilisi salasana",
+ "Ein neues App-Passwort braucht Ihr Kontopasswort. Konten ohne eigenes Passwort (Single Sign-on) erstellen es in der Web-App.": "Uusi sovellussalasana vaatii tilisi salasanan. Tilit, joilla ei ole omaa salasanaa (kertakirjautuminen), luovat sen verkkosovelluksessa."
 }

@@ -5491,5 +5491,7 @@
  "Website": "Witryna",
  "„{0}“ mit Kanälen, Listen und Seiten löschen? Die Bibliotheken bleiben.": "Usunąć „{0}” z kanałami, listami i stronami? Biblioteki pozostaną.",
  "„{0}“ verlassen? Sie sehen dann seine Kanäle, Dateien und Website nicht mehr.": "Opuścić „{0}”? Nie zobaczysz już jego kanałów, plików ani witryny.",
- "Alle im Team können darin lesen und schreiben. Seine Dateien liegen in einem gleichnamigen Ordner in der Bibliothek des Teams.": "Wszyscy w zespole mogą w nim czytać i pisać. Jego pliki są w folderze o tej samej nazwie w bibliotece zespołu."
+ "Alle im Team können darin lesen und schreiben. Seine Dateien liegen in einem gleichnamigen Ordner in der Bibliothek des Teams.": "Wszyscy w zespole mogą w nim czytać i pisać. Jego pliki są w folderze o tej samej nazwie w bibliotece zespołu.",
+ "Ihr Kontopasswort": "Hasło do Twojego konta",
+ "Ein neues App-Passwort braucht Ihr Kontopasswort. Konten ohne eigenes Passwort (Single Sign-on) erstellen es in der Web-App.": "Nowe hasło aplikacji wymaga hasła do Twojego konta. Konta bez własnego hasła (logowanie jednokrotne) tworzą je w aplikacji internetowej."
 }

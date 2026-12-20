@@ -5491,5 +5491,7 @@
  "Website": "Site",
  "„{0}“ mit Kanälen, Listen und Seiten löschen? Die Bibliotheken bleiben.": "‘{0}’ met kanalen, lijsten en pagina’s verwijderen? De bibliotheken blijven.",
  "„{0}“ verlassen? Sie sehen dann seine Kanäle, Dateien und Website nicht mehr.": "‘{0}’ verlaten? U ziet dan de kanalen, bestanden en site niet meer.",
- "Alle im Team können darin lesen und schreiben. Seine Dateien liegen in einem gleichnamigen Ordner in der Bibliothek des Teams.": "Iedereen in het team kan erin lezen en schrijven. De bestanden staan in een map met dezelfde naam in de bibliotheek van het team."
+ "Alle im Team können darin lesen und schreiben. Seine Dateien liegen in einem gleichnamigen Ordner in der Bibliothek des Teams.": "Iedereen in het team kan erin lezen en schrijven. De bestanden staan in een map met dezelfde naam in de bibliotheek van het team.",
+ "Ihr Kontopasswort": "Uw accountwachtwoord",
+ "Ein neues App-Passwort braucht Ihr Kontopasswort. Konten ohne eigenes Passwort (Single Sign-on) erstellen es in der Web-App.": "Voor een nieuw app-wachtwoord is uw accountwachtwoord nodig. Accounts zonder eigen wachtwoord (single sign-on) maken het aan in de webapp."
 }

@@ -5491,5 +5491,7 @@
  "Website": "Websted",
  "„{0}“ mit Kanälen, Listen und Seiten löschen? Die Bibliotheken bleiben.": "Slet “{0}” med kanaler, lister og sider? Bibliotekerne bliver.",
  "„{0}“ verlassen? Sie sehen dann seine Kanäle, Dateien und Website nicht mehr.": "Forlad “{0}”? Du ser derefter ikke længere dets kanaler, filer og websted.",
- "Alle im Team können darin lesen und schreiben. Seine Dateien liegen in einem gleichnamigen Ordner in der Bibliothek des Teams.": "Alle i teamet kan læse og skrive i den. Dens filer ligger i en mappe med samme navn i teamets bibliotek."
+ "Alle im Team können darin lesen und schreiben. Seine Dateien liegen in einem gleichnamigen Ordner in der Bibliothek des Teams.": "Alle i teamet kan læse og skrive i den. Dens filer ligger i en mappe med samme navn i teamets bibliotek.",
+ "Ihr Kontopasswort": "Din kontoadgangskode",
+ "Ein neues App-Passwort braucht Ihr Kontopasswort. Konten ohne eigenes Passwort (Single Sign-on) erstellen es in der Web-App.": "En ny app-adgangskode kræver din kontoadgangskode. Konti uden egen adgangskode (single sign-on) opretter den i webappen."
 }

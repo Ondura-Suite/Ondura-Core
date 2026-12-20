@@ -5491,5 +5491,7 @@
  "Website": "Site",
  "„{0}“ mit Kanälen, Listen und Seiten löschen? Die Bibliotheken bleiben.": "Supprimer « {0} » avec ses canaux, listes et pages ? Les bibliothèques sont conservées.",
  "„{0}“ verlassen? Sie sehen dann seine Kanäle, Dateien und Website nicht mehr.": "Quitter « {0} » ? Vous ne verrez plus ses canaux, fichiers et site.",
- "Alle im Team können darin lesen und schreiben. Seine Dateien liegen in einem gleichnamigen Ordner in der Bibliothek des Teams.": "Tous les membres de l’équipe peuvent y lire et écrire. Ses fichiers sont dans un dossier du même nom dans la bibliothèque de l’équipe."
+ "Alle im Team können darin lesen und schreiben. Seine Dateien liegen in einem gleichnamigen Ordner in der Bibliothek des Teams.": "Tous les membres de l’équipe peuvent y lire et écrire. Ses fichiers sont dans un dossier du même nom dans la bibliothèque de l’équipe.",
+ "Ihr Kontopasswort": "Le mot de passe de votre compte",
+ "Ein neues App-Passwort braucht Ihr Kontopasswort. Konten ohne eigenes Passwort (Single Sign-on) erstellen es in der Web-App.": "Un nouveau mot de passe d'application nécessite le mot de passe de votre compte. Les comptes sans mot de passe propre (authentification unique) le créent dans l'application web."
 }

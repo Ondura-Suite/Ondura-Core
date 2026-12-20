@@ -128,9 +128,22 @@ const dateText = (iso?: string | null) => (iso ? new Date(iso).toLocaleDateStrin
  * account, address and password of an Ondura Server), a Microsoft account
  * (OneDrive, SharePoint; sign-in in the browser) besides.
  */
-export function CloudSignInDialog({ open, onClose, onSignedIn, initial = "ondura" }: { open: boolean; onClose: () => void; onSignedIn: (a: CloudAccount) => void; initial?: "ondura" | "work" | "personal" }) {
+export function CloudSignInDialog({
+  open,
+  onClose,
+  onSignedIn,
+  initial = "ondura",
+  again,
+}: {
+  open: boolean;
+  onClose: () => void;
+  onSignedIn: (a: CloudAccount) => void;
+  initial?: "ondura" | "work" | "personal";
+  /** Signing in again to this Ondura account (its sign-in was refused): address and server are filled in. */
+  again?: { email: string; server: string } | null;
+}) {
   // Apps without Microsoft support offer the Ondura account only.
-  const onduraOnly = !microsoftAllowed();
+  const onduraOnly = !microsoftAllowed() || !!again;
   const [kind, setKind] = useState<"ondura" | "work" | "personal">(onduraOnly ? "ondura" : initial);
   const [busy, setBusy] = useState(false);
   const [error, setError] = useState<string | null>(null);
@@ -142,8 +155,12 @@ export function CloudSignInDialog({ open, onClose, onSignedIn, initial = "ondura
       setError(null);
       setKind(onduraOnly ? "ondura" : initial);
       setPassword("");
+      if (again) {
+        setEmail(again.email);
+        setServer(again.server.replace(/^https:\/\//, ""));
+      }
     }
-  }, [open, initial, onduraOnly]);
+  }, [open, initial, onduraOnly, again]);
   const ondura = kind === "ondura";
   const [browser, setBrowser] = useState(false);
   const signInBrowser = async () => {
