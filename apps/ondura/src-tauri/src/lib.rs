@@ -63,19 +63,20 @@ pub(crate) fn request_quit(app: &AppHandle) {
 pub fn run() -> i32 {
     // Privileged update helpers (see update_helper.rs) run without any UI.
     #[cfg(windows)]
-    if std::env::args().any(|a| a == "--update-service") {
+    if std::env::args_os().any(|a| a == "--update-service") {
         update_helper::run_service();
         return 0;
     }
     #[cfg(target_os = "linux")]
-    if std::env::args().any(|a| a == "--apply-update") {
+    if std::env::args_os().any(|a| a == "--apply-update") {
         return update_helper::apply_linux_requests();
     }
     init_logging();
 
     // Which app this process is: the program (`ondura-text`) unless the
     // command line names another app or a document.
-    let args: Vec<String> = std::env::args().collect();
+    // (`args` would end the program over a file name that isn't UTF-8.)
+    let args: Vec<String> = std::env::args_os().map(|a| a.to_string_lossy().into_owned()).collect();
     let mut launch = windows::launch_from_args(&args);
     let program = windows::exe_app();
     if !launch.explicit
@@ -558,7 +559,7 @@ pub fn run() -> i32 {
 
 /// A message from another process of the suite (instance.rs).
 fn on_message(handle: &AppHandle, message: instance::Message) {
-    info!(?message, "message from another app");
+    info!(message = message.name(), "message from another app");
     let h = handle.clone();
     let _ = handle.run_on_main_thread(move || match message {
         instance::Message::Open { args } if windows::process_app() == "drive" && drive_sync::handle_args(&h, &args) => {}

@@ -37,6 +37,21 @@ pub enum Message {
     Idle,
 }
 
+impl Message {
+    /// Its name for the log. What it carries stays out: the link of a new
+    /// message holds its text, a start names a document.
+    pub fn name(&self) -> &'static str {
+        match self {
+            Message::Open { .. } => "open",
+            Message::Ping => "ping",
+            Message::AccountsChanged => "accounts-changed",
+            Message::Look { .. } => "look",
+            Message::Restart { .. } => "restart",
+            Message::Idle => "idle",
+        }
+    }
+}
+
 const TIMEOUT: Duration = Duration::from_secs(3);
 
 /// Sends a message to the running instance of `app`. `false` if there is
@@ -102,13 +117,33 @@ fn endpoint(app: &str) -> String {
     // Pipe names are machine-wide: one per user and session, and per Store
     // package (Ondura and the standalone Ondura Mail may both be installed).
     let user = clean(&format!("{}_{}", std::env::var("USERDOMAIN").unwrap_or_default(), std::env::var("USERNAME").unwrap_or_default()));
+    let session = own_session();
+    let package = crate::package::family_name().map(|f| format!(".{}", clean(f))).unwrap_or_default();
+    format!(r"\\.\pipe\de.mirranet.ondura.{app}.{user}.{session}{package}")
+}
+
+/// The Windows session this process runs in (one per person signed in).
+#[cfg(windows)]
+fn own_session() -> u32 {
     let mut session = 0u32;
     // SAFETY: writes the session id of our own process into `session`.
     unsafe {
         windows_sys::Win32::System::RemoteDesktop::ProcessIdToSessionId(std::process::id(), &mut session);
     }
-    let package = crate::package::family_name().map(|f| format!(".{}", clean(f))).unwrap_or_default();
-    format!(r"\\.\pipe\de.mirranet.ondura.{app}.{user}.{session}{package}")
+    session
+}
+
+/// Whether the other end of the pipe runs in the session of another person.
+/// Pipe names are open to everyone on the computer: someone could take ours
+/// first, to read what the apps hand each other (links, paths of documents)
+/// or to keep Ondura from starting.
+#[cfg(windows)]
+fn from_another_session(pipe: &std::fs::File) -> bool {
+    use std::os::windows::io::AsRawHandle;
+    let mut server = 0u32;
+    // SAFETY: the handle is open; the answer goes into `server`.
+    let known = unsafe { windows_sys::Win32::System::Pipes::GetNamedPipeServerSessionId(pipe.as_raw_handle(), &mut server) } != 0;
+    known && server != own_session()
 }
 
 #[cfg(windows)]
@@ -116,10 +151,17 @@ fn connect(app: &str) -> Option<std::fs::File> {
     if !valid(app) {
         return None;
     }
+    use std::os::windows::fs::OpenOptionsExt;
+    // Whoever answers there learns who is asking and can't act in our name.
+    const SECURITY_IDENTIFICATION: u32 = 0x0001_0000;
     let name = endpoint(app);
     // All pipe instances busy: the server is between two connections.
     for _ in 0..20 {
-        match std::fs::OpenOptions::new().read(true).write(true).open(&name) {
+        match std::fs::OpenOptions::new().read(true).write(true).security_qos_flags(SECURITY_IDENTIFICATION).open(&name) {
+            Ok(f) if from_another_session(&f) => {
+                tracing::warn!(app, "the instance pipe belongs to someone else");
+                return None;
+            }
             Ok(f) => return Some(f),
             Err(e) if e.raw_os_error() == Some(231) => std::thread::sleep(Duration::from_millis(50)),
             Err(_) => return None,
