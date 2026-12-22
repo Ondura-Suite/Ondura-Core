@@ -5499,5 +5499,7 @@
  "„{0}“ ({1}) möchte die Updates von Ondura auf diesem Gerät verwalten. Die Organisation kann dann ein Update auf eine bestimmte Version anstoßen, das Ondura im Hintergrund installiert.": "“{0}” ({1}), bu cihazdaki Ondura güncellemelerini yönetmek istiyor. Kuruluş böylece belirli bir sürüme güncelleme başlatabilir; Ondura bunu arka planda yükler.",
  "Die Updates selbst kommen weiter direkt von Ondura und werden vor der Installation wie immer geprüft. Wenn Sie ablehnen, kann die Organisation keine Updates anstoßen, und Ondura aktualisiert sich weiter selbst.": "Güncellemeler yine doğrudan Ondura’dan gelir ve her zamanki gibi yüklenmeden önce denetlenir. Reddederseniz kuruluş güncelleme başlatamaz ve Ondura kendini güncellemeye devam eder.",
  "Erlauben": "İzin ver",
- "Nicht erlauben": "İzin verme"
+ "Nicht erlauben": "İzin verme",
+ "Bild anpassen": "Resmi ayarla",
+ "Zum Verschieben ziehen, mit Mausrad oder Regler die Größe ändern.": "Taşımak için sürükleyin, boyutu değiştirmek için fare tekerleğini veya kaydırıcıyı kullanın."
 }

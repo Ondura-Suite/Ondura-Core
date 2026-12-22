@@ -5499,5 +5499,7 @@
  "„{0}“ ({1}) möchte die Updates von Ondura auf diesem Gerät verwalten. Die Organisation kann dann ein Update auf eine bestimmte Version anstoßen, das Ondura im Hintergrund installiert.": "„{0}” ({1}) chce zarządzać aktualizacjami Ondura na tym urządzeniu. Organizacja będzie mogła wtedy uruchomić aktualizację do określonej wersji, którą Ondura zainstaluje w tle.",
  "Die Updates selbst kommen weiter direkt von Ondura und werden vor der Installation wie immer geprüft. Wenn Sie ablehnen, kann die Organisation keine Updates anstoßen, und Ondura aktualisiert sich weiter selbst.": "Same aktualizacje nadal pochodzą bezpośrednio od Ondura i jak zawsze są sprawdzane przed instalacją. Jeśli odmówisz, organizacja nie będzie mogła uruchamiać aktualizacji, a Ondura nadal będzie aktualizować się sama.",
  "Erlauben": "Zezwól",
- "Nicht erlauben": "Nie zezwalaj"
+ "Nicht erlauben": "Nie zezwalaj",
+ "Bild anpassen": "Dopasuj obraz",
+ "Zum Verschieben ziehen, mit Mausrad oder Regler die Größe ändern.": "Przeciągnij, aby przesunąć; kółkiem myszy lub suwakiem zmień rozmiar."
 }

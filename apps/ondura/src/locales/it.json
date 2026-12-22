@@ -5499,5 +5499,7 @@
  "„{0}“ ({1}) möchte die Updates von Ondura auf diesem Gerät verwalten. Die Organisation kann dann ein Update auf eine bestimmte Version anstoßen, das Ondura im Hintergrund installiert.": "«{0}» ({1}) vuole gestire gli aggiornamenti di Ondura su questo dispositivo. L’organizzazione potrà avviare un aggiornamento a una versione specifica, che Ondura installa in background.",
  "Die Updates selbst kommen weiter direkt von Ondura und werden vor der Installation wie immer geprüft. Wenn Sie ablehnen, kann die Organisation keine Updates anstoßen, und Ondura aktualisiert sich weiter selbst.": "Gli aggiornamenti arrivano sempre direttamente da Ondura e vengono verificati prima dell’installazione, come sempre. Se rifiuti, l’organizzazione non può avviare aggiornamenti e Ondura continua ad aggiornarsi da solo.",
  "Erlauben": "Consenti",
- "Nicht erlauben": "Non consentire"
+ "Nicht erlauben": "Non consentire",
+ "Bild anpassen": "Adatta immagine",
+ "Zum Verschieben ziehen, mit Mausrad oder Regler die Größe ändern.": "Trascina per spostare, usa la rotellina o il cursore per cambiare la dimensione."
 }

@@ -11,6 +11,7 @@ import { announceLook, onLookAnnounced, pullLook, pushLook, type Look } from "./
 import { TOASTER_ID } from "./shell/notify";
 import { ContextMenuHost } from "./shell/contextMenu";
 import { PasswordPromptHost } from "./shell/password";
+import { CropPictureHost } from "./shell/cropPicture";
 import { DropReporter, guardFileDrops } from "./shell/fileDrop";
 import { guardWheelZoom } from "./shell/wheelZoom";
 import "./styles.css";
@@ -294,6 +295,7 @@ function Root() {
         <ContextMenuHost />
         <DropReporter />
         <PasswordPromptHost />
+        <CropPictureHost />
       </FluentProvider>
     </ThemeModeContext.Provider>
   );

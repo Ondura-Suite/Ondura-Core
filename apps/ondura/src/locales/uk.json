@@ -5499,5 +5499,7 @@
  "„{0}“ ({1}) möchte die Updates von Ondura auf diesem Gerät verwalten. Die Organisation kann dann ein Update auf eine bestimmte Version anstoßen, das Ondura im Hintergrund installiert.": "«{0}» ({1}) хоче керувати оновленнями Ondura на цьому пристрої. Тоді організація зможе запускати оновлення до певної версії, яке Ondura встановить у фоні.",
  "Die Updates selbst kommen weiter direkt von Ondura und werden vor der Installation wie immer geprüft. Wenn Sie ablehnen, kann die Organisation keine Updates anstoßen, und Ondura aktualisiert sich weiter selbst.": "Самі оновлення й далі надходять безпосередньо від Ondura і, як завжди, перевіряються перед встановленням. Якщо ви відмовитеся, організація не зможе запускати оновлення, а Ondura й надалі оновлюватиметься сама.",
  "Erlauben": "Дозволити",
- "Nicht erlauben": "Не дозволяти"
+ "Nicht erlauben": "Не дозволяти",
+ "Bild anpassen": "Налаштувати зображення",
+ "Zum Verschieben ziehen, mit Mausrad oder Regler die Größe ändern.": "Перетягніть, щоб перемістити; розмір змінюється коліщатком миші або повзунком."
 }

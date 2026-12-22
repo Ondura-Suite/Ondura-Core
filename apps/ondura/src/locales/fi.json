@@ -5499,5 +5499,7 @@
  "„{0}“ ({1}) möchte die Updates von Ondura auf diesem Gerät verwalten. Die Organisation kann dann ein Update auf eine bestimmte Version anstoßen, das Ondura im Hintergrund installiert.": "”{0}” ({1}) haluaa hallita Onduran päivityksiä tällä laitteella. Organisaatio voi silloin käynnistää päivityksen tiettyyn versioon, jonka Ondura asentaa taustalla.",
  "Die Updates selbst kommen weiter direkt von Ondura und werden vor der Installation wie immer geprüft. Wenn Sie ablehnen, kann die Organisation keine Updates anstoßen, und Ondura aktualisiert sich weiter selbst.": "Päivitykset tulevat edelleen suoraan Ondurasta, ja ne tarkistetaan ennen asennusta kuten aina. Jos kieltäydyt, organisaatio ei voi käynnistää päivityksiä, ja Ondura päivittää itsensä edelleen itse.",
  "Erlauben": "Salli",
- "Nicht erlauben": "Älä salli"
+ "Nicht erlauben": "Älä salli",
+ "Bild anpassen": "Säädä kuvaa",
+ "Zum Verschieben ziehen, mit Mausrad oder Regler die Größe ändern.": "Siirrä vetämällä, muuta kokoa hiiren rullalla tai liukusäätimellä."
 }

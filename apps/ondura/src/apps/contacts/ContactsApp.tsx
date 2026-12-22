@@ -36,6 +36,7 @@ import { api, errorMessage, isTauri } from "../../lib/api";
 import { contactName, newContact, pim, type Collection, type Contact, type Labeled, type PostalAddress } from "../../lib/pim";
 import { SuiteHeader } from "../../shell/SuiteHeader";
 import { AppRail } from "../../shell/AppRail";
+import { cropPicture } from "../../shell/cropPicture";
 import { useNotify } from "../../shell/notify";
 import { splashDone } from "../../shell/splash";
 import { AccountDialog } from "../mail/AccountDialog";
@@ -748,6 +749,7 @@ function ContactEditor({
 }) {
   const s = useStyles();
   const set = <K extends keyof Contact>(k: K, v: Contact[K]) => setDraft({ ...draft, [k]: v });
+  const notify = useNotify();
   const photoInput = useRef<HTMLInputElement>(null);
   const [groupsText, setGroupsText] = useState((draft.groups ?? []).join(", "));
   const isNew = !draft.id;
@@ -813,7 +815,13 @@ function ContactEditor({
                 onChange={async (e) => {
                   const file = e.target.files?.[0];
                   e.target.value = "";
-                  if (file) set("photo", await shrinkPhoto(file));
+                  if (!file) return;
+                  try {
+                    const photo = await cropPicture(file, { w: 256, h: 256, round: true });
+                    if (photo) set("photo", photo);
+                  } catch (err) {
+                    notify(errorMessage(err), undefined, "error");
+                  }
                 }}
               />
             </div>
@@ -914,21 +922,3 @@ const selectStyle: React.CSSProperties = {
   padding: "0 6px",
   fontFamily: "inherit",
 };
-
-/** Square photo, at most 256 px, as JPEG data URI (keeps vCards small). */
-function shrinkPhoto(file: File): Promise<string> {
-  return new Promise((resolve, reject) => {
-    const img = new Image();
-    img.onload = () => {
-      const size = Math.min(256, img.width, img.height);
-      const side = Math.min(img.width, img.height);
-      const canvas = document.createElement("canvas");
-      canvas.width = canvas.height = size;
-      canvas.getContext("2d")!.drawImage(img, (img.width - side) / 2, (img.height - side) / 2, side, side, 0, 0, size, size);
-      URL.revokeObjectURL(img.src);
-      resolve(canvas.toDataURL("image/jpeg", 0.85));
-    };
-    img.onerror = () => reject(new Error(tl("Bild konnte nicht gelesen werden")));
-    img.src = URL.createObjectURL(file);
-  });
-}

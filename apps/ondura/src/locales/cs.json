@@ -5499,5 +5499,7 @@
  "„{0}“ ({1}) möchte die Updates von Ondura auf diesem Gerät verwalten. Die Organisation kann dann ein Update auf eine bestimmte Version anstoßen, das Ondura im Hintergrund installiert.": "„{0}“ ({1}) chce spravovat aktualizace aplikace Ondura na tomto zařízení. Organizace pak může spustit aktualizaci na určitou verzi, kterou Ondura nainstaluje na pozadí.",
  "Die Updates selbst kommen weiter direkt von Ondura und werden vor der Installation wie immer geprüft. Wenn Sie ablehnen, kann die Organisation keine Updates anstoßen, und Ondura aktualisiert sich weiter selbst.": "Samotné aktualizace stále přicházejí přímo od Ondura a před instalací se jako vždy ověřují. Pokud odmítnete, organizace nemůže aktualizace spouštět a Ondura se bude dál aktualizovat sama.",
  "Erlauben": "Povolit",
- "Nicht erlauben": "Nepovolit"
+ "Nicht erlauben": "Nepovolit",
+ "Bild anpassen": "Upravit obrázek",
+ "Zum Verschieben ziehen, mit Mausrad oder Regler die Größe ändern.": "Tažením obrázek posunete, kolečkem myši nebo posuvníkem změníte velikost."
 }

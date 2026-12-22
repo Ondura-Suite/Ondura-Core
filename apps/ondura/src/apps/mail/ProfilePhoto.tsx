@@ -5,6 +5,7 @@ import { Button, Field } from "@fluentui/react-components";
 import type { Account } from "../../lib/types";
 import { api, errorMessage } from "../../lib/api";
 import { tl } from "../../lib/i18n";
+import { cropPicture } from "../../shell/cropPicture";
 import { PersonAvatar, forgetPersonPhoto, usePersonPhoto } from "./personPhoto";
 
 /** Longest side of an uploaded picture (the server allows 1 MiB). */
@@ -12,24 +13,6 @@ const SIZE = 384;
 
 /** Whether the account can have a profile picture on its server. */
 export const hasProfilePhoto = (a: Account) => a.kind.type === "ews" && a.kind.product === "ondura-server" && !a.kind.mailbox;
-
-/** Square crop from the middle of an image, as PNG (keeps transparency) or JPEG. */
-async function squareImage(file: File): Promise<{ data: string; type: string }> {
-  const bitmap = await createImageBitmap(file);
-  const side = Math.min(bitmap.width, bitmap.height);
-  const size = Math.min(SIZE, side);
-  const canvas = document.createElement("canvas");
-  canvas.width = size;
-  canvas.height = size;
-  const ctx = canvas.getContext("2d");
-  if (!ctx) throw new Error(tl("Das Bild konnte nicht gelesen werden"));
-  ctx.imageSmoothingQuality = "high";
-  ctx.drawImage(bitmap, (bitmap.width - side) / 2, (bitmap.height - side) / 2, side, side, 0, 0, size, size);
-  bitmap.close();
-  const type = file.type === "image/png" || file.type === "image/gif" || file.type === "image/webp" ? "image/png" : "image/jpeg";
-  const url = canvas.toDataURL(type, 0.9);
-  return { data: url.slice(url.indexOf(",") + 1), type };
-}
 
 export function ProfilePhoto({ account, onError }: { account: Account; onError: (message: string | null) => void }) {
   const input = useRef<HTMLInputElement>(null);
@@ -53,8 +36,8 @@ export function ProfilePhoto({ account, onError }: { account: Account; onError: 
   const pick = async (file: File | undefined) => {
     if (!file) return;
     try {
-      const { data, type } = await squareImage(file);
-      await apply(data, type);
+      const url = await cropPicture(file, { w: SIZE, h: SIZE, round: true, png: true });
+      if (url) await apply(url.slice(url.indexOf(",") + 1), url.slice(5, url.indexOf(";")));
     } catch (e) {
       onError(errorMessage(e));
     }

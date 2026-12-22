@@ -5499,5 +5499,7 @@
  "„{0}“ ({1}) möchte die Updates von Ondura auf diesem Gerät verwalten. Die Organisation kann dann ein Update auf eine bestimmte Version anstoßen, das Ondura im Hintergrund installiert.": "”{0}” ({1}) vill hantera Onduras uppdateringar på den här enheten. Organisationen kan då starta en uppdatering till en viss version, som Ondura installerar i bakgrunden.",
  "Die Updates selbst kommen weiter direkt von Ondura und werden vor der Installation wie immer geprüft. Wenn Sie ablehnen, kann die Organisation keine Updates anstoßen, und Ondura aktualisiert sich weiter selbst.": "Själva uppdateringarna kommer fortfarande direkt från Ondura och kontrolleras före installationen som vanligt. Om du nekar kan organisationen inte starta uppdateringar, och Ondura fortsätter att uppdatera sig själv.",
  "Erlauben": "Tillåt",
- "Nicht erlauben": "Tillåt inte"
+ "Nicht erlauben": "Tillåt inte",
+ "Bild anpassen": "Justera bilden",
+ "Zum Verschieben ziehen, mit Mausrad oder Regler die Größe ändern.": "Dra för att flytta, använd mushjulet eller reglaget för att ändra storlek."
 }

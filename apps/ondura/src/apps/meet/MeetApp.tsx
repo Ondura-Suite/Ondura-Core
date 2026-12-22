@@ -1684,8 +1684,14 @@ function Conversation(p: {
     }
   };
   const changePicture = async () => {
-    const pic = await pickPicture();
-    if (pic) await api.setPicture(chat.id, pic).then(p.onChanged, p.report);
+    try {
+      const pic = await pickPicture();
+      if (!pic) return;
+      await api.setPicture(chat.id, pic);
+      p.onChanged();
+    } catch (e) {
+      p.report(e);
+    }
   };
   /** An answer in the open thread: a reply to its newest post. */
   const sendInThread = async () => {

@@ -53,6 +53,7 @@ import { CALL_BACKGROUNDS, OWN_BG_KEY, type CallOpts, type CallRole, type CallSe
 import type { MeetApi } from "./api";
 import { PersonAvatar } from "../mail/personPhoto";
 import { LOCALE, tl } from "../../lib/i18n";
+import { cropPicture } from "../../shell/cropPicture";
 import { saveFile } from "../../lib/files";
 import { askConfirm } from "./confirm";
 
@@ -323,18 +324,13 @@ export function EffectsDialog({ call, onClose, onError }: { call: CallSession; o
     const input = document.createElement("input");
     input.type = "file";
     input.accept = "image/*";
-    input.onchange = () => {
+    input.onchange = async () => {
       const f = input.files?.[0];
       if (!f) return;
-      const img = new Image();
-      img.onload = () => {
+      try {
         // Kept small: it lives in the window's storage.
-        const k = Math.min(1, 1280 / img.naturalWidth, 720 / img.naturalHeight);
-        const c = document.createElement("canvas");
-        c.width = Math.round(img.naturalWidth * k);
-        c.height = Math.round(img.naturalHeight * k);
-        c.getContext("2d")!.drawImage(img, 0, 0, c.width, c.height);
-        const url = c.toDataURL("image/jpeg", 0.8);
+        const url = await cropPicture(f, { w: 1280, h: 720 });
+        if (!url) return;
         try {
           localStorage.setItem(OWN_BG_KEY, url);
         } catch {
@@ -342,9 +338,9 @@ export function EffectsDialog({ call, onClose, onError }: { call: CallSession; o
         }
         setOwn(url);
         pick("own");
-        URL.revokeObjectURL(img.src);
-      };
-      img.src = URL.createObjectURL(f);
+      } catch (e) {
+        onError(e);
+      }
     };
     input.click();
   };

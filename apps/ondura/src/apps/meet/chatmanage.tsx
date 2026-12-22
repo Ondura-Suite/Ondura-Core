@@ -24,6 +24,7 @@ import {
 } from "@fluentui/react-components";
 import { Calendar20Regular, CalendarClock16Regular, Delete16Regular, Dismiss16Regular, Edit16Regular, Send16Regular } from "@fluentui/react-icons";
 import { LOCALE, tl } from "../../lib/i18n";
+import { cropPicture } from "../../shell/cropPicture";
 import { RecipientInput } from "../mail/RecipientInput";
 import { addressesIn, suggestOnduraPeople } from "../../lib/onduraPeople";
 import { PersonAvatar } from "../mail/personPhoto";
@@ -61,29 +62,16 @@ const useStyles = makeStyles({
   preset: { justifyContent: "flex-start" },
 });
 
-/** Lets the person pick an image and makes it a small square JPEG (data URL). */
+/** Lets the person pick an image and fit it into a small square (data URL). */
 export function pickPicture(): Promise<string | null> {
-  return new Promise((done) => {
+  return new Promise((done, fail) => {
     const input = document.createElement("input");
     input.type = "file";
     input.accept = "image/png,image/jpeg,image/webp,image/gif";
     input.onchange = () => {
       const f = input.files?.[0];
       if (!f) return done(null);
-      const url = URL.createObjectURL(f);
-      const img = new Image();
-      img.onload = () => {
-        const n = 160;
-        const c = document.createElement("canvas");
-        c.width = n;
-        c.height = n;
-        const side = Math.min(img.width, img.height);
-        c.getContext("2d")!.drawImage(img, (img.width - side) / 2, (img.height - side) / 2, side, side, 0, 0, n, n);
-        URL.revokeObjectURL(url);
-        done(c.toDataURL("image/jpeg", 0.85));
-      };
-      img.onerror = () => (URL.revokeObjectURL(url), done(null));
-      img.src = url;
+      cropPicture(f, { w: 160, h: 160 }).then(done, fail);
     };
     input.click();
   });

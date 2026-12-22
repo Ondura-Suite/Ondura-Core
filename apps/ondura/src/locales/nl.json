@@ -5499,5 +5499,7 @@
  "„{0}“ ({1}) möchte die Updates von Ondura auf diesem Gerät verwalten. Die Organisation kann dann ein Update auf eine bestimmte Version anstoßen, das Ondura im Hintergrund installiert.": "‘{0}’ ({1}) wil de updates van Ondura op dit apparaat beheren. De organisatie kan dan een update naar een bepaalde versie starten, die Ondura op de achtergrond installeert.",
  "Die Updates selbst kommen weiter direkt von Ondura und werden vor der Installation wie immer geprüft. Wenn Sie ablehnen, kann die Organisation keine Updates anstoßen, und Ondura aktualisiert sich weiter selbst.": "De updates zelf komen nog steeds rechtstreeks van Ondura en worden zoals altijd vóór de installatie gecontroleerd. Als je weigert, kan de organisatie geen updates starten en blijft Ondura zichzelf bijwerken.",
  "Erlauben": "Toestaan",
- "Nicht erlauben": "Niet toestaan"
+ "Nicht erlauben": "Niet toestaan",
+ "Bild anpassen": "Afbeelding aanpassen",
+ "Zum Verschieben ziehen, mit Mausrad oder Regler die Größe ändern.": "Sleep om te verplaatsen, gebruik het muiswiel of de schuifregelaar om de grootte te wijzigen."
 }
