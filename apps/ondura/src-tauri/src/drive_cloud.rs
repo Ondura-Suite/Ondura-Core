@@ -385,11 +385,18 @@ mod imp {
             };
             let fetched = match fetch {
                 Some(f) if id > 0 => {
+                    let mut came = 0usize;
                     let mut sink = |chunk: &[u8]| -> Result<(), String> {
+                        came += chunk.len();
+                        // Changed in the drive since: an error is better
+                        // than a file cut to its old size.
+                        if came > total {
+                            return Err("larger than when it was listed".into());
+                        }
                         buf.extend_from_slice(chunk);
                         if buf.len() >= CHUNK { send(&mut buf, &mut offset, false) } else { Ok(()) }
                     };
-                    f(id, &mut sink)
+                    f(id, &mut sink).and_then(|()| if came == total { Ok(()) } else { Err("smaller than when it was listed".into()) })
                 }
                 _ => Err("no provider".into()),
             };

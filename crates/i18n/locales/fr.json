@@ -340,5 +340,9 @@
  "Nicht stören": "Ne pas déranger",
  "Bin gleich zurück": "De retour bientôt",
  "Als abwesend anzeigen": "Apparaître absent",
- "Dieser Dateityp kann Programme starten und wird deshalb nicht geöffnet. Die Datei wurde im Download-Ordner gespeichert.": "Ce type de fichier peut lancer des programmes, il n’est donc pas ouvert. Le fichier a été enregistré dans le dossier Téléchargements."
+ "Dieser Dateityp kann Programme starten und wird deshalb nicht geöffnet. Die Datei wurde im Download-Ordner gespeichert.": "Ce type de fichier peut lancer des programmes, il n’est donc pas ouvert. Le fichier a été enregistré dans le dossier Téléchargements.",
+ "Dieser Name ist auf diesem Computer nicht möglich. Bitte benennen Sie das Element im Ondura Drive um.": "Ce nom n’est pas possible sur cet ordinateur. Veuillez renommer l’élément dans Ondura Drive.",
+ "Dieser Name ist im Ondura Drive nicht möglich. Bitte benennen Sie das Element um.": "Ce nom n’est pas possible dans Ondura Drive. Veuillez renommer l’élément.",
+ "Im Ondura Drive gibt es diesen Namen auch in anderer Groß- und Kleinschreibung. Auf diesem Computer ist nur einer davon möglich, bitte benennen Sie den anderen um.": "Dans Ondura Drive, ce nom existe aussi avec d’autres majuscules et minuscules. Cet ordinateur ne peut en contenir qu’un seul ; veuillez renommer l’autre.",
+ "Auf diesem Computer gibt es an dieser Stelle schon etwas anderes mit diesem Namen.": "Cet ordinateur contient déjà autre chose sous ce nom à cet emplacement."
 }

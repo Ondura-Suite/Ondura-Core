@@ -340,5 +340,9 @@
  "Nicht stören": "Forstyr ikke",
  "Bin gleich zurück": "Er straks tilbage",
  "Als abwesend anzeigen": "Vis som væk",
- "Dieser Dateityp kann Programme starten und wird deshalb nicht geöffnet. Die Datei wurde im Download-Ordner gespeichert.": "Denne filtype kan starte programmer og åbnes derfor ikke. Filen er gemt i mappen Overførsler."
+ "Dieser Dateityp kann Programme starten und wird deshalb nicht geöffnet. Die Datei wurde im Download-Ordner gespeichert.": "Denne filtype kan starte programmer og åbnes derfor ikke. Filen er gemt i mappen Overførsler.",
+ "Dieser Name ist auf diesem Computer nicht möglich. Bitte benennen Sie das Element im Ondura Drive um.": "Dette navn kan ikke bruges på denne computer. Omdøb elementet i Ondura Drive.",
+ "Dieser Name ist im Ondura Drive nicht möglich. Bitte benennen Sie das Element um.": "Dette navn kan ikke bruges i Ondura Drive. Omdøb elementet.",
+ "Im Ondura Drive gibt es diesen Namen auch in anderer Groß- und Kleinschreibung. Auf diesem Computer ist nur einer davon möglich, bitte benennen Sie den anderen um.": "I Ondura Drive findes navnet også med andre store og små bogstaver. På denne computer er der kun plads til ét af dem; omdøb det andet.",
+ "Auf diesem Computer gibt es an dieser Stelle schon etwas anderes mit diesem Namen.": "På denne computer er der allerede noget andet med dette navn på samme sted."
 }

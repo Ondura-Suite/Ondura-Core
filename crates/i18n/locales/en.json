@@ -340,5 +340,9 @@
  "Nicht stören": "Do not disturb",
  "Bin gleich zurück": "Be right back",
  "Als abwesend anzeigen": "Appear away",
- "Dieser Dateityp kann Programme starten und wird deshalb nicht geöffnet. Die Datei wurde im Download-Ordner gespeichert.": "This file type can start programs, so it is not opened. The file was saved to your Downloads folder."
+ "Dieser Dateityp kann Programme starten und wird deshalb nicht geöffnet. Die Datei wurde im Download-Ordner gespeichert.": "This file type can start programs, so it is not opened. The file was saved to your Downloads folder.",
+ "Dieser Name ist auf diesem Computer nicht möglich. Bitte benennen Sie das Element im Ondura Drive um.": "This name isn’t possible on this computer. Please rename the item in Ondura Drive.",
+ "Dieser Name ist im Ondura Drive nicht möglich. Bitte benennen Sie das Element um.": "This name isn’t possible in Ondura Drive. Please rename the item.",
+ "Im Ondura Drive gibt es diesen Namen auch in anderer Groß- und Kleinschreibung. Auf diesem Computer ist nur einer davon möglich, bitte benennen Sie den anderen um.": "Ondura Drive also has this name in different upper and lower case. This computer can only hold one of them; please rename the other.",
+ "Auf diesem Computer gibt es an dieser Stelle schon etwas anderes mit diesem Namen.": "There is already something else with this name in this place on this computer."
 }

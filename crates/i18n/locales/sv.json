@@ -340,5 +340,9 @@
  "Nicht stören": "Stör ej",
  "Bin gleich zurück": "Strax tillbaka",
  "Als abwesend anzeigen": "Visa som borta",
- "Dieser Dateityp kann Programme starten und wird deshalb nicht geöffnet. Die Datei wurde im Download-Ordner gespeichert.": "Den här filtypen kan starta program och öppnas därför inte. Filen har sparats i mappen Hämtade filer."
+ "Dieser Dateityp kann Programme starten und wird deshalb nicht geöffnet. Die Datei wurde im Download-Ordner gespeichert.": "Den här filtypen kan starta program och öppnas därför inte. Filen har sparats i mappen Hämtade filer.",
+ "Dieser Name ist auf diesem Computer nicht möglich. Bitte benennen Sie das Element im Ondura Drive um.": "Det här namnet går inte att använda på den här datorn. Byt namn på objektet i Ondura Drive.",
+ "Dieser Name ist im Ondura Drive nicht möglich. Bitte benennen Sie das Element um.": "Det här namnet går inte att använda i Ondura Drive. Byt namn på objektet.",
+ "Im Ondura Drive gibt es diesen Namen auch in anderer Groß- und Kleinschreibung. Auf diesem Computer ist nur einer davon möglich, bitte benennen Sie den anderen um.": "I Ondura Drive finns namnet också med andra stora och små bokstäver. På den här datorn kan bara ett av dem finnas; byt namn på det andra.",
+ "Auf diesem Computer gibt es an dieser Stelle schon etwas anderes mit diesem Namen.": "På den här datorn finns det redan något annat med det här namnet på samma plats."
 }

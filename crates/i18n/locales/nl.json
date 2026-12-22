@@ -340,5 +340,9 @@
  "Nicht stören": "Niet storen",
  "Bin gleich zurück": "Zo terug",
  "Als abwesend anzeigen": "Weergeven als afwezig",
- "Dieser Dateityp kann Programme starten und wird deshalb nicht geöffnet. Die Datei wurde im Download-Ordner gespeichert.": "Dit bestandstype kan programma’s starten en wordt daarom niet geopend. Het bestand is opgeslagen in de map Downloads."
+ "Dieser Dateityp kann Programme starten und wird deshalb nicht geöffnet. Die Datei wurde im Download-Ordner gespeichert.": "Dit bestandstype kan programma’s starten en wordt daarom niet geopend. Het bestand is opgeslagen in de map Downloads.",
+ "Dieser Name ist auf diesem Computer nicht möglich. Bitte benennen Sie das Element im Ondura Drive um.": "Deze naam is op deze computer niet mogelijk. Wijzig de naam van het item in Ondura Drive.",
+ "Dieser Name ist im Ondura Drive nicht möglich. Bitte benennen Sie das Element um.": "Deze naam is in Ondura Drive niet mogelijk. Wijzig de naam van het item.",
+ "Im Ondura Drive gibt es diesen Namen auch in anderer Groß- und Kleinschreibung. Auf diesem Computer ist nur einer davon möglich, bitte benennen Sie den anderen um.": "In Ondura Drive bestaat deze naam ook met andere hoofdletters en kleine letters. Op deze computer is er maar één mogelijk; wijzig de naam van de andere.",
+ "Auf diesem Computer gibt es an dieser Stelle schon etwas anderes mit diesem Namen.": "Op deze computer staat op deze plaats al iets anders met deze naam."
 }

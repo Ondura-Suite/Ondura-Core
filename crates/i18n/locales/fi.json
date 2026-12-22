@@ -340,5 +340,9 @@
  "Nicht stören": "Älä häiritse",
  "Bin gleich zurück": "Palaan pian",
  "Als abwesend anzeigen": "Näytä poissa",
- "Dieser Dateityp kann Programme starten und wird deshalb nicht geöffnet. Die Datei wurde im Download-Ordner gespeichert.": "Tämä tiedostotyyppi voi käynnistää ohjelmia, joten sitä ei avata. Tiedosto tallennettiin Lataukset-kansioon."
+ "Dieser Dateityp kann Programme starten und wird deshalb nicht geöffnet. Die Datei wurde im Download-Ordner gespeichert.": "Tämä tiedostotyyppi voi käynnistää ohjelmia, joten sitä ei avata. Tiedosto tallennettiin Lataukset-kansioon.",
+ "Dieser Name ist auf diesem Computer nicht möglich. Bitte benennen Sie das Element im Ondura Drive um.": "Tämä nimi ei ole mahdollinen tässä tietokoneessa. Nimeä kohde uudelleen Ondura Drivessa.",
+ "Dieser Name ist im Ondura Drive nicht möglich. Bitte benennen Sie das Element um.": "Tämä nimi ei ole mahdollinen Ondura Drivessa. Nimeä kohde uudelleen.",
+ "Im Ondura Drive gibt es diesen Namen auch in anderer Groß- und Kleinschreibung. Auf diesem Computer ist nur einer davon möglich, bitte benennen Sie den anderen um.": "Ondura Drivessa sama nimi on myös eri kirjainkoolla. Tässä tietokoneessa vain toinen niistä on mahdollinen; nimeä toinen uudelleen.",
+ "Auf diesem Computer gibt es an dieser Stelle schon etwas anderes mit diesem Namen.": "Tässä tietokoneessa on samassa paikassa jo jotain muuta tällä nimellä."
 }

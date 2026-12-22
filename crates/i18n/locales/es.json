@@ -340,5 +340,9 @@
  "Nicht stören": "No molestar",
  "Bin gleich zurück": "Vuelvo enseguida",
  "Als abwesend anzeigen": "Aparecer como ausente",
- "Dieser Dateityp kann Programme starten und wird deshalb nicht geöffnet. Die Datei wurde im Download-Ordner gespeichert.": "Este tipo de archivo puede iniciar programas, por eso no se abre. El archivo se ha guardado en la carpeta Descargas."
+ "Dieser Dateityp kann Programme starten und wird deshalb nicht geöffnet. Die Datei wurde im Download-Ordner gespeichert.": "Este tipo de archivo puede iniciar programas, por eso no se abre. El archivo se ha guardado en la carpeta Descargas.",
+ "Dieser Name ist auf diesem Computer nicht möglich. Bitte benennen Sie das Element im Ondura Drive um.": "Este nombre no es posible en este equipo. Cambie el nombre del elemento en Ondura Drive.",
+ "Dieser Name ist im Ondura Drive nicht möglich. Bitte benennen Sie das Element um.": "Este nombre no es posible en Ondura Drive. Cambie el nombre del elemento.",
+ "Im Ondura Drive gibt es diesen Namen auch in anderer Groß- und Kleinschreibung. Auf diesem Computer ist nur einer davon möglich, bitte benennen Sie den anderen um.": "En Ondura Drive existe también este nombre con otras mayúsculas y minúsculas. En este equipo solo es posible uno de ellos; cambie el nombre del otro.",
+ "Auf diesem Computer gibt es an dieser Stelle schon etwas anderes mit diesem Namen.": "En este equipo ya hay otra cosa con este nombre en ese lugar."
 }

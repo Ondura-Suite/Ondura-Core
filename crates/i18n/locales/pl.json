@@ -340,5 +340,9 @@
  "Nicht stören": "Nie przeszkadzać",
  "Bin gleich zurück": "Zaraz wracam",
  "Als abwesend anzeigen": "Pokazuj jako zaraz wracam",
- "Dieser Dateityp kann Programme starten und wird deshalb nicht geöffnet. Die Datei wurde im Download-Ordner gespeichert.": "Ten typ pliku może uruchamiać programy, dlatego nie zostanie otwarty. Plik zapisano w folderze Pobrane."
+ "Dieser Dateityp kann Programme starten und wird deshalb nicht geöffnet. Die Datei wurde im Download-Ordner gespeichert.": "Ten typ pliku może uruchamiać programy, dlatego nie zostanie otwarty. Plik zapisano w folderze Pobrane.",
+ "Dieser Name ist auf diesem Computer nicht möglich. Bitte benennen Sie das Element im Ondura Drive um.": "Ta nazwa nie jest możliwa na tym komputerze. Zmień nazwę elementu w Ondura Drive.",
+ "Dieser Name ist im Ondura Drive nicht möglich. Bitte benennen Sie das Element um.": "Ta nazwa nie jest możliwa w Ondura Drive. Zmień nazwę elementu.",
+ "Im Ondura Drive gibt es diesen Namen auch in anderer Groß- und Kleinschreibung. Auf diesem Computer ist nur einer davon möglich, bitte benennen Sie den anderen um.": "W Ondura Drive ta nazwa istnieje też z inną wielkością liter. Na tym komputerze możliwa jest tylko jedna z nich; zmień nazwę drugiej.",
+ "Auf diesem Computer gibt es an dieser Stelle schon etwas anderes mit diesem Namen.": "Na tym komputerze w tym miejscu jest już coś innego o tej nazwie."
 }

@@ -340,5 +340,9 @@
  "Nicht stören": "Не турбувати",
  "Bin gleich zurück": "Скоро повернуся",
  "Als abwesend anzeigen": "Показувати як «Немає на місці»",
- "Dieser Dateityp kann Programme starten und wird deshalb nicht geöffnet. Die Datei wurde im Download-Ordner gespeichert.": "Файли цього типу можуть запускати програми, тому його не відкрито. Файл збережено в теці «Завантаження»."
+ "Dieser Dateityp kann Programme starten und wird deshalb nicht geöffnet. Die Datei wurde im Download-Ordner gespeichert.": "Файли цього типу можуть запускати програми, тому його не відкрито. Файл збережено в теці «Завантаження».",
+ "Dieser Name ist auf diesem Computer nicht möglich. Bitte benennen Sie das Element im Ondura Drive um.": "Така назва неможлива на цьому комп’ютері. Перейменуйте елемент в Ondura Drive.",
+ "Dieser Name ist im Ondura Drive nicht möglich. Bitte benennen Sie das Element um.": "Така назва неможлива в Ondura Drive. Перейменуйте елемент.",
+ "Im Ondura Drive gibt es diesen Namen auch in anderer Groß- und Kleinschreibung. Auf diesem Computer ist nur einer davon möglich, bitte benennen Sie den anderen um.": "В Ondura Drive ця назва є також в іншому регістрі літер. На цьому комп’ютері можлива лише одна з них; перейменуйте іншу.",
+ "Auf diesem Computer gibt es an dieser Stelle schon etwas anderes mit diesem Namen.": "На цьому комп’ютері в цьому місці вже є щось інше з такою назвою."
 }

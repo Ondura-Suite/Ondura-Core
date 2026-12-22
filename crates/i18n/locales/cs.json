@@ -340,5 +340,9 @@
  "Nicht stören": "Nerušit",
  "Bin gleich zurück": "Hned jsem zpět",
  "Als abwesend anzeigen": "Zobrazovat jako pryč",
- "Dieser Dateityp kann Programme starten und wird deshalb nicht geöffnet. Die Datei wurde im Download-Ordner gespeichert.": "Tento typ souboru může spouštět programy, proto se neotevře. Soubor byl uložen do složky Stažené soubory."
+ "Dieser Dateityp kann Programme starten und wird deshalb nicht geöffnet. Die Datei wurde im Download-Ordner gespeichert.": "Tento typ souboru může spouštět programy, proto se neotevře. Soubor byl uložen do složky Stažené soubory.",
+ "Dieser Name ist auf diesem Computer nicht möglich. Bitte benennen Sie das Element im Ondura Drive um.": "Tento název není v tomto počítači možný. Přejmenujte položku v Ondura Drive.",
+ "Dieser Name ist im Ondura Drive nicht möglich. Bitte benennen Sie das Element um.": "Tento název není v Ondura Drive možný. Přejmenujte položku.",
+ "Im Ondura Drive gibt es diesen Namen auch in anderer Groß- und Kleinschreibung. Auf diesem Computer ist nur einer davon möglich, bitte benennen Sie den anderen um.": "V Ondura Drive existuje tento název i s jinou velikostí písmen. V tomto počítači je možný jen jeden z nich; přejmenujte ten druhý.",
+ "Auf diesem Computer gibt es an dieser Stelle schon etwas anderes mit diesem Namen.": "V tomto počítači už na tomto místě je něco jiného s tímto názvem."
 }
