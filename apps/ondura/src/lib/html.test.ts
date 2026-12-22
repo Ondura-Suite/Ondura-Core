@@ -1,6 +1,7 @@
 // @vitest-environment happy-dom
 import { describe, expect, it } from "vitest";
-import { allowRemoteFor, buildMailDocument, draftHtml, htmlToSend, quotedHtml, remoteAllowedFor, sanitizeHtml } from "./html";
+import { allowRemoteFor, buildMailDocument, draftHtml, htmlToSend, loadsRemote, quotedHtml, sanitizeHtml } from "./html";
+import type { MessageDetail } from "./types";
 
 describe("sanitizeHtml", () => {
   it("drops script URLs also when they are split by whitespace", () => {
@@ -21,10 +22,16 @@ describe("pictures from the web", () => {
     const csp = (doc: string) => /Content-Security-Policy" content="([^"]*)"/.exec(doc)![1];
     expect(csp(buildMailDocument(body, false))).toContain("img-src data: cid:;");
     expect(csp(buildMailDocument(body, true))).toContain("img-src data: cid: https: http:;");
-    expect(remoteAllowedFor("m1")).toBe(false);
+    const mail = (id: string, encrypted = false) => ({ summary: { id }, body: { security: encrypted ? { encrypted } : null } }) as unknown as MessageDetail;
+    expect(loadsRemote(mail("m1"), false)).toBe(false);
     allowRemoteFor("m1");
-    expect(remoteAllowedFor("m1")).toBe(true);
-    expect(remoteAllowedFor("m2")).toBe(false);
+    expect(loadsRemote(mail("m1"), false)).toBe(true);
+    expect(loadsRemote(mail("m2"), false)).toBe(false);
+    // The setting to always load them, and an encrypted message.
+    expect(loadsRemote(mail("m2"), true)).toBe(true);
+    expect(loadsRemote(mail("m3", true), true)).toBe(false);
+    allowRemoteFor("m3");
+    expect(loadsRemote(mail("m3", true), false)).toBe(true);
   });
 });
 

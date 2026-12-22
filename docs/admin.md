@@ -194,9 +194,9 @@ Calendars, address books and task lists of any CalDAV/CardDAV server (Nextcloud,
 
 - Users import their own certificate with private key as PKCS#12 (`.p12`/`.pfx`) under *Einstellungen › S/MIME*. Exports from Windows, macOS, Firefox and OpenSSL work (PBES2/AES, 3DES and legacy RC2). Only **RSA** keys are supported.
 - The private key is stored in the OS credential store; certificates in the local profile.
-- Signatures are checked against the Mozilla root store. Certificates from an internal CA show "Aussteller unbekannt" until the user chooses *Vertrauen* on a signed message (trusting the sender's certificate). Central distribution of trusted CAs isn't available yet.
-- Ondura signs with SHA-256 and encrypts with AES-256-CBC (RSA key transport), which current Outlook, Thunderbird and Apple Mail read. Certificates of recipients are learned from signed messages they sent; the global address list isn't searched for certificates yet.
-- Encrypted messages are stored encrypted on disk and only decrypted for display.
+- Signatures are checked against the Mozilla root store. Certificates from an internal CA show "Aussteller unbekannt" until the user chooses *Vertrauen* on a signed message (trusting the sender's certificate for that address). Revocation lists aren't checked. Central distribution of trusted CAs isn't available yet.
+- Ondura signs with SHA-256 and encrypts with AES-256-CBC (RSA key transport), which current Outlook, Thunderbird and Apple Mail read. Certificates of recipients are learned from signed messages the user opens: at once if a known authority issued them, otherwise with *Vertrauen*. The global address list isn't searched for certificates yet.
+- Encrypted messages are stored encrypted on disk and only decrypted for display. Pictures from the web are loaded in them only on request, also with the setting to always load pictures.
 
 ## Network requirements
 

@@ -7,7 +7,7 @@ use base64::engine::general_purpose::STANDARD as B64;
 use chrono::{DateTime, Utc};
 use serde::{Deserialize, Serialize};
 
-use crate::cert::{Certificate, Trust};
+use crate::cert::{Certificate, Purpose, Trust};
 use crate::cms;
 use crate::{Error, Identity, Result};
 
@@ -30,6 +30,9 @@ pub struct SignatureInfo {
     pub valid: bool,
     /// The certificate chains up to a known root.
     pub trusted: bool,
+    /// Addresses the user trusts this certificate for (it may name others).
+    #[serde(default, skip_serializing_if = "Vec::is_empty")]
+    pub trusted_for: Vec<String>,
     pub signer_name: String,
     pub signer_emails: Vec<String>,
     pub issuer: String,
@@ -191,6 +194,9 @@ pub fn protect(raw: &[u8], signer: Option<&Identity>, recipients: &[Certificate]
     Ok(out)
 }
 
+/// The longest boundary looked for (RFC 2046 allows 70 characters).
+const MAX_BOUNDARY: usize = 200;
+
 /// `true` if the top-level content type is an S/MIME type.
 pub fn is_protected(raw: &[u8]) -> bool {
     let (lines, _) = split(raw);
@@ -204,12 +210,14 @@ pub fn is_protected(raw: &[u8]) -> bool {
 fn signed_parts(body: &[u8], boundary: &str) -> Option<(Vec<u8>, Vec<String>, Vec<u8>)> {
     let delim = format!("--{boundary}");
     let find = |from: usize| -> Option<usize> {
+        // `from` is always the start of a line.
         let mut i = from;
         while i + delim.len() <= body.len() {
-            if body[i..].starts_with(delim.as_bytes()) && (i == 0 || body[i - 1] == b'\n') {
+            if body[i..].starts_with(delim.as_bytes()) {
                 return Some(i);
             }
-            i += 1;
+            // The next line.
+            i += body[i..].iter().position(|b| *b == b'\n')? + 1;
         }
         None
     };
@@ -231,11 +239,19 @@ fn signed_parts(body: &[u8], boundary: &str) -> Option<(Vec<u8>, Vec<String>, Ve
     Some((content, sig_lines.clone(), decode_body(&sig_lines, sig_body).ok()?))
 }
 
-fn signature_info(check: cms::SignatureCheck) -> SignatureInfo {
+/// Addresses the user trusts a certificate for: entries of the form
+/// `fingerprint|address`.
+pub fn trusted_for(cert: &Certificate, trusted: &[String]) -> Vec<String> {
+    let fingerprint = cert.fingerprint();
+    trusted.iter().filter_map(|t| t.split_once('|')).filter(|(f, _)| f.eq_ignore_ascii_case(&fingerprint)).map(|(_, a)| a.to_lowercase()).collect()
+}
+
+fn signature_info(check: cms::SignatureCheck, trusted: &[String]) -> SignatureInfo {
     let c = check.signer.as_ref();
     SignatureInfo {
         valid: check.valid && check.problem.is_none(),
         trusted: check.trust == Trust::Trusted,
+        trusted_for: c.map(|c| trusted_for(c, trusted)).unwrap_or_default(),
         signer_name: c.map(|c| c.subject_name.clone()).unwrap_or_default(),
         signer_emails: c.map(|c| c.emails.clone()).unwrap_or_default(),
         issuer: c.map(|c| c.issuer_name.clone()).unwrap_or_default(),
@@ -283,34 +299,35 @@ pub fn unprotect(raw: &[u8], identities: &[Identity], pool: &[Certificate], trus
                     }
                 }
             } else {
-                match cms::verify(&der, None, pool, trusted) {
+                match cms::verify(&der, None, pool, trusted, Purpose::Mail) {
                     Ok((check, content)) => {
-                        info.signature = Some(signature_info(check));
+                        info.signature = Some(signature_info(check, trusted));
                         current = crlf(&content);
                     }
                     Err(_) => break,
                 }
             }
         } else if ct == "multipart/signed" {
-            let Some(boundary) = param(&ct_value, "boundary") else { break };
+            let Some(boundary) = param(&ct_value, "boundary").filter(|b| b.len() <= MAX_BOUNDARY) else { break };
             let Some((content, _, sig)) = signed_parts(b, &boundary) else { break };
-            let mut result = cms::verify(&sig, Some(&content), pool, trusted);
+            let mut result = cms::verify(&sig, Some(&content), pool, trusted, Purpose::Mail);
             // Stored messages may have lost their CRLFs.
             if result.as_ref().is_ok_and(|(c, _)| !c.valid) {
                 let normalised = crlf(&content);
                 if normalised != content
-                    && let Ok(again) = cms::verify(&sig, Some(&normalised), pool, trusted)
+                    && let Ok(again) = cms::verify(&sig, Some(&normalised), pool, trusted, Purpose::Mail)
                     && again.0.valid
                 {
                     result = Ok(again);
                 }
             }
             match result {
-                Ok((check, _)) => info.signature = Some(signature_info(check)),
+                Ok((check, _)) => info.signature = Some(signature_info(check, trusted)),
                 Err(e) => {
                     info.signature = Some(SignatureInfo {
                         valid: false,
                         trusted: false,
+                        trusted_for: Vec::new(),
                         signer_name: String::new(),
                         signer_emails: Vec::new(),
                         issuer: String::new(),
@@ -327,11 +344,14 @@ pub fn unprotect(raw: &[u8], identities: &[Identity], pool: &[Certificate], trus
             break;
         }
     }
+    // Of the opened part only the headers about its content count: a second
+    // From or Subject in there must not stand next to the message's own.
+    let (inner, body) = split(&current);
     let mut out = Vec::new();
     for l in &outer {
         out.extend_from_slice(l.as_bytes());
         out.extend_from_slice(b"\r\n");
     }
-    out.extend_from_slice(&current);
+    out.extend_from_slice(&entity(&inner.into_iter().filter(|l| is_content_header(l)).collect::<Vec<_>>(), body));
     Some(Unprotected { raw: out, info })
 }

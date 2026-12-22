@@ -235,9 +235,10 @@ export const api = {
     return invoke("smime_remove", { fingerprint });
   },
 
-  async smimeTrust(fingerprint: string): Promise<void> {
+  /** Trusts the certificate a message was signed with, for the sender's address. */
+  async smimeTrust(messageId: string, email: string): Promise<void> {
     if (!isTauri) return;
-    return invoke("smime_trust", { fingerprint });
+    return invoke("smime_trust", { messageId, email });
   },
 
   /** Addresses without a known certificate. */

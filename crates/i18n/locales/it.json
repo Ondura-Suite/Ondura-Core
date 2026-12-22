@@ -281,7 +281,7 @@
  "Verknüpfte Audio- und Videodateien werden nicht übernommen.": "I file audio e video collegati non vengono importati.",
  "Verknüpfungen werden eingerichtet …": "Configurazione dei collegamenti …",
  "Verpasster Anruf von {0}": "Chiamata persa da {0}",
- "Verschlüsseln nicht möglich – kein Zertifikat für: {0}. Ein Zertifikat wird bekannt, sobald die Person Ihnen eine signierte Nachricht schickt.": "Impossibile crittografare: nessun certificato per {0}. Un certificato diventa noto appena la persona ti invia un messaggio firmato.",
+ "Verschlüsseln nicht möglich – kein Zertifikat für: {0}. Öffnen Sie eine signierte Nachricht der Person; ist der Aussteller unbekannt, wählen Sie dort „Vertrauen“.": "Impossibile crittografare: nessun certificato per {0}. Apri un messaggio firmato della persona; se l’autorità emittente è sconosciuta, scegli lì “Considera attendibile”.",
  "Versionsverlauf": "Cronologia versioni",
  "Verzeichnisse außer dem Inhaltsverzeichnis werden als Text übernommen.": "Gli indici diversi dal sommario vengono importati come testo.",
  "Videos": "Video",

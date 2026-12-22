@@ -26,7 +26,7 @@ import { Add20Regular, Delete20Regular } from "@fluentui/react-icons";
 import type { Folder, MessageDetail, MessageSummary, Quota } from "../../lib/types";
 import { api, type SweepAction } from "../../lib/api";
 import { displayName, escapeHtml, folderLabel, longDate } from "../../lib/format";
-import { buildMailDocument, remoteAllowedFor } from "../../lib/html";
+import { buildMailDocument, loadsRemote } from "../../lib/html";
 import { LOCALE, tl } from "../../lib/i18n";
 import type { MenuEntry } from "../../shell/contextMenu";
 import { RecipientInput } from "./RecipientInput";
@@ -115,7 +115,7 @@ ${row(tl("An:"), join(m.to))}
 ${row(tl("Cc:"), join(m.cc))}
 ${row(tl("Anlagen:"), attachments)}
 </table></div>`;
-  const doc = buildMailDocument(detail.body, loadRemote || remoteAllowedFor(detail.summary.id)).replace(
+  const doc = buildMailDocument(detail.body, loadsRemote(detail, loadRemote)).replace(
     "<body>",
     `<body><style>.ondura-print-head{border-bottom:2px solid #242424;margin-bottom:12px;padding-bottom:8px;font-family:"Segoe UI",system-ui,sans-serif}
 .ondura-print-head h1{font-size:18px;margin:0 0 6px}.ondura-print-head th{text-align:left;padding-right:12px;vertical-align:top;font-weight:600;white-space:nowrap}

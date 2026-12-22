@@ -10,8 +10,8 @@ pub mod der;
 pub mod mime;
 pub mod pkcs12;
 
-pub use cert::{CertInfo, Certificate, Trust};
-pub use mime::{SecurityInfo, SignatureInfo, Unprotected, is_protected, protect, unprotect};
+pub use cert::{CertInfo, Certificate, Purpose, Trust};
+pub use mime::{SecurityInfo, SignatureInfo, Unprotected, is_protected, protect, trusted_for, unprotect};
 
 use rsa::RsaPrivateKey;
 use rsa::pkcs8::DecodePrivateKey;

@@ -60,7 +60,7 @@ import { CloudAttachDialog } from "./CloudAttach";
 import { LabelPicker, TemplatesButton, useLabels } from "./onduraMail";
 import { isAddress, resolveSender, senderLabel, useSenderOptions } from "./senders";
 import { escapeHtml, formatAddress, longDate, parseAddresses } from "../../lib/format";
-import { draftHtml, htmlToSend, quotedHtml, remoteAllowedFor, sanitizeHtml } from "../../lib/html";
+import { draftHtml, htmlToSend, loadsRemote, quotedHtml, sanitizeHtml } from "../../lib/html";
 import { api } from "../../lib/api";
 import { LOCALE, tl } from "../../lib/i18n";
 import { FileIcon } from "../../shell/fileIcon";
@@ -190,7 +190,7 @@ function initialValues(state: ComposeState, accounts: Account[], loadRemote: boo
   }
   const m = o.summary;
   const plain = () => `<pre style="white-space:pre-wrap;font-family:inherit">${escapeHtml(o.body.text ?? "")}</pre>`;
-  const remote = loadRemote || remoteAllowedFor(m.id);
+  const remote = loadsRemote(o, loadRemote);
   if (state.mode === "draft") {
     const body = o.body.html ? draftHtml(o.body.html, remote) : plain();
     return { to: join(m.to), cc: join(m.cc), bcc: "", subject: m.subject, body, attachments: messageAttachments(o), draftId: m.id };
@@ -745,7 +745,7 @@ export function Compose({ state, accounts, loadRemote, onSend, onSaveDraft, onCl
       {encrypt && missingCerts.length > 0 && (
         <MessageBar intent="warning" style={{ margin: "0 16px" }}>
           <MessageBarBody>
-            {tl("Kein Zertifikat für")} {missingCerts.join(", ")}{tl(". Zertifikate werden bekannt, sobald Ihnen die Person eine signierte Nachricht schickt.")}
+            {tl("Kein Zertifikat für")} {missingCerts.join(", ")}{tl(". Öffnen Sie eine signierte Nachricht der Person; ist der Aussteller unbekannt, wählen Sie dort „Vertrauen“.")}
           </MessageBarBody>
         </MessageBar>
       )}

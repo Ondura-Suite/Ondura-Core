@@ -281,7 +281,7 @@
  "Verknüpfte Audio- und Videodateien werden nicht übernommen.": "Linkitettyjä ääni- ja videotiedostoja ei siirretä.",
  "Verknüpfungen werden eingerichtet …": "Luodaan pikakuvakkeita …",
  "Verpasster Anruf von {0}": "Vastaamaton puhelu: {0}",
- "Verschlüsseln nicht möglich – kein Zertifikat für: {0}. Ein Zertifikat wird bekannt, sobald die Person Ihnen eine signierte Nachricht schickt.": "Salaus ei onnistu – ei varmennetta kohteelle: {0}. Varmenne tulee tunnetuksi heti, kun henkilö lähettää sinulle allekirjoitetun viestin.",
+ "Verschlüsseln nicht möglich – kein Zertifikat für: {0}. Öffnen Sie eine signierte Nachricht der Person; ist der Aussteller unbekannt, wählen Sie dort „Vertrauen“.": "Salaus ei onnistu – ei varmennetta kohteelle: {0}. Avaa henkilön allekirjoitettu viesti; jos myöntäjä on tuntematon, valitse siinä ”Luota”.",
  "Versionsverlauf": "Versiohistoria",
  "Verzeichnisse außer dem Inhaltsverzeichnis werden als Text übernommen.": "Muut hakemistot kuin sisällysluettelo siirretään tekstinä.",
  "Videos": "Videot",

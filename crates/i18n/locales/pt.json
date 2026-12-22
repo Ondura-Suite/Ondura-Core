@@ -281,7 +281,7 @@
  "Verknüpfte Audio- und Videodateien werden nicht übernommen.": "Os ficheiros de áudio e vídeo ligados não são importados.",
  "Verknüpfungen werden eingerichtet …": "A configurar atalhos …",
  "Verpasster Anruf von {0}": "Chamada perdida de {0}",
- "Verschlüsseln nicht möglich – kein Zertifikat für: {0}. Ein Zertifikat wird bekannt, sobald die Person Ihnen eine signierte Nachricht schickt.": "Não é possível encriptar – sem certificado para: {0}. Um certificado fica conhecido assim que a pessoa lhe envia uma mensagem assinada.",
+ "Verschlüsseln nicht möglich – kein Zertifikat für: {0}. Öffnen Sie eine signierte Nachricht der Person; ist der Aussteller unbekannt, wählen Sie dort „Vertrauen“.": "Não é possível encriptar – sem certificado para: {0}. Abra uma mensagem assinada da pessoa; se o emissor for desconhecido, escolha aí «Confiar».",
  "Versionsverlauf": "Histórico de versões",
  "Verzeichnisse außer dem Inhaltsverzeichnis werden als Text übernommen.": "Os índices que não sejam o índice de conteúdo são importados como texto.",
  "Videos": "Vídeos",

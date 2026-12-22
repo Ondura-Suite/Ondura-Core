@@ -281,7 +281,7 @@
  "Verknüpfte Audio- und Videodateien werden nicht übernommen.": "Połączone pliki audio i wideo nie są importowane.",
  "Verknüpfungen werden eingerichtet …": "Tworzenie skrótów …",
  "Verpasster Anruf von {0}": "Nieodebrane połączenie od {0}",
- "Verschlüsseln nicht möglich – kein Zertifikat für: {0}. Ein Zertifikat wird bekannt, sobald die Person Ihnen eine signierte Nachricht schickt.": "Nie można zaszyfrować – brak certyfikatu dla: {0}. Certyfikat staje się znany, gdy tylko dana osoba wyśle Ci podpisaną wiadomość.",
+ "Verschlüsseln nicht möglich – kein Zertifikat für: {0}. Öffnen Sie eine signierte Nachricht der Person; ist der Aussteller unbekannt, wählen Sie dort „Vertrauen“.": "Nie można zaszyfrować – brak certyfikatu dla: {0}. Otwórz podpisaną wiadomość od tej osoby; jeśli wystawca jest nieznany, wybierz tam „Ufaj”.",
  "Versionsverlauf": "Historia wersji",
  "Verzeichnisse außer dem Inhaltsverzeichnis werden als Text übernommen.": "Indeksy inne niż spis treści są importowane jako tekst.",
  "Videos": "Wideo",

@@ -281,7 +281,7 @@
  "Verknüpfte Audio- und Videodateien werden nicht übernommen.": "Koblede lyd- og videofiler overtas ikke.",
  "Verknüpfungen werden eingerichtet …": "Oppretter snarveier …",
  "Verpasster Anruf von {0}": "Tapt anrop fra {0}",
- "Verschlüsseln nicht möglich – kein Zertifikat für: {0}. Ein Zertifikat wird bekannt, sobald die Person Ihnen eine signierte Nachricht schickt.": "Kan ikke kryptere – ingen sertifikat for: {0}. Et sertifikat blir kjent så snart personen sender deg en signert melding.",
+ "Verschlüsseln nicht möglich – kein Zertifikat für: {0}. Öffnen Sie eine signierte Nachricht der Person; ist der Aussteller unbekannt, wählen Sie dort „Vertrauen“.": "Kan ikke kryptere – ingen sertifikat for: {0}. Åpne en signert melding fra personen; hvis utstederen er ukjent, velger du «Stol på» der.",
  "Versionsverlauf": "Versjonslogg",
  "Verzeichnisse außer dem Inhaltsverzeichnis werden als Text übernommen.": "Registre utenom innholdsfortegnelsen overtas som tekst.",
  "Videos": "Videoer",

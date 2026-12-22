@@ -281,7 +281,7 @@
  "Verknüpfte Audio- und Videodateien werden nicht übernommen.": "Gekoppelde audio- en videobestanden worden niet geïmporteerd.",
  "Verknüpfungen werden eingerichtet …": "Snelkoppelingen instellen …",
  "Verpasster Anruf von {0}": "Gemiste oproep van {0}",
- "Verschlüsseln nicht möglich – kein Zertifikat für: {0}. Ein Zertifikat wird bekannt, sobald die Person Ihnen eine signierte Nachricht schickt.": "Kan niet versleutelen – geen certificaat voor: {0}. Een certificaat wordt bekend zodra de persoon u een ondertekend bericht stuurt.",
+ "Verschlüsseln nicht möglich – kein Zertifikat für: {0}. Öffnen Sie eine signierte Nachricht der Person; ist der Aussteller unbekannt, wählen Sie dort „Vertrauen“.": "Kan niet versleutelen – geen certificaat voor: {0}. Open een ondertekend bericht van de persoon; is de uitgever onbekend, kies daar dan ‘Vertrouwen’.",
  "Versionsverlauf": "Versiegeschiedenis",
  "Verzeichnisse außer dem Inhaltsverzeichnis werden als Text übernommen.": "Andere indexen dan de inhoudsopgave worden als tekst geïmporteerd.",
  "Videos": "Video's",

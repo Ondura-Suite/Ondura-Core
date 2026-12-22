@@ -32,6 +32,15 @@ pub struct Pkcs12 {
     pub chain: Vec<Certificate>,
 }
 
+/// Rounds of the key derivation a file may ask for. Usual are a few thousand
+/// up to about a million; the number in the file could keep a core busy for
+/// years.
+const MAX_ROUNDS: u64 = 10_000_000;
+
+fn rounds(t: &Tlv) -> Result<u64> {
+    t.small_int().ok().filter(|n| (1..=MAX_ROUNDS).contains(n)).ok_or_else(|| Error::Unsupported("key derivation".into()))
+}
+
 /// PKCS#12 key derivation (RFC 7292, appendix B.2) with SHA-1.
 fn pkcs12_kdf(password: &str, salt: &[u8], iterations: u64, id: u8, len: usize) -> Vec<u8> {
     const U: usize = 20;
@@ -82,7 +91,7 @@ fn pbe_decrypt(alg: &Tlv, password: &str, data: &[u8]) -> Result<Vec<u8>> {
             }
             let kp = kdf.child(1)?.children()?;
             let salt = kp.first().ok_or_else(|| Error::Format("no salt".into()))?.octets()?;
-            let iterations = kp.get(1).ok_or_else(|| Error::Format("no iterations".into()))?.small_int()? as u32;
+            let iterations = kp.get(1).ok_or_else(|| Error::Format("no iterations".into())).and_then(rounds)? as u32;
             let prf = kp.iter().skip(2).find(|t| t.tag == crate::der::SEQUENCE).and_then(|t| t.child(0).ok()).and_then(|o| o.oid().ok());
             let scheme = params.child(1)?;
             let cipher = scheme.child(0)?.oid()?;
@@ -106,7 +115,7 @@ fn pbe_decrypt(alg: &Tlv, password: &str, data: &[u8]) -> Result<Vec<u8>> {
         }
         PBE_SHA_3DES | PBE_SHA_RC2_128 | PBE_SHA_RC2_40 => {
             let salt = params.child(0)?.octets()?;
-            let iterations = params.child(1)?.small_int()?;
+            let iterations = rounds(&params.child(1)?)?;
             let key_len = match id.as_str() {
                 PBE_SHA_3DES => 24,
                 PBE_SHA_RC2_128 => 16,

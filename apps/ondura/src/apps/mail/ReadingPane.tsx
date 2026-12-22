@@ -1,4 +1,4 @@
-import { useEffect, useRef, useState } from "react";
+import { useRef, useState } from "react";
 import {
   Button,
   Link,
@@ -26,7 +26,7 @@ import {
 } from "@fluentui/react-icons";
 import type { MessageDetail, MessageSummary } from "../../lib/types";
 import { displayName, formatSize, longDate } from "../../lib/format";
-import { allowRemoteFor, buildMailDocument, hasRemoteContent, mailBackdrop, remoteAllowedFor } from "../../lib/html";
+import { allowRemoteFor, buildMailDocument, hasRemoteContent, loadsRemote, mailBackdrop } from "../../lib/html";
 import { api, isTauri } from "../../lib/api";
 import { dragOutProps } from "../../shell/fileDrop";
 import { CategoryChips } from "./Categories";
@@ -261,7 +261,7 @@ function ThreadCard({ summary, allowRemote, onReplyTo, onNotify }: { summary: Me
                 {onReplyTo && <ReplyButtons size="small" onReply={(mode) => onReplyTo(detail, mode)} />}
               </div>
               <Attachments detail={detail} onNotify={onNotify} />
-              <MailFrame detail={detail} allowRemote={allowRemote} />
+              <MailFrame detail={detail} allowRemote={loadsRemote(detail, allowRemote)} />
             </>
           )}
         </div>
@@ -272,9 +272,10 @@ function ThreadCard({ summary, allowRemote, onReplyTo, onNotify }: { summary: Me
 
 export function ReadingPane({ detail, alwaysLoadRemote, loading, onReply, onDelete, onNotify, thread, onReplyTo, accounts, onPrint }: ReadingPaneProps) {
   const s = useStyles();
-  const [allowRemote, setAllowRemote] = useState(false);
-
-  useEffect(() => setAllowRemote(!!alwaysLoadRemote || (!!detail && remoteAllowedFor(detail.summary.id))), [detail?.summary.id, alwaysLoadRemote]);
+  // Asked anew for every message: a state from the message before would let
+  // the pictures of this one start to load.
+  const allowRemote = !!detail && loadsRemote(detail, !!alwaysLoadRemote);
+  const [, shown] = useState(0);
 
   if (!detail) {
     return (
@@ -361,7 +362,7 @@ export function ReadingPane({ detail, alwaysLoadRemote, loading, onReply, onDele
           <MessageBar intent="info" style={{ marginBottom: 12 }}>
             <MessageBarBody>{tl("Externe Bilder wurden zum Schutz Ihrer Privatsphäre blockiert.")}</MessageBarBody>
             <MessageBarActions>
-              <Button size="small" icon={<Image20Regular />} onClick={() => (allowRemoteFor(detail.summary.id), setAllowRemote(true))}>
+              <Button size="small" icon={<Image20Regular />} onClick={() => (allowRemoteFor(detail.summary.id), shown((n) => n + 1))}>
                 {tl("Bilder anzeigen")}
               </Button>
             </MessageBarActions>

@@ -31,12 +31,24 @@ pub struct Tlv<'a> {
     pub indefinite: bool,
 }
 
+/// How deep elements may lie in each other. Real messages stay below 20;
+/// a few kilobytes of nested elements would otherwise use up the stack and
+/// end the program.
+const MAX_DEPTH: usize = 64;
+
 fn err(msg: &str) -> Error {
     Error::Format(msg.to_string())
 }
 
 /// Read one element from the start of `input`; returns it and the rest.
 pub fn read(input: &[u8]) -> Result<(Tlv<'_>, &[u8])> {
+    read_at(input, 0)
+}
+
+fn read_at(input: &[u8], depth: usize) -> Result<(Tlv<'_>, &[u8])> {
+    if depth > MAX_DEPTH {
+        return Err(err("nested too deeply"));
+    }
     if input.len() < 2 {
         return Err(err("truncated element"));
     }
@@ -74,7 +86,7 @@ pub fn read(input: &[u8]) -> Result<(Tlv<'_>, &[u8])> {
                     let end = header + body_len + 2;
                     return Ok((Tlv { tag, body: &input[header..header + body_len], raw: &input[..end], indefinite: true }, &input[end..]));
                 }
-                let (_, r) = read(rest)?;
+                let (_, r) = read_at(rest, depth + 1)?;
                 rest = r;
             }
         }
@@ -111,14 +123,23 @@ impl<'a> Tlv<'a> {
     /// The octets of an OCTET STRING (or implicitly tagged one), joining
     /// the chunks of a constructed (BER) string.
     pub fn octets(&self) -> Result<Vec<u8>> {
-        if self.tag & 0x20 == 0 {
-            return Ok(self.body.to_vec());
-        }
         let mut out = Vec::new();
-        for c in self.children()? {
-            out.extend(c.octets()?);
-        }
+        self.octets_to(&mut out, 0)?;
         Ok(out)
+    }
+
+    fn octets_to(&self, out: &mut Vec<u8>, depth: usize) -> Result<()> {
+        if self.tag & 0x20 == 0 {
+            out.extend_from_slice(self.body);
+            return Ok(());
+        }
+        if depth > MAX_DEPTH {
+            return Err(err("nested too deeply"));
+        }
+        for c in self.children()? {
+            c.octets_to(out, depth + 1)?;
+        }
+        Ok(())
     }
 
     /// Dotted form of an OID.
@@ -132,12 +153,19 @@ impl<'a> Tlv<'a> {
     /// The element re-encoded with definite lengths (DER-ish), so it can be
     /// hashed or compared. Only needed for BER input.
     pub fn to_der(&self) -> Result<Vec<u8>> {
-        if !self.indefinite && (self.tag & 0x20 == 0 || !has_indefinite(self.body)?) {
+        self.to_der_at(0)
+    }
+
+    fn to_der_at(self, depth: usize) -> Result<Vec<u8>> {
+        if !self.indefinite && (self.tag & 0x20 == 0 || !has_indefinite(self.body, depth)?) {
             return Ok(self.raw.to_vec());
+        }
+        if depth > MAX_DEPTH {
+            return Err(err("nested too deeply"));
         }
         let mut content = Vec::new();
         for c in self.children()? {
-            content.extend(c.to_der()?);
+            content.extend(c.to_der_at(depth + 1)?);
         }
         Ok(tlv(self.tag, &content))
     }
@@ -156,11 +184,14 @@ impl<'a> Tlv<'a> {
     }
 }
 
-fn has_indefinite(body: &[u8]) -> Result<bool> {
+fn has_indefinite(body: &[u8], depth: usize) -> Result<bool> {
+    if depth > MAX_DEPTH {
+        return Err(err("nested too deeply"));
+    }
     let mut rest = body;
     while !rest.is_empty() {
         let (t, r) = read(rest)?;
-        if t.indefinite || (t.tag & 0x20 != 0 && has_indefinite(t.body)?) {
+        if t.indefinite || (t.tag & 0x20 != 0 && has_indefinite(t.body, depth + 1)?) {
             return Ok(true);
         }
         rest = r;

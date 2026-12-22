@@ -1,6 +1,7 @@
 // HTML handling for untrusted mail content.
 
 import { escapeHtml } from "./format";
+import type { MessageDetail } from "./types";
 
 const DROP_ELEMENTS = "script,iframe,frame,frameset,object,embed,applet,link,meta,base,form,input,button,textarea,select,style,title,svg,math,template,noscript";
 
@@ -131,13 +132,20 @@ export function allowRemoteFor(messageId: string): void {
   remoteAllowed.add(messageId);
 }
 
-export function remoteAllowedFor(messageId: string): boolean {
-  return remoteAllowed.has(messageId);
+/**
+ * Whether the pictures of a message may come from the web: the user chose so
+ * for this message, or always loads them. "Always" leaves out encrypted
+ * messages: one that was changed on its way could hand its decrypted text to
+ * a foreign server inside the address of a picture.
+ */
+export function loadsRemote(detail: MessageDetail, always: boolean): boolean {
+  return remoteAllowed.has(detail.summary.id) || (always && !detail.body.security?.encrypted);
 }
 
 /** True if the HTML references images or other resources from the web. */
 export function hasRemoteContent(html: string): boolean {
-  return /<img[^>]+src\s*=\s*["']?\s*https?:/i.test(html) || /url\(\s*["']?https?:/i.test(html);
+  for (const tag of html.match(/<img\b[^<>]*/gi) ?? []) if (/\bsrc\s*=[\s"']*https?:/i.test(tag)) return true;
+  return /url\([\s"']*https?:/i.test(html);
 }
 
 /**

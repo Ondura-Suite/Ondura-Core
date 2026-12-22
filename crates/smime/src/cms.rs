@@ -6,7 +6,7 @@ use chrono::{DateTime, Utc};
 use rand_core::{OsRng, RngCore};
 use rsa::{Oaep, Pkcs1v15Encrypt, RsaPrivateKey};
 
-use crate::cert::{self, Certificate, Trust};
+use crate::cert::{self, Certificate, Purpose, Trust};
 use crate::der::{self, Tlv};
 use crate::{Error, Result};
 
@@ -97,13 +97,14 @@ fn open_content_info(data: &[u8]) -> Result<(String, Tlv<'_>)> {
 /// Check a `SignedData`. `detached` is the signed content for detached
 /// signatures (multipart/signed); otherwise the encapsulated content is
 /// used and returned. `pool` adds certificates for the chain check.
-pub fn verify(data: &[u8], detached: Option<&[u8]>, pool: &[Certificate], trusted: &[String]) -> Result<(SignatureCheck, Vec<u8>)> {
+pub fn verify(data: &[u8], detached: Option<&[u8]>, pool: &[Certificate], trusted: &[String], purpose: Purpose) -> Result<(SignatureCheck, Vec<u8>)> {
     let (kind, sd) = open_content_info(data)?;
     if kind != SIGNED_DATA {
         return Err(Error::Format(format!("not signed data ({kind})")));
     }
     let parts = sd.children()?;
     let encap = parts.get(2).ok_or_else(|| Error::Format("no content info".into()))?;
+    let content_type = encap.child(0)?.oid()?;
     let content = match detached {
         Some(c) => c.to_vec(),
         None => match encap.children()?.get(1) {
@@ -167,19 +168,21 @@ pub fn verify(data: &[u8], detached: Option<&[u8]>, pool: &[Certificate], truste
     let signed_bytes = match signed_attrs {
         Some(attrs) => {
             let mut digest_ok = false;
+            let mut type_ok = true;
             for a in attrs.children()? {
                 let kids = a.children()?;
                 let id = kids.first().map(|k| k.oid()).transpose()?.unwrap_or_default();
                 let value = kids.get(1).and_then(|s| s.children().ok()).and_then(|v| v.first().copied());
                 match (id.as_str(), value) {
                     (MESSAGE_DIGEST, Some(v)) => digest_ok = v.body == content_hash.as_slice(),
+                    (CONTENT_TYPE, Some(v)) => type_ok = v.oid().is_ok_and(|t| t == content_type),
                     (SIGNING_TIME, Some(v)) => {
                         check.signing_time = parse_time(&v);
                     }
                     _ => {}
                 }
             }
-            if !digest_ok {
+            if !digest_ok || !type_ok {
                 check.problem = Some(ondura_i18n::tr!("Der Inhalt wurde nach dem Signieren verändert"));
                 return Ok((check, content));
             }
@@ -187,6 +190,12 @@ pub fn verify(data: &[u8], detached: Option<&[u8]>, pool: &[Certificate], truste
             let mut der_attrs = attrs.to_der()?;
             der_attrs[0] = der::SET;
             der_attrs
+        }
+        // Without attributes the signature covers the content itself. The
+        // attributes of another signature must not pass as such content.
+        None if is_attributes(&content) => {
+            check.problem = Some(ondura_i18n::tr!("Die Signatur passt nicht zum Inhalt"));
+            return Ok((check, content));
         }
         None => content.clone(),
     };
@@ -205,8 +214,8 @@ pub fn verify(data: &[u8], detached: Option<&[u8]>, pool: &[Certificate], truste
     match cert::verify_rsa(&key, alg, Some(&digest_alg), &signed_bytes, &signature) {
         Ok(()) => {
             check.valid = true;
-            check.trust = cert::chain_trust(&signer, &all, trusted);
             let at = check.signing_time.unwrap_or_else(Utc::now);
+            check.trust = cert::chain_trust(&signer, &all, trusted, purpose, at);
             if !signer.valid_at(at) {
                 check.problem = Some(ondura_i18n::tr!("Das Zertifikat war zum Zeitpunkt der Signatur nicht gültig"));
             }
@@ -215,6 +224,11 @@ pub fn verify(data: &[u8], detached: Option<&[u8]>, pool: &[Certificate], truste
         Err(_) => check.problem = Some(ondura_i18n::tr!("Die Signatur passt nicht zum Inhalt")),
     }
     Ok((check, content))
+}
+
+/// Whether the data are the signed attributes of a CMS signature.
+fn is_attributes(data: &[u8]) -> bool {
+    data.first() == Some(&der::SET) && Tlv::parse(data).and_then(|s| s.children()).is_ok_and(|l| l.iter().any(|a| a.child(0).and_then(|i| i.oid()).is_ok_and(|i| i == MESSAGE_DIGEST || i == CONTENT_TYPE)))
 }
 
 fn parse_time(t: &Tlv) -> Option<DateTime<Utc>> {

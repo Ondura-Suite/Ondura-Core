@@ -281,7 +281,7 @@
  "Verknüpfte Audio- und Videodateien werden nicht übernommen.": "Les fichiers audio et vidéo liés ne sont pas repris.",
  "Verknüpfungen werden eingerichtet …": "Création des raccourcis …",
  "Verpasster Anruf von {0}": "Appel manqué de {0}",
- "Verschlüsseln nicht möglich – kein Zertifikat für: {0}. Ein Zertifikat wird bekannt, sobald die Person Ihnen eine signierte Nachricht schickt.": "Chiffrement impossible – aucun certificat pour : {0}. Un certificat est connu dès que la personne vous envoie un message signé.",
+ "Verschlüsseln nicht möglich – kein Zertifikat für: {0}. Öffnen Sie eine signierte Nachricht der Person; ist der Aussteller unbekannt, wählen Sie dort „Vertrauen“.": "Chiffrement impossible – aucun certificat pour : {0}. Ouvrez un message signé de la personne ; si l’émetteur est inconnu, choisissez-y « Faire confiance ».",
  "Versionsverlauf": "Historique des versions",
  "Verzeichnisse außer dem Inhaltsverzeichnis werden als Text übernommen.": "Les tables autres que la table des matières sont reprises sous forme de texte.",
  "Videos": "Vidéos",

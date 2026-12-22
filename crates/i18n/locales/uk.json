@@ -281,7 +281,7 @@
  "Verknüpfte Audio- und Videodateien werden nicht übernommen.": "Зв’язані аудіо- й відеофайли не переносяться.",
  "Verknüpfungen werden eingerichtet …": "Створення ярликів …",
  "Verpasster Anruf von {0}": "Пропущений виклик від {0}",
- "Verschlüsseln nicht möglich – kein Zertifikat für: {0}. Ein Zertifikat wird bekannt, sobald die Person Ihnen eine signierte Nachricht schickt.": "Зашифрувати неможливо – немає сертифіката для: {0}. Сертифікат стає відомим, щойно людина надішле вам підписане повідомлення.",
+ "Verschlüsseln nicht möglich – kein Zertifikat für: {0}. Öffnen Sie eine signierte Nachricht der Person; ist der Aussteller unbekannt, wählen Sie dort „Vertrauen“.": "Зашифрувати неможливо – немає сертифіката для: {0}. Відкрийте підписане повідомлення цієї людини; якщо видавець невідомий, виберіть там «Довіряти».",
  "Versionsverlauf": "Журнал версій",
  "Verzeichnisse außer dem Inhaltsverzeichnis werden als Text übernommen.": "Покажчики, крім змісту, переносяться як текст.",
  "Videos": "Відео",

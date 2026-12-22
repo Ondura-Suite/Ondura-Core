@@ -1,7 +1,9 @@
 //! Helpers to turn raw RFC 5322 messages and HTML into model types.
 
+use std::collections::{HashMap, HashSet};
+
 use chrono::{DateTime, TimeZone, Utc};
-use mail_parser::{Addr, MessageParser, MimeHeaders};
+use mail_parser::{Addr, Message, MessageParser, MimeHeaders, PartType};
 
 use crate::model::{Address, AttachmentInfo, MessageBody};
 
@@ -93,6 +95,54 @@ pub struct ParsedHeaders {
     pub bulk: bool,
 }
 
+/// Messages attached inside messages are followed this deep; one further
+/// down counts as a plain attachment.
+const MAX_NESTED_MESSAGES: usize = 16;
+
+/// Parse a message. Every reader of mail goes through here: the parser
+/// follows `message/rfc822` parts inside each other without end, and a
+/// result nested a hundred thousand deep overflows the stack when it is let
+/// go. A single mail would end the program at every start.
+fn parse_message(raw: &[u8]) -> Option<Message<'_>> {
+    let mut msg = MessageParser::default().parse(raw)?;
+    let mut level: Vec<&mut Message<'_>> = vec![&mut msg];
+    for _ in 0..MAX_NESTED_MESSAGES {
+        let mut next = Vec::new();
+        for m in level {
+            for p in m.parts.iter_mut() {
+                if let PartType::Message(inner) = &mut p.body {
+                    next.push(inner);
+                }
+            }
+        }
+        level = next;
+        if level.is_empty() {
+            return Some(msg);
+        }
+    }
+    // What is still nested here becomes an attachment of its bytes, and is
+    // taken apart level by level instead of by one call inside another.
+    let mut loose: Vec<Message<'_>> = Vec::new();
+    for m in level {
+        for p in m.parts.iter_mut() {
+            if matches!(p.body, PartType::Message(_))
+                && let PartType::Message(mut inner) = std::mem::replace(&mut p.body, PartType::Binary(Default::default()))
+            {
+                p.body = PartType::Binary(std::mem::take(&mut inner.raw_message));
+                loose.push(inner);
+            }
+        }
+    }
+    while let Some(mut m) = loose.pop() {
+        for p in m.parts.drain(..) {
+            if let PartType::Message(inner) = p.body {
+                loose.push(inner);
+            }
+        }
+    }
+    Some(msg)
+}
+
 fn addr(a: &Addr<'_>) -> Option<Address> {
     let email = a.address.as_deref()?.to_string();
     Some(Address::new(a.name.as_deref().map(str::to_string), email))
@@ -173,7 +223,7 @@ pub struct MessageParts {
 
 pub fn message_parts(raw: &[u8]) -> MessageParts {
     let headers = parse_headers(raw);
-    let Some(msg) = MessageParser::default().parse(raw) else {
+    let Some(msg) = parse_message(raw) else {
         return MessageParts { headers, text: Some(String::from_utf8_lossy(raw).into_owned()), ..Default::default() };
     };
     let attachments = msg
@@ -215,7 +265,7 @@ pub fn parse_body(raw: &[u8]) -> MessageBody {
 }
 
 fn parse_plain(raw: &[u8]) -> MessageBody {
-    let Some(msg) = MessageParser::default().parse(raw) else {
+    let Some(msg) = parse_message(raw) else {
         return MessageBody { html: None, text: Some(String::from_utf8_lossy(raw).into_owned()), attachments: vec![], security: None };
     };
     let mut html = msg.body_html(0).map(|s| s.into_owned());
@@ -241,22 +291,76 @@ fn parse_plain(raw: &[u8]) -> MessageBody {
 
     // Embed images referenced as `cid:` so the sandboxed reading pane can
     // show them without access to the message.
-    if let Some(h) = html.as_mut() {
+    if let Some(h) = html.as_mut().filter(|h| h.contains("cid:")) {
+        let mut images: HashMap<String, (usize, &str, &[u8])> = HashMap::new();
         for (i, part) in msg.attachments().enumerate() {
-            let info = &mut attachments[i];
-            let Some(cid) = info.content_id.clone() else { continue };
-            if !info.content_type.starts_with("image/") || part.len() > MAX_INLINE_IMAGE {
-                continue;
+            let info = &attachments[i];
+            let Some(cid) = info.content_id.as_deref().map(|c| c.trim_start_matches('<').trim_end_matches('>')).filter(|c| !c.is_empty()) else { continue };
+            if info.content_type.starts_with("image/") && part.len() <= MAX_INLINE_IMAGE {
+                images.entry(cid.to_string()).or_insert((i, &info.content_type, part.contents()));
             }
-            let needle = format!("cid:{}", cid.trim_start_matches('<').trim_end_matches('>'));
-            if h.contains(&needle) {
-                *h = h.replace(&needle, &data_uri(&info.content_type, part.contents()));
-                info.is_inline = true;
-            }
+        }
+        let (embedded, used) = embed_images(h, &images);
+        *h = embedded;
+        for i in used {
+            attachments[i].is_inline = true;
         }
     }
     MessageBody { html, text, attachments, security: None }
 }
+
+/// HTML with the `cid:` addresses of `images` replaced by the images, and
+/// which of them were used. A picture shown a thousand times would be a
+/// thousand copies, so there is a limit for all of them together.
+fn embed_images(html: &str, images: &HashMap<String, (usize, &str, &[u8])>) -> (String, HashSet<usize>) {
+    let mut out = String::with_capacity(html.len());
+    let mut used = HashSet::new();
+    let mut room = MAX_EMBEDDED;
+    let mut rest = html;
+    while let Some(at) = rest.find("cid:") {
+        let id_at = at + "cid:".len();
+        let id = &rest[id_at..];
+        let id = &id[..id.find(|c: char| c.is_whitespace() || matches!(c, '"' | '\'' | '<' | '>' | '(' | ')' | '\\')).unwrap_or(id.len())];
+        let image = images.get(id).or_else(|| images.get(&percent_decoded(id)));
+        out.push_str(&rest[..at]);
+        match image.filter(|(_, _, data)| data.len() / 3 * 4 + 100 <= room) {
+            Some((i, content_type, data)) => {
+                let uri = data_uri(content_type, data);
+                room = room.saturating_sub(uri.len());
+                out.push_str(&uri);
+                used.insert(*i);
+            }
+            None => out.push_str(&rest[at..id_at + id.len()]),
+        }
+        rest = &rest[id_at + id.len()..];
+    }
+    out.push_str(rest);
+    (out, used)
+}
+
+/// `%40` and the like in a `cid:` address (RFC 2392).
+fn percent_decoded(s: &str) -> String {
+    let b = s.as_bytes();
+    let mut out = Vec::with_capacity(b.len());
+    let mut i = 0;
+    while i < b.len() {
+        let hex = b.get(i + 1..i + 3).and_then(|h| std::str::from_utf8(h).ok()).and_then(|h| u8::from_str_radix(h, 16).ok());
+        match (b[i], hex) {
+            (b'%', Some(v)) => {
+                out.push(v);
+                i += 3;
+            }
+            (c, _) => {
+                out.push(c);
+                i += 1;
+            }
+        }
+    }
+    String::from_utf8_lossy(&out).into_owned()
+}
+
+/// All images put into the HTML of one message, as base64.
+const MAX_EMBEDDED: usize = 60 * 1024 * 1024;
 
 /// Inline images larger than this stay attachments.
 pub const MAX_INLINE_IMAGE: usize = 5 * 1024 * 1024;
@@ -270,7 +374,7 @@ pub fn data_uri(content_type: &str, data: &[u8]) -> String {
 pub fn attachment_bytes(raw: &[u8], index: usize) -> Option<Vec<u8>> {
     let unprotected = crate::smime::unprotect(raw);
     let raw = unprotected.as_ref().map_or(raw, |u| u.raw.as_slice());
-    let msg = MessageParser::default().parse(raw)?;
+    let msg = parse_message(raw)?;
     msg.attachments().nth(index).map(|p| p.contents().to_vec())
 }
 
@@ -316,6 +420,29 @@ Content-Type: text/html; charset=utf-8\r\n\
         assert_eq!(h.to.len(), 1);
         assert_eq!(h.message_id.as_deref(), Some("<abc@example.com>"));
         assert_eq!(h.date.unwrap().to_rfc3339(), "2026-11-17T09:00:00+00:00");
+    }
+
+    #[test]
+    fn endless_nesting_does_not_end_the_program() {
+        let mut raw = String::from("From: a@example.com\r\nSubject: deep\r\n");
+        raw.push_str(&"Content-Type: message/rfc822\r\n\r\n".repeat(100_000));
+        raw.push_str("Content-Type: text/plain\r\n\r\nhi\r\n");
+        let _ = (parse_body(raw.as_bytes()), message_parts(raw.as_bytes()), attachment_bytes(raw.as_bytes(), 0));
+        // An ordinary forwarded message stays an attachment one can open.
+        let fwd = b"Subject: fwd\r\nContent-Type: multipart/mixed; boundary=b\r\n\r\n--b\r\nContent-Type: message/rfc822\r\n\r\nSubject: inner\r\n\r\nhi\r\n--b--\r\n";
+        assert!(String::from_utf8(attachment_bytes(fwd, 0).unwrap()).unwrap().contains("Subject: inner"));
+    }
+
+    #[test]
+    fn embedded_images_have_a_limit() {
+        let image = vec![b'x'; 3 * 1024 * 1024];
+        let images: HashMap<String, (usize, &str, &[u8])> = [("a@x".to_string(), (4, "image/png", &image[..]))].into();
+        let (html, used) = embed_images(&"<img src=\"cid:a%40x\">".repeat(5_000), &images);
+        assert_eq!(used, HashSet::from([4]));
+        assert!(html.len() < MAX_EMBEDDED + 200_000 && html.contains("cid:a%40x"));
+        // Only the whole name counts, and an unknown one stays.
+        let small: HashMap<String, (usize, &str, &[u8])> = [("a".to_string(), (0, "image/png", &b"abc"[..])), ("ab".to_string(), (1, "image/gif", &b"abc"[..]))].into();
+        assert_eq!(embed_images("<img src=cid:ab><i style='background:url(cid:a)'>cid:abc", &small).0, "<img src=data:image/gif;base64,YWJj><i style='background:url(data:image/png;base64,YWJj)'>cid:abc");
     }
 
     #[test]

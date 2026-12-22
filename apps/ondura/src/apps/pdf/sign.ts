@@ -184,10 +184,20 @@ export interface FoundSignature {
   reason: string | null;
   time: string | null;
   cms: Uint8Array;
-  signed: Uint8Array;
+  /** End of the first signed part, start and end of the second. */
+  range: [number, number, number];
   /** The signature covers the file up to its end (no later changes). */
   coversAll: boolean;
 }
+
+/** The bytes a signature covers. */
+export function signedBytes(pdf: Uint8Array, s: FoundSignature): Uint8Array {
+  return concat([pdf.subarray(0, s.range[0]), pdf.subarray(s.range[1], s.range[2])]);
+}
+
+/** Signatures looked at in one file, and the longest /Contents. */
+const MAX_SIGNATURES = 200;
+const MAX_CONTENTS = 4_000_000;
 
 /** Length of a DER element at the start (CMS padded with zeros). */
 function derLength(b: Uint8Array): number {
@@ -209,31 +219,38 @@ function hexToBytes(hex: string): Uint8Array {
 
 /** Text value `(…)` of a key in a dictionary snippet. */
 function str(dict: string, key: string): string | null {
-  const m = new RegExp(`/${key}\\s*\\(((?:\\\\.|[^\\\\)])*)\\)`).exec(dict);
-  if (!m) return null;
-  return m[1].replace(/\\([()\\])/g, "$1");
+  const at = new RegExp(`/${key}\\s*\\(`).exec(dict);
+  const m = at && /^((?:\\.|[^\\)])*)\)/.exec(dict.slice(at.index + at[0].length));
+  return m ? m[1].replace(/\\([()\\])/g, "$1") : null;
 }
 
-/** All signatures in a file, found by their /ByteRange. */
+/**
+ * All signatures in a file, found by their /ByteRange. A signature counts
+ * only if it covers the file from its first byte and leaves out nothing but
+ * the hex string of /Contents. Anything else that is not signed could hold
+ * other pages, and the file would still pass as signed by somebody.
+ */
 export function findSignatures(pdf: Uint8Array): FoundSignature[] {
   const text = latin1(pdf);
   const out: FoundSignature[] = [];
   const re = /\/ByteRange\s*\[\s*(\d+)\s+(\d+)\s+(\d+)\s+(\d+)\s*\]/g;
-  for (let m = re.exec(text); m; m = re.exec(text)) {
-    const [a, b, c, d] = m.slice(1).map(Number);
-    if (b <= a || c < b || c + d > pdf.length || text[b] !== "<" || text[c - 1] !== ">") continue;
-    const raw = hexToBytes(text.slice(b + 1, c - 1));
-    const cms = raw.subarray(0, derLength(raw));
-    // The dictionary around the match, for the descriptive entries.
-    const start = text.lastIndexOf("<<", m.index);
-    const dict = text.slice(Math.max(0, start), Math.min(text.length, text.indexOf(">>", c) + 2));
+  for (let m = re.exec(text), seen = 0; m && seen < MAX_SIGNATURES; m = re.exec(text), seen++) {
+    const [from, gap, after, rest] = m.slice(1).map(Number);
+    const end = after + rest;
+    if (from !== 0 || after <= gap || after - gap > MAX_CONTENTS || end > pdf.length) continue;
+    if (out.some((s) => s.range[0] === gap && s.range[1] === after && s.range[2] === end)) continue;
+    if (!/\/Contents\s*$/.test(text.slice(Math.max(0, gap - 40), gap)) || !/^<[0-9A-Fa-f\s]*>$/.test(text.slice(gap, after))) continue;
+    const raw = hexToBytes(text.slice(gap, after));
+    // The dictionary around /Contents, for the descriptive entries.
+    const start = Math.max(0, text.lastIndexOf("<<", Math.min(m.index, gap)));
+    const dict = text.slice(Math.max(start, gap - 10_000), gap) + text.slice(after, Math.min(after + 10_000, text.indexOf(">>", after) + 2));
     out.push({
       name: str(dict, "Name"),
       reason: str(dict, "Reason"),
       time: str(dict, "M"),
-      cms,
-      signed: concat([pdf.subarray(a, a + b), pdf.subarray(c, c + d)]),
-      coversAll: c + d === pdf.length || /^\s*$/.test(text.slice(c + d)),
+      cms: raw.subarray(0, derLength(raw)),
+      range: [gap, after, end],
+      coversAll: !text.slice(end).trim(),
     });
   }
   return out;

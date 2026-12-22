@@ -281,7 +281,7 @@
  "Verknüpfte Audio- und Videodateien werden nicht übernommen.": "Linked audio and video files aren't imported.",
  "Verknüpfungen werden eingerichtet …": "Setting up shortcuts …",
  "Verpasster Anruf von {0}": "Missed call from {0}",
- "Verschlüsseln nicht möglich – kein Zertifikat für: {0}. Ein Zertifikat wird bekannt, sobald die Person Ihnen eine signierte Nachricht schickt.": "Can't encrypt – no certificate for: {0}. A certificate becomes known as soon as the person sends you a signed message.",
+ "Verschlüsseln nicht möglich – kein Zertifikat für: {0}. Öffnen Sie eine signierte Nachricht der Person; ist der Aussteller unbekannt, wählen Sie dort „Vertrauen“.": "Can't encrypt – no certificate for: {0}. Open a signed message from the person; if the issuer is unknown, choose “Trust” there.",
  "Versionsverlauf": "Version history",
  "Verzeichnisse außer dem Inhaltsverzeichnis werden als Text übernommen.": "Indexes other than the table of contents are imported as text.",
  "Videos": "Videos",

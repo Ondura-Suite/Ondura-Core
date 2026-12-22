@@ -68,7 +68,7 @@ import { useNotify } from "../../shell/notify";
 import { splashDone } from "../../shell/splash";
 import { openDocument, pdfjsLib, loadViewer, type PDFDocumentProxy, type ViewerModule } from "./pdfjs";
 import * as ops from "./ops";
-import { embedSignature, findSignatures, pdfDate, prepareSignature, type FoundSignature } from "./sign";
+import { embedSignature, findSignatures, pdfDate, prepareSignature, signedBytes, type FoundSignature } from "./sign";
 import { DigitalSignDialog, OcrDialog, type OcrChoice, PageNumbersDialog, ProtectDialog, SignaturePadDialog, SplitDialog, WatermarkDialog, certName, savedSignature, type DigitalSignRequest } from "./pdfDialogs";
 import { samplePdf } from "./sample";
 import "./pdf.css";
@@ -419,8 +419,10 @@ export function PdfApp() {
     const found = findSignatures(file);
     setSignatures(found.map((sig) => ({ sig, check: null })));
     if (found.length) setSidePanel(true);
-    const checks = await Promise.all(found.map((f) => api.pdfVerify(toB64(f.cms), toB64(f.signed)).catch((e) => ({ valid: false, trusted: false, signer: null, signingTime: null, problem: errorMessage(e) }))));
-    setSignatures(found.map((sig, i) => ({ sig, check: checks[i] })));
+    // One after the other: each one takes a copy of the file.
+    const checks: SignatureState["check"][] = [];
+    for (const f of found) checks.push(await api.pdfVerify(toB64(f.cms), toB64(signedBytes(file, f))).catch((e) => ({ valid: false, trusted: false, signer: null, signingTime: null, problem: errorMessage(e) })));
+    setSignatures((now) => (now[0]?.sig === found[0] ? found.map((sig, i) => ({ sig, check: checks[i] })) : now));
   }, []);
 
   // ------------------------------------------------------------- files --

@@ -1,7 +1,7 @@
 import { describe, expect, it } from "vitest";
 import { PDFDocument, PDFName, PDFArray, PDFDict } from "@cantoo/pdf-lib";
 import { decrypt, encrypt, deletePages, moveOrder, parseRange, reorderPages, rotatePages, insertDocuments, splitEvery, addPageNumbers, addWatermark } from "./ops";
-import { embedSignature, findSignatures, pdfDate, prepareSignature } from "./sign";
+import { embedSignature, findSignatures, pdfDate, prepareSignature, signedBytes } from "./sign";
 
 async function sample(pages = 3) {
   const d = await PDFDocument.create();
@@ -54,7 +54,7 @@ describe("signatures", () => {
     expect(found.reason).toBe("Freigabe");
     expect([...found.cms]).toEqual([...cms]);
     expect(found.coversAll).toBe(true);
-    expect([...found.signed]).toEqual([...prep.signed]);
+    expect([...signedBytes(signed, found)]).toEqual([...prep.signed]);
     const doc = await PDFDocument.load(signed);
     const annots = doc.getPage(0).node.lookup(PDFName.of("Annots"), PDFArray);
     expect(annots.size()).toBe(1);
@@ -62,10 +62,36 @@ describe("signatures", () => {
     expect(form.lookup(PDFName.of("Fields"), PDFArray).size()).toBe(1);
     // A second signature keeps the first one's signed bytes.
     const prep2 = await prepareSignature(signed, { name: "Erika", dateText: "x", appearance: null });
-    const twice = findSignatures(embedSignature(prep2, cms));
+    const again = embedSignature(prep2, cms);
+    const twice = findSignatures(again);
     expect(twice.length).toBe(2);
     expect(twice[0].coversAll).toBe(false);
-    expect([...twice[0].signed]).toEqual([...found.signed]);
+    expect([...signedBytes(again, twice[0])]).toEqual([...prep.signed]);
+  });
+  it("counts a signature only if nothing but itself is left out", async () => {
+    const prep = await prepareSignature(await sample(1), { name: "Max Muster", dateText: "x", appearance: null });
+    const signed = embedSignature(prep, new Uint8Array([0x30, 0x03, 0x02, 0x01, 0x05]));
+    const text = Buffer.from(signed).toString("latin1");
+    const [, gap, after, rest] = /\/ByteRange \[ (?:0) (\d+) (\d+) (\d+) +\]/.exec(text)!.map(Number);
+    const with_ = (numbers: number[], change = (t: string) => t) => {
+      const old = /\/ByteRange \[ [\d ]+\]/.exec(text)![0];
+      return new Uint8Array(Buffer.from(change(text.replace(old, () => `/ByteRange [ ${numbers.join(" ")} ]`.padEnd(old.length, " "))), "latin1"));
+    };
+    const count = (file: Uint8Array) => findSignatures(file).length;
+    expect(count(with_([0, gap, after, rest]))).toBe(1);
+    // Other content between the two signed parts, or in front of them.
+    const extra = "\n9 0 obj << /Type /Page >> endobj\n";
+    expect(count(with_([0, gap, after + extra.length, rest], (t) => t.slice(0, after) + extra + t.slice(after)))).toBe(0);
+    expect(count(with_([0, gap - 10, after, rest]))).toBe(0);
+    expect(count(with_([1, gap - 1, after, rest]))).toBe(0);
+    // The signature taken out of another place than /Contents.
+    const cut = text.slice(gap, after);
+    const moved = text.indexOf("/Type /Sig");
+    expect(count(with_([0, moved, moved + cut.length, signed.length - moved - cut.length], (t) => t.slice(0, moved) + cut + t.slice(moved, gap) + t.slice(after)))).toBe(0);
+    // Something else than hex digits inside the signature itself.
+    expect(count(with_([0, gap, after, rest], (t) => `${t.slice(0, after - 40)}(${t.slice(after - 39)}`))).toBe(0);
+    // Ranges that overlap, run backwards or past the end.
+    for (const r of [[0, after, gap, rest], [0, gap, after, rest + 1], [0, gap, after, -5], [0, -1, after, rest], [0, 0, 0, signed.length]]) expect(count(with_(r))).toBe(0);
   });
   it("reads PDF dates", () => {
     expect(pdfDate("D:20261119183012+01'00'")?.toISOString()).toBe("2026-11-19T17:30:12.000Z");

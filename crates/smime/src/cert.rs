@@ -1,5 +1,6 @@
-//! X.509 certificates: the fields S/MIME needs, signature checks and a
-//! simple chain check against the Mozilla root store (webpki-roots).
+//! X.509 certificates: the fields S/MIME needs, signature checks and the
+//! check of a certificate's path to the Mozilla root store (webpki-roots)
+//! or to a certificate the user trusts.
 
 use chrono::{DateTime, NaiveDateTime, Utc};
 use rsa::RsaPublicKey;
@@ -17,6 +18,24 @@ const COMMON_NAME: &str = "2.5.4.3";
 const ORGANIZATION: &str = "2.5.4.10";
 const SUBJECT_ALT_NAME: &str = "2.5.29.17";
 const SUBJECT_KEY_ID: &str = "2.5.29.14";
+const KEY_USAGE: &str = "2.5.29.15";
+const BASIC_CONSTRAINTS: &str = "2.5.29.19";
+const EXT_KEY_USAGE: &str = "2.5.29.37";
+/// Limits on the names a CA may certify; they are not evaluated here.
+const NAME_CONSTRAINTS: &str = "2.5.29.30";
+/// Extensions about policies, revocation lists and key ids. They may be
+/// critical, but don't change whom a certificate speaks for.
+const HARMLESS: [&str; 6] = ["2.5.29.31", "2.5.29.32", "2.5.29.33", "2.5.29.35", "2.5.29.36", "2.5.29.54"];
+const SHA1_RSA: &str = "1.2.840.113549.1.1.5";
+const ANY_PURPOSE: &str = "2.5.29.37.0";
+const EMAIL_PURPOSE: &str = "1.3.6.1.5.5.7.3.4";
+/// Signing documents: RFC 9336, Microsoft, Adobe.
+const DOCUMENT_PURPOSES: [&str; 3] = ["1.3.6.1.5.5.7.3.36", "1.3.6.1.4.1.311.10.3.12", "1.2.840.113583.1.1.5"];
+/// Certificates of a message looked at for a path; they are the sender's to
+/// choose, so there has to be a limit.
+const MAX_POOL: usize = 32;
+/// Intermediate certificates between a signer and a root.
+const MAX_PATH: usize = 6;
 
 /// A parsed certificate (the DER is kept for re-encoding).
 #[derive(Debug, Clone)]
@@ -33,6 +52,14 @@ pub struct Certificate {
     pub subject_name: String,
     pub issuer_name: String,
     pub key_id: Option<Vec<u8>>,
+    /// May issue certificates (basicConstraints and keyUsage say so).
+    ca: bool,
+    /// How many further issuers may follow below this one.
+    path_len: Option<usize>,
+    /// Extended key usages; `None`: for any purpose.
+    purposes: Option<Vec<String>>,
+    /// Has a rule this check does not know, so nothing can be said about it.
+    unknown_rule: bool,
     /// Encoded SubjectPublicKeyInfo.
     spki: Vec<u8>,
     tbs: Vec<u8>,
@@ -125,6 +152,7 @@ impl Certificate {
         let spki = f.next().ok_or_else(|| Error::Format("no key".into()))?;
         let mut emails: Vec<String> = name_values(&subject, EMAIL_ADDRESS);
         let mut key_id = None;
+        let (mut ca, mut path_len, mut may_sign_certs, mut purposes, mut unknown_rule) = (false, None, true, None, false);
         for rest in f {
             if rest.tag != 0xa3 {
                 continue;
@@ -142,7 +170,19 @@ impl Certificate {
                         }
                     }
                     SUBJECT_KEY_ID => key_id = Some(Tlv::parse(value.body)?.body.to_vec()),
-                    _ => {}
+                    BASIC_CONSTRAINTS => {
+                        let rules = Tlv::parse(value.body)?.children()?;
+                        ca = rules.first().is_some_and(|b| b.tag == der::BOOLEAN && b.body.iter().any(|v| *v != 0));
+                        path_len = rules.iter().find(|r| r.tag == der::INTEGER).map(|n| n.small_int().map_or(0, |n| usize::try_from(n).unwrap_or(usize::MAX)));
+                    }
+                    KEY_USAGE => {
+                        // BIT STRING: unused bits, then the flags; keyCertSign is bit 5.
+                        may_sign_certs = Tlv::parse(value.body)?.body.get(1).is_some_and(|b| b & 0x04 != 0);
+                    }
+                    EXT_KEY_USAGE => purposes = Some(Tlv::parse(value.body)?.children()?.iter().filter_map(|o| o.oid().ok()).collect::<Vec<_>>()),
+                    NAME_CONSTRAINTS => unknown_rule = true,
+                    id if HARMLESS.contains(&id) => {}
+                    _ => unknown_rule |= kids.iter().any(|k| k.tag == der::BOOLEAN && k.body.iter().any(|v| *v != 0)),
                 }
             }
         }
@@ -159,6 +199,10 @@ impl Certificate {
             subject_name: display_name(&subject),
             issuer_name: display_name(&issuer),
             key_id,
+            ca: ca && may_sign_certs,
+            path_len,
+            purposes,
+            unknown_rule,
             spki: spki.raw.to_vec(),
             tbs: tbs.raw.to_vec(),
             sig_alg,
@@ -200,7 +244,11 @@ impl Certificate {
     }
 
     /// Whether this certificate was signed by the key in `issuer_spki`.
+    /// SHA-1 does not count: two certificates with the same hash can be made.
     fn signed_by_spki(&self, issuer_spki: &[u8]) -> bool {
+        if self.sig_alg == SHA1_RSA {
+            return false;
+        }
         let Ok(key) = rsa_key_from_spki(issuer_spki) else { return false };
         verify_rsa(&key, &self.sig_alg, None, &self.tbs, &self.signature).is_ok()
     }
@@ -245,31 +293,66 @@ pub enum Trust {
     Unknown,
 }
 
-/// Follow issuers through `pool` up to a root of webpki-roots or one of
-/// `trusted` (fingerprints). Only RSA-signed chains can be checked.
-pub fn chain_trust(cert: &Certificate, pool: &[Certificate], trusted: &[String]) -> Trust {
-    let mut current = cert.clone();
-    for _ in 0..8 {
-        if trusted.iter().any(|f| f.eq_ignore_ascii_case(&current.fingerprint())) {
+/// What a signature is for. A certificate of a website must not pass as one
+/// of a person.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub enum Purpose {
+    Mail,
+    Document,
+}
+
+impl Purpose {
+    fn allowed_by(self, c: &Certificate) -> bool {
+        c.purposes.as_ref().is_none_or(|l| l.iter().any(|p| p == ANY_PURPOSE || p == EMAIL_PURPOSE || (self == Purpose::Document && DOCUMENT_PURPOSES.contains(&p.as_str()))))
+    }
+}
+
+/// Whether `cert` leads to a root of webpki-roots or to one of `trusted`
+/// (fingerprints of CAs, or of the certificate itself), through issuers from
+/// `pool`. Every issuer has to be a CA for this purpose and valid at `at`:
+/// otherwise anybody with an ordinary certificate could issue one in the
+/// name of somebody else. Only RSA signatures can be checked.
+pub fn chain_trust(cert: &Certificate, pool: &[Certificate], trusted: &[String], purpose: Purpose, at: DateTime<Utc>) -> Trust {
+    let listed = |c: &Certificate| {
+        let fingerprint = c.fingerprint();
+        trusted.iter().any(|f| f.eq_ignore_ascii_case(&fingerprint))
+    };
+    if listed(cert) {
+        return Trust::Trusted;
+    }
+    if cert.unknown_rule || !cert.valid_at(at) || !purpose.allowed_by(cert) {
+        return Trust::Unknown;
+    }
+    let issuers: Vec<&Certificate> = pool.iter().filter(|c| c.ca && !c.unknown_rule && c.valid_at(at) && purpose.allowed_by(c)).take(MAX_POOL).collect();
+    // Certificates reached so far, each only once.
+    let mut reached: Vec<&Certificate> = vec![cert];
+    let mut level: Vec<&Certificate> = vec![cert];
+    for below in 0..=MAX_PATH {
+        if level.iter().any(|c| signed_by_root(c)) {
             return Trust::Trusted;
         }
-        // A root of the Mozilla store as issuer?
-        for anchor in webpki_roots::TLS_SERVER_ROOTS {
-            let subject: &[u8] = anchor.subject.as_ref();
-            let issuer_body = Tlv::parse(&current.issuer).map(|t| t.body).unwrap_or_default();
-            if subject == issuer_body || subject == current.issuer.as_slice() {
-                let spki: &[u8] = anchor.subject_public_key_info.as_ref();
-                let full = if spki.first() == Some(&der::SEQUENCE) { spki.to_vec() } else { der::tlv(der::SEQUENCE, spki) };
-                if current.signed_by_spki(&full) {
-                    return Trust::Trusted;
-                }
+        let mut next: Vec<&Certificate> = Vec::new();
+        for i in &issuers {
+            if reached.iter().any(|r| r.der == i.der) || i.path_len.is_some_and(|n| n < below) || !level.iter().any(|c| c.issuer == i.subject && c.signed_by_spki(&i.spki)) {
+                continue;
             }
+            if listed(i) {
+                return Trust::Trusted;
+            }
+            reached.push(i);
+            next.push(i);
         }
-        let Some(parent) = pool.iter().find(|c| c.subject == current.issuer && c.der != current.der) else { return Trust::Unknown };
-        if !current.signed_by_spki(&parent.spki) {
-            return Trust::Unknown;
-        }
-        current = parent.clone();
+        level = next;
     }
     Trust::Unknown
+}
+
+/// Whether a root of the Mozilla store issued the certificate.
+fn signed_by_root(c: &Certificate) -> bool {
+    let issuer = Tlv::parse(&c.issuer).map(|t| t.body).unwrap_or_default();
+    webpki_roots::TLS_SERVER_ROOTS.iter().filter(|a| a.name_constraints.is_none()).any(|anchor| {
+        let subject: &[u8] = anchor.subject.as_ref();
+        let spki: &[u8] = anchor.subject_public_key_info.as_ref();
+        (subject == issuer || subject == c.issuer.as_slice()) && c.signed_by_spki(&if spki.first() == Some(&der::SEQUENCE) { spki.to_vec() } else { der::tlv(der::SEQUENCE, spki) })
+    })
 }

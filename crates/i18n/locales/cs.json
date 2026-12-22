@@ -281,7 +281,7 @@
  "Verknüpfte Audio- und Videodateien werden nicht übernommen.": "Propojené zvukové a video soubory se neimportují.",
  "Verknüpfungen werden eingerichtet …": "Vytváření zástupců …",
  "Verpasster Anruf von {0}": "Zmeškaný hovor od {0}",
- "Verschlüsseln nicht möglich – kein Zertifikat für: {0}. Ein Zertifikat wird bekannt, sobald die Person Ihnen eine signierte Nachricht schickt.": "Nelze zašifrovat – chybí certifikát pro: {0}. Certifikát se stane známým, jakmile vám daná osoba pošle podepsanou zprávu.",
+ "Verschlüsseln nicht möglich – kein Zertifikat für: {0}. Öffnen Sie eine signierte Nachricht der Person; ist der Aussteller unbekannt, wählen Sie dort „Vertrauen“.": "Nelze zašifrovat – chybí certifikát pro: {0}. Otevřete podepsanou zprávu od této osoby; pokud je vydavatel neznámý, zvolte tam „Důvěřovat“.",
  "Versionsverlauf": "Historie verzí",
  "Verzeichnisse außer dem Inhaltsverzeichnis werden als Text übernommen.": "Rejstříky jiné než obsah se importují jako text.",
  "Videos": "Videa",

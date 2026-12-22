@@ -154,6 +154,8 @@ export interface SecurityInfo {
   signature?: {
     valid: boolean;
     trusted: boolean;
+    /** Addresses the user trusts the certificate for. */
+    trustedFor?: string[];
     signerName: string;
     signerEmails: string[];
     issuer: string;

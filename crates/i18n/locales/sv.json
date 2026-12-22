@@ -281,7 +281,7 @@
  "Verknüpfte Audio- und Videodateien werden nicht übernommen.": "Länkade ljud- och videofiler tas inte över.",
  "Verknüpfungen werden eingerichtet …": "Skapar genvägar …",
  "Verpasster Anruf von {0}": "Missat samtal från {0}",
- "Verschlüsseln nicht möglich – kein Zertifikat für: {0}. Ein Zertifikat wird bekannt, sobald die Person Ihnen eine signierte Nachricht schickt.": "Det går inte att kryptera – inget certifikat för: {0}. Ett certifikat blir känt så snart personen skickar ett signerat meddelande till dig.",
+ "Verschlüsseln nicht möglich – kein Zertifikat für: {0}. Öffnen Sie eine signierte Nachricht der Person; ist der Aussteller unbekannt, wählen Sie dort „Vertrauen“.": "Det går inte att kryptera – inget certifikat för: {0}. Öppna ett signerat meddelande från personen; om utfärdaren är okänd väljer du ”Lita på” där.",
  "Versionsverlauf": "Versionshistorik",
  "Verzeichnisse außer dem Inhaltsverzeichnis werden als Text übernommen.": "Register utöver innehållsförteckningen tas över som text.",
  "Videos": "Filmer",

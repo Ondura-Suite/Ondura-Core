@@ -29,13 +29,17 @@ const useStyles = makeStyles({
 
 export function SecurityBar({ detail, onNotify }: { detail: MessageDetail; onNotify: (title: string, body?: string, intent?: "success" | "error") => void }) {
   const s = useStyles();
+  /** What the user just trusted: certificate and address. */
   const [trusted, setTrusted] = useState<string | null>(null);
   const sec = detail.body.security;
   if (!sec) return null;
   const sig = sec.signature;
   const from = detail.summary.from?.email.toLowerCase();
   const matches = !!sig && !!from && sig.signerEmails.some((e) => e.toLowerCase() === from);
-  const isTrusted = !!sig && (sig.trusted || trusted === sig.fingerprint);
+  // A certificate may name several addresses; trust given for one of them
+  // must not cover the others.
+  const pair = `${sig?.fingerprint}|${from}`;
+  const isTrusted = !!sig && !!from && (sig.trusted || !!sig.trustedFor?.includes(from) || trusted === pair);
 
   if (sec.decryptError) {
     return (
@@ -113,13 +117,13 @@ export function SecurityBar({ detail, onNotify }: { detail: MessageDetail; onNot
               </div>
             </PopoverSurface>
           </Popover>
-          {sig.valid && matches && !isTrusted && sig.fingerprint && (
+          {sig.valid && matches && !isTrusted && (
             <Button
               size="small"
               onClick={async () => {
                 try {
-                  await api.smimeTrust(sig.fingerprint!);
-                  setTrusted(sig.fingerprint);
+                  await api.smimeTrust(detail.summary.id, from!);
+                  setTrusted(pair);
                   onNotify(tl("Zertifikat vertraut"), sig.signerName, "success");
                 } catch (e) {
                   onNotify(tl("Zertifikat"), errorMessage(e), "error");

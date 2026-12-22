@@ -1,6 +1,6 @@
-//! S/MIME certificates: import of own identities (PKCS#12), the list of
-//! known certificates of other people, and loading both into the keyring
-//! of `ondura_mail_core::smime` at startup.
+//! S/MIME certificates: import of own identities (PKCS#12) and loading them
+//! into the keyring of `ondura_mail_core::smime` at startup, which keeps the
+//! certificates of other people itself.
 //!
 //! Private keys live in the secret store (`smime-key:<fingerprint>`), the
 //! certificate chains in the settings table.
@@ -8,15 +8,14 @@
 use base64::Engine;
 use base64::engine::general_purpose::STANDARD as B64;
 use ondura_mail_core::smime::{self as keyring, CertInfo, Certificate, Identity};
-use ondura_mail_core::sync::KNOWN_CERTS_KEY;
 use ondura_mail_core::{SecretStore, Store};
+use ondura_smime::{Purpose, Trust};
 use serde::{Deserialize, Serialize};
 use tauri::State;
 
 use crate::state::AppState;
 
 const IDENTITIES_KEY: &str = "smime.identities";
-const TRUSTED_KEY: &str = "smime.trusted";
 
 type CmdResult<T> = Result<T, String>;
 
@@ -35,10 +34,6 @@ fn stored(store: &Store) -> Vec<StoredIdentity> {
     store.setting(IDENTITIES_KEY).ok().flatten().and_then(|v| serde_json::from_str(&v).ok()).unwrap_or_default()
 }
 
-fn json_list(store: &Store, key: &str) -> Vec<String> {
-    store.setting(key).ok().flatten().and_then(|v| serde_json::from_str(&v).ok()).unwrap_or_default()
-}
-
 /// Fill the process-wide keyring from the store (startup and changes).
 pub fn load(store: &Store, secrets: &dyn SecretStore) {
     let mut identities = Vec::new();
@@ -51,12 +46,7 @@ pub fn load(store: &Store, secrets: &dyn SecretStore) {
         }
     }
     keyring::set_identities(identities);
-    for der in json_list(store, KNOWN_CERTS_KEY) {
-        if let Ok(cert) = B64.decode(der).map_err(|e| e.to_string()).and_then(|d| Certificate::from_der(&d).map_err(|e| e.to_string())) {
-            keyring::add_known(cert);
-        }
-    }
-    keyring::set_trusted(json_list(store, TRUSTED_KEY));
+    keyring::load(store);
 }
 
 /// An own certificate as shown in the settings.
@@ -71,13 +61,14 @@ pub struct SmimeIdentity {
 
 #[tauri::command]
 pub fn smime_identities(state: State<'_, AppState>) -> Vec<SmimeIdentity> {
-    let trusted = json_list(state.store(), TRUSTED_KEY);
+    let trusted = keyring::trusted();
     stored(state.store())
         .iter()
         .filter_map(|s| {
             let chain: Vec<Certificate> = s.chain.iter().filter_map(|c| B64.decode(c).ok()).filter_map(|d| Certificate::from_der(&d).ok()).collect();
             let leaf = chain.first()?;
-            Some(SmimeIdentity { info: leaf.info(), trusted: ondura_smime::cert::chain_trust(leaf, &chain, &trusted) == ondura_smime::Trust::Trusted })
+            let trust = ondura_smime::cert::chain_trust(leaf, &chain, &trusted, Purpose::Mail, chrono::Utc::now());
+            Some(SmimeIdentity { info: leaf.info(), trusted: trust == Trust::Trusted })
         })
         .collect()
 }
@@ -116,16 +107,11 @@ pub fn smime_remove(state: State<'_, AppState>, fingerprint: String) -> CmdResul
     Ok(())
 }
 
-/// Trust a signer's certificate (or CA) that does not chain to a known root.
+/// Trust the certificate a message was signed with, which comes from an
+/// unknown issuer, for the address of the sender.
 #[tauri::command]
-pub fn smime_trust(state: State<'_, AppState>, fingerprint: String) -> CmdResult<()> {
-    let mut list = json_list(state.store(), TRUSTED_KEY);
-    if !list.iter().any(|f| f.eq_ignore_ascii_case(&fingerprint)) {
-        list.push(fingerprint);
-    }
-    state.store().set_setting(TRUSTED_KEY, &serde_json::to_string(&list).map_err(|e| e.to_string())?).map_err(|e| e.to_string())?;
-    keyring::set_trusted(list);
-    Ok(())
+pub async fn smime_trust(state: State<'_, AppState>, message_id: String, email: String) -> CmdResult<()> {
+    state.engine.trust_signer(&message_id, &email).await.map_err(|e| e.to_string())
 }
 
 /// Which of the addresses have no certificate (encryption impossible).
@@ -175,15 +161,14 @@ pub struct PdfSignatureCheck {
 /// Checks a PDF signature: `contents` is the CMS from `/Contents`, `signed`
 /// the bytes its `/ByteRange` covers (both base64).
 #[tauri::command]
-pub fn pdf_verify(state: State<'_, AppState>, contents: String, signed: String) -> CmdResult<PdfSignatureCheck> {
+pub fn pdf_verify(contents: String, signed: String) -> CmdResult<PdfSignatureCheck> {
     let cms = B64.decode(contents.as_bytes()).map_err(|e| e.to_string())?;
     let data = B64.decode(signed.as_bytes()).map_err(|e| e.to_string())?;
-    let pool: Vec<Certificate> = keyring::known_der().iter().filter_map(|d| Certificate::from_der(d).ok()).collect();
-    let trusted = json_list(state.store(), TRUSTED_KEY);
-    match ondura_smime::cms::verify(&cms, Some(&data), &pool, &trusted) {
+    let trusted = keyring::trusted();
+    match ondura_smime::cms::verify(&cms, Some(&data), &keyring::known(), &trusted, Purpose::Document) {
         Ok((check, _)) => Ok(PdfSignatureCheck {
-            valid: check.valid,
-            trusted: check.trust == ondura_smime::Trust::Trusted,
+            valid: check.valid && check.problem.is_none(),
+            trusted: check.trust == Trust::Trusted || check.signer.as_ref().is_some_and(|c| !ondura_smime::trusted_for(c, &trusted).is_empty()),
             signer: check.signer.as_ref().map(|c| c.info()),
             signing_time: check.signing_time.map(|t| t.to_rfc3339()),
             problem: check.problem,
