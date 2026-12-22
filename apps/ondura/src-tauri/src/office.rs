@@ -44,10 +44,35 @@ async fn write_file(path: &str, bytes: &[u8]) -> CmdResult<()> {
     if crate::cloud::is_cloud(path) {
         return crate::cloud::write(path, bytes.to_vec()).await;
     }
-    let tmp = format!("{path}.ondura-tmp");
-    tokio::fs::write(&tmp, bytes).await.map_err(|e| ondura_i18n::tr!("Die Datei konnte nicht gespeichert werden: {0}", e))?;
-    if let Err(e) = tokio::fs::rename(&tmp, path).await {
-        let _ = tokio::fs::remove_file(&tmp).await;
+    let (path, bytes) = (std::path::PathBuf::from(path), bytes.to_vec());
+    tauri::async_runtime::spawn_blocking(move || replace_file(&path, &bytes)).await.map_err(err)?
+}
+
+/// Puts `bytes` in the place of the file at `path`, which keeps its rights
+/// (a document only its owner may read stays that way). The temporary file
+/// beside it is always a new one: in a folder others can write to, nobody
+/// can have put a link there that leads somewhere else.
+fn replace_file(path: &std::path::Path, bytes: &[u8]) -> CmdResult<()> {
+    use std::io::Write;
+    // A link stays one: what it leads to is saved.
+    let real = std::fs::symlink_metadata(path).is_ok_and(|m| m.file_type().is_symlink()).then(|| std::fs::canonicalize(path).ok()).flatten();
+    let path = real.as_deref().unwrap_or(path);
+    let tmp = path.with_file_name(format!(".ondura-{}.tmp", uuid::Uuid::new_v4().simple()));
+    let written = (|| {
+        let mut file = std::fs::OpenOptions::new().write(true).create_new(true).open(&tmp)?;
+        #[cfg(unix)]
+        if let Ok(old) = std::fs::metadata(path) {
+            let _ = file.set_permissions(old.permissions());
+        }
+        file.write_all(bytes)?;
+        file.sync_all()
+    })();
+    if let Err(e) = written {
+        let _ = std::fs::remove_file(&tmp);
+        return Err(ondura_i18n::tr!("Die Datei konnte nicht gespeichert werden: {0}", e));
+    }
+    if let Err(e) = std::fs::rename(&tmp, path) {
+        let _ = std::fs::remove_file(&tmp);
         return Err(ondura_i18n::tr!("Die Datei konnte nicht gespeichert werden (ist sie in einem anderen Programm geöffnet?): {0}", e));
     }
     Ok(())

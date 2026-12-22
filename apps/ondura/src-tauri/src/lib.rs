@@ -27,6 +27,7 @@ mod call_sound;
 mod share_bar;
 mod meet_bg;
 mod meet_notice;
+mod names;
 mod commands;
 mod pim_commands;
 mod recovery;

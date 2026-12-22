@@ -601,12 +601,7 @@ pub async fn get_message(state: State<'_, AppState>, message_id: String) -> CmdR
 }
 
 fn safe_file_name(name: &str) -> String {
-    let cleaned: String = name
-        .chars()
-        .map(|c| if matches!(c, '/' | '\\' | ':' | '*' | '?' | '"' | '<' | '>' | '|') || c.is_control() { '_' } else { c })
-        .collect();
-    let cleaned = cleaned.trim().trim_start_matches('.').to_string();
-    if cleaned.is_empty() { "Anhang".into() } else { cleaned }
+    crate::names::safe(name, "Anhang")
 }
 
 /// Unused path in `dir` for `name` ("file (1).pdf" if "file.pdf" exists).
@@ -646,32 +641,14 @@ pub async fn open_attachment(app: AppHandle, state: State<'_, AppState>, message
     let name = safe_file_name(&file_name);
     let path = unique_path(&dir, &name);
     std::fs::write(&path, bytes).map_err(err)?;
-    // Marked as coming from the internet, like a browser download, so Windows
-    // (SmartScreen, Office's Protected View) treats it with care.
-    #[cfg(windows)]
-    let _ = std::fs::write(format!("{}:Zone.Identifier", path.display()), "[ZoneTransfer]\r\nZoneId=3\r\n");
+    crate::names::mark_downloaded(&path);
     let path_str = path.to_string_lossy().into_owned();
     // Programs and scripts from a mail are only saved, never started.
-    if runs_code(&name) {
+    if crate::names::runs_code(&name) {
         return Err(ondura_i18n::tr!("Dieser Dateityp kann Programme starten und wird deshalb nicht geöffnet. Die Datei wurde im Download-Ordner gespeichert."));
     }
     app.opener().open_path(&path_str, None::<&str>).map_err(err)?;
     Ok(path_str)
-}
-
-/// File types that start programs or scripts when opened (what Outlook
-/// blocks in mail), so an attachment of that kind is not opened.
-fn runs_code(name: &str) -> bool {
-    const TYPES: &[&str] = &[
-        "ade", "adp", "app", "appimage", "application", "appref-ms", "appx", "appxbundle", "bas", "bat", "cer", "chm", "cmd", "com", "command", "cpl", "crt", "csh", "der", "desktop", "diagcab", "dll", "exe", "fxp",
-        "gadget", "hlp", "hta", "inf", "ins", "iso", "img", "isp", "its", "jar", "jnlp", "js", "jse", "ksh", "lnk", "mad", "maf", "mag", "mam", "maq", "mar", "mas", "mat", "mau", "mav", "maw",
-        "mcf", "mda", "mdb", "mde", "mdt", "mdw", "mdz", "msc", "msh", "msh1", "msh2", "mshxml", "msi", "msix", "msixbundle", "msp", "mst", "ocx", "ops", "pcd", "pif", "pkg", "pl", "plg", "prf", "prg", "ps1",
-        "ps1xml", "ps2", "psc1", "psd1", "psm1", "py", "pyc", "pyw", "rb", "reg", "run", "scf", "scr", "sct", "search-ms", "settingcontent-ms", "sh", "shb", "shs", "url", "vb", "vbe",
-        "vbp", "vbs", "vhd", "vhdx", "vsmacros", "vsw", "webloc", "ws", "wsc", "wsf", "wsh", "xbap", "xll", "xnk",
-    ];
-    // Windows ignores dots and spaces at the end of a name ("a.exe. ").
-    let name = name.trim_end_matches(['.', ' ']).to_ascii_lowercase();
-    name.rsplit_once('.').is_some_and(|(_, ext)| TYPES.contains(&ext))
 }
 
 // ------------------------------------------------- dragging out of a window
@@ -699,6 +676,7 @@ pub async fn drag_prepare_attachment(state: State<'_, AppState>, message_id: Str
     let bytes = state.engine.get_attachment(&message_id, &attachment_id).await.map_err(err)?;
     let path = drag_dir()?.join(safe_file_name(&file_name));
     std::fs::write(&path, bytes).map_err(err)?;
+    crate::names::mark_downloaded(&path);
     Ok(path.to_string_lossy().into_owned())
 }
 
@@ -710,6 +688,7 @@ pub async fn drag_prepare_message(state: State<'_, AppState>, message_id: String
     let name = if name.to_ascii_lowercase().ends_with(".eml") { name } else { format!("{name}.eml") };
     let path = drag_dir()?.join(name);
     std::fs::write(&path, raw).map_err(err)?;
+    crate::names::mark_downloaded(&path);
     Ok(path.to_string_lossy().into_owned())
 }
 
@@ -1072,18 +1051,5 @@ mod trust_tests {
         set_trusted_certificates(["AA:BB".to_string(), trust_key("a.example", "11")]);
         assert!(!is_trusted_for("a.example", "AA:BB") && is_trusted_for("a.example", "11"));
         set_trusted_certificates(Vec::new());
-    }
-}
-
-#[cfg(test)]
-mod attachment_tests {
-    #[test]
-    fn programs_in_mail_are_not_opened() {
-        for n in ["Rechnung.exe", "invoice.pdf.EXE", "a.exe. ", "x.lnk", "y.ps1", "z.hta", "disk.iso", "run.sh"] {
-            assert!(super::runs_code(n), "{n}");
-        }
-        for n in ["Rechnung.pdf", "Bild.jpg", "Tabelle.xlsx", "seite.html", "ohne-endung"] {
-            assert!(!super::runs_code(n), "{n}");
-        }
     }
 }

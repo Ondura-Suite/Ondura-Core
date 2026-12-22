@@ -459,11 +459,13 @@ pub async fn cloud_restore_version(path: String, version: String) -> CmdResult<(
 pub async fn cloud_version_copy(path: String, version: String, label: String) -> CmdResult<String> {
     let (key, drive, item, name) = parse(&path).ok_or_else(|| ondura_i18n::tr!("Ungültige OneDrive-Adresse"))?;
     let data = if ondura(&key) { crate::ondura_drive::version_content(&key, &version).await? } else { client(&key)?.version_content(&drive, &item, &version).await.map_err(err)? };
-    let (stem, ext) = name.rsplit_once('.').unwrap_or((&name, ""));
-    let safe: String = format!("{stem} ({label})").chars().map(|c| if r#"\/:*?"<>|"#.contains(c) { '_' } else { c }).collect();
+    let name = match name.rsplit_once('.') {
+        Some((stem, ext)) => format!("{stem} ({label}).{ext}"),
+        None => format!("{name} ({label})"),
+    };
     let dir = crate::private::temp_dir().join("ondura-versions");
     std::fs::create_dir_all(&dir).map_err(|e| e.to_string())?;
-    let file = dir.join(if ext.is_empty() { safe } else { format!("{safe}.{ext}") });
+    let file = dir.join(crate::names::safe(&name, "file"));
     std::fs::write(&file, data).map_err(|e| e.to_string())?;
     Ok(file.to_string_lossy().into_owned())
 }
@@ -473,12 +475,11 @@ pub async fn cloud_version_copy(path: String, version: String, label: String) ->
 pub async fn cloud_copy(path: String) -> CmdResult<String> {
     let (_, _, item, name) = parse(&path).ok_or_else(|| ondura_i18n::tr!("Ungültige OneDrive-Adresse"))?;
     let data = read(&path).await?;
-    let safe: String = name.chars().map(|c| if r#"\/:*?"<>|"#.contains(c) || c.is_control() { '_' } else { c }).collect();
     // One folder per item, so files of the same name don't overwrite each other.
     let tag: String = item.chars().filter(char::is_ascii_alphanumeric).rev().take(24).collect();
     let dir = crate::private::temp_dir().join("ondura-attachments").join(if tag.is_empty() { "file".into() } else { tag });
     std::fs::create_dir_all(&dir).map_err(|e| e.to_string())?;
-    let file = dir.join(if safe.trim().is_empty() { "file".into() } else { safe });
+    let file = dir.join(crate::names::safe(&name, "file"));
     std::fs::write(&file, data).map_err(|e| e.to_string())?;
     Ok(file.to_string_lossy().into_owned())
 }
