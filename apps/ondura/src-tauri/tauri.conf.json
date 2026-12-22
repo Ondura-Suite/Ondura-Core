@@ -60,6 +60,9 @@
       "../../../LICENSE": "LICENSE.txt"
     },
     "windows": {
+      "webviewInstallMode": {
+        "type": "embedBootstrapper"
+      },
       "nsis": {
         "template": "./windows/installer.nsi",
         "installMode": "perMachine",

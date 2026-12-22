@@ -41,8 +41,8 @@ Var OnduraDesktop
 Var OnduraDesktopBox
 ; 1: an Ondura shortcut was on the desktop when the installer started.
 Var OnduraDesktopSeen
-; 1: only administrators can write into the installation folder.
-Var OnduraClosed
+; 1: installed in Program Files, where only administrators can write.
+Var OnduraInPrograms
 
 ; Called from .onInit, before an older version is removed.
 Function OnduraDesktopProbe
@@ -380,19 +380,26 @@ FunctionEnd
 !define ONDURA_SC '"$SYSDIR\sc.exe"'
 
 ; What lies in the installation folder runs as the system: the service itself
-; and the uninstaller an update calls. Program Files is closed to users; on
-; another drive ("D:\Ondura") a new folder usually lets everyone write. A
-; folder of Ondura's own is closed here, before anything is copied: system and
-; administrators full control, users read and run. Any other folder may hold
-; someone's files and is left as it is; there Ondura gets no service, and an
-; update asks for administrator rights.
-!macro ONDURA_CLOSE_FOLDER
-  StrCpy $OnduraClosed 0
+; and the uninstaller an update calls. So there is a service in Program Files
+; only, which Windows keeps closed to users. On another drive ("D:\Ondura") a
+; user may have made the folder or one above it, keeps rights in it and could
+; put another program in the service's place, whatever is set on the folder
+; here. There an update asks for administrator rights.
+!macro ONDURA_PROBE_FOLDER
+  StrCpy $OnduraInPrograms 0
   StrLen $0 "$PROGRAMFILES64\"
   StrCpy $1 "$INSTDIR\" $0
   ${If} $1 == "$PROGRAMFILES64\"
-    StrCpy $OnduraClosed 1
-  ${Else}
+    StrCpy $OnduraInPrograms 1
+  ${EndIf}
+!macroend
+
+; On another drive a new folder usually lets everyone write. A folder of
+; Ondura's own is closed before anything is copied, so that no user changes
+; the programs the others run: system and administrators full control, users
+; read and run. Any other folder may hold someone's files and is left as it is.
+!macro ONDURA_CLOSE_FOLDER
+  ${If} $OnduraInPrograms != 1
     ${GetFileName} "$INSTDIR" $0
     ${StrLoc} $1 "$0" "Ondura" ">"
     ${If} $1 != ""
@@ -402,16 +409,18 @@ FunctionEnd
       nsExec::Exec '"$SYSDIR\icacls.exe" "$INSTDIR" /inheritance:r /grant:r *S-1-5-18:(OI)(CI)F *S-1-5-32-544:(OI)(CI)F *S-1-5-32-545:(OI)(CI)RX'
       Pop $0
       ${If} $0 == 0
-        StrCpy $OnduraClosed 1
-        ; Libraries put here while it was open would be loaded by the service.
+        ; What was put here while it was open is not kept: libraries, which
+        ; the programs would load, and programs under Ondura's names (written
+        ; over, a file would still belong to whoever made it).
         Delete "$INSTDIR\*.dll"
+        Delete "$INSTDIR\ondura*.exe"
       ${EndIf}
     ${EndIf}
   ${EndIf}
 !macroend
 
 !macro ONDURA_SERVICE_INSTALL
-  ${If} $OnduraClosed == 1
+  ${If} $OnduraInPrograms == 1
     !insertmacro ONDURA_SERVICE_CREATE
   ${Else}
     nsExec::Exec '${ONDURA_SC} delete ${ONDURA_SERVICE}'
@@ -442,21 +451,13 @@ FunctionEnd
 
 !macro NSIS_HOOK_PREINSTALL
   !insertmacro ONDURA_SERVICE_STOP
+  !insertmacro ONDURA_PROBE_FOLDER
   !insertmacro ONDURA_CLOSE_FOLDER
   Call OnduraDefaults
-  ; Earlier versions installed per user; remove such an installation so only
-  ; the system-wide one remains.
-  ClearErrors
-  ReadRegStr $0 HKCU "${UNINSTKEY}" "UninstallString"
-  ReadRegStr $1 HKCU "${UNINSTKEY}" "InstallLocation"
-  ${IfNot} ${Errors}
-  ${AndIf} $0 != ""
-    DetailPrint "Entferne die bisherige Installation f${U+00FC}r den aktuellen Benutzer ..."
-    ExecWait '$0 /S _?=$1' $2
-    Delete $0
-    RMDir $1
-    DeleteRegKey HKCU "${UNINSTKEY}"
-  ${EndIf}
+  ; The first versions installed per user. Ondura Setup removes such an
+  ; installation, running as that user. Not from here: the registry of the
+  ; user (HKCU) names the uninstaller, any program of theirs can write there,
+  ; and this installer would run it as administrator.
 !macroend
 
 !macro NSIS_HOOK_POSTINSTALL
@@ -535,9 +536,14 @@ FunctionEnd
     nsExec::Exec '${ONDURA_SC} delete ${ONDURA_SERVICE}'
     Pop $0
     ; What the service keeps in the program folder: its log and the folder
-    ; it starts installers from.
+    ; it starts installers from. It exists in Program Files only; elsewhere a
+    ; link of that name could lead the deletion to other files.
     Delete "$INSTDIR\update.log"
-    RMDir /r "$INSTDIR\update"
+    StrLen $0 "$PROGRAMFILES64\"
+    StrCpy $1 "$INSTDIR\" $0
+    ${If} $1 == "$PROGRAMFILES64\"
+      RMDir /r "$INSTDIR\update"
+    ${EndIf}
   ${EndIf}
   !insertmacro ONDURA_APP_REMOVE "Ondura Mail"
   !insertmacro ONDURA_APP_REMOVE "Ondura Meet"
