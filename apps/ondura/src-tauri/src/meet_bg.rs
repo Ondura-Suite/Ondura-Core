@@ -327,10 +327,12 @@ fn chat_title(c: &Value, me: i64, kind: &str) -> String {
     others.iter().map(|m| label(m).split(' ').next().unwrap_or("").to_string()).collect::<Vec<_>>().join(", ")
 }
 
-/// Formatted message text (Meet's small Markdown) as plain text for a notice.
+/// Formatted message text (Meet's small Markdown) as plain text for a notice,
+/// which shows only its beginning.
 fn md_plain(md: &str) -> String {
-    let mut out = String::with_capacity(md.len());
-    let mut rest = md;
+    let start: String = md.chars().take(2000).collect();
+    let mut out = String::with_capacity(start.len());
+    let mut rest = start.as_str();
     // `[text](target)` and `@[Name](address)` keep their text.
     while let Some(i) = rest.find('[') {
         out.push_str(&rest[..i]);

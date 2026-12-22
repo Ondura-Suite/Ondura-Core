@@ -135,12 +135,13 @@ pub fn allowed_path(area: &str, path: &str) -> bool {
     if path.starts_with("http") && !path.starts_with(GRAPH) {
         return false;
     }
-    if rel.contains("..") || !rel.starts_with('/') {
+    // A dot can also be written as %2e, and in a URL `\` counts as `/`.
+    if rel.contains("..") || rel.contains('\\') || rel.to_ascii_lowercase().contains("%2e") || !rel.starts_with('/') {
         return false;
     }
     match area {
         // OneNote resources come back as absolute URLs below users/sites/groups.
-        "notes" => rel.starts_with("/me/onenote/") || (path.starts_with(GRAPH) && rel.contains("/onenote/")),
+        "notes" => rel.starts_with("/me/onenote/") || (path.starts_with(GRAPH) && rel.split(['?', '#']).next().unwrap_or("").contains("/onenote/")),
         "planner" => rel.starts_with("/me/planner/") || rel.starts_with("/planner/") || rel.starts_with("/users/") || rel.starts_with("/users?") || rel == "/me" || rel.starts_with("/me?"),
         _ => false,
     }
@@ -282,5 +283,9 @@ mod tests {
         assert!(allowed_path("planner", "/users/123?$select=displayName"));
         assert!(!allowed_path("planner", "/me/onenote/notebooks"));
         assert!(!allowed_path("planner", "/planner/../me/messages"));
+        assert!(!allowed_path("planner", "/planner/%2E./me/messages"));
+        assert!(!allowed_path("planner", "/planner/x\\y"));
+        assert!(!allowed_path("notes", "https://graph.microsoft.com/v1.0/me/messages?x=/onenote/"));
+        assert!(!allowed_path("notes", "https://graph.microsoft.com/v1.0@evil.example/onenote/"));
     }
 }

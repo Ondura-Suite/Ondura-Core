@@ -53,8 +53,16 @@ fn open(app: &AppHandle, target: &Target) {
     }
 }
 
-#[cfg(windows)]
+/// Shows a notification. Title and body are plain text, often someone
+/// else's (the subject of a mail, the name of a file): cut to what fits, as
+/// Windows shows no toast at all when the text is too long.
 pub fn show(app: &AppHandle, title: &str, body: &str, target: Target) {
+    let cut = |text: &str, most: usize| -> String { text.chars().filter(|c| *c != '\0').take(most).collect() };
+    send(app, &cut(title, 200), &cut(body, 600), target);
+}
+
+#[cfg(windows)]
+fn send(app: &AppHandle, title: &str, body: &str, target: Target) {
     use tauri_winrt_notification::Toast;
     let id = sender_id(&target);
     let handle = app.clone();
@@ -102,7 +110,39 @@ fn sender_id(target: &Target) -> String {
 }
 
 #[cfg(not(windows))]
-pub fn show(app: &AppHandle, title: &str, body: &str, _target: Target) {
+fn send(app: &AppHandle, title: &str, body: &str, _target: Target) {
     use tauri_plugin_notification::NotificationExt;
+    #[cfg(target_os = "linux")]
+    let body = if reads_markup() { escaped(body) } else { body.to_string() };
     let _ = app.notification().builder().title(title).body(body).show();
+}
+
+/// Whether the desktop reads the body as markup: nearly all of them do and
+/// would show links, pictures and formatting from the subject of a mail.
+#[cfg(target_os = "linux")]
+fn reads_markup() -> bool {
+    use std::sync::{OnceLock, mpsc};
+    static MARKUP: OnceLock<bool> = OnceLock::new();
+    *MARKUP.get_or_init(|| {
+        // Asked in a thread of its own: the call blocks, which the async runtime does not allow.
+        let (tell, answer) = mpsc::channel();
+        std::thread::spawn(move || {
+            let _ = tell.send(notify_rust::get_capabilities().map(|all| all.iter().any(|c| c == "body-markup")));
+        });
+        !matches!(answer.recv_timeout(std::time::Duration::from_secs(2)), Ok(Ok(false)))
+    })
+}
+
+/// Text for a body that is read as markup.
+#[cfg(target_os = "linux")]
+fn escaped(text: &str) -> String {
+    text.replace('&', "&amp;").replace('<', "&lt;").replace('>', "&gt;")
+}
+
+#[cfg(all(test, target_os = "linux"))]
+mod tests {
+    #[test]
+    fn a_subject_brings_no_markup() {
+        assert_eq!(super::escaped("<a href=\"https://x.example\">Bank</a> & Co"), "&lt;a href=\"https://x.example\"&gt;Bank&lt;/a&gt; &amp; Co");
+    }
 }
