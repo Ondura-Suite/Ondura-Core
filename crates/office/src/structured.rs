@@ -4,6 +4,8 @@
 //! `Tabelle1[@Umsatz]` from outside the table); files spell them out as
 //! `Tabelle1[[#This Row],[Umsatz]]`.
 
+use std::collections::HashMap;
+
 /// Splits a formula into text outside string literals and the literals.
 fn outside_strings(f: &str, mut each: impl FnMut(&str) -> String) -> String {
     let mut out = String::new();
@@ -32,26 +34,46 @@ fn outside_strings(f: &str, mut each: impl FnMut(&str) -> String) -> String {
     out
 }
 
-/// End (exclusive) of the bracket group starting at `start` (a `[`).
-fn bracket_end(s: &[char], start: usize) -> Option<usize> {
-    let mut depth = 0;
-    let mut i = start;
-    while i < s.len() {
-        match s[i] {
-            // An apostrophe escapes the next character in column names.
-            '\'' => i += 1,
-            '[' => depth += 1,
-            ']' => {
-                depth -= 1;
-                if depth == 0 {
-                    return Some(i + 1);
-                }
-            }
-            _ => {}
-        }
-        i += 1;
+/// Bracket groups that never end are looked for so many times in a formula;
+/// each search goes to its end.
+const MAX_OPEN: u32 = 100;
+
+/// Finds the ends of bracket groups in a formula.
+struct Brackets<'a> {
+    text: &'a [char],
+    open: u32,
+}
+
+impl<'a> Brackets<'a> {
+    fn of(text: &'a [char]) -> Self {
+        Self { text, open: 0 }
     }
-    None
+
+    /// End (exclusive) of the group starting at `start` (a `[`).
+    fn end(&mut self, start: usize) -> Option<usize> {
+        if self.open == MAX_OPEN {
+            return None;
+        }
+        let mut depth = 0;
+        let mut i = start;
+        while i < self.text.len() {
+            match self.text[i] {
+                // An apostrophe escapes the next character in column names.
+                '\'' => i += 1,
+                '[' => depth += 1,
+                ']' => {
+                    depth -= 1;
+                    if depth == 0 {
+                        return Some(i + 1);
+                    }
+                }
+                _ => {}
+            }
+            i += 1;
+        }
+        self.open += 1;
+        None
+    }
 }
 
 fn is_name_char(c: char) -> bool {
@@ -79,12 +101,13 @@ pub(crate) fn to_file(f: &str, cell_table: Option<&str>) -> String {
     }
     outside_strings(f, |part| {
         let s: Vec<char> = part.chars().collect();
+        let mut brackets = Brackets::of(&s);
         let mut out: Vec<char> = Vec::new();
         let mut i = 0;
         while i < s.len() {
             if s[i] == '['
                 && s.get(i + 1) == Some(&'@')
-                && let Some(end) = bracket_end(&s, i)
+                && let Some(end) = brackets.end(i)
             {
                 // Table name right before the bracket, if any.
                 let mut k = out.len();
@@ -117,13 +140,19 @@ pub(crate) fn to_file(f: &str, cell_table: Option<&str>) -> String {
     })
 }
 
+/// Whether a formula from a file refers to its own row.
+pub(crate) fn this_row(f: &str) -> bool {
+    f.to_ascii_lowercase().contains("#this row")
+}
+
 /// `T[[#This Row],[Col]]` → `[@Col]` (or `T[@Col]` outside the table).
 pub(crate) fn from_file(f: &str, cell_table: Option<&str>) -> String {
-    if !f.to_ascii_lowercase().contains("#this row") {
+    if !this_row(f) {
         return f.to_string();
     }
     outside_strings(f, |part| {
         let s: Vec<char> = part.chars().collect();
+        let mut brackets = Brackets::of(&s);
         let mut out = String::new();
         let mut i = 0;
         while i < s.len() {
@@ -135,7 +164,7 @@ pub(crate) fn from_file(f: &str, cell_table: Option<&str>) -> String {
                     j += 1;
                 }
                 if s.get(j) == Some(&'[')
-                    && let Some(end) = bracket_end(&s, j)
+                    && let Some(end) = brackets.end(j)
                 {
                     let table: String = s[i..j].iter().collect();
                     let inner: String = s[j + 1..end - 1].iter().collect();
@@ -177,20 +206,20 @@ pub(crate) fn from_file(f: &str, cell_table: Option<&str>) -> String {
 }
 
 /// Resolves structured references to A1 ranges (for OpenDocument, which
-/// has no tables): `lookup(table)` gives the sheet name and
-/// (r1, c1, r2, c2, header, totals, column names).
+/// has no tables).
 pub(crate) fn resolve(
     f: &str,
     cell_sheet: &str,
     cell_row: u32,
     cell_table: Option<&str>,
-    lookup: &dyn Fn(&str) -> Option<TableRef>,
+    tables: &Tables,
 ) -> String {
     if !f.contains('[') {
         return f.to_string();
     }
     outside_strings(f, |part| {
         let s: Vec<char> = part.chars().collect();
+        let mut brackets = Brackets::of(&s);
         let mut out = String::new();
         let mut i = 0;
         while i < s.len() {
@@ -215,12 +244,12 @@ pub(crate) fn resolve(
                 i += 1;
                 continue;
             };
-            let (Some(t), Some(end)) = (table, bracket_end(&s, bracket)) else {
+            let (Some(t), Some(end)) = (table, brackets.end(bracket)) else {
                 out.push(s[i]);
                 i += 1;
                 continue;
             };
-            let Some(info) = lookup(&t) else {
+            let Some(info) = tables.0.get(&t.to_ascii_lowercase()) else {
                 out.extend(&s[i..end]);
                 i = end;
                 continue;
@@ -236,6 +265,27 @@ pub(crate) fn resolve(
     })
 }
 
+/// The tables of a workbook, by name in small letters.
+#[derive(Default)]
+pub(crate) struct Tables(HashMap<String, TableRef>);
+
+impl Tables {
+    /// Adds a table with the names of its columns. Of several with one name the
+    /// first counts.
+    pub fn add<'a>(
+        &mut self,
+        name: &str,
+        columns: impl Iterator<Item = &'a str>,
+        mut table: TableRef,
+    ) {
+        for (i, c) in (0..).zip(columns) {
+            table.columns.entry(c.to_ascii_lowercase()).or_insert(i);
+        }
+        self.0.entry(name.to_ascii_lowercase()).or_insert(table);
+    }
+}
+
+#[derive(Default)]
 pub(crate) struct TableRef {
     pub sheet: String,
     pub r1: u32,
@@ -244,7 +294,8 @@ pub(crate) struct TableRef {
     pub c2: u32,
     pub header: bool,
     pub totals: bool,
-    pub columns: Vec<String>,
+    /// Columns by name, counted from the first.
+    pub columns: HashMap<String, u32>,
 }
 
 impl TableRef {
@@ -252,11 +303,12 @@ impl TableRef {
         // Parts: keywords and columns, e.g. "[#Headers],[A]:[C]" or "@A" or "A".
         let mut parts = Vec::new();
         let chars: Vec<char> = spec.chars().collect();
+        let mut brackets = Brackets::of(&chars);
         let mut i = 0;
         let mut cur = String::new();
         while i < chars.len() {
             if chars[i] == '[' {
-                let end = bracket_end(&chars, i)?;
+                let end = brackets.end(i)?;
                 cur.push_str(&chars[i..end].iter().collect::<String>());
                 i = end;
                 continue;
@@ -271,14 +323,12 @@ impl TableRef {
         parts.push(cur);
         let (mut r1, mut r2) = (
             self.r1 + u32::from(self.header),
-            self.r2 - u32::from(self.totals),
+            self.r2.saturating_sub(u32::from(self.totals)),
         );
         let (mut c1, mut c2) = (self.c1, self.c2);
         let col = |n: &str| {
-            self.columns
-                .iter()
-                .position(|c| c.eq_ignore_ascii_case(n.trim()))
-                .map(|p| self.c1 + p as u32)
+            let at = self.columns.get(&n.trim().to_ascii_lowercase())?;
+            Some(self.c1 + at)
         };
         for p in parts {
             let p = p.trim();
@@ -337,6 +387,17 @@ impl TableRef {
 mod tests {
     use super::*;
 
+    /// Every bracket that is not closed was looked for to the end.
+    #[test]
+    fn open_brackets() {
+        let open = format!("[#This Row]{}", "T[".repeat(200_000));
+        assert_eq!(from_file(&open, Some("T")), open);
+        let open = "[@".repeat(200_000);
+        assert_eq!(to_file(&open, Some("T")), open);
+        let mut brackets = Brackets::of(&['[', '[', ']', '\'', '[', ']']);
+        assert_eq!((brackets.end(1), brackets.end(0)), (Some(3), Some(6)));
+    }
+
     #[test]
     fn this_row() {
         let f = r#"[@Menge]*[@[Preis netto]]&"[@x]"+Tabelle2[@Wert]"#;
@@ -346,22 +407,23 @@ mod tests {
             r#"Tabelle1[[#This Row],[Menge]]*Tabelle1[[#This Row],[Preis netto]]&"[@x]"+Tabelle2[[#This Row],[Wert]]"#
         );
         assert_eq!(from_file(&w, Some("Tabelle1")), f);
-        let t = || TableRef {
+        let mut tables = Tables::default();
+        let place = TableRef {
             sheet: "Daten".into(),
-            r1: 0,
-            c1: 0,
             r2: 4,
             c2: 2,
             header: true,
             totals: true,
-            columns: vec!["Monat".into(), "Menge".into(), "Preis netto".into()],
+            ..Default::default()
         };
+        let columns = ["Monat", "Menge", "Preis netto", "Menge"];
+        tables.add("Tabelle1", columns.into_iter(), place);
         let r = resolve(
-            "SUM(Tabelle1[Menge])+[@[Preis netto]]+COUNTA(Tabelle1[[#Headers],[Monat]:[Menge]])",
+            "SUM(tabelle1[menge])+[@[Preis netto]]+COUNTA(Tabelle1[[#Headers],[Monat]:[Menge]])",
             "Andere",
             2,
             Some("Tabelle1"),
-            &|n| (n == "Tabelle1").then(t),
+            &tables,
         );
         assert_eq!(r, "SUM(Daten!B2:B4)+Daten!C3+COUNTA(Daten!A1:B1)");
     }

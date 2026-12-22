@@ -1,10 +1,11 @@
 //! WordprocessingML (.docx) ⇄ [`Document`] for Ondura Text.
 
-use std::collections::{BTreeSet, HashMap};
+use std::collections::{BTreeSet, HashMap, HashSet};
+use std::rc::Rc;
 
 use serde::{Deserialize, Serialize};
 
-use crate::package::{self, Package, PackageWriter, Relationship};
+use crate::package::{self, Package, PackageWriter, Rels};
 use crate::plain;
 use crate::units::{emu_to_px, mm_to_twips, px_to_emu, twips_to_mm};
 use crate::xml::{Element, esc};
@@ -548,6 +549,17 @@ pub struct Revision {
     pub date: String,
 }
 
+impl Revision {
+    /// Both stand with every piece of text of the change; Word's authors end
+    /// at 255 characters.
+    pub(crate) fn new(author: &str, date: &str) -> Self {
+        Self {
+            author: plain::short(author, 255),
+            date: plain::short(date, 40),
+        }
+    }
+}
+
 #[derive(Debug, Clone, Default, Serialize, Deserialize, PartialEq)]
 #[serde(rename_all = "camelCase")]
 pub struct TocEntry {
@@ -1014,6 +1026,13 @@ impl Marks {
     pub fn is_plain(&self) -> bool {
         *self == Marks::default()
     }
+
+    /// Bytes of the texts that go with every piece of marked text.
+    pub(crate) fn weight(&self) -> usize {
+        let revisions = [&self.ins, &self.del].into_iter().flatten();
+        let revisions: usize = revisions.map(|r| r.author.len() + r.date.len()).sum();
+        self.link.as_ref().map_or(0, String::len) + revisions
+    }
 }
 
 #[derive(Debug, Clone, Default, Serialize, Deserialize, PartialEq)]
@@ -1061,6 +1080,154 @@ pub struct Loaded {
 
 // --------------------------------------------------------------- reading --
 
+/// Longest name of a style that others can refer to, in bytes; Word's end at
+/// 253 characters.
+const MAX_STYLE_ID: usize = 1000;
+
+/// Comments whose range is open, by id.
+#[derive(Default)]
+pub(crate) struct OpenComments {
+    open: Vec<u32>,
+    /// Closed, but still in `open` below others.
+    closed: HashSet<u32>,
+}
+
+impl OpenComments {
+    pub fn start(&mut self, id: u32) {
+        self.closed.remove(&id);
+        self.open.push(id);
+    }
+
+    pub fn end(&mut self, id: u32) {
+        self.closed.insert(id);
+        while self.open.last().is_some_and(|c| self.closed.contains(c)) {
+            self.open.pop();
+        }
+    }
+
+    /// The one that was opened last.
+    pub fn current(&self) -> Option<u32> {
+        self.open.last().copied()
+    }
+}
+
+/// The comment of a text run.
+fn comment_of(run: &Inline) -> Option<u32> {
+    match run {
+        Inline::Text { marks, .. } => marks.comment,
+        _ => None,
+    }
+}
+
+/// Comment ranges of a document that is being written: each one starts before
+/// the comment's first text run and ends behind its last one, also when the
+/// range of another comment lies inside.
+#[derive(Default)]
+pub(crate) struct CommentRanges {
+    /// Text runs of each comment that are still to come.
+    left: HashMap<u32, usize>,
+    open: HashSet<u32>,
+    replies: HashMap<u32, Vec<u32>>,
+}
+
+impl CommentRanges {
+    pub fn of(doc: &Document) -> Self {
+        fn count(blocks: &[Block], left: &mut HashMap<u32, usize>) {
+            for b in blocks {
+                match b {
+                    Block::Paragraph(p) => {
+                        for id in p.content.iter().filter_map(comment_of) {
+                            *left.entry(id).or_default() += 1;
+                        }
+                    }
+                    Block::Table(t) => {
+                        for c in t.rows.iter().flat_map(|r| &r.cells) {
+                            count(&c.blocks, left);
+                        }
+                    }
+                    Block::Columns { blocks, .. } => count(blocks, left),
+                    _ => {}
+                }
+            }
+        }
+        let mut ranges = Self::default();
+        count(&doc.blocks, &mut ranges.left);
+        for c in &doc.comments {
+            if let Some(p) = c.parent.filter(|p| *p != c.id) {
+                ranges.replies.entry(p).or_default().push(c.id);
+            }
+        }
+        ranges
+    }
+
+    /// The comment and its replies, if its range starts with this text run.
+    pub fn start(&mut self, run: &Inline) -> Vec<u32> {
+        match comment_of(run) {
+            Some(id) if self.left.contains_key(&id) && self.open.insert(id) => self.thread(id),
+            _ => Vec::new(),
+        }
+    }
+
+    /// The comment and its replies, if its range ends with this text run.
+    pub fn end(&mut self, run: &Inline) -> Vec<u32> {
+        let Some((id, left)) = comment_of(run).and_then(|id| Some((id, self.left.get_mut(&id)?)))
+        else {
+            return Vec::new();
+        };
+        *left -= 1;
+        if *left > 0 {
+            return Vec::new();
+        }
+        self.left.remove(&id);
+        self.thread(id)
+    }
+
+    fn thread(&self, id: u32) -> Vec<u32> {
+        let replies = self.replies.get(&id).into_iter().flatten();
+        std::iter::once(id).chain(replies.copied()).collect()
+    }
+}
+
+/// Cells that merged ones may cover in all tables of a document. In the window
+/// and in OpenDocument that is a number; Word needs a cell in every row, and
+/// each takes seven of the elements and attributes that a file may have.
+const MAX_COVERED: usize = 500_000;
+
+/// What the merged cells of the tables written so far cover.
+#[derive(Default)]
+pub(crate) struct Covered(usize);
+
+impl Covered {
+    /// Whether the cells of a table can still be written merged. In a document
+    /// that has more than anybody ever saw, the later tables lose that.
+    pub fn fits(&mut self, t: &Table) -> bool {
+        let rows = t.rows.len();
+        let mut columns = 0;
+        for (i, r) in t.rows.iter().enumerate() {
+            let mut across = 0;
+            for c in &r.cells {
+                across += c.col_span.max(1) as usize;
+                self.0 += (c.row_span.max(1) as usize - 1).min(rows - i - 1);
+            }
+            columns = columns.max(across);
+        }
+        self.0 += columns.saturating_sub(t.columns_mm.len());
+        self.0 <= MAX_COVERED
+    }
+}
+
+/// A complex field that is being read.
+enum Field {
+    /// Its instruction, up to "separate".
+    Instruction(String),
+    /// The shown text of a field of the model.
+    Result(String),
+    /// The shown text of a link.
+    Link(String),
+    /// The shown text of any other field.
+    Other,
+}
+
 #[derive(Debug, Clone, Default)]
 struct StyleInfo {
     name: String,
@@ -1074,19 +1241,18 @@ struct StyleInfo {
 
 struct Reader<'a> {
     pkg: &'a Package,
-    rels: HashMap<String, Relationship>,
+    rels: Rc<Rels>,
     styles: HashMap<String, StyleInfo>,
     /// numId → (level → ordered)
-    numbering: HashMap<String, HashMap<u8, bool>>,
+    numbering: HashMap<String, Rc<HashMap<u8, bool>>>,
     theme_minor: Option<String>,
     theme_major: Option<String>,
     warnings: BTreeSet<String>,
-    /// Complex field state: (instruction, past "separate").
-    field: Option<(String, bool)>,
-    /// Comments whose range is open.
-    open_comments: Vec<u32>,
-    /// Comments that answer another one (their range is the parent's).
-    replies: std::collections::HashSet<u32>,
+    field: Option<Field>,
+    /// Comments whose range is open, without those that answer another one
+    /// (their range is the parent's).
+    open_comments: OpenComments,
+    replies: HashSet<u32>,
     /// Footnote and endnote texts by id.
     notes: HashMap<(bool, String), String>,
     /// Paragraph style ids that are TOC entries (`toc 1` → 1).
@@ -1094,7 +1260,7 @@ struct Reader<'a> {
     /// Open bookmarks: id → name.
     bookmarks: HashMap<String, String>,
     /// Paragraph style ids of index entries (`index 1`).
-    index_styles: std::collections::HashSet<String>,
+    index_styles: HashSet<String>,
     /// Text of a drop cap frame, joined to the next paragraph.
     drop_cap: Option<(Vec<Inline>, u8)>,
 }
@@ -1118,18 +1284,9 @@ impl Reader<'_> {
         let reference = sect
             .children_named(name)
             .find(|h| h.attr("w:type").unwrap_or("default") == kind)?;
-        let rel = reference
-            .attr("r:id")
-            .and_then(|id| self.rels.get(id))
-            .cloned()?;
-        let part = self.pkg.xml(&rel.target).ok().flatten()?;
-        let rels = self
-            .pkg
-            .rels(&rel.target)
-            .unwrap_or_default()
-            .into_iter()
-            .map(|x| (x.id.clone(), x))
-            .collect();
+        let target = &self.rels.get(reference.attr("r:id")?)?.target;
+        let part = self.pkg.xml(target).ok().flatten()?;
+        let rels = Rc::new(self.pkg.rels(target).unwrap_or_default());
         let saved = std::mem::replace(&mut self.rels, rels);
         let blocks = self.blocks(&part);
         self.rels = saved;
@@ -1151,7 +1308,7 @@ impl Reader<'_> {
 
 /// Parse a .docx file.
 pub fn read(bytes: &[u8]) -> Result<Loaded> {
-    let pkg = Package::open(bytes)?;
+    let pkg = Package::open_text(bytes)?;
     let main = pkg
         .main_part("officeDocument")?
         .filter(|p| pkg.has(p))
@@ -1167,21 +1324,17 @@ pub fn read(bytes: &[u8]) -> Result<Loaded> {
         .child("w:body")
         .ok_or_else(|| Error::Format("Dokument ohne Inhalt".into()))?;
 
-    let rels: HashMap<String, Relationship> = pkg
-        .rels(&main)?
-        .into_iter()
-        .map(|r| (r.id.clone(), r))
-        .collect();
+    let rels = Rc::new(pkg.rels(&main)?);
     let mut r = Reader {
         pkg: &pkg,
-        rels: HashMap::new(),
+        rels: rels.clone(),
         styles: HashMap::new(),
         numbering: HashMap::new(),
         theme_minor: None,
         theme_major: None,
         warnings: BTreeSet::new(),
         field: None,
-        open_comments: Vec::new(),
+        open_comments: Default::default(),
         replies: Default::default(),
         notes: HashMap::new(),
         toc_styles: HashMap::new(),
@@ -1193,11 +1346,7 @@ pub fn read(bytes: &[u8]) -> Result<Loaded> {
         r.warnings.insert(ondura_i18n::tr!("Die Datei enthält VBA-Makros. Ondura führt sie nicht aus; beim Speichern werden sie nicht übernommen. Eigene Makros legen Sie unter Ansicht/Entwicklertools › Makros an."));
     }
 
-    let by_kind = |k: &str| {
-        rels.values()
-            .find(|x| x.kind == k)
-            .map(|x| x.target.clone())
-    };
+    let by_kind = |k: &str| rels.of_kind(k).map(|x| x.target.clone());
     if let Some(theme) = by_kind("theme").and_then(|t| pkg.xml(&t).ok().flatten()) {
         r.theme_minor = theme
             .find("a:minorFont")
@@ -1254,6 +1403,7 @@ pub fn read(bytes: &[u8]) -> Result<Loaded> {
     // Comments; replies and "done" are in commentsExtended, linked by the
     // paraId of a comment's last paragraph.
     let mut para_ids: HashMap<String, u32> = HashMap::new();
+    let mut comment_at: HashMap<u32, usize> = HashMap::new();
     if let Some(part) = by_kind("comments").and_then(|t| pkg.xml(&t).ok().flatten()) {
         for c in part.children_named("w:comment") {
             let Some(id) = c.attr("w:id").and_then(|v| v.parse().ok()) else {
@@ -1266,6 +1416,7 @@ pub fn read(bytes: &[u8]) -> Result<Loaded> {
             {
                 para_ids.insert(p.to_uppercase(), id);
             }
+            comment_at.entry(id).or_insert(doc.comments.len());
             doc.comments.push(Comment {
                 id,
                 parent: None,
@@ -1296,7 +1447,8 @@ pub fn read(bytes: &[u8]) -> Result<Loaded> {
                 .and_then(|p| para_ids.get(&p.to_uppercase()))
                 .copied();
             let done = e.attr("w15:done") == Some("1");
-            if let Some(c) = doc.comments.iter_mut().find(|c| c.id == *id) {
+            if let Some(i) = comment_at.get(id) {
+                let c = &mut doc.comments[*i];
                 c.parent = parent.filter(|p| p != id);
                 c.done = done;
             }
@@ -1308,7 +1460,6 @@ pub fn read(bytes: &[u8]) -> Result<Loaded> {
         .filter(|c| c.parent.is_some())
         .map(|c| c.id)
         .collect();
-    r.rels = rels.clone();
     doc.page_color = root
         .child("w:background")
         .and_then(|b| b.attr("w:color"))
@@ -1449,6 +1600,7 @@ pub fn read(bytes: &[u8]) -> Result<Loaded> {
     let (title, author) = package::read_core(&pkg);
     doc.title = title;
     doc.author = author;
+    pkg.checked()?;
     Ok(Loaded {
         document: doc,
         warnings: r.warnings.into_iter().collect(),
@@ -1557,6 +1709,13 @@ fn on(e: Option<&Element>) -> Option<bool> {
     e.map(|e| !matches!(e.attr("w:val"), Some("0" | "false" | "off" | "none")))
 }
 
+/// The style that `w:style` builds on.
+fn based_on(style: &Element) -> Option<&str> {
+    style
+        .child_val("w:basedOn")
+        .filter(|id| id.len() <= MAX_STYLE_ID)
+}
+
 const HIGHLIGHTS: [(&str, &str); 16] = [
     ("yellow", "#ffff00"),
     ("green", "#00ff00"),
@@ -1593,14 +1752,16 @@ impl Reader<'_> {
             let rpr = s.child("w:rPr");
             let info = StyleInfo {
                 name: s.child_val("w:name").unwrap_or(id).to_ascii_lowercase(),
-                based_on: s.child_val("w:basedOn").map(String::from),
+                based_on: based_on(s).map(String::from),
                 kind: s.attr("w:type").unwrap_or("paragraph").to_string(),
                 outline: ppr
                     .and_then(|p| p.child_val("w:outlineLvl"))
                     .and_then(|v| v.parse().ok()),
                 num: ppr.and_then(|p| p.child("w:numPr")).and_then(|n| {
                     Some((
-                        n.child_val("w:numId")?.to_string(),
+                        n.child_val("w:numId")
+                            .filter(|v| v.len() <= 20)?
+                            .to_string(),
                         n.child_val("w:ilvl")
                             .and_then(|v| v.parse().ok())
                             .unwrap_or(0),
@@ -1675,7 +1836,7 @@ impl Reader<'_> {
                 continue;
             };
             let mut chain = vec![s];
-            let mut next = s.child_val("w:basedOn");
+            let mut next = based_on(s);
             while let Some(n) = next {
                 let Some(p) = by_id.get(n) else { break };
                 // What comes from Normal is inherited, not part of the style.
@@ -1683,7 +1844,7 @@ impl Reader<'_> {
                     break;
                 }
                 chain.push(p);
-                next = p.child_val("w:basedOn");
+                next = based_on(p);
             }
             // The Normal style's own font and size are the document defaults.
             let font = if id == "normal" {
@@ -1712,7 +1873,7 @@ impl Reader<'_> {
     }
 
     fn read_numbering(&mut self, num: &Element) {
-        let mut abstracts: HashMap<String, HashMap<u8, bool>> = HashMap::new();
+        let mut abstracts: HashMap<&str, Rc<HashMap<u8, bool>>> = HashMap::new();
         for a in num.children_named("w:abstractNum") {
             let levels = a
                 .children_named("w:lvl")
@@ -1724,7 +1885,7 @@ impl Reader<'_> {
                 })
                 .collect();
             if let Some(id) = a.attr("w:abstractNumId") {
-                abstracts.insert(id.to_string(), levels);
+                abstracts.insert(id, Rc::new(levels));
             }
         }
         for n in num.children_named("w:num") {
@@ -1740,14 +1901,13 @@ impl Reader<'_> {
     /// Walk the `basedOn` chain.
     fn style_chain(&self, id: &str) -> Vec<&StyleInfo> {
         let mut out = Vec::new();
-        let mut cur = Some(id.to_string());
-        while let Some(c) = cur {
-            let Some(s) = self.styles.get(&c) else { break };
+        let mut cur = Some(id);
+        while let Some(s) = cur.and_then(|c| self.styles.get(c)) {
             out.push(s);
             if out.len() > 16 {
                 break;
             }
-            cur = s.based_on.clone();
+            cur = s.based_on.as_deref();
         }
         out
     }
@@ -1856,15 +2016,19 @@ impl Reader<'_> {
                             // Continuous sections too: the next section's
                             // `start` says how it begins.
                             let page = self.section_page(sect);
-                            out.push(Block::SectionBreak { page });
+                            self.block(Block::SectionBreak { page }, &mut out);
                         }
                         *section_start = out.len();
                     }
                 }
-                "w:tbl" => out.push(Block::Table(self.table(e))),
+                "w:tbl" => {
+                    let table = self.table(e);
+                    self.block(Block::Table(table), &mut out);
+                }
                 "w:sdt" => {
                     let gallery = e
-                        .find("w:docPartGallery")
+                        .child("w:sdtPr")
+                        .and_then(|p| p.find("w:docPartGallery"))
                         .and_then(|g| g.attr("w:val"))
                         .unwrap_or_default();
                     if let Some(c) = e.child("w:sdtContent") {
@@ -1891,13 +2055,11 @@ impl Reader<'_> {
                     }
                 }
                 "w:commentRangeStart" => {
-                    if let Some(id) = e.attr("w:id").and_then(|v| v.parse().ok()) {
-                        self.open_comments.push(id);
-                    }
+                    self.comment_start(e);
                 }
                 "w:commentRangeEnd" => {
-                    if let Some(id) = e.attr("w:id").and_then(|v| v.parse::<u32>().ok()) {
-                        self.open_comments.retain(|x| *x != id);
+                    if let Some(id) = e.attr("w:id").and_then(|v| v.parse().ok()) {
+                        self.open_comments.end(id);
                     }
                 }
                 "w:customXml" | "w:ins" | "w:moveTo" => out.extend(self.blocks(e)),
@@ -1912,6 +2074,18 @@ impl Reader<'_> {
         out
     }
 
+    fn block(&self, block: Block, out: &mut Vec<Block>) {
+        if self.pkg.room::<Block>() {
+            out.push(block);
+        }
+    }
+
+    fn push(&self, inline: Inline, out: &mut Line) {
+        if self.pkg.room::<Inline>() {
+            out.content.push(inline);
+        }
+    }
+
     fn paragraph(&mut self, p: &Element, out: &mut Vec<Block>) {
         let mut para = Paragraph::default();
         let ppr = p.child("w:pPr");
@@ -1919,12 +2093,13 @@ impl Reader<'_> {
         if let Some(frame) = ppr.and_then(|x| x.child("w:framePr"))
             && matches!(frame.attr("w:dropCap"), Some("drop" | "margin"))
         {
-            let mut inlines = Vec::new();
-            self.inlines(p, &Marks::default(), &mut inlines);
-            let content: Vec<Inline> = inlines
+            let mut line = Line::default();
+            self.inlines(p, &Marks::default(), &mut line);
+            let content: Vec<Inline> = line
+                .content
                 .into_iter()
                 .filter_map(|i| match i {
-                    Pending::Inline(Inline::Text { text, mut marks }) => {
+                    Inline::Text { text, mut marks } => {
                         marks.size = None;
                         Some(Inline::Text { text, marks })
                     }
@@ -2018,31 +2193,31 @@ impl Reader<'_> {
                 para.first_line_mm = 0.0;
             }
             if on(ppr.child("w:pageBreakBefore")) == Some(true) {
-                out.push(Block::PageBreak);
+                self.block(Block::PageBreak, out);
             }
         }
         let template = Paragraph {
             content: Vec::new(),
             ..para.clone()
         };
-        let mut inlines = Vec::new();
-        self.inlines(p, &Marks::default(), &mut inlines);
+        let mut line = Line::default();
+        self.inlines(p, &Marks::default(), &mut line);
         // Split at page breaks.
-        let mut current = Vec::new();
-        for i in inlines {
-            match i {
-                Pending::Inline(i) => current.push(i),
-                Pending::PageBreak => {
-                    if !current.is_empty() {
-                        out.push(Block::Paragraph(Paragraph {
-                            content: merge_text(std::mem::take(&mut current)),
-                            ..template.clone()
-                        }));
-                    }
-                    out.push(Block::PageBreak);
-                }
+        let mut rest = line.content.into_iter();
+        let mut done = 0;
+        for end in line.breaks {
+            if end > done {
+                let part = rest.by_ref().take(end - done).collect();
+                let part = Paragraph {
+                    content: merge_text(part),
+                    ..template.clone()
+                };
+                self.block(Block::Paragraph(part), out);
+                done = end;
             }
+            self.block(Block::PageBreak, out);
         }
+        let mut current: Vec<Inline> = rest.collect();
         let empty_after_break =
             current.is_empty() && matches!(out.last(), Some(Block::PageBreak)) && ppr.is_none();
         if let Some((mut letters, lines)) = self.drop_cap.take() {
@@ -2052,60 +2227,84 @@ impl Reader<'_> {
         }
         if !empty_after_break || para.drop_cap.is_some() {
             para.content = merge_text(current);
-            out.push(Block::Paragraph(para));
+            self.block(Block::Paragraph(para), out);
         }
     }
 
-    fn inlines(&mut self, parent: &Element, marks: &Marks, out: &mut Vec<Pending>) {
+    fn comment_start(&mut self, e: &Element) {
+        if let Some(id) = e.attr("w:id").and_then(|v| v.parse().ok())
+            && !self.replies.contains(&id)
+        {
+            self.open_comments.start(id);
+        }
+    }
+
+    /// The marks around an element for what is in it, as long as there is room:
+    /// with them go the address of a link and the author of a change.
+    fn marks_in(&self, around: &Marks) -> Option<Marks> {
+        self.pkg.copy(around.weight()).then(|| around.clone())
+    }
+
+    fn inlines(&mut self, parent: &Element, marks: &Marks, out: &mut Line) {
         for e in parent.elements() {
             match e.name.as_str() {
                 "w:r" => self.run(e, marks, out),
-                "m:oMath" => out.push(Pending::Inline(Inline::Math {
-                    omml: e.to_xml(),
-                    display: false,
-                })),
+                "m:oMath" => self.push(
+                    Inline::Math {
+                        omml: e.to_xml(),
+                        display: false,
+                    },
+                    out,
+                ),
                 "m:oMathPara" => {
                     for m in e.children_named("m:oMath") {
-                        out.push(Pending::Inline(Inline::Math {
-                            omml: m.to_xml(),
-                            display: true,
-                        }));
+                        self.push(
+                            Inline::Math {
+                                omml: m.to_xml(),
+                                display: true,
+                            },
+                            out,
+                        );
                     }
                 }
                 "w:hyperlink" => {
-                    let mut m = marks.clone();
-                    let target = e
-                        .attr("r:id")
-                        .and_then(|id| self.rels.get(id))
-                        .map(|r| r.target.clone())
-                        .or_else(|| e.attr("w:anchor").map(|a| format!("#{a}")));
-                    m.link = target;
+                    let Some(mut m) = self.marks_in(marks) else {
+                        continue;
+                    };
+                    let target = e.attr("r:id").and_then(|id| self.rels.get(id));
+                    m.link = match target {
+                        Some(r) if !self.pkg.copy(r.target.len()) => continue,
+                        Some(r) => Some(r.target.clone()),
+                        None => e.attr("w:anchor").map(|a| format!("#{a}")),
+                    };
                     self.inlines(e, &m, out);
                 }
                 "w:ins" | "w:moveTo" => {
-                    let mut m = marks.clone();
+                    let Some(mut m) = self.marks_in(marks) else {
+                        continue;
+                    };
                     m.ins = Some(revision(e));
                     self.inlines(e, &m, out);
                 }
                 "w:del" | "w:moveFrom" => {
-                    let mut m = marks.clone();
+                    let Some(mut m) = self.marks_in(marks) else {
+                        continue;
+                    };
                     m.del = Some(revision(e));
                     self.inlines(e, &m, out);
                 }
                 "w:commentRangeStart" => {
-                    if let Some(id) = e.attr("w:id").and_then(|v| v.parse().ok()) {
-                        self.open_comments.push(id);
-                    }
+                    self.comment_start(e);
                 }
                 "w:commentRangeEnd" => {
-                    if let Some(id) = e.attr("w:id").and_then(|v| v.parse::<u32>().ok()) {
-                        self.open_comments.retain(|x| *x != id);
+                    if let Some(id) = e.attr("w:id").and_then(|v| v.parse().ok()) {
+                        self.open_comments.end(id);
                     }
                 }
                 "w:smartTag" | "w:customXml" | "w:dir" | "w:bdo" => self.inlines(e, marks, out),
                 "w:sdt" => {
                     if let Some(ctrl) = self.control(e, marks) {
-                        out.push(Pending::Inline(ctrl));
+                        self.push(ctrl, out);
                     } else if let Some(c) = e.child("w:sdtContent") {
                         self.inlines(c, marks, out);
                     }
@@ -2116,15 +2315,18 @@ impl Reader<'_> {
                         && !name.starts_with("_Toc")
                     {
                         self.bookmarks.insert(id.to_string(), name.to_string());
-                        out.push(Pending::Inline(Inline::Bookmark {
-                            name: name.to_string(),
-                            end: false,
-                        }));
+                        self.push(
+                            Inline::Bookmark {
+                                name: name.to_string(),
+                                end: false,
+                            },
+                            out,
+                        );
                     }
                 }
                 "w:bookmarkEnd" => {
                     if let Some(name) = e.attr("w:id").and_then(|id| self.bookmarks.remove(id)) {
-                        out.push(Pending::Inline(Inline::Bookmark { name, end: true }));
+                        self.push(Inline::Bookmark { name, end: true }, out);
                     }
                 }
                 "w:fldSimple" => {
@@ -2135,9 +2337,8 @@ impl Reader<'_> {
                         } else {
                             e.text()
                         };
-                        out.push(Pending::Inline(Inline::Field { field: f, result }));
-                    } else {
-                        let mut m = marks.clone();
+                        self.push(Inline::Field { field: f, result }, out);
+                    } else if let Some(mut m) = self.marks_in(marks) {
                         if let Some(url) = hyperlink_instr(e.attr("w:instr").unwrap_or_default()) {
                             m.link = Some(url);
                         }
@@ -2148,10 +2349,7 @@ impl Reader<'_> {
                 "oMath" | "oMathPara" => {
                     self.warnings
                         .insert(ondura_i18n::tr!("Formeln werden als Text angezeigt."));
-                    out.push(Pending::Inline(Inline::Text {
-                        text: e.text(),
-                        marks: marks.clone(),
-                    }));
+                    self.text(e.text(), marks, out);
                 }
                 _ => {}
             }
@@ -2193,12 +2391,12 @@ impl Reader<'_> {
             return None;
         };
         let mut value = String::new();
-        let mut run_marks = marks.clone();
+        let mut run_marks = self.marks_in(marks)?;
         if let Some(c) = content {
             let mut runs = Vec::new();
             c.find_all("w:r", &mut runs);
             if let Some(r) = runs.first() {
-                run_marks = self.run_marks(r, marks);
+                run_marks = self.run_marks(r, run_marks);
             }
             for r in runs {
                 for t in r.children_named("w:t") {
@@ -2221,8 +2419,8 @@ impl Reader<'_> {
         })
     }
 
-    fn run_marks(&self, r: &Element, base: &Marks) -> Marks {
-        let mut m = base.clone();
+    /// Adds the formatting of a run to the marks around it.
+    fn run_marks(&self, r: &Element, mut m: Marks) -> Marks {
         let Some(rpr) = r.child("w:rPr") else {
             return m;
         };
@@ -2291,15 +2489,13 @@ impl Reader<'_> {
         m
     }
 
-    fn run(&mut self, r: &Element, base: &Marks, out: &mut Vec<Pending>) {
-        let mut marks = self.run_marks(r, base);
-        if let Some(c) = self
-            .open_comments
-            .iter()
-            .rev()
-            .find(|c| !self.replies.contains(c))
-        {
-            marks.comment = Some(*c);
+    fn run(&mut self, r: &Element, base: &Marks, out: &mut Line) {
+        let Some(marks) = self.marks_in(base) else {
+            return;
+        };
+        let mut marks = self.run_marks(r, marks);
+        if let Some(c) = self.open_comments.current() {
+            marks.comment = Some(c);
         }
         if marks.size == Some(-1.0) {
             return;
@@ -2307,85 +2503,93 @@ impl Reader<'_> {
         for e in r.elements() {
             match e.name.as_str() {
                 "w:fldChar" => match e.attr("w:fldCharType") {
-                    Some("begin") => self.field = Some((String::new(), false)),
+                    Some("begin") => self.field = Some(Field::Instruction(String::new())),
                     Some("separate") => {
-                        if let Some((instr, sep)) = &mut self.field {
-                            *sep = true;
-                            if let Some(f) = field_kind(instr.trim()) {
-                                out.push(Pending::Inline(Inline::Field {
-                                    field: f,
-                                    result: String::new(),
-                                }));
-                            }
+                        if let Some(Field::Instruction(instr)) = &self.field {
+                            self.field = Some(match field_kind(instr.trim()) {
+                                Some(kind) => {
+                                    self.push(
+                                        Inline::Field {
+                                            field: kind.clone(),
+                                            result: String::new(),
+                                        },
+                                        out,
+                                    );
+                                    Field::Result(kind)
+                                }
+                                None => match hyperlink_instr(instr) {
+                                    Some(url) => Field::Link(url),
+                                    None => Field::Other,
+                                },
+                            });
                         }
                     }
                     Some("end") => {
                         // Fields without a result part (XE, …) end here.
-                        if let Some((instr, false)) = &self.field
+                        if let Some(Field::Instruction(instr)) = &self.field
                             && let Some(f) = field_kind(instr.trim())
                         {
-                            out.push(Pending::Inline(Inline::Field {
-                                field: f,
-                                result: String::new(),
-                            }));
+                            self.push(
+                                Inline::Field {
+                                    field: f,
+                                    result: String::new(),
+                                },
+                                out,
+                            );
                         }
                         self.field = None;
                     }
                     _ => {}
                 },
                 "w:instrText" => {
-                    if let Some((instr, false)) = &mut self.field {
+                    if let Some(Field::Instruction(instr)) = &mut self.field {
                         instr.push_str(&e.text());
                     }
                 }
-                _ => {
-                    // Inside a field: skip the instruction part, and the
-                    // cached result of page number fields.
-                    if let Some((instr, sep)) = &self.field {
-                        if !sep {
-                            continue;
-                        }
-                        if let Some(kind) = field_kind(instr.trim()) {
-                            // Keep the shown text of the field as its result.
-                            if !matches!(kind.as_str(), "page" | "pages")
-                                && e.name == "w:t"
-                                && let Some(Pending::Inline(Inline::Field { result, .. })) =
-                                    out.last_mut()
-                            {
-                                result.push_str(&e.text());
-                            }
-                            continue;
+                // Inside a field: skip the instruction part, and the cached
+                // result of page number fields.
+                _ => match &self.field {
+                    Some(Field::Instruction(_)) => {}
+                    Some(Field::Result(kind)) => {
+                        // Keep the shown text of the field as its result.
+                        if !matches!(kind.as_str(), "page" | "pages")
+                            && e.name == "w:t"
+                            && let Some(Inline::Field { result, .. }) = out.content.last_mut()
+                        {
+                            result.push_str(&e.text());
                         }
                     }
-                    let mut marks = marks.clone();
-                    if let Some((instr, _)) = &self.field
-                        && let Some(url) = hyperlink_instr(instr)
-                    {
-                        marks.link = Some(url);
+                    Some(Field::Link(url)) => {
+                        if self.pkg.copy(url.len())
+                            && let Some(mut marks) = self.marks_in(&marks)
+                        {
+                            marks.link = Some(url.clone());
+                            self.run_child(e, &marks, out);
+                        }
                     }
-                    self.run_child(e, &marks, out);
-                }
+                    Some(Field::Other) | None => self.run_child(e, &marks, out),
+                },
             }
         }
     }
 
-    fn run_child(&mut self, e: &Element, marks: &Marks, out: &mut Vec<Pending>) {
+    fn text(&self, text: String, marks: &Marks, out: &mut Line) {
+        if let Some(marks) = self.marks_in(marks) {
+            self.push(Inline::Text { text, marks }, out);
+        }
+    }
+
+    fn run_child(&mut self, e: &Element, marks: &Marks, out: &mut Line) {
         match e.name.as_str() {
-            "w:t" | "w:delText" => out.push(Pending::Inline(Inline::Text {
-                text: e.text(),
-                marks: marks.clone(),
-            })),
-            "w:tab" | "w:ptab" => out.push(Pending::Inline(Inline::Tab)),
+            "w:t" | "w:delText" => self.text(e.text(), marks, out),
+            "w:tab" | "w:ptab" => self.push(Inline::Tab, out),
             "w:br" => match e.attr("w:type") {
-                Some("page") => out.push(Pending::PageBreak),
-                Some("column") => out.push(Pending::Inline(Inline::ColumnBreak)),
-                _ => out.push(Pending::Inline(Inline::Break)),
+                Some("page") => out.breaks.push(out.content.len()),
+                Some("column") => self.push(Inline::ColumnBreak, out),
+                _ => self.push(Inline::Break, out),
             },
-            "w:cr" => out.push(Pending::Inline(Inline::Break)),
-            "w:noBreakHyphen" => out.push(Pending::Inline(Inline::Text {
-                text: "\u{2011}".into(),
-                marks: marks.clone(),
-            })),
+            "w:cr" => self.push(Inline::Break, out),
+            "w:noBreakHyphen" => self.text("\u{2011}".into(), marks, out),
             "w:sym" => {
                 if let Some(c) = e
                     .attr("w:char")
@@ -2402,10 +2606,7 @@ impl Reader<'_> {
                         (f, 0xFC) if f.contains("Wingdings") => "✓".to_string(),
                         _ => char::from_u32(c).map(String::from).unwrap_or_default(),
                     };
-                    out.push(Pending::Inline(Inline::Text {
-                        text,
-                        marks: marks.clone(),
-                    }));
+                    self.text(text, marks, out);
                 }
             }
             "w:drawing" | "w:pict" | "w:object" => self.drawing(e, out),
@@ -2422,11 +2623,16 @@ impl Reader<'_> {
                     e.name == "w:endnoteReference",
                     e.attr("w:id").unwrap_or_default().to_string(),
                 );
-                if let Some(text) = self.notes.get(&key) {
-                    out.push(Pending::Inline(Inline::Footnote {
-                        text: text.clone(),
-                        endnote: key.0,
-                    }));
+                if let Some(text) = self.notes.get(&key)
+                    && self.pkg.copy(text.len())
+                {
+                    self.push(
+                        Inline::Footnote {
+                            text: text.clone(),
+                            endnote: key.0,
+                        },
+                        out,
+                    );
                 }
             }
             "w:commentReference" => {}
@@ -2434,16 +2640,11 @@ impl Reader<'_> {
         }
     }
 
-    fn drawing(&mut self, e: &Element, out: &mut Vec<Pending>) {
+    fn drawing(&mut self, e: &Element, out: &mut Line) {
         if let Some(wsp) = e.find("wps:wsp")
             && let Some(ext) = e.find("wp:extent")
         {
-            let emu = |a: &str| {
-                ext.attr(a)
-                    .and_then(plain::measure)
-                    .unwrap_or(0.0)
-                    / 36_000.0
-            };
+            let emu = |a: &str| ext.attr(a).and_then(plain::measure).unwrap_or(0.0) / 36_000.0;
             let sp = wsp.child("wps:spPr");
             let prst = sp
                 .and_then(|s| s.child("a:prstGeom"))
@@ -2491,15 +2692,18 @@ impl Reader<'_> {
                     _ => "rect",
                 }
             };
-            out.push(Pending::Inline(Inline::Shape {
-                kind: kind.to_string(),
-                width_mm: (emu("cx") * 10.0).round() / 10.0,
-                height_mm: (emu("cy") * 10.0).round() / 10.0,
-                fill,
-                line,
-                text,
-                wrap: wrap.to_string(),
-            }));
+            self.push(
+                Inline::Shape {
+                    kind: kind.to_string(),
+                    width_mm: (emu("cx") * 10.0).round() / 10.0,
+                    height_mm: (emu("cy") * 10.0).round() / 10.0,
+                    fill,
+                    line,
+                    text,
+                    wrap: wrap.to_string(),
+                },
+                out,
+            );
             return;
         }
         if e.find("wps:txbx").is_some() || e.find("w:txbxContent").is_some() {
@@ -2513,10 +2717,13 @@ impl Reader<'_> {
                     .filter(|t| !t.is_empty())
                     .collect();
                 if !text.is_empty() {
-                    out.push(Pending::Inline(Inline::Text {
-                        text: text.join(" "),
-                        marks: Marks::default(),
-                    }));
+                    self.push(
+                        Inline::Text {
+                            text: text.join(" "),
+                            marks: Marks::default(),
+                        },
+                        out,
+                    );
                 }
             }
             return;
@@ -2524,9 +2731,9 @@ impl Reader<'_> {
         let rid = e
             .find("a:blip")
             .and_then(|b| b.attr("r:embed").or_else(|| b.attr("r:link")))
-            .or_else(|| e.find("imagedata").and_then(|i| i.attr("r:id")))
-            .map(String::from);
-        let Some(rel) = rid.and_then(|id| self.rels.get(&id)).cloned() else {
+            .or_else(|| e.find("imagedata").and_then(|i| i.attr("r:id")));
+        let rels = self.rels.clone();
+        let Some(rel) = rid.and_then(|id| rels.get(id)) else {
             if e.name == "w:drawing" {
                 self.warnings.insert(ondura_i18n::tr!(
                     "Zeichnungen und Diagramme werden nicht angezeigt."
@@ -2570,12 +2777,15 @@ impl Reader<'_> {
             .and_then(|d| d.attr("descr"))
             .unwrap_or_default()
             .to_string();
-        out.push(Pending::Inline(Inline::Image {
-            src: package::data_url(mime, data),
-            width: w.round(),
-            height: h.round(),
-            alt,
-        }));
+        self.push(
+            Inline::Image {
+                src: package::data_url(mime, data),
+                width: w.round(),
+                height: h.round(),
+                alt,
+            },
+            out,
+        );
     }
 
     fn table(&mut self, t: &Element) -> Table {
@@ -2658,7 +2868,7 @@ impl Reader<'_> {
                     .and_then(plain::color);
                 let mut blocks = self.blocks(tc);
                 if blocks.is_empty() {
-                    blocks.push(Block::Paragraph(Paragraph::default()));
+                    self.block(Block::Paragraph(Paragraph::default()), &mut blocks);
                 }
                 if vmerge.as_deref() == Some("restart") {
                     merges.insert(col, (row_idx, row.cells.len()));
@@ -2719,10 +2929,10 @@ impl Reader<'_> {
 }
 
 fn revision(e: &Element) -> Revision {
-    Revision {
-        author: e.attr("w:author").unwrap_or_default().to_string(),
-        date: e.attr("w:date").unwrap_or_default().to_string(),
-    }
+    Revision::new(
+        e.attr("w:author").unwrap_or_default(),
+        e.attr("w:date").unwrap_or_default(),
+    )
 }
 
 /// Visible text of a paragraph (tabs kept, field codes and deleted text skipped).
@@ -2744,10 +2954,12 @@ fn note_text(p: &Element) -> String {
     s
 }
 
-#[allow(clippy::large_enum_variant)]
-enum Pending {
-    Inline(Inline),
-    PageBreak,
+/// The contents of a paragraph while it is read.
+#[derive(Default)]
+struct Line {
+    content: Vec<Inline>,
+    /// Page breaks, by the number of inlines before them.
+    breaks: Vec<usize>,
 }
 
 /// Field instruction → model field (see [`Inline::Field`]).
@@ -2823,26 +3035,73 @@ fn hyperlink_instr(instr: &str) -> Option<String> {
 
 /// Merge adjacent text runs with identical formatting (Word splits runs
 /// for spell checking and revision tracking).
-fn merge_text(inlines: Vec<Inline>) -> Vec<Inline> {
-    let mut out: Vec<Inline> = Vec::with_capacity(inlines.len());
-    for i in inlines {
-        if let Inline::Text { text, marks } = &i {
-            if text.is_empty() {
-                continue;
-            }
-            if let Some(Inline::Text {
-                text: prev,
-                marks: pm,
-            }) = out.last_mut()
-                && pm == marks
-            {
-                prev.push_str(text);
-                continue;
-            }
+fn merge_text(mut inlines: Vec<Inline>) -> Vec<Inline> {
+    inlines.retain(|i| !matches!(i, Inline::Text { text, .. } if text.is_empty()));
+    inlines.dedup_by(|next, kept| match (kept, next) {
+        (
+            Inline::Text { text, marks },
+            Inline::Text {
+                text: more,
+                marks: m,
+            },
+        ) if marks == m => {
+            text.push_str(more);
+            true
         }
-        out.push(i);
-    }
-    out
+        _ => false,
+    });
+    inlines
+}
+
+/// About how many bytes a copy of the blocks takes, pictures included.
+pub(crate) fn weight(blocks: &[Block]) -> usize {
+    let len = |t: &Option<String>| t.as_ref().map_or(0, String::len);
+    let inline = |i: &Inline| match i {
+        Inline::Text { text, marks } => text.len() + marks.weight(),
+        Inline::Image { src, alt, .. } => src.len() + alt.len(),
+        Inline::Field { field, result } => field.len() + result.len(),
+        Inline::Bookmark { name, .. } => name.len(),
+        Inline::Control {
+            title,
+            value,
+            items,
+            format,
+            marks,
+            ..
+        } => {
+            let items = items.iter().map(|i| size_of::<String>() + i.len());
+            title.len() + value.len() + format.len() + items.sum::<usize>() + marks.weight()
+        }
+        Inline::Math { omml, .. } => omml.len(),
+        Inline::Shape { text, .. } | Inline::Footnote { text, .. } => text.len(),
+        Inline::Break | Inline::ColumnBreak | Inline::Tab => 0,
+    };
+    let block = |b: &Block| match b {
+        Block::Paragraph(p) => {
+            let content = p.content.iter().map(|i| size_of::<Inline>() + inline(i));
+            content.sum()
+        }
+        Block::Table(t) => {
+            let cells = t.rows.iter().flat_map(|r| &r.cells);
+            let cells: usize = cells.map(|c| size_of::<Cell>() + weight(&c.blocks)).sum();
+            size_of::<Row>() * t.rows.len() + size_of::<f64>() * t.columns_mm.len() + cells
+        }
+        Block::Columns { blocks, .. } => weight(blocks),
+        Block::Toc { title, entries, .. } => {
+            let entries = entries.iter().map(|e| size_of::<TocEntry>() + e.text.len());
+            len(title) + entries.sum::<usize>()
+        }
+        Block::Index { entries } => {
+            let len = |e: &IndexEntry| size_of::<IndexEntry>() + e.term.len() + e.pages.len();
+            entries.iter().map(len).sum()
+        }
+        Block::Bibliography { title, entries } => {
+            let entries = entries.iter().map(|e| size_of::<String>() + e.len());
+            len(title) + entries.sum::<usize>()
+        }
+        Block::SectionBreak { .. } | Block::PageBreak => 0,
+    };
+    blocks.iter().map(|b| size_of::<Block>() + block(b)).sum()
 }
 
 // --------------------------------------------------------------- writing --
@@ -2859,7 +3118,8 @@ struct Writer<'a> {
     pkg: &'a mut PackageWriter,
     /// Relationships of the part being written: (id, type, target, external).
     rels: Vec<(String, String, String, bool)>,
-    media_count: &'a mut usize,
+    /// Their ids by type and target.
+    rel_ids: HashMap<(&'static str, String), String>,
     drawing_id: &'a mut usize,
     /// Ordered lists get their own numbering instance so each restarts at 1.
     ordered_nums: &'a mut usize,
@@ -2867,56 +3127,37 @@ struct Writer<'a> {
     /// Footnote texts in order (id = index + 1).
     footnotes: &'a mut Vec<String>,
     endnotes: &'a mut Vec<String>,
-    /// Header/footer references repeated in every section.
-    /// Replies of each comment: their ranges are the comment's.
-    replies: HashMap<u32, Vec<u32>>,
+    /// Comments of the body; headers and footers have none.
+    comments: CommentRanges,
+    covered: &'a mut Covered,
     /// Header/footer references of each section, and the section being written.
     section_refs: Vec<String>,
     section_no: usize,
     different_first: bool,
     /// Revision ids must be unique in the document.
     revision_id: &'a mut u32,
-    open_comment: Option<u32>,
     /// Content width, for the right tab of TOC entries.
     content_twips: i64,
 }
 
 impl Writer<'_> {
-    fn rel(&mut self, kind: &str, target: String, external: bool) -> String {
-        if let Some((id, ..)) = self
-            .rels
-            .iter()
-            .find(|(_, k, t, e)| k == kind && *t == target && *e == external)
-        {
-            return id.clone();
-        }
-        let id = format!("rId{}", self.rels.len() + 10);
-        self.rels
-            .push((id.clone(), kind.to_string(), target, external));
-        id
+    fn rel(&mut self, kind: &'static str, target: String, external: bool) -> String {
+        let next = self.rels.len() + 10;
+        let rels = &mut self.rels;
+        self.rel_ids
+            .entry((kind, target))
+            .or_insert_with_key(|(kind, target)| {
+                let id = format!("rId{next}");
+                rels.push((id.clone(), kind.to_string(), target.clone(), external));
+                id
+            })
+            .clone()
     }
 
     fn blocks(&mut self, blocks: &[Block], out: &mut String) {
-        for (i, b) in blocks.iter().enumerate() {
+        for b in blocks {
             match b {
-                Block::Paragraph(p) => {
-                    // A comment range may continue into the next paragraph.
-                    let next = match blocks.get(i + 1) {
-                        Some(Block::Paragraph(n)) => n
-                            .content
-                            .iter()
-                            .find_map(|x| {
-                                if let Inline::Text { marks, .. } = x {
-                                    Some(marks.comment)
-                                } else {
-                                    None
-                                }
-                            })
-                            .flatten(),
-                        _ => None,
-                    };
-                    self.paragraph(p, next, out)
-                }
+                Block::Paragraph(p) => self.paragraph(p, out),
                 Block::Toc {
                     title,
                     entries,
@@ -3006,29 +3247,14 @@ impl Writer<'_> {
         }
     }
 
-    fn close_comment(&mut self, out: &mut String) {
-        if let Some(id) = self.open_comment.take() {
-            let ids = std::iter::once(id).chain(self.replies.get(&id).cloned().unwrap_or_default());
-            for id in ids {
-                out.push_str(&format!(r#"<w:commentRangeEnd w:id="{id}"/><w:r><w:rPr><w:rStyle w:val="CommentReference"/></w:rPr><w:commentReference w:id="{id}"/></w:r>"#));
-            }
+    /// An inline element with the comment ranges that start and end with it.
+    fn commented(&mut self, i: &Inline, link: bool, out: &mut String) {
+        for id in self.comments.start(i) {
+            out.push_str(&format!(r#"<w:commentRangeStart w:id="{id}"/>"#));
         }
-    }
-
-    /// Open/close comment ranges before a text run.
-    fn comment_at(&mut self, i: &Inline, out: &mut String) {
-        let Inline::Text { marks, .. } = i else {
-            return;
-        };
-        if marks.comment != self.open_comment {
-            self.close_comment(out);
-            if let Some(id) = marks.comment {
-                out.push_str(&format!(r#"<w:commentRangeStart w:id="{id}"/>"#));
-                for r in self.replies.get(&id).cloned().unwrap_or_default() {
-                    out.push_str(&format!(r#"<w:commentRangeStart w:id="{r}"/>"#));
-                }
-                self.open_comment = Some(id);
-            }
+        self.inline(i, link, out);
+        for id in self.comments.end(i) {
+            out.push_str(&format!(r#"<w:commentRangeEnd w:id="{id}"/><w:r><w:rPr><w:rStyle w:val="CommentReference"/></w:rPr><w:commentReference w:id="{id}"/></w:r>"#));
         }
     }
 
@@ -3163,7 +3389,7 @@ impl Writer<'_> {
         out.push_str("</w:sdtContent></w:sdt>");
     }
 
-    fn paragraph(&mut self, p: &Paragraph, next_comment: Option<u32>, out: &mut String) {
+    fn paragraph(&mut self, p: &Paragraph, out: &mut String) {
         // Drop cap: Word keeps the first letter in a framed paragraph of its own.
         if let Some(lines) = p.drop_cap.filter(|l| *l >= 2)
             && let Some(Inline::Text { text, marks }) = p.content.first()
@@ -3191,7 +3417,7 @@ impl Writer<'_> {
             if let Some(Inline::Text { text, .. }) = rest.content.first_mut() {
                 *text = text.chars().skip(1).collect();
             }
-            return self.paragraph(&rest, next_comment, out);
+            return self.paragraph(&rest, out);
         }
         out.push_str("<w:p><w:pPr>");
         let style = match p.style.as_deref() {
@@ -3294,7 +3520,6 @@ impl Writer<'_> {
         let mut i = 0;
         while i < p.content.len() {
             // Group a hyperlink's runs.
-            self.comment_at(&p.content[i], out);
             if let Inline::Text {
                 marks: Marks {
                     link: Some(url), ..
@@ -3316,17 +3541,14 @@ impl Writer<'_> {
                     out.push_str(&format!(r#"<w:hyperlink r:id="{id}">"#));
                 }
                 for inl in &p.content[i..j] {
-                    self.inline(inl, true, out);
+                    self.commented(inl, true, out);
                 }
                 out.push_str("</w:hyperlink>");
                 i = j;
             } else {
-                self.inline(&p.content[i], false, out);
+                self.commented(&p.content[i], false, out);
                 i += 1;
             }
-        }
-        if self.open_comment.is_some() && self.open_comment != next_comment {
-            self.close_comment(out);
         }
         out.push_str("</w:p>");
     }
@@ -3566,14 +3788,8 @@ impl Writer<'_> {
                 let Some((mime, data)) = package::parse_data_url(src) else {
                     return;
                 };
-                *self.media_count += 1;
-                let name = format!(
-                    "media/image{}.{}",
-                    self.media_count,
-                    package::ext_for(&mime)
-                );
-                self.pkg.add_media(&format!("word/{name}"), &mime, data);
-                let id = self.rel(package::REL_IMAGE, name, false);
+                let file = self.pkg.add_media("word/media", "image", &mime, data);
+                let id = self.rel(package::REL_IMAGE, format!("media/{file}"), false);
                 *self.drawing_id += 1;
                 let n = *self.drawing_id;
                 let (cx, cy) = (px_to_emu(*width), px_to_emu(*height));
@@ -3586,24 +3802,36 @@ impl Writer<'_> {
     }
 
     fn table(&mut self, t: &Table, out: &mut String) {
+        let merged = self.covered.fits(t);
+        let col_span = |c: &Cell| {
+            if merged {
+                c.col_span.max(1) as usize
+            } else {
+                1
+            }
+        };
         let cols = t
             .rows
             .iter()
-            .map(|r| r.cells.iter().map(|c| c.col_span as usize).sum::<usize>())
+            .map(|r| r.cells.iter().map(col_span).sum::<usize>())
             .max()
             .unwrap_or(1)
             .max(t.columns_mm.len())
             .max(1);
-        let widths: Vec<f64> = (0..cols)
-            .map(|i| t.columns_mm.get(i).copied().unwrap_or(160.0 / cols as f64))
-            .collect();
         out.push_str(r#"<w:tbl><w:tblPr><w:tblStyle w:val="TableGrid"/><w:tblW w:w="0" w:type="auto"/><w:tblLook w:val="04A0" w:firstRow="1" w:lastRow="0" w:firstColumn="1" w:lastColumn="0" w:noHBand="0" w:noVBand="1"/></w:tblPr><w:tblGrid>"#);
-        for w in &widths {
-            out.push_str(&format!(r#"<w:gridCol w:w="{}"/>"#, mm_to_twips(*w)));
+        // Where each column starts, and the last one ends.
+        let mut edges = vec![0.0];
+        for i in 0..cols {
+            let w = t.columns_mm.get(i).copied().unwrap_or(160.0 / cols as f64);
+            out.push_str(&format!(r#"<w:gridCol w:w="{}"/>"#, mm_to_twips(w)));
+            edges.push(edges[i] + w);
         }
+        let width = |col: usize, span: usize| {
+            mm_to_twips(edges[(col + span).min(cols)] - edges[col.min(cols - 1)])
+        };
         out.push_str("</w:tblGrid>");
         // grid column → (rows still covered, col span)
-        let mut active: HashMap<usize, (u32, u32)> = HashMap::new();
+        let mut active: HashMap<usize, (u32, usize)> = HashMap::new();
         for row in &t.rows {
             out.push_str("<w:tr>");
             if row.header || row.height_mm.is_some() {
@@ -3623,12 +3851,9 @@ impl Writer<'_> {
             let mut col = 0usize;
             loop {
                 if let Some(&(left, span)) = active.get(&col) {
-                    let w: f64 = widths
-                        .get(col..(col + span as usize).min(cols))
-                        .map_or(0.0, |w| w.iter().sum());
                     out.push_str(&format!(
                         r#"<w:tc><w:tcPr><w:tcW w:w="{}" w:type="dxa"/>"#,
-                        mm_to_twips(w)
+                        width(col, span)
                     ));
                     if span > 1 {
                         out.push_str(&format!(r#"<w:gridSpan w:val="{span}"/>"#));
@@ -3639,22 +3864,19 @@ impl Writer<'_> {
                     } else {
                         active.insert(col, (left - 1, span));
                     }
-                    col += span as usize;
+                    col += span;
                     continue;
                 }
                 let Some(cell) = cells.next() else { break };
-                let span = cell.col_span.max(1);
-                let w: f64 = widths[col.min(cols - 1)..(col + span as usize).min(cols)]
-                    .iter()
-                    .sum();
+                let span = col_span(cell);
                 out.push_str(&format!(
                     r#"<w:tc><w:tcPr><w:tcW w:w="{}" w:type="dxa"/>"#,
-                    mm_to_twips(w)
+                    width(col, span)
                 ));
                 if span > 1 {
                     out.push_str(&format!(r#"<w:gridSpan w:val="{span}"/>"#));
                 }
-                if cell.row_span > 1 {
+                if cell.row_span > 1 && merged {
                     out.push_str(r#"<w:vMerge w:val="restart"/>"#);
                     active.insert(col, (cell.row_span - 1, span));
                 }
@@ -3673,7 +3895,7 @@ impl Writer<'_> {
                     out.push_str("<w:p/>");
                 }
                 out.push_str("</w:tc>");
-                col += span as usize;
+                col += span;
             }
             out.push_str("</w:tr>");
         }
@@ -3821,12 +4043,6 @@ fn insert_page_borders(props: &str, borders: &str) -> String {
 
 /// Serialise a document as .docx.
 pub fn write(doc: &Document) -> Result<Vec<u8>> {
-    let mut replies: HashMap<u32, Vec<u32>> = HashMap::new();
-    for c in &doc.comments {
-        if let Some(p) = c.parent {
-            replies.entry(p).or_default().push(c.id);
-        }
-    }
     // A first-page header exists when the document or a section uses one.
     let any_first = doc.different_first
         || doc
@@ -3834,12 +4050,12 @@ pub fn write(doc: &Document) -> Result<Vec<u8>> {
             .iter()
             .any(|b| matches!(b, Block::SectionBreak { page } if page.title_page == Some(true)));
     let mut pkg = PackageWriter::new();
-    let mut media = 0usize;
     let mut drawing = 0usize;
     let mut ordered = 0usize;
     let mut footnotes: Vec<String> = Vec::new();
     let mut endnotes: Vec<String> = Vec::new();
     let mut revision = 0u32;
+    let mut covered = Covered::default();
     // Header/footer parts get rId4… in the order below: those of the first
     // section (the document's, unless it has its own), then those of later
     // sections that are not linked to the section before.
@@ -3921,7 +4137,7 @@ pub fn write(doc: &Document) -> Result<Vec<u8>> {
             continuous_next: false,
             pkg: &mut pkg,
             rels: Vec::new(),
-            media_count: &mut media,
+            rel_ids: HashMap::new(),
             drawing_id: &mut drawing,
             ordered_nums: &mut ordered,
             current_ordered: None,
@@ -3929,10 +4145,10 @@ pub fn write(doc: &Document) -> Result<Vec<u8>> {
             endnotes: &mut endnotes,
             section_refs: Vec::new(),
             section_no: 0,
-            replies: HashMap::new(),
+            comments: CommentRanges::default(),
+            covered: &mut covered,
             different_first: doc.different_first,
             revision_id: &mut revision,
-            open_comment: None,
             content_twips,
         };
         let mut body = String::new();
@@ -3961,13 +4177,16 @@ pub fn write(doc: &Document) -> Result<Vec<u8>> {
         hf_parts.push((kind, file.clone(), which));
     }
 
+    let comments = CommentRanges::of(doc);
+    // Comments that are anchored in the text.
+    let used: HashSet<u32> = comments.left.keys().copied().collect();
     let mut w = Writer {
         page: doc.page.clone(),
         page_borders: page_borders.clone(),
         continuous_next: false,
         pkg: &mut pkg,
         rels: Vec::new(),
-        media_count: &mut media,
+        rel_ids: HashMap::new(),
         drawing_id: &mut drawing,
         ordered_nums: &mut ordered,
         current_ordered: None,
@@ -3975,21 +4194,15 @@ pub fn write(doc: &Document) -> Result<Vec<u8>> {
         endnotes: &mut endnotes,
         section_refs: section_refs.clone(),
         section_no: 0,
-        replies: replies.clone(),
+        comments,
+        covered: &mut covered,
         different_first: doc.different_first,
         revision_id: &mut revision,
-        open_comment: None,
         content_twips,
     };
     let mut body = String::new();
     w.blocks(&doc.blocks, &mut body);
     let w_continuous_end = w.continuous_next;
-    // A comment range still open at the end is closed in a final paragraph.
-    if w.open_comment.is_some() {
-        body.push_str("<w:p>");
-        w.close_comment(&mut body);
-        body.push_str("</w:p>");
-    }
     let mut rels = w.rels;
     rels.push((
         "rId1".into(),
@@ -4038,35 +4251,10 @@ pub fn write(doc: &Document) -> Result<Vec<u8>> {
         section_refs.last().cloned().unwrap_or_default()
     );
     let ct = "application/vnd.openxmlformats-officedocument.wordprocessingml";
-    // Comments that are anchored in the text.
-    let used: BTreeSet<u32> = {
-        fn collect(blocks: &[Block], out: &mut BTreeSet<u32>) {
-            for b in blocks {
-                match b {
-                    Block::Paragraph(p) => out.extend(p.content.iter().filter_map(|i| {
-                        if let Inline::Text { marks, .. } = i {
-                            marks.comment
-                        } else {
-                            None
-                        }
-                    })),
-                    Block::Table(t) => t
-                        .rows
-                        .iter()
-                        .flat_map(|r| &r.cells)
-                        .for_each(|c| collect(&c.blocks, out)),
-                    _ => {}
-                }
-            }
-        }
-        let mut u = BTreeSet::new();
-        collect(&doc.blocks, &mut u);
-        u
-    };
     if !used.is_empty() {
         let mut x =
             format!(r#"<?xml version="1.0" encoding="UTF-8" standalone="yes"?><w:comments {NS}>"#);
-        let para_id = |id: u32| format!("{:08X}", 0x1000_0000 + id);
+        let para_id = |id: u32| format!("{:08X}", 0x1000_0000_u32.wrapping_add(id));
         let written: Vec<&Comment> = doc
             .comments
             .iter()
@@ -4568,4 +4756,35 @@ fn read_sources(root: &Element) -> Vec<Source> {
         })
         .filter(|s| !s.tag.is_empty())
         .collect()
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    /// Merged cells of any real table are kept, those without end are not.
+    #[test]
+    fn merged_cells_have_an_end() {
+        let cell = |col_span, row_span| Cell {
+            col_span,
+            row_span,
+            background: None,
+            blocks: Vec::new(),
+        };
+        let table = |cells, rows| {
+            let mut rows = vec![Row::default(); rows];
+            rows[0].cells = cells;
+            Table {
+                columns_mm: Vec::new(),
+                rows,
+            }
+        };
+        let mut covered = Covered::default();
+        let large = table(vec![cell(1, 1001); 200], 1001);
+        assert!(covered.fits(&large));
+        assert!(covered.fits(&large));
+        assert!(!covered.fits(&large));
+        assert!(!Covered::default().fits(&table(vec![cell(u32::MAX, 1)], 1)));
+        assert!(Covered::default().fits(&table(vec![cell(63, u32::MAX)], 3)));
+    }
 }

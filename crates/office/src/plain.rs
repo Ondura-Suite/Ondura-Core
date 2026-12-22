@@ -40,6 +40,22 @@ pub(crate) fn measure(v: &str) -> Option<f64> {
     number(v).filter(|v| v.abs() <= 1e12)
 }
 
+/// A word of the format, such as the shape of a drawing or a side: letters and
+/// digits, and short.
+pub(crate) fn word(v: &str) -> Option<String> {
+    (!v.is_empty() && v.len() <= 40 && v.bytes().all(|b| b.is_ascii_alphanumeric()))
+        .then(|| v.to_string())
+}
+
+/// The first `most` characters of a text that is short by nature but stands
+/// once for many places: a person's name, the name of a style, a bullet.
+pub(crate) fn short(v: &str, most: usize) -> String {
+    match v.char_indices().nth(most) {
+        Some((end, _)) => v[..end].to_string(),
+        None => v.to_string(),
+    }
+}
+
 #[cfg(test)]
 mod tests {
     use super::*;
@@ -48,7 +64,9 @@ mod tests {
     fn only_colors_are_colors() {
         assert_eq!(color("FF8000").as_deref(), Some("#ff8000"));
         assert_eq!(argb("80FF8000").as_deref(), Some("#ff8000"));
-        for v in ["", "auto", "red", "#ff8000", "ff80", "ff8000;x", "ää€", "url(x)"] {
+        for v in [
+            "", "auto", "red", "#ff8000", "ff80", "ff8000;x", "ää€", "url(x)",
+        ] {
             assert_eq!(color(v), None, "{v}");
         }
         for v in ["aäaaaaa", "ääää", "80ff800g"] {
@@ -58,7 +76,13 @@ mod tests {
 
     #[test]
     fn font_names_stay_names() {
-        for v in ["Calibri", "ＭＳ 明朝", "@MS Gothic", "Tom's Font & Co", "AR PL UMing (TW)"] {
+        for v in [
+            "Calibri",
+            "ＭＳ 明朝",
+            "@MS Gothic",
+            "Tom's Font & Co",
+            "AR PL UMing (TW)",
+        ] {
             assert_eq!(font(v).as_deref(), Some(v));
         }
         assert_eq!(
@@ -66,6 +90,18 @@ mod tests {
             Some("x, serif bodydisplay:none")
         );
         assert_eq!(font(" \"\" "), None);
+    }
+
+    #[test]
+    fn words_are_short() {
+        assert_eq!(word("roundRect").as_deref(), Some("roundRect"));
+        assert_eq!(word("star5").as_deref(), Some("star5"));
+        for v in ["", "a b", "ä", "x;y", &"a".repeat(41)] {
+            assert_eq!(word(v), None, "{v}");
+        }
+        assert_eq!(short("Äpfel", 3), "Äpf");
+        assert_eq!(short("Äpfel", 5), "Äpfel");
+        assert_eq!(short("", 5), "");
     }
 
     #[test]

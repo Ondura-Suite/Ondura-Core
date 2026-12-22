@@ -4,17 +4,18 @@
 //! OpenFormula (`of:=SUM([.A1:.B2])`); number formats between Excel format
 //! codes and ODF data styles.
 
-use std::collections::{BTreeMap, BTreeSet, HashMap};
+use std::collections::{BTreeMap, BTreeSet, HashMap, HashSet};
 
 use crate::Result;
 use crate::odf::{self, AutoStyles, Extra, OdfDoc, Styles, esc_attr};
+use crate::package::Package;
 use crate::plain;
 use crate::structured;
 use crate::xlsx::{
-    Anchor, AutoFilter, Cell, CellStyle, CondFormat, CondRule, DefinedName, FilterColumn, Loaded,
-    MAX_COLS, MAX_ROWS, MAX_STEPS, ShapeTextStyle, Sheet, SheetChart, SheetImage, SheetShape,
-    SheetTable, Sparkline, TableColumn, Validation, Value, Workbook, cell_ref, cells_of,
-    parse_range, parse_ref, side_px, table_at,
+    Anchor, AutoFilter, Cell, CellStyle, CondFormat, CondRule, DefinedName, FilterColumn, Link,
+    Loaded, MAX_COLS, MAX_FORMAT, MAX_ROWS, MAX_SHEET_NAME, MAX_STEPS, Note, ShapeTextStyle, Sheet,
+    SheetChart, SheetImage, SheetShape, SheetTable, Sparkline, TableColumn, TablePlaces,
+    Validation, Value, Workbook, cell_ref, cells_of, parse_range, parse_ref, side_px,
 };
 use crate::xml::{Element, esc};
 
@@ -22,6 +23,9 @@ use crate::xml::{Element, esc};
 /// repeat a long row a million times.
 const MAX_CELLS: usize = 5_000_000;
 const MAX_LOOKED_AT: usize = 50_000_000;
+/// Room for what a sheet keeps about one row, one column, or the place of a
+/// merged or checked range.
+const PLACE: usize = 32;
 
 // ------------------------------------------------------------- formulas --
 
@@ -473,7 +477,7 @@ fn excel_format(e: &Element) -> Option<String> {
     }
     (!out.is_empty() && out != "0" || e.name != "number:number-style")
         .then_some(out)
-        .filter(|s| !s.is_empty() && s != "General")
+        .filter(|s| !s.is_empty() && s != "General" && s.len() <= MAX_FORMAT)
 }
 
 #[derive(PartialEq)]
@@ -1044,32 +1048,21 @@ pub fn read(bytes: &[u8]) -> Result<Loaded> {
     let (mut filled_cells, mut looked_at) = (0usize, 0usize);
     let too_large = || crate::Error::Format(ondura_i18n::tr!("Ein Teil der Datei ist zu groß."));
     let mut style_index: HashMap<CellStyle, usize> = HashMap::from([(CellStyle::default(), 0)]);
-    let mut by_name: HashMap<String, usize> = HashMap::new();
-    let mut intern = |name: Option<&str>, wb: &mut Workbook| -> usize {
-        let Some(n) = name else { return 0 };
-        if let Some(&i) = by_name.get(n) {
-            return i;
-        }
-        let cs = cell_style(&st, Some(n));
-        let i = *style_index.entry(cs.clone()).or_insert_with(|| {
-            wb.styles.push(cs);
-            wb.styles.len() - 1
-        });
-        by_name.insert(n.to_string(), i);
-        i
-    };
+    let mut by_name: HashMap<&str, usize> = HashMap::new();
+    let pages = Pages::of(&doc);
+    let mut spill_steps = MAX_STEPS;
     let (views, active) = read_settings(&doc);
     let body = doc
         .content
         .child("office:body")
         .and_then(|b| b.child("office:spreadsheet"));
     // Data validations by name.
-    let mut val_defs: HashMap<String, Validation> = HashMap::new();
+    let mut val_defs: HashMap<&str, Validation> = HashMap::new();
     if let Some(cv) = body.and_then(|b| b.child("table:content-validations")) {
         for v in cv.children_named("table:content-validation") {
             match (v.attr("table:name"), parse_validation(v)) {
                 (Some(n), Some(val)) => {
-                    val_defs.insert(n.to_string(), val);
+                    val_defs.insert(n, val);
                 }
                 _ => {
                     warnings.insert(ondura_i18n::tr!(
@@ -1079,16 +1072,20 @@ pub fn read(bytes: &[u8]) -> Result<Loaded> {
             }
         }
     }
-    for t in body
-        .map(|b| b.children_named("table:table").collect::<Vec<_>>())
-        .unwrap_or_default()
-    {
-        let mut sheet = Sheet::new(t.attr("table:name").unwrap_or("Tabelle"));
-        sheet.page = read_page(
-            &doc,
-            st.style("table", t.attr("table:style-name").unwrap_or_default())
-                .and_then(|s| s.master_page.as_deref()),
-        );
+    // Conditional formats name their styles as shown.
+    let mut shown_as: HashMap<&str, &str> = HashMap::new();
+    for (name, def) in st.map.get("table-cell").into_iter().flatten() {
+        shown_as.insert(&def.display, name);
+    }
+    for t in body.iter().flat_map(|b| b.children_named("table:table")) {
+        if !doc.pkg.room::<Sheet>() {
+            break;
+        }
+        let name = t.attr("table:name").unwrap_or("Tabelle");
+        let mut sheet = Sheet::new(&plain::short(name, MAX_SHEET_NAME));
+        sheet.page = st
+            .style("table", t.attr("table:style-name").unwrap_or_default())
+            .and_then(|s| pages.setup(s.master_page.as_deref()?));
         if let Some(r) = t.attr("table:print-ranges").filter(|r| !r.is_empty()) {
             let (_, cells) = model_ranges(r);
             sheet
@@ -1108,27 +1105,14 @@ pub fn read(bytes: &[u8]) -> Result<Loaded> {
                 ..Default::default()
             });
         }
-        let mut val_cells: BTreeMap<String, Vec<(u32, u32)>> = BTreeMap::new();
+        // Validation → runs of cells: (row, first, last column).
+        let mut val_cells: BTreeMap<&str, Vec<(u32, u32, u32)>> = BTreeMap::new();
         let mut frames: Vec<(u32, u32, &Element)> = Vec::new();
-        // Columns (with their default cell styles).
-        let mut col_defaults: Vec<Option<String>> = Vec::new();
-        let mut cols = Vec::new();
-        collect_named(
-            t,
-            &["table:table-column"],
-            &[
-                "table:table-columns",
-                "table:table-header-columns",
-                "table:table-column-group",
-            ],
-            &mut cols,
-        );
+        // Columns; their default cell styles by the first column after them.
+        let mut col_defaults: Vec<(u32, Option<&str>)> = Vec::new();
         let mut c = 0u32;
-        for col in cols {
-            let n = col
-                .attr("table:number-columns-repeated")
-                .and_then(|v| v.parse::<u32>().ok())
-                .unwrap_or(1);
+        for col in odf::table_columns(t) {
+            let n = number(col, "table:number-columns-repeated");
             let w = st
                 .get(
                     "table-column",
@@ -1137,42 +1121,33 @@ pub fn read(bytes: &[u8]) -> Result<Loaded> {
                 )
                 .and_then(odf::px)
                 .map(side_px);
+            let w = w.filter(|w| (w - 64.0).abs() > 1.0);
             let hidden = col.attr("table:visibility") == Some("collapse");
-            for ci in c..c.saturating_add(n.min(1024)).min(MAX_COLS) {
-                if let Some(w) = w.filter(|w| (w - 64.0).abs() > 1.0) {
+            let own = if w.is_some() || hidden {
+                n.min(1024)
+            } else {
+                0
+            };
+            for ci in c..c.saturating_add(own).min(MAX_COLS) {
+                if !doc.pkg.copy(PLACE) {
+                    break;
+                }
+                if let Some(w) = w {
                     sheet.cols.insert(ci, (w * 10.0).round() / 10.0);
                 }
                 if hidden {
                     sheet.hidden_cols.push(ci);
                 }
-                col_defaults.push(
-                    col.attr("table:default-cell-style-name")
-                        .filter(|s| *s != "Default")
-                        .map(String::from),
-                );
             }
             c = c.saturating_add(n);
+            let style = odf::style_ref(col, "table:default-cell-style-name");
+            col_defaults.push((c, style.filter(|s| *s != "Default")));
         }
         // Rows.
-        let mut rows = Vec::new();
-        collect_named(
-            t,
-            &["table:table-row"],
-            &[
-                "table:table-rows",
-                "table:table-header-rows",
-                "table:table-row-group",
-            ],
-            &mut rows,
-        );
         let mut r = 0u32;
-        let mut max_used = 0u32;
         let mut matrix_ranges: Vec<(u32, u32, u32, u32)> = Vec::new();
-        for row in rows {
-            let n = row
-                .attr("table:number-rows-repeated")
-                .and_then(|v| v.parse::<u32>().ok())
-                .unwrap_or(1);
+        for (row, _) in odf::table_rows(t) {
+            let n = number(row, "table:number-rows-repeated");
             let rs = row.attr("table:style-name");
             let height = st
                 .get("table-row", rs, "style:row-height")
@@ -1182,15 +1157,41 @@ pub fn read(bytes: &[u8]) -> Result<Loaded> {
                     st.get("table-row", rs, "style:use-optimal-row-height") == Some("false")
                 });
             let hidden = row.attr("table:visibility") == Some("collapse");
-            let cells: Vec<&Element> = row
+            let mut has_content = false;
+            let mut cells: Vec<RowCell> = Vec::new();
+            let mut c = 0u32;
+            for e in row
                 .elements()
                 .filter(|e| e.name == "table:table-cell" || e.name == "table:covered-table-cell")
-                .collect();
-            let has_content = cells.iter().any(|c| {
-                c.attr("office:value-type").is_some()
-                    || c.attr("table:formula").is_some()
-                    || c.child("text:p").is_some()
-            });
+            {
+                has_content |= e.attr("office:value-type").is_some()
+                    || e.attr("table:formula").is_some()
+                    || e.child("text:p").is_some();
+                let (col, count) = (c, number(e, "table:number-columns-repeated"));
+                c = c.saturating_add(count);
+                if e.name == "table:covered-table-cell" || col >= MAX_COLS {
+                    continue;
+                }
+                let default = || {
+                    let i = col_defaults.partition_point(|(end, _)| *end <= col);
+                    col_defaults.get(i).and_then(|(_, style)| *style)
+                };
+                let s = match odf::style_ref(e, "table:style-name").or_else(default) {
+                    None => 0,
+                    Some(n) => *by_name.entry(n).or_insert_with(|| {
+                        // In the index and in the workbook.
+                        if !doc.pkg.copy(2 * size_of::<CellStyle>()) {
+                            return 0;
+                        }
+                        let style = cell_style(&st, Some(n));
+                        *style_index.entry(style.clone()).or_insert_with(|| {
+                            wb.styles.push(style);
+                            wb.styles.len() - 1
+                        })
+                    }),
+                };
+                cells.push(RowCell::read(e, col, count.min(MAX_COLS - col), s));
+            }
             // Long runs of empty rows (to the end of the sheet) are skipped.
             let reps = if has_content || n < 1000 {
                 n.min(MAX_ROWS - r.min(MAX_ROWS))
@@ -1199,168 +1200,89 @@ pub fn read(bytes: &[u8]) -> Result<Loaded> {
             };
             for k in 0..reps {
                 looked_at += cells.len() + 1;
-                if looked_at > MAX_LOOKED_AT {
+                if looked_at > MAX_LOOKED_AT || doc.pkg.is_full() {
                     return Err(too_large());
                 }
                 let ri = r + k;
+                if height.is_some() || hidden {
+                    doc.pkg.copy(PLACE);
+                }
                 if let Some(h) = height {
                     sheet.rows.insert(ri, (h * 10.0).round() / 10.0);
                 }
                 if hidden {
                     sheet.hidden_rows.push(ri);
                 }
-                let mut c = 0u32;
                 for cell in &cells {
-                    let cn = cell
-                        .attr("table:number-columns-repeated")
-                        .and_then(|v| v.parse::<u32>().ok())
-                        .unwrap_or(1);
-                    if cell.name == "table:covered-table-cell" {
-                        c = c.saturating_add(cn);
-                        continue;
-                    }
-                    let style_name = cell
-                        .attr("table:style-name")
-                        .map(String::from)
-                        .or_else(|| col_defaults.get(c as usize).cloned().flatten());
-                    let s = intern(style_name.as_deref(), &mut wb);
-                    let value = cell_value(cell);
+                    let (e, c) = (cell.element, cell.col);
                     if k == 0 {
-                        if let Some(a) = cell.child("office:annotation") {
-                            let text = a
-                                .children_named("text:p")
-                                .map(odf::plain_text)
-                                .collect::<Vec<_>>()
-                                .join("\n");
-                            let author = a
-                                .child("dc:creator")
-                                .map(|c| c.text())
-                                .filter(|t| !t.is_empty());
-                            sheet.notes.push(crate::xlsx::Note {
-                                cell: cell_ref(ri, c),
-                                text,
-                                author,
-                                visible: a.attr("office:display") == Some("true"),
-                            });
+                        if let Some(note) = cell.note(ri)
+                            && doc.pkg.room::<Note>()
+                        {
+                            sheet.notes.push(note);
                         }
-                        let mut anchors = Vec::new();
-                        cell.find_all("text:a", &mut anchors);
-                        if let Some(href) = anchors.first().and_then(|a| a.attr("xlink:href")) {
-                            let target = match href.strip_prefix('#') {
-                                Some(loc) => format!("#{}", loc.replacen('.', "!", 1)),
-                                None => href.to_string(),
-                            };
-                            sheet.links.push(crate::xlsx::Link {
-                                cell: cell_ref(ri, c),
-                                target,
-                                tooltip: None,
-                            });
+                        if let Some(link) = cell.link(ri)
+                            && doc.pkg.room::<Link>()
+                        {
+                            sheet.links.push(link);
                         }
+                        frames.extend(e.elements().filter(|e| is_drawing(e)).map(|f| (ri, c, f)));
                     }
-                    let f = cell.attr("table:formula").map(from_openformula);
                     // Array (matrix) formulas: the covered results are recalculated.
-                    let last = |rows: &str, cols: &str| {
-                        let span = |a: &str| {
-                            cell.attr(a)
-                                .and_then(|v| v.parse::<u32>().ok())
-                                .unwrap_or(1)
-                                .max(1)
-                        };
-                        (
-                            ri.saturating_add(span(rows) - 1).min(MAX_ROWS - 1),
-                            c.saturating_add(span(cols) - 1).min(MAX_COLS - 1),
-                        )
-                    };
-                    let (mr, mc) = last(
-                        "table:number-matrix-rows-spanned",
-                        "table:number-matrix-columns-spanned",
-                    );
-                    let spill = (f.is_some() && (mr > ri || mc > c)).then(|| {
-                        matrix_ranges.push((ri, c, mr, mc));
-                        format!("{}:{}", cell_ref(ri, c), cell_ref(mr, mc))
+                    let area = cell.area(ri, cell.matrix);
+                    let spill = (cell.formula.is_some() && area != (ri, c)).then(|| {
+                        matrix_ranges.push((ri, c, area.0, area.1));
+                        format!("{}:{}", cell_ref(ri, c), cell_ref(area.0, area.1))
                     });
-                    let filled = value.is_some() || f.is_some();
-                    if filled || (s != 0 && cn <= 256) {
-                        let across = cn.min(MAX_COLS - c.min(MAX_COLS));
-                        filled_cells += across as usize;
+                    if cell.value.is_some()
+                        || cell.formula.is_some()
+                        || (cell.s != 0 && cell.count <= 256)
+                    {
+                        filled_cells += cell.count as usize;
                         if filled_cells > MAX_CELLS {
                             return Err(too_large());
                         }
-                        for j in 0..across {
-                            let (v, e) = match &value {
-                                Some(Value::Text(t))
-                                    if f.is_some()
-                                        && t.starts_with('#')
-                                        && (t.ends_with('!')
-                                            || t.ends_with('?')
-                                            || t == "#N/A") =>
-                                {
-                                    (None, Some(t.clone()))
-                                }
-                                v => (v.clone(), None),
+                        for j in 0..cell.count {
+                            let again = k > 0 || j > 0;
+                            if again && !doc.pkg.copy(size_of::<Cell>() + cell.text_len()) {
+                                break;
+                            }
+                            let cell = Cell {
+                                v: cell.value.clone(),
+                                f: cell.formula.clone(),
+                                e: cell.error.clone(),
+                                s: cell.s,
+                                spill: spill.clone(),
                             };
-                            sheet.cells.insert(
-                                cell_ref(ri, c + j),
-                                Cell {
-                                    v,
-                                    f: f.clone(),
-                                    e,
-                                    s,
-                                    spill: spill.clone(),
-                                },
-                            );
-                        }
-                        if filled {
-                            max_used = max_used.max(ri);
+                            sheet.cells.insert(cell_ref(ri, c + j), cell);
                         }
                     }
-                    let (lr, lc) = last(
-                        "table:number-rows-spanned",
-                        "table:number-columns-spanned",
-                    );
-                    if lr > ri || lc > c {
+                    let (lr, lc) = cell.area(ri, cell.merged);
+                    if (lr, lc) != (ri, c) && doc.pkg.copy(PLACE) {
                         sheet
                             .merges
                             .push(format!("{}:{}", cell_ref(ri, c), cell_ref(lr, lc)));
                     }
-                    if cell.child("office:annotation").is_some() {
+                    if e.child("office:annotation").is_some() {
                         warnings
                             .insert(ondura_i18n::tr!("Zellkommentare werden nicht übernommen."));
                     }
-                    if k == 0 {
-                        for f in cell.elements().filter(|e| {
-                            matches!(
-                                e.name.as_str(),
-                                "draw:frame" | "draw:custom-shape" | "draw:line"
-                            )
-                        }) {
-                            frames.push((ri, c, f));
-                        }
+                    if let Some(name) = e.attr("table:content-validation-name")
+                        && doc.pkg.copy(PLACE)
+                    {
+                        let runs = val_cells.entry(name).or_default();
+                        runs.push((ri, c, c + cell.count - 1));
                     }
-                    if let Some(vn) = cell.attr("table:content-validation-name") {
-                        let list = val_cells.entry(vn.to_string()).or_default();
-                        for j in 0..cn.min(MAX_COLS - c.min(MAX_COLS)) {
-                            if list.len() < 50_000 {
-                                list.push((ri, c + j));
-                            }
-                        }
-                    }
-                    c = c.saturating_add(cn);
                 }
             }
             r = r.saturating_add(n);
         }
-        let _ = max_used;
         // Pictures and charts: in cells (offset from the cell) or on the page.
         let mut page_frames: Vec<&Element> = Vec::new();
         if let Some(sh) = t.child("table:shapes") {
-            page_frames.extend(sh.elements().filter(|e| {
-                matches!(
-                    e.name.as_str(),
-                    "draw:frame" | "draw:custom-shape" | "draw:line"
-                )
-            }));
+            page_frames.extend(sh.elements().filter(|e| is_drawing(e)));
         }
+        let (across, down) = (sheet.ruler(true), sheet.ruler(false));
         let placed = frames
             .into_iter()
             .map(|(r, c, f)| (Some((r, c)), f))
@@ -1384,8 +1306,8 @@ pub fn read(bytes: &[u8]) -> Result<Loaded> {
                     h,
                 },
                 None => {
-                    let (col, dx) = sheet.walk(true, 0, x);
-                    let (row, dy) = sheet.walk(false, 0, y);
+                    let (col, dx) = across.walk(0, x);
+                    let (row, dy) = down.walk(0, y);
                     Anchor {
                         col,
                         row,
@@ -1405,6 +1327,9 @@ pub fn read(bytes: &[u8]) -> Result<Loaded> {
                 ..anchor
             };
             if f.name != "draw:frame" || f.child("draw:text-box").is_some() {
+                if !doc.pkg.room::<SheetShape>() {
+                    break;
+                }
                 sheet.shapes.push(read_shape(&st, f, anchor));
                 continue;
             }
@@ -1438,10 +1363,12 @@ pub fn read(bytes: &[u8]) -> Result<Loaded> {
                 }
             }
         }
-        for (name, mut cells) in val_cells {
-            if let Some(v) = val_defs.get(&name) {
+        for (name, runs) in val_cells {
+            if let Some(v) = val_defs.get(name)
+                && doc.pkg.copy(validation_weight(v))
+            {
                 sheet.validations.push(Validation {
-                    range: cells_to_ranges(&mut cells),
+                    range: runs_to_ranges(runs),
                     ..v.clone()
                 });
             }
@@ -1453,19 +1380,19 @@ pub fn read(bytes: &[u8]) -> Result<Loaded> {
                     model_ranges(cf.attr("calcext:target-range-address").unwrap_or_default());
                 let mut rules = Vec::new();
                 for e in cf.elements() {
+                    if !doc.pkg.room::<CondRule>() {
+                        break;
+                    }
                     match e.name.as_str() {
                         "calcext:condition" => {
                             match e.attr("calcext:value").and_then(parse_cond_value) {
                                 Some(mut rule) => {
                                     let sn = e.attr("calcext:apply-style-name").unwrap_or_default();
-                                    let key = st
-                                        .map
-                                        .iter()
-                                        .find(|((fam, n), d)| {
-                                            fam == "table-cell" && (n == sn || d.display == sn)
-                                        })
-                                        .map(|((_, n), _)| n.clone());
-                                    rule.style = key.map(|k| cell_style(&st, Some(&k)));
+                                    let key = match st.style("table-cell", sn) {
+                                        Some(_) => Some(sn),
+                                        None => shown_as.get(sn).copied(),
+                                    };
+                                    rule.style = key.map(|k| cell_style(&st, Some(k)));
                                     rules.push(rule);
                                 }
                                 None => {
@@ -1516,6 +1443,9 @@ pub fn read(bytes: &[u8]) -> Result<Loaded> {
                     ) else {
                         continue;
                     };
+                    if !doc.pkg.room::<Sparkline>() {
+                        break;
+                    }
                     sheet.sparklines.push(Sparkline {
                         cell: model_ranges(cell).1,
                         source: odf_ref(src).replace('$', ""),
@@ -1534,7 +1464,7 @@ pub fn read(bytes: &[u8]) -> Result<Loaded> {
                 sheet.show_grid = g;
             }
         }
-        sheet.clear_spilled(&matrix_ranges);
+        sheet.clear_spilled(&matrix_ranges, &mut spill_steps);
         wb.sheets.push(sheet);
     }
     if wb.sheets.is_empty() {
@@ -1567,20 +1497,18 @@ pub fn read(bytes: &[u8]) -> Result<Loaded> {
         }
     }
     // Auto filters (database ranges with filter buttons).
+    let by_name = sheets_by_name(&wb);
     for d in body
         .and_then(|b| b.child("table:database-ranges"))
-        .map(|d| d.children_named("table:database-range").collect::<Vec<_>>())
-        .unwrap_or_default()
+        .iter()
+        .flat_map(|d| d.children_named("table:database-range"))
     {
         let (sheet_name, range) =
             model_ranges(d.attr("table:target-range-address").unwrap_or_default());
-        let Some(sheet) = wb
-            .sheets
-            .iter_mut()
-            .find(|s| Some(&s.name) == sheet_name.as_ref())
-        else {
+        let Some(at) = sheet_name.and_then(|n| by_name.get(&n)) else {
             continue;
         };
+        let sheet = &mut wb.sheets[*at];
         let name = d.attr("table:name").unwrap_or_default();
         let header = d.attr("table:contains-header") != Some("false");
         let buttons = d.attr("table:display-filter-buttons") == Some("true");
@@ -1588,13 +1516,17 @@ pub fn read(bytes: &[u8]) -> Result<Loaded> {
             // A named range with column headers: an Excel table.
             if let Some((r1, c1, _, c2)) = parse_range(&range) {
                 let columns = (c1..=c2)
-                    .map(|c| TableColumn {
-                        name: match sheet.cells.get(&cell_ref(r1, c)).and_then(|x| x.v.clone()) {
-                            Some(Value::Text(t)) => t,
-                            Some(Value::Number(n)) => n.to_string(),
-                            _ => format!("Spalte{}", c - c1 + 1),
-                        },
-                        ..Default::default()
+                    .map_while(|c| {
+                        let name =
+                            match sheet.cells.get(&cell_ref(r1, c)).and_then(|x| x.v.as_ref()) {
+                                Some(Value::Text(t)) if doc.pkg.copy(t.len()) => t.clone(),
+                                Some(Value::Number(n)) => n.to_string(),
+                                _ => format!("Spalte{}", c - c1 + 1),
+                            };
+                        doc.pkg.room::<TableColumn>().then(|| TableColumn {
+                            name,
+                            ..Default::default()
+                        })
                     })
                     .collect();
                 sheet.tables.push(SheetTable {
@@ -1645,27 +1577,133 @@ pub fn read(bytes: &[u8]) -> Result<Loaded> {
             sheet.auto_filter = Some(AutoFilter { range, columns });
         }
     }
-    fill_chart_values(&mut wb);
+    fill_chart_values(&doc.pkg, &mut wb);
+    doc.pkg.checked()?;
     Ok(Loaded {
         workbook: wb,
         warnings: warnings.into_iter().collect(),
     })
 }
 
-/// Elements named `names`, also inside the wrapper elements `wrappers`.
-fn collect_named<'e>(
-    e: &'e Element,
-    names: &[&str],
-    wrappers: &[&str],
-    out: &mut Vec<&'e Element>,
-) {
-    for c in e.elements() {
-        if names.contains(&c.name.as_str()) {
-            out.push(c);
-        } else if wrappers.contains(&c.name.as_str()) {
-            collect_named(c, names, wrappers, out);
+/// A cell as the file has it, for one or more columns and any number of rows.
+struct RowCell<'a> {
+    element: &'a Element,
+    col: u32,
+    /// Columns with the same contents.
+    count: u32,
+    /// Index of the cell style.
+    s: usize,
+    value: Option<Value>,
+    error: Option<String>,
+    formula: Option<String>,
+    /// Rows and columns of an array formula and of merged cells.
+    matrix: (u32, u32),
+    merged: (u32, u32),
+}
+
+impl<'a> RowCell<'a> {
+    fn read(e: &'a Element, col: u32, count: u32, s: usize) -> Self {
+        let formula = e.attr("table:formula").map(from_openformula);
+        let (value, error) = match cell_value(e) {
+            Some(Value::Text(t))
+                if formula.is_some()
+                    && t.starts_with('#')
+                    && (t.ends_with('!') || t.ends_with('?') || t == "#N/A") =>
+            {
+                (None, Some(t))
+            }
+            v => (v, None),
+        };
+        Self {
+            element: e,
+            col,
+            count,
+            s,
+            value,
+            error,
+            formula,
+            matrix: (
+                number(e, "table:number-matrix-rows-spanned"),
+                number(e, "table:number-matrix-columns-spanned"),
+            ),
+            merged: (
+                number(e, "table:number-rows-spanned"),
+                number(e, "table:number-columns-spanned"),
+            ),
         }
     }
+
+    /// Last cell of an area of this many rows and columns that begins here.
+    fn area(&self, row: u32, (rows, cols): (u32, u32)) -> (u32, u32) {
+        (
+            row.saturating_add(rows.max(1) - 1).min(MAX_ROWS - 1),
+            self.col.saturating_add(cols.max(1) - 1).min(MAX_COLS - 1),
+        )
+    }
+
+    /// Bytes of the texts that go with every cell this one stands for.
+    fn text_len(&self) -> usize {
+        let value = match &self.value {
+            Some(Value::Text(t)) => t.len(),
+            _ => 0,
+        };
+        let texts = [&self.error, &self.formula].into_iter().flatten();
+        value + texts.map(String::len).sum::<usize>()
+    }
+
+    fn note(&self, row: u32) -> Option<Note> {
+        let a = self.element.child("office:annotation")?;
+        let text: Vec<String> = a.children_named("text:p").map(odf::plain_text).collect();
+        Some(Note {
+            cell: cell_ref(row, self.col),
+            text: text.join("\n"),
+            author: a
+                .child("dc:creator")
+                .map(|c| c.text())
+                .filter(|t| !t.is_empty()),
+            visible: a.attr("office:display") == Some("true"),
+        })
+    }
+
+    fn link(&self, row: u32) -> Option<Link> {
+        let href = self.element.find("text:a")?.attr("xlink:href")?;
+        Some(Link {
+            cell: cell_ref(row, self.col),
+            target: match href.strip_prefix('#') {
+                Some(place) => format!("#{}", place.replacen('.', "!", 1)),
+                None => href.to_string(),
+            },
+            tooltip: None,
+        })
+    }
+}
+
+/// How often something is repeated or how many cells it spans.
+fn number(e: &Element, attr: &str) -> u32 {
+    e.attr(attr).and_then(|v| v.parse().ok()).unwrap_or(1)
+}
+
+fn is_drawing(e: &Element) -> bool {
+    matches!(
+        e.name.as_str(),
+        "draw:frame" | "draw:custom-shape" | "draw:line"
+    )
+}
+
+/// Bytes of a validation, which every sheet that uses it gets a copy of.
+fn validation_weight(v: &Validation) -> usize {
+    let texts = [&v.error_title, &v.error, &v.prompt_title, &v.prompt];
+    let texts = texts.into_iter().flatten().chain(&v.formulas);
+    size_of::<Validation>() + texts.map(String::len).sum::<usize>()
+}
+
+/// Positions of the sheets by name; of several with one name the first.
+fn sheets_by_name(wb: &Workbook) -> HashMap<String, usize> {
+    let mut out = HashMap::new();
+    for (i, s) in wb.sheets.iter().enumerate() {
+        out.entry(s.name.clone()).or_insert(i);
+    }
+    out
 }
 
 fn cell_value(c: &Element) -> Option<Value> {
@@ -1955,8 +1993,16 @@ pub fn write(wb: &Workbook) -> Result<Vec<u8>> {
     let mut cond_styles = String::new();
     let mut db_ranges = String::new();
     let (mut n_val, mut n_cond, mut n_obj, mut n_img, mut n_spark) = (0, 0, 0, 0, 0);
+    // Where each picture is in the file.
+    let mut stored: HashMap<&str, String> = HashMap::new();
     // Page layouts and master pages of sheets with their own page setup.
     let (mut page_layouts, mut master_pages) = (String::new(), String::new());
+    let mut n_page = 1;
+    let all_tables = table_refs(wb);
+    // Cells under merged ones and cells with a validation, which are written one
+    // by one.
+    let mut steps = MAX_STEPS;
+    let mut checked_cells = 1_000_000;
     for sheet in &wb.sheets {
         let cells: BTreeMap<(u32, u32), &Cell> = sheet
             .cells
@@ -1978,7 +2024,6 @@ pub fn write(wb: &Workbook) -> Result<Vec<u8>> {
         // Merges: top-left → spans; covered cells.
         let mut spans: HashMap<(u32, u32), (u32, u32)> = HashMap::new();
         let mut covered: BTreeSet<(u32, u32)> = BTreeSet::new();
-        let mut steps = MAX_STEPS;
         for m in sheet.merges.iter().filter(|m| m.contains(':')) {
             let Some((r1, c1, r2, c2)) = parse_range(m) else {
                 continue;
@@ -2018,7 +2063,8 @@ pub fn write(wb: &Workbook) -> Result<Vec<u8>> {
         for v in &sheet.validations {
             n_val += 1;
             let name = format!("val{n_val}");
-            let mut cells = range_cells(&v.range, 20_000);
+            let cells = range_cells(&v.range, 20_000.min(checked_cells));
+            checked_cells -= cells.len();
             let Some(&(r0, c0)) = cells.iter().min() else {
                 continue;
             };
@@ -2027,12 +2073,12 @@ pub fn write(wb: &Workbook) -> Result<Vec<u8>> {
                 v,
                 &odf_range(&cell_ref(r0, c0), &sheet.name),
             ));
-            for rc in cells.drain(..) {
-                extra
-                    .entry(rc)
-                    .or_default()
-                    .0
-                    .push_str(&format!(r#" table:content-validation-name="{name}""#));
+            for place in cells {
+                // A cell can only have one.
+                let attrs = &mut extra.entry(place).or_default().0;
+                if attrs.is_empty() {
+                    *attrs = format!(r#" table:content-validation-name="{name}""#);
+                }
             }
         }
         let frame_pos = |a: &Anchor| {
@@ -2045,16 +2091,27 @@ pub fn write(wb: &Workbook) -> Result<Vec<u8>> {
             )
         };
         for img in &sheet.images {
-            let Some((mime, data)) = crate::package::parse_data_url(&img.src) else {
-                continue;
+            let path = match stored.get(img.src.as_str()) {
+                Some(path) => path.clone(),
+                None => {
+                    let Some((mime, data)) = crate::package::parse_data_url(&img.src) else {
+                        continue;
+                    };
+                    let path = format!(
+                        "Pictures/image{}.{}",
+                        stored.len() + 1,
+                        crate::package::ext_for(&mime)
+                    );
+                    extras.push(Extra {
+                        path: path.clone(),
+                        mime,
+                        data,
+                    });
+                    stored.insert(&img.src, path.clone());
+                    path
+                }
             };
             n_img += 1;
-            let path = format!("Pictures/image{n_img}.{}", crate::package::ext_for(&mime));
-            extras.push(Extra {
-                path: path.clone(),
-                mime,
-                data,
-            });
             let name = img.name.clone().unwrap_or_else(|| format!("Bild {n_img}"));
             extra.entry((img.anchor.row, img.anchor.col)).or_default().1.push_str(&format!(
                 r#"<draw:frame draw:name="{}"{}{} draw:z-index="{}"><draw:image xlink:href="{path}" xlink:type="simple" xlink:show="embed" xlink:actuate="onLoad"><text:p/></draw:image>{}</draw:frame>"#,
@@ -2127,7 +2184,8 @@ pub fn write(wb: &Workbook) -> Result<Vec<u8>> {
         let max_col = max_col.max(extra.keys().map(|k| k.1).max().unwrap_or(0));
         let master = match &sheet.page {
             Some(p) => {
-                let n = master_pages.matches("<style:master-page ").count() + 2;
+                n_page += 1;
+                let n = n_page;
                 page_layouts.push_str(&format!(
                     r#"<style:page-layout style:name="pm{n}"><style:page-layout-properties{}/><style:header-style>{}</style:header-style><style:footer-style>{}</style:footer-style></style:page-layout>"#,
                     p.ods_layout_props(),
@@ -2171,15 +2229,24 @@ pub fn write(wb: &Workbook) -> Result<Vec<u8>> {
             r#"<table:table table:name="{}" table:style-name="{tstyle}"{protect}{print_ranges}>"#,
             esc_attr(&sheet.name)
         );
+        let hidden_cols: HashSet<u32> = sheet.hidden_cols.iter().copied().collect();
+        let hidden_rows: HashSet<u32> = sheet.hidden_rows.iter().copied().collect();
+        let owners = TablePlaces::of(&sheet.tables);
+        let mut links: HashMap<(u32, u32), &Link> = HashMap::new();
+        for l in &sheet.links {
+            if let Some(place) = parse_ref(&l.cell) {
+                links.entry(place).or_insert(l);
+            }
+        }
         // Columns, merging equal neighbours.
         let mut c = 0;
         while c <= max_col {
             let w = sheet.cols.get(&c).copied().unwrap_or(64.0);
-            let hidden = sheet.hidden_cols.contains(&c);
+            let hidden = hidden_cols.contains(&c);
             let mut n = 1;
             while c + n <= max_col
                 && sheet.cols.get(&(c + n)).copied().unwrap_or(64.0) == w
-                && sheet.hidden_cols.contains(&(c + n)) == hidden
+                && hidden_cols.contains(&(c + n)) == hidden
             {
                 n += 1;
             }
@@ -2201,12 +2268,15 @@ pub fn write(wb: &Workbook) -> Result<Vec<u8>> {
         let mut r = 0;
         while r <= max_row {
             let h = sheet.rows.get(&r).copied();
-            let hidden = sheet.hidden_rows.contains(&r);
+            let hidden = hidden_rows.contains(&r);
             let row_cells: Vec<(u32, &Cell)> = cells
                 .range((r, 0)..(r, MAX_COLS))
                 .map(|(k, v)| (k.1, *v))
                 .collect();
-            let has_cov = covered.range((r, 0)..(r, MAX_COLS)).next().is_some();
+            // The columns in which there is something.
+            let mut used: BTreeSet<u32> = row_cells.iter().map(|(c, _)| *c).collect();
+            used.extend(covered.range((r, 0)..(r, MAX_COLS)).map(|k| k.1));
+            used.extend(extra.range((r, 0)..(r, MAX_COLS)).map(|(k, _)| k.1));
             let rs = match h {
                 Some(h) => auto.get("table-row", "", &format!(r#"<style:table-row-properties style:row-height="{}" style:use-optimal-row-height="false" fo:break-before="auto"/>"#, odf::cm_px(h))),
                 None => auto.get("table-row", "", r#"<style:table-row-properties style:row-height="0.452cm" style:use-optimal-row-height="true" fo:break-before="auto"/>"#),
@@ -2216,13 +2286,12 @@ pub fn write(wb: &Workbook) -> Result<Vec<u8>> {
             } else {
                 ""
             };
-            let has_extra = extra.range((r, 0)..(r, MAX_COLS)).next().is_some();
-            if row_cells.is_empty() && !has_cov && !has_extra {
+            if used.is_empty() {
                 // Repeat identical empty rows.
                 let mut n = 1;
                 while r + n <= max_row
                     && sheet.rows.get(&(r + n)).copied() == h
-                    && sheet.hidden_rows.contains(&(r + n)) == hidden
+                    && hidden_rows.contains(&(r + n)) == hidden
                     && cells.range((r + n, 0)..(r + n, MAX_COLS)).next().is_none()
                     && covered
                         .range((r + n, 0)..(r + n, MAX_COLS))
@@ -2245,40 +2314,29 @@ pub fn write(wb: &Workbook) -> Result<Vec<u8>> {
                 r#"<table:table-row table:style-name="{rs}"{vis}>"#
             ));
             let by_col: HashMap<u32, &Cell> = row_cells.into_iter().collect();
-            let mut c = 0;
-            let mut empty = 0;
-            let flush = |out: &mut String, empty: &mut u32| {
-                if *empty > 0 {
-                    let rep = if *empty > 1 {
-                        format!(r#" table:number-columns-repeated="{empty}""#)
-                    } else {
-                        String::new()
-                    };
-                    out.push_str(&format!("<table:table-cell{rep}/>"));
-                    *empty = 0;
-                }
+            let gap = |out: &mut String, empty: u32| match empty {
+                0 => {}
+                1 => out.push_str("<table:table-cell/>"),
+                n => out.push_str(&format!(
+                    r#"<table:table-cell table:number-columns-repeated="{n}"/>"#
+                )),
             };
-            while c <= max_col {
+            let mut next = 0;
+            for c in used {
+                gap(&mut out, c - next);
+                next = c + 1;
                 if covered.contains(&(r, c)) {
-                    flush(&mut out, &mut empty);
                     out.push_str("<table:covered-table-cell/>");
-                    c += 1;
                     continue;
                 }
-                let (ex_attrs, ex_inner) = extra.get(&(r, c)).cloned().unwrap_or_default();
+                let none = Default::default();
+                let (ex_attrs, ex_inner) = extra.get(&(r, c)).unwrap_or(&none);
                 let Some(cell) = by_col.get(&c) else {
-                    if ex_attrs.is_empty() && ex_inner.is_empty() {
-                        empty += 1;
-                    } else {
-                        flush(&mut out, &mut empty);
-                        out.push_str(&format!(
-                            "<table:table-cell{ex_attrs}>{ex_inner}</table:table-cell>"
-                        ));
-                    }
-                    c += 1;
+                    out.push_str(&format!(
+                        "<table:table-cell{ex_attrs}>{ex_inner}</table:table-cell>"
+                    ));
                     continue;
                 };
-                flush(&mut out, &mut empty);
                 let mut a = String::new();
                 if let Some(Some(name)) = cell_styles.get(cell.s) {
                     a.push_str(&format!(r#" table:style-name="{name}""#));
@@ -2291,8 +2349,8 @@ pub fn write(wb: &Workbook) -> Result<Vec<u8>> {
                 if let Some(f) = &cell.f {
                     // OpenDocument has no structured references: plain ranges.
                     let f = if f.contains('[') {
-                        let own = table_at(&sheet.tables, &cell_ref(r, c));
-                        structured::resolve(f, &sheet.name, r, own, &|name| table_ref(wb, name))
+                        let own = owners.at(r, c);
+                        structured::resolve(f, &sheet.name, r, own, &all_tables)
                     } else {
                         f.clone()
                     };
@@ -2339,13 +2397,9 @@ pub fn write(wb: &Workbook) -> Result<Vec<u8>> {
                     }
                     (None, None) => {}
                 }
-                let link = sheet
-                    .links
-                    .iter()
-                    .find(|l| parse_ref(&l.cell) == Some((r, c)));
                 let body: String = if text.is_empty() {
                     String::new()
-                } else if let Some(l) = link {
+                } else if let Some(l) = links.get(&(r, c)) {
                     // Places in the workbook: "#Tabelle2.A1" in ODF.
                     let href = match l.target.strip_prefix('#') {
                         Some(loc) => format!("#{}", loc.replacen('!', ".", 1).replace('\'', "")),
@@ -2364,9 +2418,8 @@ pub fn write(wb: &Workbook) -> Result<Vec<u8>> {
                 out.push_str(&format!(
                     "<table:table-cell{a}{ex_attrs}>{ex_inner}{body}</table:table-cell>"
                 ));
-                c += 1;
             }
-            flush(&mut out, &mut empty);
+            gap(&mut out, max_col + 1 - next);
             out.push_str("</table:table-row>");
             r += 1;
         }
@@ -2707,25 +2760,26 @@ fn range_cells(r: &str, limit: usize) -> Vec<(u32, u32)> {
     out
 }
 
-/// Cells → compact range list (`A1:A5 C2`): row runs, merged over rows.
-fn cells_to_ranges(cells: &mut [(u32, u32)]) -> String {
-    cells.sort();
-    let mut runs: Vec<(u32, u32, u32)> = Vec::new(); // row, c1, c2
-    for &(r, c) in cells.iter() {
+/// Runs of cells (row, first, last column) in the order of the rows and
+/// columns → compact range list (`A1:A5 C2`).
+fn runs_to_ranges(cells: Vec<(u32, u32, u32)>) -> String {
+    let mut runs: Vec<(u32, u32, u32)> = Vec::new();
+    for (r, c1, c2) in cells {
         match runs.last_mut() {
-            Some(l) if l.0 == r && l.2 + 1 == c => l.2 = c,
-            _ => runs.push((r, c, c)),
+            Some(l) if l.0 == r && l.2 + 1 == c1 => l.2 = c2,
+            _ => runs.push((r, c1, c2)),
         }
     }
     let mut rects: Vec<(u32, u32, u32, u32)> = Vec::new(); // r1, r2, c1, c2
+    // Columns → the last rectangle over them.
+    let mut last: HashMap<(u32, u32), usize> = HashMap::new();
     for (r, c1, c2) in runs {
-        if let Some(rect) = rects
-            .iter_mut()
-            .find(|x| x.1 + 1 == r && x.2 == c1 && x.3 == c2)
-        {
-            rect.1 = r;
-        } else {
-            rects.push((r, r, c1, c2));
+        match last.get(&(c1, c2)) {
+            Some(i) if rects[*i].1 + 1 == r => rects[*i].1 = r,
+            _ => {
+                last.insert((c1, c2), rects.len());
+                rects.push((r, r, c1, c2));
+            }
         }
     }
     rects
@@ -3258,20 +3312,32 @@ fn chart_content(c: &crate::chart::Chart, w_px: f64, h_px: f64, sheet: &str) -> 
     )
 }
 
-/// Page setup of a master page (styles.xml).
-fn read_page(doc: &OdfDoc, master: Option<&str>) -> Option<crate::page::PageSetup> {
-    let styles = doc.styles.as_ref()?;
-    let name = master?;
-    let mp = styles
-        .child("office:master-styles")?
-        .children_named("style:master-page")
-        .find(|m| m.attr("style:name") == Some(name))?;
-    let layout_name = mp.attr("style:page-layout-name");
-    let layout = styles.child("office:automatic-styles").and_then(|a| {
-        a.children_named("style:page-layout")
-            .find(|l| l.attr("style:name") == layout_name)
-    });
-    crate::page::PageSetup::from_ods(layout, Some(mp))
+/// The page setups of styles.xml.
+struct Pages<'a> {
+    pkg: &'a Package,
+    masters: HashMap<&'a str, &'a Element>,
+    layouts: HashMap<&'a str, &'a Element>,
+}
+
+impl<'a> Pages<'a> {
+    fn of(doc: &'a OdfDoc) -> Self {
+        Self {
+            pkg: &doc.pkg,
+            masters: doc.master_pages(),
+            layouts: doc.named_styles("office:automatic-styles", "style:page-layout"),
+        }
+    }
+
+    /// Page setup of a master page.
+    fn setup(&self, master: &str) -> Option<crate::page::PageSetup> {
+        let master = self.masters.get(master)?;
+        let layout = master.attr("style:page-layout-name");
+        let layout = layout.and_then(|l| self.layouts.get(l)).copied();
+        // Every sheet gets the header and the footer.
+        self.pkg
+            .copy(master.weight())
+            .then(|| crate::page::PageSetup::from_ods(layout, Some(master)))?
+    }
 }
 
 /// Chart of an embedded chart object (refs only; values are filled later).
@@ -3307,6 +3373,10 @@ fn read_chart(doc: &OdfDoc, href: &str) -> Option<crate::chart::Chart> {
     let mut series = Vec::new();
     let mut labels = false;
     for s in pa.children_named("chart:series") {
+        if series.len() == crate::chart::MAX_SERIES {
+            doc.pkg.too_much();
+            break;
+        }
         let sn = s.attr("chart:style-name");
         labels |= st
             .get("chart", sn, "chart:data-label-number")
@@ -3330,7 +3400,7 @@ fn read_chart(doc: &OdfDoc, href: &str) -> Option<crate::chart::Chart> {
             secondary: s.attr("chart:attached-axis") == Some("secondary-y"),
             name_ref: s.attr("chart:label-cell-address").map(model_ref),
             val_ref: s.attr("chart:values-cell-range-address").map(model_ref),
-            cat_ref: domain.or_else(|| cat.clone()),
+            cat_ref: domain.or_else(|| cat.clone().filter(|c| doc.pkg.copy(c.len()))),
             color,
             ..Default::default()
         });
@@ -3377,73 +3447,84 @@ fn read_chart(doc: &OdfDoc, href: &str) -> Option<crate::chart::Chart> {
     })
 }
 
+/// Most cells of a chart series that are looked at.
+const MAX_POINTS: usize = 10_000;
+
 /// Cached values of chart series from the workbook's cells.
-fn fill_chart_values(wb: &mut Workbook) {
-    let lookup = |wb: &Workbook, r: &str| -> Vec<Option<Value>> {
-        let (sheet, cells) = match r.rsplit_once('!') {
-            Some((s, c)) => (s.trim_matches('\'').replace("''", "'"), c.to_string()),
-            None => return Vec::new(),
-        };
-        let Some(sh) = wb.sheets.iter().find(|s| s.name == sheet) else {
+fn fill_chart_values(pkg: &Package, wb: &mut Workbook) {
+    let by_name = sheets_by_name(wb);
+    let mut charts: Vec<Vec<SheetChart>> = wb
+        .sheets
+        .iter_mut()
+        .map(|s| std::mem::take(&mut s.charts))
+        .collect();
+    let lookup = |r: &str, limit: usize| -> Vec<Option<&Value>> {
+        let Some((sheet, cells)) = r.rsplit_once('!') else {
             return Vec::new();
         };
-        range_cells(&cells, 10_000)
-            .into_iter()
-            .map(|(r, c)| sh.cells.get(&cell_ref(r, c)).and_then(|x| x.v.clone()))
+        let sheet = sheet.trim_matches('\'').replace("''", "'");
+        let Some(at) = by_name.get(&sheet) else {
+            return Vec::new();
+        };
+        let cells = range_cells(cells, limit).into_iter();
+        let filled = &wb.sheets[*at].cells;
+        cells
+            .map(|(r, c)| filled.get(&cell_ref(r, c)).and_then(|x| x.v.as_ref()))
             .collect()
     };
-    let snapshot = wb.clone();
-    for sh in &mut wb.sheets {
-        for ch in &mut sh.charts {
-            for s in &mut ch.chart.series {
-                if let Some(r) = &s.val_ref {
-                    s.values = lookup(&snapshot, r)
-                        .into_iter()
-                        .map(|v| {
-                            if let Some(Value::Number(n)) = v {
-                                Some(n)
-                            } else {
-                                None
-                            }
-                        })
-                        .collect();
-                }
-                if let Some(r) = &s.cat_ref {
-                    s.categories = lookup(&snapshot, r)
-                        .into_iter()
-                        .map(|v| match v {
-                            Some(Value::Text(t)) => t,
-                            Some(Value::Number(n)) => n.to_string(),
-                            Some(Value::Bool(b)) => b.to_string(),
-                            None => String::new(),
-                        })
-                        .collect();
-                }
-                if let Some(r) = &s.name_ref {
-                    s.name = lookup(&snapshot, r)
-                        .into_iter()
-                        .next()
-                        .flatten()
-                        .map(|v| match v {
-                            Value::Text(t) => t,
-                            Value::Number(n) => n.to_string(),
-                            Value::Bool(b) => b.to_string(),
-                        });
-                }
+    let text = |v: &Value| match v {
+        Value::Text(t) => t.clone(),
+        Value::Number(n) => n.to_string(),
+        Value::Bool(b) => b.to_string(),
+    };
+    let series = charts.iter_mut().flatten();
+    for s in series.flat_map(|c| &mut c.chart.series) {
+        if pkg.is_full() {
+            break;
+        }
+        if let Some(r) = &s.val_ref {
+            let values = lookup(r, MAX_POINTS);
+            if pkg.copy(values.len() * size_of::<Option<f64>>()) {
+                let number = |v: Option<&Value>| match v {
+                    Some(Value::Number(n)) => Some(*n),
+                    _ => None,
+                };
+                s.values = values.into_iter().map(number).collect();
             }
         }
+        if let Some(r) = &s.cat_ref {
+            let values = lookup(r, MAX_POINTS);
+            let texts = values.iter().map(|v| match v {
+                Some(Value::Text(t)) => t.len(),
+                _ => 0,
+            });
+            if pkg.copy(texts.sum::<usize>() + values.len() * size_of::<String>()) {
+                let shown = |v: Option<&Value>| v.map(text).unwrap_or_default();
+                s.categories = values.into_iter().map(shown).collect();
+            }
+        }
+        if let Some(r) = &s.name_ref {
+            let name = lookup(r, 1).into_iter().next().flatten().map(text);
+            s.name = name.filter(|n| pkg.copy(n.len()));
+        }
+    }
+    for (sheet, charts) in wb.sheets.iter_mut().zip(charts) {
+        sheet.charts = charts;
     }
 }
 
-/// Position of a table, for resolving structured references.
-fn table_ref(wb: &Workbook, name: &str) -> Option<structured::TableRef> {
-    wb.sheets.iter().find_map(|s| {
-        let t = s
-            .tables
-            .iter()
-            .find(|t| t.name.eq_ignore_ascii_case(name))?;
-        let (r1, c1, r2, c2) = t.rect()?;
-        Some(structured::TableRef {
+/// Where the tables are, for resolving structured references.
+fn table_refs(wb: &Workbook) -> structured::Tables {
+    let mut out = structured::Tables::default();
+    for (s, t) in wb
+        .sheets
+        .iter()
+        .flat_map(|s| s.tables.iter().map(move |t| (s, t)))
+    {
+        let Some((r1, c1, r2, c2)) = t.rect() else {
+            continue;
+        };
+        let place = structured::TableRef {
             sheet: s.name.clone(),
             r1,
             c1,
@@ -3451,14 +3532,29 @@ fn table_ref(wb: &Workbook, name: &str) -> Option<structured::TableRef> {
             c2,
             header: t.header_row,
             totals: t.totals_row,
-            columns: t.columns.iter().map(|c| c.name.clone()).collect(),
-        })
-    })
+            ..Default::default()
+        };
+        out.add(&t.name, t.columns.iter().map(|c| c.name.as_str()), place);
+    }
+    out
 }
 
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn runs_become_ranges() {
+        let runs = |r: &[(u32, u32, u32)]| runs_to_ranges(r.to_vec());
+        assert_eq!(runs(&[(0, 0, 0), (1, 0, 0), (2, 0, 0)]), "A1:A3");
+        assert_eq!(runs(&[(0, 0, 1), (0, 2, 3), (1, 0, 3)]), "A1:D2");
+        assert_eq!(
+            runs(&[(0, 0, 0), (0, 2, 2), (1, 0, 0), (1, 2, 2)]),
+            "A1:A2 C1:C2"
+        );
+        assert_eq!(runs(&[(0, 0, 0), (2, 0, 0)]), "A1 A3");
+        assert_eq!(runs(&[]), "");
+    }
 
     #[test]
     fn formulas() {

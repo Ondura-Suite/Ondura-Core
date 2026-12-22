@@ -1,5 +1,7 @@
+import { memo } from "react";
 import { tl, LOCALE } from "../../lib/i18n";
 import { renderBoxWhisker, renderSunburst, renderTreemap } from "./hierarchy";
+import { MAX_POINTS, drawable, niceScale, shortLabel, ticksOf } from "./points";
 import { least, most } from "../../lib/extremes";
 // SVG rendering of the chart model shared by Tabellen and Präsentation
 // (mirrors crates/office/src/chart.rs).
@@ -61,9 +63,10 @@ export function histogramBins(values: number[], binCount?: number, binWidth?: nu
 /** Floating bars of a waterfall chart. */
 export function waterfallBars(values: (number | null)[], subtotals: number[] = []) {
   let run = 0;
+  const totals = new Set(subtotals);
   return values.map((v, i) => {
     const x = v ?? 0;
-    if (subtotals.includes(i)) {
+    if (totals.has(i)) {
       run = x;
       return { from: 0, to: x, kind: "total" as const, value: x };
     }
@@ -94,35 +97,19 @@ export const CHART_KINDS: { kind: ChartKind; label: string }[] = [
   { kind: "boxWhisker", label: tl("Kastengrafik") },
 ];
 
-const fmt = (v: number) => (Math.abs(v) >= 1e6 || (Math.abs(v) < 1e-3 && v !== 0) ? v.toExponential(1).replace(".", ",") : v.toLocaleString(LOCALE, { maximumFractionDigits: 2 }));
-
-/** Rounded axis bounds and tick step. */
-export function niceScale(min: number, max: number, ticks = 5) {
-  if (!Number.isFinite(min) || !Number.isFinite(max)) return { lo: 0, hi: 1, step: 0.2 };
-  if (min === max) {
-    if (min === 0) return { lo: 0, hi: 1, step: 0.2 };
-    min = Math.min(0, min);
-    max = Math.max(0, max);
-  }
-  const span = max - min;
-  const raw = span / ticks;
-  const mag = Math.pow(10, Math.floor(Math.log10(raw)));
-  const norm = raw / mag;
-  const step = (norm <= 1 ? 1 : norm <= 2 ? 2 : norm <= 2.5 ? 2.5 : norm <= 5 ? 5 : 10) * mag;
-  const lo = Math.floor(min / step) * step;
-  const hi = Math.ceil(max / step) * step;
-  return { lo, hi: hi === lo ? lo + step : hi, step };
-}
+const plain = new Intl.NumberFormat(LOCALE, { maximumFractionDigits: 2 });
+const fmt = (v: number) => (Math.abs(v) >= 1e6 || (Math.abs(v) < 1e-3 && v !== 0) ? v.toExponential(1).replace(".", ",") : plain.format(v));
 
 const seriesColor = (c: Chart, i: number) => c.series[i]?.color ?? PALETTE[i % PALETTE.length];
 
-export function ChartView({ chart, width, height, scale = 1 }: { chart: Chart; width: number; height: number; scale?: number }) {
+export const ChartView = memo(function ChartView({ chart: full, width, height, scale = 1 }: { chart: Chart; width: number; height: number; scale?: number }) {
+  const chart = drawable(full);
   const font = 11 * scale;
   const pad = 10 * scale;
   const pie = chart.kind === "pie" || chart.kind === "doughnut";
   const series = chart.series.filter((s) => s.values.length);
   const cats = series.reduce<string[]>((a, s) => (s.categories.length > a.length ? s.categories : a), []);
-  const nCat = Math.max(cats.length, ...series.map((s) => s.values.length), 0);
+  const nCat = most(series.map((s) => s.values.length), cats.length);
 
   let top = pad;
   const elements: React.ReactNode[] = [];
@@ -144,7 +131,7 @@ export function ChartView({ chart, width, height, scale = 1 }: { chart: Chart; w
           { label: tl("Summe"), color: WATERFALL.total },
         ]
       : chart.kind === "treemap" || chart.kind === "sunburst"
-        ? [...new Set((series[0]?.levels ?? []).map((p) => p[0]).filter(Boolean))].map((label, i) => ({ label, color: PALETTE[i % PALETTE.length] }))
+        ? [...new Set((series[0]?.levels ?? []).map((p) => p[0]).filter(Boolean))].slice(0, MAX_POINTS).map((label, i) => ({ label: shortLabel(label), color: PALETTE[i % PALETTE.length] }))
       : pie
         ? (series[0]?.values ?? []).map((_, i) => ({ label: cats[i] ?? `${i + 1}`, color: PALETTE[i % PALETTE.length] }))
         : (chart.kind === "histogram" || chart.kind === "funnel" ? series.slice(0, 1) : series).map((s, i) => ({ label: s.name ?? tl("Reihe {0}", i + 1), color: seriesColor(chart, chart.series.indexOf(s)) }));
@@ -160,6 +147,7 @@ export function ChartView({ chart, width, height, scale = 1 }: { chart: Chart; w
       const y0 = (top + bottom) / 2 - (entries.length * font * 1.5) / 2;
       entries.forEach((e, i) => {
         const y = y0 + i * font * 1.5;
+        if (y < -sw || y > height) return;
         elements.push(<rect key={`lg${i}`} x={x0} y={y} width={sw} height={sw} fill={e.color} />, <text key={`lt${i}`} x={x0 + sw + 4 * scale} y={y + sw - 1} fontSize={font} fill="#595959">{e.label}</text>);
       });
       if (legend === "r") right -= lw + 6 * scale;
@@ -170,6 +158,7 @@ export function ChartView({ chart, width, height, scale = 1 }: { chart: Chart; w
       let x = Math.max(left, width / 2 - total / 2);
       const y = legend === "t" ? top : bottom - font;
       entries.forEach((e, i) => {
+        if (x > width) return;
         elements.push(<rect key={`lg${i}`} x={x} y={y + 1} width={sw} height={sw} fill={e.color} />, <text key={`lt${i}`} x={x + sw + 4 * scale} y={y + sw} fontSize={font} fill="#595959">{e.label}</text>);
         x += widths[i];
       });
@@ -189,7 +178,7 @@ export function ChartView({ chart, width, height, scale = 1 }: { chart: Chart; w
   } else if (chart.kind === "sunburst") {
     renderSunburst(chart, { x: left, y: top, w: right - left, h: bottom - top }, scale, font, elements);
   } else if (chart.kind === "boxWhisker") {
-    renderBoxWhisker(chart, { x: left, y: top, w: right - left, h: bottom - top }, scale, font, elements, (a, b) => niceScale(a, b));
+    renderBoxWhisker(chart, { x: left, y: top, w: right - left, h: bottom - top }, scale, font, elements);
   } else if (chart.kind === "funnel") {
     const s = series[0];
     const vals = s.values.map((v) => Math.max(0, v ?? 0));
@@ -275,8 +264,7 @@ export function ChartView({ chart, width, height, scale = 1 }: { chart: Chart; w
       xs = niceScale(least(all), most(all));
     }
     // Axis label space.
-    const ticks: number[] = [];
-    for (let v = ys.lo; v <= ys.hi + ys.step / 2; v += ys.step) ticks.push(Math.round(v * 1e9) / 1e9);
+    const ticks = ticksOf(ys);
     const tickW = most(ticks.map((t) => fmt(t).length)) * font * 0.6 + 6 * scale;
     const catH = font * 1.6;
     const catW = horizontal ? Math.min((right - left) * 0.3, most(cats.map((c) => c.length), 1) * font * 0.6 + 6 * scale) : 0;
@@ -307,10 +295,10 @@ export function ChartView({ chart, width, height, scale = 1 }: { chart: Chart; w
         else elements.push(<text key={`c${i}`} x={catPos(i)} y={plot.y + plot.h + font * 1.2} textAnchor="middle" fontSize={font * 0.9} fill="#595959">{label}</text>);
       }
     } else {
-      for (let v = xs.lo, i = 0; v <= xs.hi + xs.step / 2; v += xs.step, i++) {
+      ticksOf(xs).forEach((v, i) => {
         const x = plot.x + ((v - xs.lo) / (xs.hi - xs.lo)) * plot.w;
-        elements.push(<text key={`x${i}`} x={x} y={plot.y + plot.h + font * 1.2} textAnchor="middle" fontSize={font * 0.9} fill="#595959">{fmt(Math.round(v * 1e9) / 1e9)}</text>);
-      }
+        elements.push(<text key={`x${i}`} x={x} y={plot.y + plot.h + font * 1.2} textAnchor="middle" fontSize={font * 0.9} fill="#595959">{fmt(v)}</text>);
+      });
     }
     // Axis line.
     elements.push(horizontal ? <line key="axis" x1={zero} x2={zero} y1={plot.y} y2={plot.y + plot.h} stroke="#bfbfbf" /> : <line key="axis" x1={plot.x} x2={plot.x + plot.w} y1={zero} y2={zero} stroke="#bfbfbf" />);
@@ -400,7 +388,7 @@ export function ChartView({ chart, width, height, scale = 1 }: { chart: Chart; w
       {elements}
     </svg>
   );
-}
+});
 
 /**
  * Combination charts (columns, lines and areas, optional secondary axis),
@@ -414,8 +402,9 @@ function renderMixed(chart: Chart, series0: ChartSeries[], cats0: string[], nCat
   const lines: { series: number; secondary: boolean; area: boolean; pts: (number | null)[]; color: string }[] = [];
   let gap = 0.34;
   if (chart.kind === "waterfall") {
-    const wf = waterfallBars(series0[0]?.values ?? [], chart.subtotals);
-    bars.push({ series: 0, secondary: false, items: wf.map((b, i) => ({ i, from: b.from, to: b.to, color: WATERFALL[b.kind], value: b.value })) });
+    const wf = waterfallBars(series0[0]?.values ?? [], chart.subtotals).map((b, i) => ({ i, from: b.from, to: b.to, color: WATERFALL[b.kind], value: b.value }));
+    const step = Math.ceil(wf.length / MAX_POINTS);
+    bars.push({ series: 0, secondary: false, items: step > 1 ? wf.filter((b) => b.i % step === 0) : wf });
   } else if (chart.kind === "histogram") {
     const h = histogramBins((series0[0]?.values ?? []).filter((v): v is number => v !== null), chart.binCount, chart.binWidth);
     cats = h.labels;
@@ -442,11 +431,6 @@ function renderMixed(chart: Chart, series0: ChartSeries[], cats0: string[], nCat
   };
   const ys = range(false) ?? range(true) ?? { lo: 0, hi: 1, step: 0.2 };
   const ys2 = lines.some((l) => l.secondary) || bars.some((b) => b.secondary) ? range(true) : null;
-  const ticksOf = (sc: { lo: number; hi: number; step: number }) => {
-    const t: number[] = [];
-    for (let v = sc.lo; v <= sc.hi + sc.step / 2; v += sc.step) t.push(Math.round(v * 1e9) / 1e9);
-    return t;
-  };
   const ticks = ticksOf(ys);
   const ticks2 = ys2 ? ticksOf(ys2) : [];
   const tickW = most(ticks.map((t) => fmt(t).length)) * font * 0.6 + 6 * scale;

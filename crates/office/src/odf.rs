@@ -2,6 +2,7 @@
 //! style lookup. The format modules are [`crate::odt`], [`crate::ods`] and
 //! [`crate::odp`].
 
+use std::borrow::Cow;
 use std::collections::HashMap;
 use std::io::{Cursor, Write};
 
@@ -52,7 +53,11 @@ pub(crate) struct OdfDoc {
 
 impl OdfDoc {
     pub fn open(bytes: &[u8], mime: &str, what: &str) -> Result<Self> {
-        let pkg = Package::open(bytes)?;
+        let pkg = if mime == MIME_SHEET {
+            Package::open(bytes)?
+        } else {
+            Package::open_text(bytes)?
+        };
         if let Some(m) = pkg.part("mimetype") {
             let m = String::from_utf8_lossy(m);
             if !m.trim().starts_with(mime) {
@@ -67,6 +72,11 @@ impl OdfDoc {
             .ok_or_else(|| Error::Format(format!("Kein OpenDocument-{what} gefunden.")))?;
         let styles = pkg.xml("styles.xml")?;
         let meta = pkg.xml("meta.xml")?;
+        // A number of a few digits stands for a thousand blanks each time.
+        let blanks = blanks_in(&content) + styles.as_ref().map_or(0, blanks_in);
+        if !pkg.copy(blanks) {
+            pkg.checked()?;
+        }
         Ok(Self {
             pkg,
             content,
@@ -97,6 +107,16 @@ impl OdfDoc {
             crate::package::mime_for(href),
             data,
         ))
+    }
+
+    /// The elements of a list in styles.xml by their name.
+    pub fn named_styles(&self, list: &str, element: &'static str) -> HashMap<&str, &Element> {
+        let styles = self.styles.as_ref();
+        styles.map(|s| named(s, list, element)).unwrap_or_default()
+    }
+
+    pub fn master_pages(&self) -> HashMap<&str, &Element> {
+        self.named_styles("office:master-styles", "style:master-page")
     }
 
     /// Styles for the document body (content.xml automatic styles win).
@@ -143,6 +163,51 @@ impl OdfDoc {
     }
 }
 
+/// The elements of a list of `root` by their `style:name`; of several with one
+/// name the first.
+pub(crate) fn named<'a>(
+    root: &'a Element,
+    list: &str,
+    element: &'static str,
+) -> HashMap<&'a str, &'a Element> {
+    let list = root.child(list);
+    let mut out = HashMap::new();
+    for e in list.iter().flat_map(|l| l.children_named(element)) {
+        if let Some(name) = e.attr("style:name") {
+            out.entry(name).or_insert(e);
+        }
+    }
+    out
+}
+
+/// Most blanks that one `text:s` stands for.
+const MAX_BLANKS: usize = 1000;
+
+/// The blanks a `text:s` stands for.
+pub(crate) fn blanks(e: &Element) -> usize {
+    e.attr("text:c")
+        .and_then(|v| v.parse::<usize>().ok())
+        .map_or(1, |n| n.min(MAX_BLANKS))
+}
+
+fn blanks_in(e: &Element) -> usize {
+    let own = if e.name == "text:s" { blanks(e) } else { 0 };
+    own + e.elements().map(blanks_in).sum::<usize>()
+}
+
+/// What a column that is only there by a count is taken for, in bytes: every
+/// table gets its own columns in the window and in the file.
+pub(crate) const COLUMN: usize = 100;
+
+/// Longest name of a style that others can refer to, in bytes: LibreOffice
+/// writes the letters of many languages as six bytes each.
+const MAX_NAME: usize = 1000;
+
+/// The name in an attribute that refers to a style.
+pub(crate) fn style_ref<'a>(e: &'a Element, attr: &str) -> Option<&'a str> {
+    e.attr(attr).filter(|n| n.len() <= MAX_NAME)
+}
+
 /// One `style:style` (or default style), with all formatting properties
 /// merged into one attribute map.
 #[derive(Debug, Clone, Default)]
@@ -159,8 +224,8 @@ pub(crate) struct StyleDef {
 
 #[derive(Debug, Default)]
 pub(crate) struct Styles {
-    /// (family, name) → style
-    pub map: HashMap<(String, String), StyleDef>,
+    /// family → name → style
+    pub map: HashMap<String, HashMap<String, StyleDef>>,
     /// family → default style
     pub defaults: HashMap<String, StyleDef>,
     /// font face name → family
@@ -217,26 +282,27 @@ impl Styles {
         for e in root.elements() {
             match e.name.as_str() {
                 "style:style" => {
-                    let (Some(name), Some(family)) = (e.attr("style:name"), e.attr("style:family"))
+                    let (Some(name), Some(family)) =
+                        (style_ref(e, "style:name"), style_ref(e, "style:family"))
                     else {
                         continue;
                     };
                     let def = StyleDef {
                         automatic,
-                        parent: e.attr("style:parent-style-name").map(String::from),
+                        parent: style_ref(e, "style:parent-style-name").map(String::from),
                         display: e
                             .attr("style:display-name")
-                            .map(String::from)
+                            .map(|n| plain::short(n, MAX_NAME))
                             .unwrap_or_else(|| name.replace("_20_", " ")),
                         props: Self::props(e),
-                        master_page: e
-                            .attr("style:master-page-name")
+                        master_page: style_ref(e, "style:master-page-name")
                             .filter(|m| !m.is_empty())
                             .map(String::from),
-                        list_style: e.attr("style:list-style-name").map(String::from),
-                        data_style: e.attr("style:data-style-name").map(String::from),
+                        list_style: style_ref(e, "style:list-style-name").map(String::from),
+                        data_style: style_ref(e, "style:data-style-name").map(String::from),
                     };
-                    self.map.insert((family.to_string(), name.to_string()), def);
+                    let family = self.map.entry(family.to_string()).or_default();
+                    family.insert(name.to_string(), def);
                 }
                 "style:default-style" => {
                     if let Some(family) = e.attr("style:family") {
@@ -301,7 +367,7 @@ impl Styles {
     }
 
     pub fn style(&self, family: &str, name: &str) -> Option<&StyleDef> {
-        self.map.get(&(family.to_string(), name.to_string()))
+        self.map.get(family)?.get(name)
     }
 
     /// A property of a style, following parents and the family default.
@@ -328,15 +394,15 @@ impl Styles {
     }
 
     /// Display names of a style and its parents (`Heading 1`, `Heading`, …).
-    pub fn chain(&self, family: &str, name: Option<&str>) -> Vec<String> {
+    pub fn chain<'a>(&'a self, family: &str, name: Option<&'a str>) -> Vec<Cow<'a, str>> {
         let mut out = Vec::new();
         let mut cur = name;
         while let Some(n) = cur {
             let Some(s) = self.style(family, n) else {
-                out.push(n.replace("_20_", " "));
+                out.push(Cow::Owned(n.replace("_20_", " ")));
                 break;
             };
-            out.push(s.display.clone());
+            out.push(Cow::Borrowed(s.display.as_str()));
             cur = s.parent.as_deref();
             if out.len() > 32 {
                 break;
@@ -361,10 +427,7 @@ impl Styles {
     pub fn font(&self, family: &str, name: Option<&str>) -> Option<String> {
         self.get(family, name, "style:font-name")
             .and_then(|f| self.declared_font(f))
-            .or_else(|| {
-                self.get(family, name, "fo:font-family")
-                    .and_then(font_name)
-            })
+            .or_else(|| self.get(family, name, "fo:font-family").and_then(font_name))
     }
 
     /// The font behind a `style:font-name`.
@@ -456,6 +519,41 @@ pub(crate) fn text_xml(s: &str) -> String {
     out
 }
 
+/// The columns of a table, also those in groups.
+pub(crate) fn table_columns(table: &Element) -> Vec<&Element> {
+    fn collect<'e>(e: &'e Element, out: &mut Vec<&'e Element>) {
+        for c in e.elements() {
+            match c.name.as_str() {
+                "table:table-column" => out.push(c),
+                "table:table-columns"
+                | "table:table-header-columns"
+                | "table:table-column-group" => collect(c, out),
+                _ => {}
+            }
+        }
+    }
+    let mut out = Vec::new();
+    collect(table, &mut out);
+    out
+}
+
+/// The rows of a table, also those in groups, and whether they are its header.
+pub(crate) fn table_rows(table: &Element) -> Vec<(&Element, bool)> {
+    fn collect<'e>(e: &'e Element, header: bool, out: &mut Vec<(&'e Element, bool)>) {
+        for c in e.elements() {
+            match c.name.as_str() {
+                "table:table-row" => out.push((c, header)),
+                "table:table-header-rows" => collect(c, true, out),
+                "table:table-rows" | "table:table-row-group" => collect(c, header, out),
+                _ => {}
+            }
+        }
+    }
+    let mut out = Vec::new();
+    collect(table, false, &mut out);
+    out
+}
+
 /// Text content of an element, honouring `text:s`, `text:tab` and
 /// `text:line-break` (used for plain-text values such as cells and notes).
 pub(crate) fn plain_text(e: &Element) -> String {
@@ -469,10 +567,7 @@ fn collect(e: &Element, s: &mut String) {
         match c {
             crate::xml::Node::Text(t) => s.push_str(t),
             crate::xml::Node::Element(x) => match x.name.as_str() {
-                "text:s" => {
-                    let n = x.attr("text:c").and_then(|v| v.parse().ok()).unwrap_or(1);
-                    s.push_str(&" ".repeat(usize::min(n, 1000)));
-                }
+                "text:s" => s.push_str(&" ".repeat(blanks(x))),
                 "text:tab" => s.push('\t'),
                 "text:line-break" => s.push('\n'),
                 "text:p" | "text:h" => {

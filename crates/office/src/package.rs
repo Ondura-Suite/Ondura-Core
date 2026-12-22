@@ -1,8 +1,10 @@
 //! OPC package (zip) helpers shared by the three formats.
 
-use std::collections::BTreeMap;
+use std::cell::{Cell, RefCell};
+use std::collections::{BTreeMap, HashMap, HashSet};
 use std::io::{Cursor, Read, Write};
 
+use sha2::{Digest, Sha256};
 use zip::write::SimpleFileOptions;
 
 use crate::xml::{self, Element};
@@ -13,9 +15,64 @@ const MAX_PART: u64 = 512 * 1024 * 1024;
 /// All parts together.
 const MAX_ALL: u64 = 1536 * 1024 * 1024;
 
+/// What a file uses more than once becomes a copy for every use in the
+/// documents the apps work on: a picture on many slides, the header of many
+/// sections, a text of many cells. All these copies together may take this
+/// much; a document larger than that would not reach the window anyway.
+/// Without the limit a small file that names one picture ten thousand times
+/// would fill the memory.
+const MAX_COPIES: usize = 384 * 1024 * 1024;
+
+/// Parts of XML that are read once more, such as the header of many sections.
+/// That takes much longer than copying.
+const MAX_REREAD: usize = 128 * 1024 * 1024;
+
+/// What the applications make of the elements of a file: an empty element of a
+/// few bytes becomes a paragraph, a slide or a sheet that takes several hundred.
+const MAX_STRUCTURES: usize = 1024 * 1024 * 1024;
+
+/// Most elements, attributes and texts of a text or a presentation. The thickest
+/// Word documents, with five thousand pages, have about half of it.
+const MAX_TEXT_NODES: usize = 8_000_000;
+
+/// Longest name of a part that is looked at.
+const MAX_NAME: usize = 1000;
+
 /// A read-only view on an OPC package.
 pub struct Package {
     parts: BTreeMap<String, Vec<u8>>,
+    /// Parts taken out before.
+    used: RefCell<HashSet<String>>,
+    /// Room left for copies, for parts read again and for structures.
+    copies: Cell<usize>,
+    reread: Cell<usize>,
+    structures: Cell<usize>,
+    /// Elements, attributes and texts that may still be read.
+    nodes: Cell<usize>,
+    /// Set once something had to be left out for want of room.
+    full: Cell<bool>,
+}
+
+/// The relationships of a part, found by id or by kind.
+#[derive(Debug, Default)]
+pub struct Rels {
+    list: Vec<Relationship>,
+    by_id: HashMap<String, usize>,
+}
+
+impl Rels {
+    pub fn get(&self, id: &str) -> Option<&Relationship> {
+        self.by_id.get(id).map(|i| &self.list[*i])
+    }
+
+    /// The first of a kind, such as `theme`.
+    pub fn of_kind(&self, kind: &str) -> Option<&Relationship> {
+        self.list.iter().find(|r| r.kind == kind)
+    }
+
+    pub fn iter(&self) -> std::slice::Iter<'_, Relationship> {
+        self.list.iter()
+    }
 }
 
 #[derive(Debug, Clone)]
@@ -27,6 +84,13 @@ pub struct Relationship {
 }
 
 impl Package {
+    /// Opens a text or a presentation.
+    pub(crate) fn open_text(bytes: &[u8]) -> Result<Self> {
+        let pkg = Self::open(bytes)?;
+        pkg.nodes.set(MAX_TEXT_NODES);
+        Ok(pkg)
+    }
+
     pub fn open(bytes: &[u8]) -> Result<Self> {
         let mut zip = zip::ZipArchive::new(Cursor::new(bytes)).map_err(|_| {
             Error::Format(ondura_i18n::tr!(
@@ -37,7 +101,7 @@ impl Package {
         let mut left = MAX_ALL;
         for i in 0..zip.len() {
             let f = zip.by_index(i).map_err(|e| Error::Format(e.to_string()))?;
-            if f.is_dir() {
+            if f.is_dir() || f.name().len() > MAX_NAME {
                 continue;
             }
             // Guard against zip bombs. The size a file states for its parts is
@@ -50,14 +114,75 @@ impl Package {
                 .read_to_end(&mut data)
                 .map_err(|e| Error::Format(e.to_string()))?;
             if data.len() as u64 > most {
-                return Err(Error::Format(ondura_i18n::tr!(
-                    "Ein Teil der Datei ist zu groß."
-                )));
+                return Err(too_large());
             }
             left -= data.len() as u64;
             parts.insert(name, data);
         }
-        Ok(Self { parts })
+        Ok(Self {
+            parts,
+            used: Default::default(),
+            copies: Cell::new(MAX_COPIES),
+            reread: Cell::new(MAX_REREAD),
+            structures: Cell::new(MAX_STRUCTURES),
+            nodes: Cell::new(xml::MAX_NODES),
+            full: Cell::new(false),
+        })
+    }
+
+    /// Asks for room for one more copy of `len` bytes that the file itself
+    /// holds only once. `false` once there is none left; the copy is left out
+    /// then, and [`Package::checked`] refuses the file.
+    pub fn copy(&self, len: usize) -> bool {
+        self.take_from(&self.copies, len)
+    }
+
+    /// Asks for room for one more `T` of the document.
+    pub fn room<T>(&self) -> bool {
+        self.take_from(&self.structures, size_of::<T>())
+    }
+
+    fn take_from(&self, budget: &Cell<usize>, len: usize) -> bool {
+        match budget.get().checked_sub(len) {
+            Some(left) => {
+                budget.set(left);
+                true
+            }
+            None => {
+                self.too_much();
+                false
+            }
+        }
+    }
+
+    /// Something had to be left out, because there is no room or because no
+    /// application has that much of it.
+    pub fn too_much(&self) {
+        self.full.set(true);
+    }
+
+    /// The file is going to be refused; reading on would be in vain.
+    pub fn is_full(&self) -> bool {
+        self.full.get()
+    }
+
+    /// Called at the end of reading: a document with something left out must
+    /// not be opened, since saving it would lose that for good.
+    pub fn checked(&self) -> Result<()> {
+        if self.full.get() {
+            Err(too_large())
+        } else {
+            Ok(())
+        }
+    }
+
+    /// The contents of a part; `None` when there is no such part, or no more
+    /// room to use it once more.
+    fn take(&self, name: &str, budget: &Cell<usize>) -> Option<&[u8]> {
+        let name = name.trim_start_matches('/');
+        let data = self.parts.get(name)?;
+        let again = !self.used.borrow_mut().insert(name.to_string());
+        (!again || self.take_from(budget, data.len())).then_some(data.as_slice())
     }
 
     /// `true` if the package carries a VBA project (.xlsm/.docm/.pptm).
@@ -72,13 +197,22 @@ impl Package {
     }
 
     pub fn part(&self, name: &str) -> Option<&[u8]> {
-        self.parts
-            .get(name.trim_start_matches('/'))
-            .map(Vec::as_slice)
+        self.take(name, &self.copies)
     }
 
     pub fn xml(&self, name: &str) -> Result<Option<Element>> {
-        self.part(name).map(xml::parse).transpose()
+        let Some(data) = self.take(name, &self.reread) else {
+            return Ok(None);
+        };
+        let mut nodes = self.nodes.get();
+        let root = xml::parse_within(data, &mut nodes);
+        self.nodes.set(nodes);
+        // Readers go on without a part that cannot be read, but not without
+        // one that was too large.
+        if root.is_err() && nodes == 0 {
+            self.too_much();
+        }
+        root.map(Some)
     }
 
     pub fn has(&self, name: &str) -> bool {
@@ -87,7 +221,7 @@ impl Package {
 
     /// Relationships of a part (`word/document.xml` → `word/_rels/document.xml.rels`).
     /// Targets are resolved to package paths.
-    pub fn rels(&self, part: &str) -> Result<Vec<Relationship>> {
+    pub fn rels(&self, part: &str) -> Result<Rels> {
         let (dir, file) = match part.rfind('/') {
             Some(i) => (&part[..i], &part[i + 1..]),
             None => ("", part),
@@ -98,9 +232,9 @@ impl Package {
             format!("{dir}/_rels/{file}.rels")
         };
         let Some(root) = self.xml(&rels_name)? else {
-            return Ok(Vec::new());
+            return Ok(Rels::default());
         };
-        Ok(root
+        let list: Vec<Relationship> = root
             .elements()
             .filter(|e| e.name.ends_with("Relationship"))
             .map(|e| {
@@ -115,25 +249,32 @@ impl Package {
                         .next()
                         .unwrap_or_default()
                         .to_string(),
-                    target: if external {
-                        target
-                    } else {
-                        resolve(dir, &target)
+                    target: match resolve(dir, &target) {
+                        _ if external => target,
+                        // There is no such part.
+                        name if name.len() > MAX_NAME => String::new(),
+                        name => name,
                     },
                     external,
                 }
             })
-            .collect())
+            .collect();
+        let by_id = list
+            .iter()
+            .enumerate()
+            .map(|(i, r)| (r.id.clone(), i))
+            .collect();
+        Ok(Rels { list, by_id })
     }
 
     /// Target of the package-level relationship of the given kind (e.g. `officeDocument`).
     pub fn main_part(&self, kind: &str) -> Result<Option<String>> {
-        Ok(self
-            .rels("")?
-            .into_iter()
-            .find(|r| r.kind == kind)
-            .map(|r| r.target))
+        Ok(self.rels("")?.of_kind(kind).map(|r| r.target.clone()))
     }
+}
+
+fn too_large() -> Error {
+    Error::Format(ondura_i18n::tr!("Ein Teil der Datei ist zu groß."))
 }
 
 /// Resolve a relative relationship target against the source part's directory.
@@ -162,6 +303,7 @@ pub fn mime_for(name: &str) -> &'static str {
     match name
         .rsplit('.')
         .next()
+        .filter(|ext| ext.len() <= 5)
         .map(str::to_ascii_lowercase)
         .as_deref()
     {
@@ -247,6 +389,8 @@ pub struct PackageWriter {
     parts: Vec<(String, Vec<u8>)>,
     overrides: Vec<(String, String)>,
     defaults: BTreeMap<String, String>,
+    /// Names of the pictures, sounds and films by what is in them.
+    media: HashMap<([u8; 32], &'static str), String>,
 }
 
 impl PackageWriter {
@@ -268,10 +412,26 @@ impl PackageWriter {
         self.parts.push((name.to_string(), data.into()));
     }
 
-    pub fn add_media(&mut self, name: &str, mime: &str, data: Vec<u8>) {
+    /// Add a part whose type goes by its extension.
+    pub fn add_file(&mut self, name: &str, mime: &str, data: Vec<u8>) {
         let ext = name.rsplit('.').next().unwrap_or("bin").to_string();
         self.defaults.entry(ext).or_insert_with(|| mime.to_string());
         self.parts.push((name.to_string(), data));
+    }
+
+    /// Add a picture, sound or film to `folder` and get its file name there. One
+    /// that is there already is not stored again: a logo on every page would
+    /// make the file many times as large.
+    pub fn add_media(&mut self, folder: &str, stem: &str, mime: &str, data: Vec<u8>) -> String {
+        let ext = ext_for(mime);
+        let key = (Sha256::digest(&data).into(), ext);
+        if let Some(name) = self.media.get(&key) {
+            return name.clone();
+        }
+        let name = format!("{stem}{}.{ext}", self.media.len() + 1);
+        self.add_file(&format!("{folder}/{name}"), mime, data);
+        self.media.insert(key, name.clone());
+        name
     }
 
     pub fn finish(self) -> Result<Vec<u8>> {

@@ -1,7 +1,10 @@
 //! Excel 2016 chart types stored as "chartex" parts (`cx:chartSpace`):
 //! waterfall, histogram, funnel, treemap, sunburst and box & whisker.
 
-use crate::chart::{Chart, MAX_POINTS, Series};
+use std::collections::{HashMap, HashSet};
+
+use crate::chart::{Chart, MAX_POINTS, MAX_SERIES, Series, empty_points};
+use crate::package::Package;
 use crate::plain;
 use crate::xml::{Element, esc};
 
@@ -18,29 +21,43 @@ fn text_of(e: &Element) -> String {
     ts.iter().map(|t| t.text()).collect()
 }
 
+/// Levels of a treemap or sunburst; more rings than this nobody can tell apart.
+const MAX_LEVELS: usize = 32;
+
 /// Points of a `cx:lvl` (by index).
-fn points(lvl: &Element) -> Vec<String> {
-    let n: usize = lvl
+fn points(lvl: &Element, pkg: &Package) -> Vec<String> {
+    let index = |p: &Element| -> usize { p.attr("idx").and_then(|v| v.parse().ok()).unwrap_or(0) };
+    let stated: usize = lvl
         .attr("ptCount")
         .and_then(|v| v.parse().ok())
         .unwrap_or(0);
-    let mut out = vec![String::new(); n.min(MAX_POINTS)];
-    for p in lvl.children_named("pt") {
-        let i: usize = p.attr("idx").and_then(|v| v.parse().ok()).unwrap_or(0);
-        if i >= MAX_POINTS {
-            continue;
+    let pts: Vec<&Element> = lvl
+        .children_named("pt")
+        .filter(|p| index(p) < MAX_POINTS)
+        .collect();
+    let last = pts.iter().map(|p| index(p) + 1).max().unwrap_or(0);
+    let mut out = empty_points(pkg, stated.max(last), pts.len());
+    for p in pts {
+        if let Some(slot) = out.get_mut(index(p)) {
+            *slot = p.text();
         }
-        if i >= out.len() {
-            out.resize(i + 1, String::new());
-        }
-        out[i] = p.text();
     }
     out
 }
 
+/// Legend position (`r`, `b`, `t`, `l`).
+fn legend(chart: &Element) -> Option<String> {
+    chart.child("legend").map(|l| {
+        l.attr("pos")
+            .filter(|p| matches!(*p, "r" | "b" | "l"))
+            .unwrap_or("t")
+            .to_string()
+    })
+}
+
 /// Reads a `cx:chartSpace` (local names, the namespace is not known to the
 /// XML reader). Unsupported layouts give `None`.
-pub(crate) fn read(root: &Element) -> Option<Chart> {
+pub(crate) fn read(root: &Element, pkg: &Package) -> Option<Chart> {
     let chart = root.child("chart")?;
     let plot = chart.find("plotAreaRegion")?;
     let ser = plot.child("series")?;
@@ -62,7 +79,7 @@ pub(crate) fn read(root: &Element) -> Option<Chart> {
         .children_named("data")
         .find(|d| d.attr("id").unwrap_or("0") == data_id)?;
     if kind == "boxWhisker" {
-        return read_box(root, chart, plot);
+        return read_box(root, chart, plot, pkg);
     }
     let mut s = Series::default();
     for dim in data.elements() {
@@ -72,10 +89,15 @@ pub(crate) fn read(root: &Element) -> Option<Chart> {
             ("strDim" | "numDim", Some("cat")) => {
                 s.cat_ref = f;
                 // Hierarchies list the leaf level first, then the parents.
-                let lvls: Vec<Vec<String>> = dim.children_named("lvl").map(points).collect();
+                if dim.children_named("lvl").nth(MAX_LEVELS).is_some() {
+                    pkg.too_much();
+                    return None;
+                }
+                let lvls: Vec<Vec<String>> =
+                    dim.children_named("lvl").map(|l| points(l, pkg)).collect();
                 s.categories = lvls.first().cloned().unwrap_or_default();
-                if lvls.len() > 1 {
-                    let n = lvls[0].len();
+                let n = s.categories.len();
+                if lvls.len() > 1 && pkg.copy(n * lvls.len() * size_of::<String>()) {
                     s.levels = (0..n)
                         .map(|i| {
                             lvls.iter()
@@ -89,10 +111,10 @@ pub(crate) fn read(root: &Element) -> Option<Chart> {
             ("numDim", Some("val" | "size")) => {
                 s.val_ref = f;
                 s.values = lvl
-                    .map(points)
+                    .map(|l| points(l, pkg))
                     .unwrap_or_default()
                     .iter()
-                    .map(|v| v.trim().parse().ok())
+                    .map(|v| plain::number(v.trim()))
                     .collect();
             }
             _ => {}
@@ -123,9 +145,6 @@ pub(crate) fn read(root: &Element) -> Option<Chart> {
         .and_then(plain::number)
         .filter(|w| *w > 0.0);
     let title = chart.child("title").map(text_of).filter(|t| !t.is_empty());
-    let legend = chart
-        .child("legend")
-        .map(|l| l.attr("pos").unwrap_or("t").to_string());
     let labels = ser
         .child("dataLabels")
         .and_then(|d| d.child("visibility"))
@@ -135,7 +154,7 @@ pub(crate) fn read(root: &Element) -> Option<Chart> {
         kind: kind.into(),
         title,
         series: vec![s],
-        legend,
+        legend: legend(chart),
         labels,
         subtotals,
         bin_count,
@@ -145,17 +164,29 @@ pub(crate) fn read(root: &Element) -> Option<Chart> {
 }
 
 /// Box & whisker charts: one series per data block.
-fn read_box(root: &Element, chart: &Element, plot: &Element) -> Option<Chart> {
-    let datas: Vec<&Element> = root.child("chartData")?.children_named("data").collect();
+fn read_box(root: &Element, chart: &Element, plot: &Element, pkg: &Package) -> Option<Chart> {
+    let mut datas: HashMap<&str, &Element> = HashMap::new();
+    for d in root.child("chartData")?.children_named("data") {
+        datas.entry(d.attr("id").unwrap_or("0")).or_insert(d);
+    }
+    let mut used = HashSet::new();
     let mut series = Vec::new();
     for ser in plot.children_named("series") {
         let id = ser
             .child("dataId")
             .and_then(|d| d.attr("val"))
             .unwrap_or("0");
-        let Some(data) = datas.iter().find(|d| d.attr("id").unwrap_or("0") == id) else {
+        let Some(data) = datas.get(id) else {
             continue;
         };
+        if series.len() == MAX_SERIES {
+            pkg.too_much();
+            break;
+        }
+        // Series may share their data; each has a copy here.
+        if !used.insert(id) && !pkg.copy(data.weight()) {
+            break;
+        }
         let mut s = Series::default();
         for dim in data.elements() {
             let f = dim.child("f").map(|f| f.text());
@@ -163,15 +194,15 @@ fn read_box(root: &Element, chart: &Element, plot: &Element) -> Option<Chart> {
             match (dim.name.as_str(), dim.attr("type")) {
                 ("strDim" | "numDim", Some("cat")) => {
                     s.cat_ref = f;
-                    s.categories = lvl.map(points).unwrap_or_default();
+                    s.categories = lvl.map(|l| points(l, pkg)).unwrap_or_default();
                 }
                 ("numDim", Some("val")) => {
                     s.val_ref = f;
                     s.values = lvl
-                        .map(points)
+                        .map(|l| points(l, pkg))
                         .unwrap_or_default()
                         .iter()
-                        .map(|v| v.trim().parse().ok())
+                        .map(|v| plain::number(v.trim()))
                         .collect();
                 }
                 _ => {}
@@ -190,9 +221,7 @@ fn read_box(root: &Element, chart: &Element, plot: &Element) -> Option<Chart> {
         kind: "boxWhisker".into(),
         title: chart.child("title").map(text_of).filter(|t| !t.is_empty()),
         series,
-        legend: chart
-            .child("legend")
-            .map(|l| l.attr("pos").unwrap_or("t").to_string()),
+        legend: legend(chart),
         ..Default::default()
     })
 }

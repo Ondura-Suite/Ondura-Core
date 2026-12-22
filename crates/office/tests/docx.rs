@@ -291,6 +291,105 @@ fn comments_footnotes_revisions_toc_and_first_page() {
     assert_eq!(d.header, doc.header);
 }
 
+/// A comment inside the text of another one: each has one range, also in
+/// columns and in a link.
+#[test]
+fn comments_inside_comments() {
+    use docx::{Comment, Marks};
+    let t = |text: &str, comment: Option<u32>, link: Option<&str>| Inline::Text {
+        text: text.into(),
+        marks: Marks {
+            comment,
+            link: link.map(Into::into),
+            ..Default::default()
+        },
+    };
+    let para = |content: Vec<Inline>| {
+        Block::Paragraph(Paragraph {
+            content,
+            ..Default::default()
+        })
+    };
+    let comment = |id: u32, parent: Option<u32>| Comment {
+        id,
+        parent,
+        author: "Niklas".into(),
+        text: format!("Kommentar {id}"),
+        ..Default::default()
+    };
+    let address = Some("https://mirranet.de/");
+    let doc = docx::Document {
+        blocks: vec![
+            para(vec![
+                t("eins ", Some(1), None),
+                t("zwei ", Some(2), None),
+                t("drei", Some(1), None),
+                t(" vier", None, None),
+            ]),
+            para(vec![
+                t("fünf ", Some(4), address),
+                t("sechs", Some(5), address),
+                t(" sieben", Some(4), None),
+            ]),
+        ],
+        comments: vec![
+            comment(1, None),
+            comment(2, None),
+            comment(3, Some(1)),
+            comment(4, None),
+            comment(5, None),
+        ],
+        ..Default::default()
+    };
+    let bytes = docx::write(&doc).unwrap();
+    let again = docx::read(&bytes).unwrap().document;
+    assert_eq!(again.blocks, doc.blocks);
+    assert_eq!(again.comments, doc.comments);
+    let xml = String::from_utf8(read_part(&bytes, "word/document.xml")).unwrap();
+    for id in 1..=5 {
+        for mark in ["commentRangeStart", "commentRangeEnd", "commentReference"] {
+            assert_eq!(
+                xml.matches(&format!(r#"<w:{mark} w:id="{id}"/>"#)).count(),
+                1,
+                "{mark} {id}"
+            );
+        }
+    }
+    // OpenDocument has no numbers for them; what is said about which text?
+    let about = |d: &docx::Document| -> Vec<(String, Option<String>)> {
+        let runs = d.blocks.iter().flat_map(|b| match b {
+            Block::Paragraph(p) => p.content.as_slice(),
+            _ => &[],
+        });
+        runs.filter_map(|i| match i {
+            Inline::Text { text, marks } => {
+                let comment = d.comments.iter().find(|c| Some(c.id) == marks.comment);
+                Some((text.clone(), comment.map(|c| c.text.clone())))
+            }
+            _ => None,
+        })
+        .collect()
+    };
+    let bytes = ondura_office::odt::write(&doc).unwrap();
+    let again = ondura_office::odt::read(&bytes).unwrap().document;
+    assert_eq!(about(&again), about(&doc));
+    assert_eq!(again.comments.len(), 5);
+    // In a section with columns.
+    let columns = docx::Document {
+        blocks: vec![Block::Columns {
+            count: 2,
+            gap_mm: 12.5,
+            line: false,
+            blocks: doc.blocks.clone(),
+        }],
+        ..doc
+    };
+    let again = docx::read(&docx::write(&columns).unwrap())
+        .unwrap()
+        .document;
+    assert_eq!(again.comments, columns.comments);
+}
+
 #[test]
 fn sections_and_endnotes() {
     use docx::{Marks, PageSetup};

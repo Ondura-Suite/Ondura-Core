@@ -5,16 +5,18 @@
 //! need to know about the placeholder hierarchy. New files are written on
 //! a blank layout with explicit positions and formats.
 
-use std::collections::{BTreeSet, HashMap};
+use std::cell::OnceCell;
+use std::collections::{BTreeSet, HashMap, HashSet};
+use std::rc::Rc;
 
 use serde::{Deserialize, Serialize};
 
 use crate::chart::{self, Chart};
-use crate::package::{self, Package, PackageWriter};
+use crate::package::{self, Package, PackageWriter, Rels};
 use crate::plain;
 use crate::units::{emu_to_px, px_to_emu};
 use crate::xml::{Element, esc};
-use crate::{Error, MAX_SPAN, Result};
+use crate::{Error, MAX_SPAN, Once, Result};
 
 // ---------------------------------------------------------------- model --
 
@@ -372,27 +374,27 @@ fn smartart_layout(unique_id: &str) -> &'static str {
 fn smartart_items(dm: &Element) -> Vec<SmartItem> {
     let mut pts = Vec::new();
     dm.find_all("pt", &mut pts);
-    let mut text: HashMap<String, String> = HashMap::new();
+    let mut text: HashMap<&str, String> = HashMap::new();
     let mut root = None;
     for p in &pts {
         let Some(id) = p.attr("modelId") else {
             continue;
         };
         match p.attr("type").unwrap_or("node") {
-            "doc" => root = Some(id.to_string()),
+            "doc" => root = Some(id),
             "node" => {
                 let mut ts = Vec::new();
                 if let Some(t) = p.child("t") {
                     t.find_all("a:t", &mut ts);
                 }
-                text.insert(id.to_string(), ts.iter().map(|t| t.text()).collect());
+                text.insert(id, ts.iter().map(|t| t.text()).collect());
             }
             _ => {}
         }
     }
     let mut cxns = Vec::new();
     dm.find_all("cxn", &mut cxns);
-    let mut children: HashMap<String, Vec<(u32, String)>> = HashMap::new();
+    let mut children: HashMap<&str, Vec<(u32, &str)>> = HashMap::new();
     for c in cxns {
         if c.attr("type").unwrap_or("parOf") != "parOf" {
             continue;
@@ -401,33 +403,25 @@ fn smartart_items(dm: &Element) -> Vec<SmartItem> {
             continue;
         };
         let ord = c.attr("srcOrd").and_then(|v| v.parse().ok()).unwrap_or(0);
-        children
-            .entry(src.to_string())
-            .or_default()
-            .push((ord, dst.to_string()));
+        children.entry(src).or_default().push((ord, dst));
     }
+    // From the root down, every point once: connections that lead in a circle
+    // or stand there twice would otherwise never end.
     let mut out = Vec::new();
-    fn walk(
-        id: &str,
-        depth: u8,
-        children: &HashMap<String, Vec<(u32, String)>>,
-        text: &HashMap<String, String>,
-        out: &mut Vec<SmartItem>,
-    ) {
-        let mut kids = children.get(id).cloned().unwrap_or_default();
+    let mut open: Vec<(&str, u8)> = Vec::new();
+    let mut below = |id: &str, depth: u8, open: &mut Vec<_>| {
+        let mut kids = children.remove(id).unwrap_or_default();
         kids.sort();
-        for (_, k) in kids {
-            if let Some(t) = text.get(&k) {
-                out.push(SmartItem {
-                    text: t.clone(),
-                    level: depth,
-                });
-                walk(&k, depth.saturating_add(1).min(8), children, text, out);
-            }
-        }
-    }
+        open.extend(kids.into_iter().rev().map(|(_, k)| (k, depth)));
+    };
     if let Some(r) = root {
-        walk(&r, 0, &children, &text, &mut out);
+        below(r, 0, &mut open);
+    }
+    while let Some((id, level)) = open.pop() {
+        if let Some(text) = text.remove(id) {
+            out.push(SmartItem { text, level });
+            below(id, (level + 1).min(8), &mut open);
+        }
     }
     out
 }
@@ -633,11 +627,7 @@ impl Theme {
         let (mut lum_mod, mut lum_off) = (1.0, 0.0);
         let mut alpha: Option<f64> = None;
         for m in e.elements() {
-            let val = m
-                .attr("val")
-                .and_then(plain::measure)
-                .unwrap_or(100000.0)
-                / 100000.0;
+            let val = m.attr("val").and_then(plain::measure).unwrap_or(100000.0) / 100000.0;
             match m.name.as_str() {
                 "a:lumMod" => lum_mod = val,
                 "a:lumOff" => lum_off = val,
@@ -757,15 +747,12 @@ fn level_style(theme: &Theme, ppr: Option<&Element>) -> LevelStyle {
     if ppr.child("a:buNone").is_some() {
         s.bullet = Some(None);
     } else if let Some(c) = ppr.child("a:buChar") {
-        s.bullet = Some(Some(c.attr("char").unwrap_or("•").to_string()));
+        s.bullet = Some(Some(plain::short(c.attr("char").unwrap_or("•"), 4)));
     } else if ppr.child("a:buAutoNum").is_some() {
         s.bullet = Some(Some("#".into()));
     }
     if let Some(d) = ppr.child("a:defRPr") {
-        s.size = d
-            .attr("sz")
-            .and_then(plain::measure)
-            .map(|v| v / 100.0);
+        s.size = d.attr("sz").and_then(plain::measure).map(|v| v / 100.0);
         s.bold = d.attr("b").map(|v| v == "1" || v == "true");
         s.italic = d.attr("i").map(|v| v == "1" || v == "true");
         s.color = theme.color(d.child("a:solidFill"), None);
@@ -794,14 +781,24 @@ fn list_styles(theme: &Theme, e: Option<&Element>) -> Vec<LevelStyle> {
         .collect()
 }
 
+/// Where text stands in its box (`anchor`).
+fn anchor_name(a: &str) -> &'static str {
+    match a {
+        "ctr" => "middle",
+        "b" => "bottom",
+        _ => "top",
+    }
+}
+
 #[derive(Clone, Default)]
 struct PlaceholderInfo {
     xfrm: Option<(f64, f64, f64, f64)>,
     levels: Vec<LevelStyle>,
-    anchor: Option<String>,
+    anchor: Option<&'static str>,
 }
 
 /// Placeholders of a layout or master by (type, idx).
+#[derive(Default)]
 struct Holders {
     by_type: HashMap<String, PlaceholderInfo>,
     by_idx: HashMap<String, PlaceholderInfo>,
@@ -810,7 +807,9 @@ struct Holders {
 fn ph_type(nv: Option<&Element>) -> Option<(String, Option<String>)> {
     let ph = nv?.find("p:ph")?;
     Some((
-        ph.attr("type").unwrap_or("body").to_string(),
+        ph.attr("type")
+            .and_then(plain::word)
+            .unwrap_or_else(|| "body".into()),
         ph.attr("idx").map(String::from),
     ))
 }
@@ -824,10 +823,7 @@ fn xfrm_of(sp_pr: Option<&Element>) -> Option<(f64, f64, f64, f64)> {
 }
 
 fn holders(theme: &Theme, tree: Option<&Element>) -> Holders {
-    let mut h = Holders {
-        by_type: HashMap::new(),
-        by_idx: HashMap::new(),
-    };
+    let mut h = Holders::default();
     let Some(tree) = tree else { return h };
     let mut sps = Vec::new();
     tree.find_all("p:sp", &mut sps);
@@ -842,7 +838,7 @@ fn holders(theme: &Theme, tree: Option<&Element>) -> Holders {
             anchor: body
                 .and_then(|b| b.child("a:bodyPr"))
                 .and_then(|b| b.attr("anchor"))
-                .map(String::from),
+                .map(anchor_name),
         };
         if let Some(i) = idx {
             h.by_idx.insert(i, info.clone());
@@ -861,17 +857,143 @@ impl Holders {
     }
 }
 
+/// A slide master with what its slides need of it.
+struct MasterPart {
+    root: Element,
+    rels: Rc<Rels>,
+    /// Its pictures and shapes, read for the first slide that shows them.
+    decorations: OnceCell<Vec<Shape>>,
+    theme: Rc<Theme>,
+    holders: Holders,
+    text: [Vec<LevelStyle>; 3],
+}
+
+/// A slide layout, and the name and the contents of its master.
+struct LayoutPart {
+    root: Element,
+    rels: Rc<Rels>,
+    decorations: OnceCell<Vec<Shape>>,
+    holders: Holders,
+    master: Option<(String, Rc<MasterPart>)>,
+}
+
+/// Layouts, masters and themes are read once, however many slides use them.
+struct Looks<'a> {
+    pkg: &'a Package,
+    layouts: HashMap<String, Option<Rc<LayoutPart>>>,
+    masters: HashMap<String, Option<Rc<MasterPart>>>,
+    themes: HashMap<String, Rc<Theme>>,
+}
+
+impl Looks<'_> {
+    fn theme(&mut self, part: &str) -> Option<Rc<Theme>> {
+        if let Some(t) = self.themes.get(part) {
+            return Some(t.clone());
+        }
+        let theme = Rc::new(read_theme(&self.pkg.xml(part).ok()??));
+        self.themes.insert(part.to_string(), theme.clone());
+        Some(theme)
+    }
+
+    fn master(&mut self, part: &str) -> Option<Rc<MasterPart>> {
+        if let Some(m) = self.masters.get(part) {
+            return m.clone();
+        }
+        let master = self.pkg.xml(part).ok().flatten().map(|root| {
+            let rels = Rc::new(self.pkg.rels(part).unwrap_or_default());
+            let theme = rels
+                .of_kind("theme")
+                .and_then(|r| self.theme(&r.target))
+                .unwrap_or_default();
+            Rc::new(MasterPart {
+                holders: holders(&theme, root.find("p:spTree")),
+                text: master_text_styles(&theme, &root),
+                root,
+                rels,
+                decorations: OnceCell::new(),
+                theme,
+            })
+        });
+        self.masters.insert(part.to_string(), master.clone());
+        master
+    }
+
+    fn layout(&mut self, part: &str) -> Option<Rc<LayoutPart>> {
+        if let Some(l) = self.layouts.get(part) {
+            return l.clone();
+        }
+        let layout = self.pkg.xml(part).ok().flatten().map(|root| {
+            let rels = Rc::new(self.pkg.rels(part).unwrap_or_default());
+            let master = rels
+                .of_kind("slideMaster")
+                .and_then(|r| Some((r.target.clone(), self.master(&r.target)?)));
+            let theme = master.as_ref().map(|(_, m)| m.theme.clone());
+            Rc::new(LayoutPart {
+                holders: holders(&theme.unwrap_or_default(), root.find("p:spTree")),
+                root,
+                rels,
+                decorations: OnceCell::new(),
+                master,
+            })
+        });
+        self.layouts.insert(part.to_string(), layout.clone());
+        layout
+    }
+}
+
+/// About how many bytes a copy of the shapes takes, pictures included.
+pub(crate) fn weight(shapes: &[Shape]) -> usize {
+    let text = |p: &[Para]| -> usize {
+        p.iter()
+            .map(|p| {
+                let runs = p.runs.iter().map(|r| size_of::<Run>() + r.text.len());
+                size_of::<Para>() + runs.sum::<usize>()
+            })
+            .sum()
+    };
+    shapes
+        .iter()
+        .map(|s| {
+            let table = s.table.as_ref().map_or(0, |t| {
+                t.rows
+                    .iter()
+                    .flat_map(|r| &r.cells)
+                    .map(|c| size_of::<TableCell>() + text(&c.paragraphs))
+                    .sum()
+            });
+            let art = s.smartart.as_ref().map_or(0, |a| {
+                let items = a
+                    .items
+                    .iter()
+                    .map(|i| size_of::<SmartItem>() + i.text.len());
+                weight(&a.shapes) + items.sum::<usize>()
+            });
+            let texts = [&s.name, &s.alt, &s.link, &s.src, &s.media];
+            let texts: usize = texts.into_iter().flatten().map(String::len).sum();
+            size_of::<Shape>() + text(&s.paragraphs) + table + art + texts
+        })
+        .sum()
+}
+
+/// The shapes for one more slide, as long as there is room.
+pub(crate) fn copies(pkg: &Package, shapes: &[Shape]) -> Vec<Shape> {
+    match pkg.copy(weight(shapes)) {
+        true => shapes.to_vec(),
+        false => Vec::new(),
+    }
+}
+
 struct SlideCtx<'a> {
     pkg: &'a Package,
     theme: &'a Theme,
-    rels: HashMap<String, package::Relationship>,
+    rels: Rc<Rels>,
     layout: &'a Holders,
     master: &'a Holders,
     master_styles: &'a [Vec<LevelStyle>; 3],
     warnings: &'a mut BTreeSet<String>,
     next_id: u32,
     /// Part name of each slide → its index (targets of slide links).
-    slide_index: &'a HashMap<String, usize>,
+    slide_index: &'a HashMap<&'a str, usize>,
 }
 
 const EMU: f64 = 9525.0;
@@ -978,161 +1100,192 @@ impl SlideCtx<'_> {
 
     fn tree(&mut self, tree: &Element, xf: Xf, out: &mut Vec<Shape>) {
         for e in tree.elements() {
-            match e.name.as_str() {
-                "p:sp" | "p:cxnSp" => {
-                    if let Some(s) = self.shape(e, xf) {
-                        out.push(s);
-                    }
-                }
-                "p:pic" => {
-                    if let Some(s) = self.picture(e, xf) {
-                        out.push(s);
-                    }
-                }
-                "p:grpSp" if group_smartart(e).is_some() => {
-                    // A SmartArt written by Ondura: children in local coordinates.
-                    let meta = group_smartart(e).unwrap();
-                    let x = e.child("p:grpSpPr").and_then(|g| g.child("a:xfrm"));
-                    let n = |c: &str, a: &str| {
-                        x.and_then(|x| x.child(c))
-                            .and_then(|e| e.attr(a))
-                            .and_then(plain::measure)
-                            .unwrap_or(0.0)
-                    };
-                    let (gx, gy, gw, gh) = xf.apply((
-                        n("a:off", "x"),
-                        n("a:off", "y"),
-                        n("a:ext", "cx"),
-                        n("a:ext", "cy"),
-                    ));
-                    let (cex, cey) = (n("a:chExt", "cx"), n("a:chExt", "cy"));
-                    let inner = Xf {
-                        ox: 0.0,
-                        oy: 0.0,
-                        sx: if cex > 0.0 {
-                            n("a:ext", "cx") / cex
-                        } else {
-                            1.0
-                        },
-                        sy: if cey > 0.0 {
-                            n("a:ext", "cy") / cey
-                        } else {
-                            1.0
-                        },
-                        cx: n("a:chOff", "x"),
-                        cy: n("a:chOff", "y"),
-                    };
-                    let mut shapes = Vec::new();
-                    self.tree(e, inner, &mut shapes);
-                    for (i, sh) in shapes.iter_mut().enumerate() {
-                        sh.id = i as u32 + 1;
-                    }
-                    let r = |v: f64| (v / EMU * 10.0).round() / 10.0;
-                    let (w, h) = (r(gw), r(gh));
-                    self.next_id += 1;
-                    let id = e
-                        .find("p:cNvPr")
-                        .and_then(|c| c.attr("id"))
-                        .and_then(|v| v.parse().ok())
-                        .unwrap_or(self.next_id);
-                    out.push(Shape {
-                        id,
-                        kind: "smartart".into(),
-                        x: r(gx),
-                        y: r(gy),
-                        w,
-                        h,
-                        smartart: Some(SmartArt {
-                            layout: meta.layout,
-                            items: meta.items,
-                            color: meta.color,
-                            base_w: w,
-                            base_h: h,
-                            shapes,
-                        }),
-                        ..Default::default()
-                    });
-                }
-                "p:grpSp" => {
-                    let gx = e.child("p:grpSpPr").and_then(|g| g.child("a:xfrm"));
-                    let inner = match gx {
-                        Some(x) => {
-                            let n = |c: &str, a: &str| {
-                                x.child(c)
-                                    .and_then(|e| e.attr(a))
-                                    .and_then(plain::measure)
-                                    .unwrap_or(0.0)
-                            };
-                            let (ox, oy, ex, ey) = (
-                                n("a:off", "x"),
-                                n("a:off", "y"),
-                                n("a:ext", "cx"),
-                                n("a:ext", "cy"),
-                            );
-                            let (cx, cy, cex, cey) = (
-                                n("a:chOff", "x"),
-                                n("a:chOff", "y"),
-                                n("a:chExt", "cx"),
-                                n("a:chExt", "cy"),
-                            );
-                            let (sx, sy) = (
-                                if cex > 0.0 { ex / cex } else { 1.0 },
-                                if cey > 0.0 { ey / cey } else { 1.0 },
-                            );
-                            // Compose with the parent transform.
-                            let (pox, poy, _, _) = xf.apply((ox, oy, 0.0, 0.0));
-                            Xf {
-                                ox: pox,
-                                oy: poy,
-                                sx: sx * xf.sx,
-                                sy: sy * xf.sy,
-                                cx,
-                                cy,
-                            }
-                        }
-                        None => xf,
-                    };
-                    self.tree(e, inner, out);
-                }
-                "p:graphicFrame" => {
-                    let uri = e
-                        .find("a:graphicData")
-                        .and_then(|g| g.attr("uri"))
-                        .unwrap_or_default();
-                    if uri.ends_with("/table") {
-                        if let Some(s) = self.table(e, xf) {
-                            out.push(s);
-                        }
-                    } else if uri.ends_with("/chart") {
-                        match self.chart(e, xf) {
-                            Some(s) => out.push(s),
-                            None => {
-                                self.warnings.insert(ondura_i18n::tr!(
-                                    "Einige Diagrammtypen werden nicht angezeigt."
-                                ));
-                            }
-                        }
-                    } else if uri.contains("chart") {
-                        self.warnings.insert(ondura_i18n::tr!(
-                            "Neuere Diagrammtypen (z. B. Wasserfall) werden nicht angezeigt."
-                        ));
-                    } else if uri.contains("diagram") {
-                        if !self.smartart(e, xf, out) {
-                            self.warnings.insert(ondura_i18n::tr!("Einige SmartArt-Grafiken ohne gespeicherte Zeichnung werden nicht angezeigt."));
-                        }
-                    } else {
-                        self.warnings.insert(ondura_i18n::tr!(
-                            "Eingebettete Objekte werden nicht angezeigt."
-                        ));
-                    }
-                }
-                "mc:AlternateContent" => {
-                    if let Some(c) = e.child("mc:Fallback").or_else(|| e.child("mc:Choice")) {
-                        self.tree(c, xf, out);
-                    }
-                }
-                _ => {}
+            self.element(e, xf, out);
+        }
+    }
+
+    /// Pictures and shapes of a master or layout, without its placeholders.
+    fn decorations(&mut self, part: &Element, rels: &Rc<Rels>) -> Vec<Shape> {
+        let mut out = Vec::new();
+        self.rels = rels.clone();
+        for e in part.find("p:spTree").iter().flat_map(|t| t.elements()) {
+            if e.elements().next().and_then(|n| n.find("p:ph")).is_none() {
+                self.element(e, Xf::ID, &mut out);
             }
+        }
+        out
+    }
+
+    fn of_master(&mut self, m: &MasterPart) -> Vec<Shape> {
+        let read = || self.decorations(&m.root, &m.rels);
+        let own = m.decorations.get_or_init(read);
+        copies(self.pkg, own)
+    }
+
+    fn of_layout(&mut self, l: &LayoutPart) -> Vec<Shape> {
+        let read = || self.decorations(&l.root, &l.rels);
+        let own = l.decorations.get_or_init(read);
+        copies(self.pkg, own)
+    }
+
+    fn element(&mut self, e: &Element, xf: Xf, out: &mut Vec<Shape>) {
+        if !self.pkg.room::<Shape>() {
+            return;
+        }
+        match e.name.as_str() {
+            "p:sp" | "p:cxnSp" => {
+                if let Some(s) = self.shape(e, xf) {
+                    out.push(s);
+                }
+            }
+            "p:pic" => {
+                if let Some(s) = self.picture(e, xf) {
+                    out.push(s);
+                }
+            }
+            "p:grpSp" if group_smartart(e).is_some() => {
+                // A SmartArt written by Ondura: children in local coordinates.
+                let meta = group_smartart(e).unwrap();
+                let x = e.child("p:grpSpPr").and_then(|g| g.child("a:xfrm"));
+                let n = |c: &str, a: &str| {
+                    x.and_then(|x| x.child(c))
+                        .and_then(|e| e.attr(a))
+                        .and_then(plain::measure)
+                        .unwrap_or(0.0)
+                };
+                let (gx, gy, gw, gh) = xf.apply((
+                    n("a:off", "x"),
+                    n("a:off", "y"),
+                    n("a:ext", "cx"),
+                    n("a:ext", "cy"),
+                ));
+                let (cex, cey) = (n("a:chExt", "cx"), n("a:chExt", "cy"));
+                let inner = Xf {
+                    ox: 0.0,
+                    oy: 0.0,
+                    sx: if cex > 0.0 {
+                        n("a:ext", "cx") / cex
+                    } else {
+                        1.0
+                    },
+                    sy: if cey > 0.0 {
+                        n("a:ext", "cy") / cey
+                    } else {
+                        1.0
+                    },
+                    cx: n("a:chOff", "x"),
+                    cy: n("a:chOff", "y"),
+                };
+                let mut shapes = Vec::new();
+                self.tree(e, inner, &mut shapes);
+                for (i, sh) in shapes.iter_mut().enumerate() {
+                    sh.id = i as u32 + 1;
+                }
+                let r = |v: f64| (v / EMU * 10.0).round() / 10.0;
+                let (w, h) = (r(gw), r(gh));
+                self.next_id += 1;
+                let id = e
+                    .find("p:cNvPr")
+                    .and_then(|c| c.attr("id"))
+                    .and_then(|v| v.parse().ok())
+                    .unwrap_or(self.next_id);
+                out.push(Shape {
+                    id,
+                    kind: "smartart".into(),
+                    x: r(gx),
+                    y: r(gy),
+                    w,
+                    h,
+                    smartart: Some(SmartArt {
+                        layout: meta.layout,
+                        items: meta.items,
+                        color: meta.color,
+                        base_w: w,
+                        base_h: h,
+                        shapes,
+                    }),
+                    ..Default::default()
+                });
+            }
+            "p:grpSp" => {
+                let gx = e.child("p:grpSpPr").and_then(|g| g.child("a:xfrm"));
+                let inner = match gx {
+                    Some(x) => {
+                        let n = |c: &str, a: &str| {
+                            x.child(c)
+                                .and_then(|e| e.attr(a))
+                                .and_then(plain::measure)
+                                .unwrap_or(0.0)
+                        };
+                        let (ox, oy, ex, ey) = (
+                            n("a:off", "x"),
+                            n("a:off", "y"),
+                            n("a:ext", "cx"),
+                            n("a:ext", "cy"),
+                        );
+                        let (cx, cy, cex, cey) = (
+                            n("a:chOff", "x"),
+                            n("a:chOff", "y"),
+                            n("a:chExt", "cx"),
+                            n("a:chExt", "cy"),
+                        );
+                        let (sx, sy) = (
+                            if cex > 0.0 { ex / cex } else { 1.0 },
+                            if cey > 0.0 { ey / cey } else { 1.0 },
+                        );
+                        // Compose with the parent transform.
+                        let (pox, poy, _, _) = xf.apply((ox, oy, 0.0, 0.0));
+                        Xf {
+                            ox: pox,
+                            oy: poy,
+                            sx: sx * xf.sx,
+                            sy: sy * xf.sy,
+                            cx,
+                            cy,
+                        }
+                    }
+                    None => xf,
+                };
+                self.tree(e, inner, out);
+            }
+            "p:graphicFrame" => {
+                let uri = e
+                    .find("a:graphicData")
+                    .and_then(|g| g.attr("uri"))
+                    .unwrap_or_default();
+                if uri.ends_with("/table") {
+                    if let Some(s) = self.table(e, xf) {
+                        out.push(s);
+                    }
+                } else if uri.ends_with("/chart") {
+                    match self.chart(e, xf) {
+                        Some(s) => out.push(s),
+                        None => {
+                            self.warnings.insert(ondura_i18n::tr!(
+                                "Einige Diagrammtypen werden nicht angezeigt."
+                            ));
+                        }
+                    }
+                } else if uri.contains("chart") {
+                    self.warnings.insert(ondura_i18n::tr!(
+                        "Neuere Diagrammtypen (z. B. Wasserfall) werden nicht angezeigt."
+                    ));
+                } else if uri.contains("diagram") {
+                    if !self.smartart(e, xf, out) {
+                        self.warnings.insert(ondura_i18n::tr!("Einige SmartArt-Grafiken ohne gespeicherte Zeichnung werden nicht angezeigt."));
+                    }
+                } else {
+                    self.warnings.insert(ondura_i18n::tr!(
+                        "Eingebettete Objekte werden nicht angezeigt."
+                    ));
+                }
+            }
+            "mc:AlternateContent" => {
+                if let Some(c) = e.child("mc:Fallback").or_else(|| e.child("mc:Choice")) {
+                    self.tree(c, xf, out);
+                }
+            }
+            _ => {}
         }
     }
 
@@ -1151,9 +1304,7 @@ impl SlideCtx<'_> {
                     if l.xfrm.is_none() {
                         l.xfrm = m.xfrm;
                     }
-                    if l.anchor.is_none() {
-                        l.anchor = m.anchor.clone();
-                    }
+                    l.anchor = l.anchor.or(m.anchor);
                     for (a, b) in l.levels.iter_mut().zip(m.levels.iter()) {
                         a.merge_from(b);
                     }
@@ -1199,10 +1350,10 @@ impl SlideCtx<'_> {
                 let action = h.attr("action").unwrap_or_default();
                 let rel = h.attr("r:id").and_then(|r| self.rels.get(r));
                 if action.contains("hlinksldjump") {
-                    let i = self.slide_index.get(&rel?.target)?;
+                    let i = self.slide_index.get(rel?.target.as_str())?;
                     Some(format!("slide:{i}"))
                 } else if action.is_empty() {
-                    rel.filter(|r| r.kind == "hyperlink")
+                    rel.filter(|r| r.kind == "hyperlink" && self.pkg.copy(r.target.len()))
                         .map(|r| r.target.clone())
                 } else {
                     None
@@ -1287,7 +1438,7 @@ impl SlideCtx<'_> {
         let geom = sp_pr
             .and_then(|p| p.child("a:prstGeom"))
             .and_then(|g| g.attr("prst"))
-            .map(String::from);
+            .and_then(plain::word);
         if sp_pr.and_then(|p| p.child("a:custGeom")).is_some() {
             self.warnings.insert(ondura_i18n::tr!(
                 "Freihandformen werden als Rechteck angezeigt."
@@ -1379,13 +1530,9 @@ impl SlideCtx<'_> {
         let bp = body.child("a:bodyPr");
         let anchor = bp
             .and_then(|b| b.attr("anchor"))
-            .map(String::from)
-            .or_else(|| info.and_then(|i| i.anchor.clone()))
-            .map(|a| match a.as_str() {
-                "ctr" => "middle".to_string(),
-                "b" => "bottom".to_string(),
-                _ => "top".to_string(),
-            });
+            .map(anchor_name)
+            .or_else(|| info.and_then(|i| i.anchor))
+            .map(String::from);
         let scale = bp
             .and_then(|b| b.child("a:normAutofit"))
             .and_then(|n| n.attr("fontScale"))
@@ -1402,6 +1549,9 @@ impl SlideCtx<'_> {
             .and_then(|st| st.child("a:fontRef"))
             .and_then(|f| self.theme.color(Some(f), None));
         for p in body.children_named("a:p") {
+            if !self.pkg.room::<Para>() {
+                break;
+            }
             let ppr = p.child("a:pPr");
             let level: usize = ppr
                 .and_then(|x| x.attr("lvl"))
@@ -1487,7 +1637,9 @@ impl SlideCtx<'_> {
                             _ => None,
                         }),
                 };
-                para.runs.push(run);
+                if self.pkg.room::<Run>() {
+                    para.runs.push(run);
+                }
             }
             if para.runs.is_empty() {
                 let end = p
@@ -1563,26 +1715,22 @@ impl SlideCtx<'_> {
             rel_ids
                 .and_then(|r| r.attr(attr))
                 .and_then(|id| self.rels.get(id))
-                .map(|r| r.target.clone())
+                .and_then(|r| self.pkg.xml(&r.target).ok().flatten())
         };
-        let data = part("r:dm").and_then(|d| self.pkg.xml(&d).ok().flatten());
+        let data = part("r:dm");
         let layout = part("r:lo")
-            .and_then(|l| self.pkg.xml(&l).ok().flatten())
             .and_then(|l| l.attr("uniqueId").map(smartart_layout))
             .unwrap_or("list");
         // The data part names the drawing relationship of the slide.
         let drawing_rel = data
             .as_ref()
-            .and_then(|dm| {
-                dm.find("dsp:dataModelExt")
-                    .and_then(|x| x.attr("relId"))
-                    .map(String::from)
-            })
-            .and_then(|id| self.rels.get(&id).cloned())
+            .and_then(|dm| dm.find("dsp:dataModelExt"))
+            .and_then(|x| x.attr("relId"))
+            .and_then(|id| self.rels.get(id))
             .or_else(|| {
                 // Single SmartArt per slide without the extension: the only drawing.
-                let mut d = self.rels.values().filter(|r| r.kind == "diagramDrawing");
-                let first = d.next().cloned();
+                let mut d = self.rels.iter().filter(|r| r.kind == "diagramDrawing");
+                let first = d.next();
                 if d.next().is_some() { None } else { first }
             });
         let Some(drawing) = drawing_rel.and_then(|r| self.pkg.xml(&r.target).ok().flatten()) else {
@@ -1658,12 +1806,7 @@ impl SlideCtx<'_> {
             .child("a:tblGrid")
             .map(|g| {
                 g.children_named("a:gridCol")
-                    .map(|c| {
-                        c.attr("w")
-                            .and_then(plain::measure)
-                            .unwrap_or(0.0)
-                            / EMU
-                    })
+                    .map(|c| c.attr("w").and_then(plain::measure).unwrap_or(0.0) / EMU)
                     .collect()
             })
             .unwrap_or_default();
@@ -1685,11 +1828,9 @@ impl SlideCtx<'_> {
                     }
                 }
                 let tcpr = tc.child("a:tcPr");
-                let anchor = tcpr.and_then(|p| p.attr("anchor")).map(|a| match a {
-                    "ctr" => "middle".to_string(),
-                    "b" => "bottom".to_string(),
-                    _ => "top".to_string(),
-                });
+                let anchor = tcpr
+                    .and_then(|p| p.attr("anchor"))
+                    .map(|a| anchor_name(a).to_string());
                 let num = |a: &str| {
                     tc.attr(a)
                         .and_then(|v| v.parse::<u32>().ok())
@@ -1709,11 +1850,7 @@ impl SlideCtx<'_> {
                 });
             }
             rows.push(TableRow {
-                h: tr
-                    .attr("h")
-                    .and_then(plain::measure)
-                    .unwrap_or(370840.0)
-                    / EMU,
+                h: tr.attr("h").and_then(plain::measure).unwrap_or(370840.0) / EMU,
                 cells,
             });
         }
@@ -1774,7 +1911,7 @@ impl SlideCtx<'_> {
         let rid = e.find("c:chart").and_then(|c| c.attr("r:id"))?.to_string();
         let target = self.rels.get(&rid)?.target.clone();
         let root = self.pkg.xml(&target).ok()??;
-        let (chart, partial) = chart::read(&root)?;
+        let (chart, partial) = chart::read(&root, self.pkg)?;
         if partial {
             self.warnings.insert(ondura_i18n::tr!(
                 "Kombinierte Diagramme werden als einfacher Diagrammtyp angezeigt."
@@ -1877,7 +2014,7 @@ fn read_transition(sx: &Element, warnings: &mut BTreeSet<String>) -> Option<Tran
     };
     let dir = effect
         .attr("dir")
-        .map(String::from)
+        .and_then(plain::word)
         .or_else(|| matches!(kind, "push" | "wipe" | "cover").then(|| "l".to_string()));
     Some(Transition {
         kind: kind.into(),
@@ -1909,8 +2046,10 @@ pub fn path_kind(path: &str) -> &'static str {
 /// Entrance, emphasis and exit animations of the main sequence.
 fn read_animations(timing: &Element, warnings: &mut BTreeSet<String>) -> Vec<Animation> {
     let mut nodes = Vec::new();
-    timing.find_all("p:cTn", &mut nodes);
+    timing.find_nested("p:cTn", &mut nodes);
     let mut out = Vec::new();
+    // Shapes with an effect, by class of the effect.
+    let mut animated: HashSet<(u32, &str)> = HashSet::new();
     for n in nodes {
         let Some(class) = n.attr("presetClass") else {
             continue;
@@ -1985,7 +2124,7 @@ fn read_animations(timing: &Element, warnings: &mut BTreeSet<String>) -> Vec<Ani
             _ => "click",
         };
         let mut inner = Vec::new();
-        n.find_all("p:cTn", &mut inner);
+        n.find_nested("p:cTn", &mut inner);
         // Effects that play back and forth (autoRev) or repeat last longer than `dur`.
         let duration = inner
             .iter()
@@ -2010,11 +2149,7 @@ fn read_animations(timing: &Element, warnings: &mut BTreeSet<String>) -> Vec<Ani
             .unwrap_or(0);
         // A shape animated paragraph by paragraph keeps one effect per class.
         let paragraph = n.find("p:spTgt").and_then(|t| t.child("p:txEl")).is_some();
-        if paragraph
-            && out
-                .iter()
-                .any(|a: &Animation| a.shape == shape && a.class == class)
-        {
+        if !animated.insert((shape, class)) && paragraph {
             continue;
         }
         out.push(Animation {
@@ -2042,7 +2177,7 @@ fn master_text_styles(theme: &Theme, master: &Element) -> [Vec<LevelStyle>; 3] {
 
 /// Parse a .pptx file.
 pub fn read(bytes: &[u8]) -> Result<Loaded> {
-    let pkg = Package::open(bytes)?;
+    let pkg = Package::open_text(bytes)?;
     let main = pkg
         .main_part("officeDocument")?
         .filter(|p| pkg.has(p))
@@ -2056,25 +2191,20 @@ pub fn read(bytes: &[u8]) -> Result<Loaded> {
     let pres = pkg
         .xml(&main)?
         .ok_or_else(|| Error::Format(ondura_i18n::tr!("Präsentation fehlt")))?;
-    let rels: HashMap<String, package::Relationship> = pkg
-        .rels(&main)?
-        .into_iter()
-        .map(|r| (r.id.clone(), r))
-        .collect();
+    let rels = pkg.rels(&main)?;
     let mut warnings = BTreeSet::new();
     if pkg.has_vba() {
         warnings.insert(ondura_i18n::tr!("Die Datei enthält VBA-Makros. Ondura führt sie nicht aus; beim Speichern werden sie nicht übernommen. Eigene Makros legen Sie unter Ansicht/Entwicklertools › Makros an.").to_string());
     }
     let comment_authors: HashMap<String, String> = rels
-        .values()
-        .find(|r| r.kind == "commentAuthors")
+        .of_kind("commentAuthors")
         .and_then(|r| pkg.xml(&r.target).ok().flatten())
         .map(|x| {
             x.children_named("p:cmAuthor")
                 .filter_map(|a| {
                     Some((
                         a.attr("id")?.to_string(),
-                        a.attr("name").unwrap_or("").to_string(),
+                        plain::short(a.attr("name").unwrap_or(""), 255),
                     ))
                 })
                 .collect()
@@ -2089,91 +2219,48 @@ pub fn read(bytes: &[u8]) -> Result<Loaded> {
     let mut slides = Vec::new();
     let mut pres_master: Option<Master> = None;
     let mut main_master: Option<String> = None;
-    let mut theme_cache: HashMap<String, Theme> = HashMap::new();
-    let slide_index: HashMap<String, usize> = pres
+    let mut looks = Looks {
+        pkg: &pkg,
+        layouts: HashMap::new(),
+        masters: HashMap::new(),
+        themes: HashMap::new(),
+    };
+    let targets: Vec<&str> = pres
         .child("p:sldIdLst")
-        .map(|l| {
-            l.children_named("p:sldId")
-                .filter_map(|id| {
-                    id.attr("r:id")
-                        .and_then(|r| rels.get(r))
-                        .map(|r| r.target.clone())
-                })
-                .enumerate()
-                .map(|(i, t)| (t, i))
-                .collect()
-        })
-        .unwrap_or_default();
-    for id in pres
-        .child("p:sldIdLst")
-        .map(|l| l.children_named("p:sldId").cloned().collect::<Vec<_>>())
-        .unwrap_or_default()
-    {
-        let Some(target) = id
-            .attr("r:id")
-            .and_then(|r| rels.get(r))
-            .map(|r| r.target.clone())
-        else {
+        .iter()
+        .flat_map(|l| l.children_named("p:sldId"))
+        .filter_map(|id| rels.get(id.attr("r:id")?))
+        .map(|r| r.target.as_str())
+        .collect();
+    let slide_index: HashMap<&str, usize> =
+        targets.iter().enumerate().map(|(i, t)| (*t, i)).collect();
+    // What a slide without a layout or master has of them: nothing.
+    let no_theme = Theme::default();
+    let no_holders = Holders::default();
+    let no_text: [Vec<LevelStyle>; 3] = std::array::from_fn(|_| vec![LevelStyle::default(); 9]);
+    for target in &targets {
+        let Some(sx) = pkg.xml(target)? else {
             continue;
         };
-        let Some(sx) = pkg.xml(&target)? else {
-            continue;
-        };
-        let srels: HashMap<String, package::Relationship> = pkg
-            .rels(&target)?
-            .into_iter()
-            .map(|r| (r.id.clone(), r))
-            .collect();
-        let layout_path = srels
-            .values()
-            .find(|r| r.kind == "slideLayout")
-            .map(|r| r.target.clone());
-        let layout = layout_path.as_ref().and_then(|p| pkg.xml(p).ok().flatten());
-        let master_path = layout_path
-            .as_ref()
-            .and_then(|p| pkg.rels(p).ok())
-            .and_then(|r| r.into_iter().find(|x| x.kind == "slideMaster"))
-            .map(|r| r.target);
-        let master = master_path.as_ref().and_then(|p| pkg.xml(p).ok().flatten());
-        let theme = master_path
-            .as_ref()
-            .and_then(|mp| {
-                let t = pkg
-                    .rels(mp)
-                    .ok()?
-                    .into_iter()
-                    .find(|x| x.kind == "theme")?
-                    .target;
-                if let Some(th) = theme_cache.get(&t) {
-                    return Some(th.clone());
-                }
-                let th = read_theme(&pkg.xml(&t).ok()??);
-                theme_cache.insert(t, th.clone());
-                Some(th)
-            })
-            .unwrap_or_default();
-        let lh = holders(&theme, layout.as_ref().and_then(|l| l.find("p:spTree")));
-        let mh = holders(&theme, master.as_ref().and_then(|m| m.find("p:spTree")));
-        let mstyles = master
-            .as_ref()
-            .map(|m| master_text_styles(&theme, m))
-            .unwrap_or_else(|| [Vec::new(), Vec::new(), Vec::new()]);
-        let mstyles = if mstyles[0].is_empty() {
-            [
-                vec![LevelStyle::default(); 9],
-                vec![LevelStyle::default(); 9],
-                vec![LevelStyle::default(); 9],
-            ]
-        } else {
-            mstyles
+        if !pkg.room::<Slide>() || pkg.is_full() {
+            break;
+        }
+        let srels = Rc::new(pkg.rels(target)?);
+        let layout = srels
+            .of_kind("slideLayout")
+            .and_then(|r| looks.layout(&r.target));
+        let layout = layout.as_deref();
+        let (master_path, master) = match layout.and_then(|l| l.master.as_ref()) {
+            Some((path, m)) => (Some(path), Some(m.as_ref())),
+            None => (None, None),
         };
         let mut ctx = SlideCtx {
             pkg: &pkg,
-            theme: &theme,
+            theme: master.map_or(&no_theme, |m| &m.theme),
             rels: srels.clone(),
-            layout: &lh,
-            master: &mh,
-            master_styles: &mstyles,
+            layout: layout.map_or(&no_holders, |l| &l.holders),
+            master: master.map_or(&no_holders, |m| &m.holders),
+            master_styles: master.map_or(&no_text, |m| &m.text),
             warnings: &mut warnings,
             next_id: 1000,
             slide_index: &slide_index,
@@ -2185,50 +2272,26 @@ pub fn read(bytes: &[u8]) -> Result<Loaded> {
         // The first slide master becomes the presentation's master; slides
         // using another one get its look copied.
         if pres_master.is_none()
-            && let (Some(m), Some(mp)) = (master.as_ref(), master_path.as_ref())
+            && let (Some(m), Some(mp)) = (master, master_path)
         {
-            ctx.rels = pkg
-                .rels(mp)
-                .unwrap_or_default()
-                .into_iter()
-                .map(|r| (r.id.clone(), r))
-                .collect();
-            let mut shapes = Vec::new();
-            if let Some(tree) = m.find("p:spTree") {
-                for e in tree.elements() {
-                    if e.elements().next().and_then(|n| n.find("p:ph")).is_some() {
-                        continue;
-                    }
-                    let one = Element {
-                        name: "tree".into(),
-                        attrs: Vec::new(),
-                        children: vec![crate::xml::Node::Element(e.clone())],
-                    };
-                    ctx.tree(&one, Xf::ID, &mut shapes);
-                }
-            }
+            let mut shapes = ctx.of_master(m);
             for (i, s) in shapes.iter_mut().enumerate() {
                 s.id = 2_000_000 + i as u32;
             }
+            ctx.rels = m.rels.clone();
             let background = ctx
-                .background(m.child("p:cSld"))
+                .background(m.root.child("p:cSld"))
                 .and_then(|(c, img)| if img.is_none() { c } else { None });
             pres_master = Some(Master { background, shapes });
             main_master = Some(mp.clone());
         }
-        let uses_main = master_path.is_some() && master_path == main_master;
+        let uses_main = master_path.is_some() && master_path == main_master.as_ref();
         // Background: slide, then layout, then master.
         let bg = ctx.background(sx.child("p:cSld"));
         let bg = bg.or_else(|| {
-            let l = layout.as_ref()?;
-            ctx.rels = layout_path
-                .as_ref()
-                .and_then(|p| pkg.rels(p).ok())
-                .unwrap_or_default()
-                .into_iter()
-                .map(|r| (r.id.clone(), r))
-                .collect();
-            ctx.background(l.child("p:cSld"))
+            let l = layout?;
+            ctx.rels = l.rels.clone();
+            ctx.background(l.root.child("p:cSld"))
         });
         let master_color =
             uses_main && pres_master.as_ref().is_some_and(|m| m.background.is_some());
@@ -2236,57 +2299,23 @@ pub fn read(bytes: &[u8]) -> Result<Loaded> {
             if master_color {
                 return None;
             }
-            let m = master.as_ref()?;
-            ctx.rels = master_path
-                .as_ref()
-                .and_then(|p| pkg.rels(p).ok())
-                .unwrap_or_default()
-                .into_iter()
-                .map(|r| (r.id.clone(), r))
-                .collect();
-            ctx.background(m.child("p:cSld"))
+            let m = master?;
+            ctx.rels = m.rels.clone();
+            ctx.background(m.root.child("p:cSld"))
         });
         if let Some((c, img)) = bg {
             slide.background = c;
             slide.background_image = img;
         }
         // Pictures and shapes of the master/layout (logos, decorations) are
-        // drawn below the slide content unless the slide hides them.
-        // Pictures and shapes of the master/layout (logos, decorations) are
         // drawn below the slide content unless the slide or layout hides them.
-        let layout_hides_master = layout
-            .as_ref()
-            .is_some_and(|l| l.attr("showMasterSp") == Some("0"));
+        let layout_hides_master = layout.is_some_and(|l| l.root.attr("showMasterSp") == Some("0"));
         if sx.attr("showMasterSp") != Some("0") {
-            let parts = [
-                (&master, &master_path, !layout_hides_master && !uses_main),
-                (&layout, &layout_path, true),
-            ];
-            for (part, path, show) in parts {
-                let (Some(x), Some(p), true) = (part, path, show) else {
-                    continue;
-                };
-                ctx.rels = pkg
-                    .rels(p)
-                    .unwrap_or_default()
-                    .into_iter()
-                    .map(|r| (r.id.clone(), r))
-                    .collect();
-                let Some(tree) = x.find("p:spTree") else {
-                    continue;
-                };
-                for e in tree.elements() {
-                    // Only decorations, not placeholders.
-                    if e.elements().next().and_then(|n| n.find("p:ph")).is_some() {
-                        continue;
-                    }
-                    let one = Element {
-                        name: "tree".into(),
-                        attrs: Vec::new(),
-                        children: vec![crate::xml::Node::Element(e.clone())],
-                    };
-                    ctx.tree(&one, Xf::ID, &mut slide.shapes);
-                }
+            if let Some(m) = master.filter(|_| !layout_hides_master && !uses_main) {
+                slide.shapes = ctx.of_master(m);
+            }
+            if let Some(l) = layout {
+                slide.shapes.extend(ctx.of_layout(l));
             }
         }
         slide.hide_master =
@@ -2302,8 +2331,7 @@ pub fn read(bytes: &[u8]) -> Result<Loaded> {
         }
         // Notes
         if let Some(notes) = srels
-            .values()
-            .find(|r| r.kind == "notesSlide")
+            .of_kind("notesSlide")
             .and_then(|r| pkg.xml(&r.target).ok().flatten())
         {
             let mut sps = Vec::new();
@@ -2329,8 +2357,7 @@ pub fn read(bytes: &[u8]) -> Result<Loaded> {
         }
         slide.transition = read_transition(&sx, &mut warnings);
         if let Some(cm) = srels
-            .values()
-            .find(|r| r.kind == "comments")
+            .of_kind("comments")
             .and_then(|r| pkg.xml(&r.target).ok().flatten())
         {
             slide.comments = read_comments(&cm, &comment_authors);
@@ -2352,6 +2379,7 @@ pub fn read(bytes: &[u8]) -> Result<Loaded> {
                 .map(|v| v == "1" || v == "true")
         })
         .unwrap_or(false);
+    pkg.checked()?;
     Ok(Loaded {
         presentation: Presentation {
             width,
@@ -2411,14 +2439,13 @@ fn read_comments(cm: &Element, authors: &HashMap<String, String>) -> Vec<SlideCo
 
 /// Sections of `p14:sectionLst` as (name, first slide index).
 fn read_sections(pres: &Element) -> Vec<Section> {
-    let ids: Vec<String> = pres
-        .child("p:sldIdLst")
-        .map(|l| {
-            l.children_named("p:sldId")
-                .filter_map(|i| i.attr("id").map(String::from))
-                .collect()
-        })
-        .unwrap_or_default();
+    let mut ids: HashMap<&str, usize> = HashMap::new();
+    if let Some(l) = pres.child("p:sldIdLst") {
+        let all = l.children_named("p:sldId").filter_map(|i| i.attr("id"));
+        for (i, id) in all.enumerate() {
+            ids.entry(id).or_insert(i);
+        }
+    }
     let Some(list) = pres.find("sectionLst") else {
         return Vec::new();
     };
@@ -2429,11 +2456,10 @@ fn read_sections(pres: &Element) -> Vec<Section> {
                 .child("sldIdLst")?
                 .children_named("sldId")
                 .next()?
-                .attr("id")?
-                .to_string();
+                .attr("id")?;
             Some(Section {
                 name: sec.attr("name").unwrap_or("").to_string(),
-                start: ids.iter().position(|i| *i == first)?,
+                start: *ids.get(first)?,
             })
         })
         .collect();
@@ -2441,7 +2467,7 @@ fn read_sections(pres: &Element) -> Vec<Section> {
     out
 }
 
-fn comments_xml(slide: &Slide, authors: &mut Vec<String>, last_idx: &mut Vec<u32>) -> String {
+fn comments_xml(slide: &Slide, authors: &mut Once, last_idx: &mut Vec<u32>) -> String {
     let mut x = format!(r#"<?xml version="1.0" encoding="UTF-8" standalone="yes"?><p:cmLst {NS}>"#);
     let mut keys: Vec<(usize, u32)> = Vec::new();
     for c in &slide.comments {
@@ -2450,14 +2476,8 @@ fn comments_xml(slide: &Slide, authors: &mut Vec<String>, last_idx: &mut Vec<u32
         } else {
             c.author.clone()
         };
-        let aid = match authors.iter().position(|a| *a == name) {
-            Some(i) => i,
-            None => {
-                authors.push(name);
-                last_idx.push(0);
-                authors.len() - 1
-            }
-        };
+        let aid = authors.add(name);
+        last_idx.resize(authors.list.len(), 0);
         last_idx[aid] += 1;
         let idx = last_idx[aid];
         keys.push((aid, idx));
@@ -2542,12 +2562,11 @@ const GEOMETRIES: [&str; 24] = [
 ];
 
 /// What a shape needs to know about the rest of the presentation.
-#[derive(Default)]
-struct ShapeCtx {
+struct ShapeCtx<'a> {
     /// Model id → id in the file (connector glue).
     spid: HashMap<u32, u32>,
     /// Title text of every slide (fallback text of slide zooms).
-    titles: Vec<String>,
+    titles: &'a [String],
 }
 
 /// `a:hlinkClick` for a shape's click action (adds the relationship).
@@ -2583,7 +2602,6 @@ fn shape_xml(
     n: u32,
     rels: &mut Vec<(String, String, String, bool)>,
     pkg: &mut PackageWriter,
-    media: &mut usize,
     charts: &mut usize,
     ctx: &ShapeCtx,
 ) -> String {
@@ -2621,7 +2639,7 @@ fn shape_xml(
             }],
             ..s.clone()
         };
-        return shape_xml(&z, n, rels, pkg, media, charts, ctx);
+        return shape_xml(&z, n, rels, pkg, charts, ctx);
     }
     if let (Some(sa), "smartart") = (&s.smartart, s.kind.as_str()) {
         // A group of the drawn shapes; the model travels in the extLst so
@@ -2652,7 +2670,6 @@ fn shape_xml(
                 100_000 + n * 1000 + j as u32,
                 rels,
                 pkg,
-                media,
                 charts,
                 ctx,
             ));
@@ -2756,7 +2773,7 @@ fn shape_xml(
         let workbook = chart_workbook(&mut c);
         let embed = format!("ppt/embeddings/Microsoft_Excel_Worksheet{k}.xlsx");
         if let Ok(bytes) = crate::xlsx::write(&workbook) {
-            pkg.add_media(
+            pkg.add_file(
                 &embed,
                 "application/vnd.openxmlformats-officedocument.spreadsheetml.sheet",
                 bytes,
@@ -2793,14 +2810,12 @@ fn shape_xml(
         let Some((mime, data)) = s.src.as_deref().and_then(package::parse_data_url) else {
             return String::new();
         };
-        *media += 1;
-        let file = format!("media/image{}.{}", media, package::ext_for(&mime));
-        pkg.add_media(&format!("ppt/{file}"), &mime, data);
+        let file = pkg.add_media("ppt/media", "image", &mime, data);
         let rid = format!("rId{}", rels.len() + 2);
         rels.push((
             rid.clone(),
             format!("{REL}image"),
-            format!("../{file}"),
+            format!("../media/{file}"),
             false,
         ));
         // Audio and video: the file is linked (a:videoFile) and embedded (p14:media).
@@ -2811,9 +2826,7 @@ fn shape_xml(
             s.media.as_deref().and_then(package::parse_data_url),
         ) {
             let kind = if kind == "audio" { "audio" } else { "video" };
-            *media += 1;
-            let file = format!("media/media{}.{}", media, package::ext_for(&mime));
-            pkg.add_media(&format!("ppt/{file}"), &mime, data);
+            let file = pkg.add_media("ppt/media", "media", &mime, data);
             let (link, embed) = (
                 format!("rId{}", rels.len() + 2),
                 format!("rId{}", rels.len() + 3),
@@ -2821,13 +2834,13 @@ fn shape_xml(
             rels.push((
                 link.clone(),
                 format!("{REL}{kind}"),
-                format!("../{file}"),
+                format!("../media/{file}"),
                 false,
             ));
             rels.push((
                 embed.clone(),
                 "http://schemas.microsoft.com/office/2007/relationships/media".into(),
-                format!("../{file}"),
+                format!("../media/{file}"),
                 false,
             ));
             nv_pr = format!(
@@ -3437,7 +3450,6 @@ fn run_props(r: &Run) -> String {
 /// Serialise a presentation as .pptx.
 pub fn write(p: &Presentation) -> Result<Vec<u8>> {
     let mut pkg = PackageWriter::new();
-    let mut media = 0usize;
     let mut charts = 0usize;
     let mut pres_rels = vec![
         (
@@ -3488,13 +3500,14 @@ pub fn write(p: &Presentation) -> Result<Vec<u8>> {
                 .map(|s| {
                     s.paragraphs
                         .iter()
-                        .flat_map(|p| p.runs.iter().map(|r| r.text.as_str()))
+                        .flat_map(|p| p.runs.iter().flat_map(|r| r.text.chars()))
+                        .take(255)
                         .collect::<String>()
                 })
                 .unwrap_or_default()
         })
         .collect();
-    let mut comment_authors: Vec<String> = Vec::new();
+    let mut comment_authors = Once::default();
     let mut comment_last: Vec<u32> = Vec::new();
     for (i, slide) in p.slides.iter().enumerate() {
         let n = i + 1;
@@ -3515,7 +3528,7 @@ pub fn write(p: &Presentation) -> Result<Vec<u8>> {
             .collect();
         let ctx = ShapeCtx {
             spid: spid.clone(),
-            titles: titles.clone(),
+            titles: &titles,
         };
         let mut text_shapes = BTreeSet::new();
         for (k, s) in slide.shapes.iter().enumerate() {
@@ -3523,15 +3536,7 @@ pub fn write(p: &Presentation) -> Result<Vec<u8>> {
             if !matches!(s.kind.as_str(), "image" | "table" | "chart") {
                 text_shapes.insert(n);
             }
-            tree.push_str(&shape_xml(
-                s,
-                n,
-                &mut rels,
-                &mut pkg,
-                &mut media,
-                &mut charts,
-                &ctx,
-            ));
+            tree.push_str(&shape_xml(s, n, &mut rels, &mut pkg, &mut charts, &ctx));
         }
         let extra = format!(
             "{}{}",
@@ -3547,14 +3552,12 @@ pub fn write(p: &Presentation) -> Result<Vec<u8>> {
             .as_deref()
             .and_then(package::parse_data_url)
         {
-            media += 1;
-            let file = format!("media/image{}.{}", media, package::ext_for(&img.0));
-            pkg.add_media(&format!("ppt/{file}"), &img.0, img.1);
+            let file = pkg.add_media("ppt/media", "image", &img.0, img.1);
             let rid = format!("rId{}", rels.len() + 2);
             rels.push((
                 rid.clone(),
                 format!("{REL}image"),
-                format!("../{file}"),
+                format!("../media/{file}"),
                 false,
             ));
             format!(
@@ -3665,11 +3668,11 @@ pub fn write(p: &Presentation) -> Result<Vec<u8>> {
     } else {
         r#" type="custom""#
     };
-    if !comment_authors.is_empty() {
+    if !comment_authors.list.is_empty() {
         let mut a = format!(
             r#"<?xml version="1.0" encoding="UTF-8" standalone="yes"?><p:cmAuthorLst {NS}>"#
         );
-        for (i, name) in comment_authors.iter().enumerate() {
+        for (i, name) in comment_authors.list.iter().enumerate() {
             let initials: String = name
                 .split_whitespace()
                 .filter_map(|w| w.chars().next())
@@ -3773,7 +3776,7 @@ pub fn write(p: &Presentation) -> Result<Vec<u8>> {
                 .enumerate()
                 .map(|(k, s)| (s.id, 100 + k as u32))
                 .collect(),
-            titles: titles.clone(),
+            titles: &titles,
         };
         let mut tree = String::new();
         for (k, s) in m.shapes.iter().enumerate() {
@@ -3782,7 +3785,6 @@ pub fn write(p: &Presentation) -> Result<Vec<u8>> {
                 100 + k as u32,
                 &mut master_rels,
                 &mut pkg,
-                &mut media,
                 &mut charts,
                 &ctx,
             ));

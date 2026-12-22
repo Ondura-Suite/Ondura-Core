@@ -63,7 +63,7 @@ import {
 } from "./model";
 import { sampleBook } from "./sample";
 import { type ShapeTextStyle, type CondFormat, type CondRule, type DefinedName, type Scenario, type SheetObject, evalContext, evaluatorWith, newObjectId, parsed, spillInfo } from "./model";
-import { type PivotOptions, sheetFilters, applyFilter, buildPivot, chartFromRange, chartRange, forecastChart, condFormatting, currentRegion, displayText, filterValues, pivotItems, resolveChart, sparklineValues, validate, validationAt, validationList } from "./features";
+import { type PivotOptions, sheetFilters, applyFilter, buildPivot, chartFromRange, chartRange, forecastChart, condFormatting, currentRegion, displayText, filterValues, pivotItems, resolveChart, sparklines, validate, validationAt, validationList } from "./features";
 import { CondDialog, type CondKind, FilterMenu, NameDialog, NameManager, PivotDialog, RulesDialog, SparklineDialog, TableDialog, ValidationDialog, validName } from "./dialogs";
 import type { Validation } from "./model";
 import type { CondAction } from "./SheetsRibbon";
@@ -246,7 +246,7 @@ export function SheetsApp() {
     setRecalc((x) => x + 1);
   };
   const cond = useMemo(() => condFormatting(book, values, book.active), [book, values]);
-  const sparks = useMemo(() => book.sheets[book.active].sparklines.map((sp) => ({ ...sp, values: sparklineValues(book, values, book.active, sp.source) })), [book, values]);
+  const sparks = useMemo(() => sparklines(book, values, book.active), [book, values]);
   const dirty = book !== savedBook;
   const dirtyRef = useRef(dirty);
   dirtyRef.current = dirty;

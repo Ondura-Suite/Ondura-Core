@@ -146,12 +146,25 @@ impl Element {
         None
     }
 
+    /// All descendants with the given name, but none inside another of them:
+    /// their texts together are no longer than the document.
     pub fn find_all<'a>(&'a self, name: &str, out: &mut Vec<&'a Element>) {
         for e in self.elements() {
             if e.name == name {
                 out.push(e);
+            } else {
+                e.find_all(name, out);
             }
-            e.find_all(name, out);
+        }
+    }
+
+    /// All descendants with the given name, also inside one another.
+    pub fn find_nested<'a>(&'a self, name: &str, out: &mut Vec<&'a Element>) {
+        for e in self.elements() {
+            if e.name == name {
+                out.push(e);
+            }
+            e.find_nested(name, out);
         }
     }
 
@@ -171,6 +184,24 @@ impl Element {
         }
     }
 
+    /// About how many bytes the element and everything in it take.
+    pub fn weight(&self) -> usize {
+        let attrs: usize = self
+            .attrs
+            .iter()
+            .map(|(k, v)| size_of::<(String, String)>() + k.len() + v.len())
+            .sum();
+        let children: usize = self
+            .children
+            .iter()
+            .map(|c| match c {
+                Node::Text(t) => size_of::<Node>() + t.len(),
+                Node::Element(e) => e.weight(),
+            })
+            .sum();
+        size_of::<Node>() + self.name.len() + attrs + children
+    }
+
     /// `w:val` style attribute of a child element (`<w:jc w:val="center"/>`).
     pub fn child_val(&self, child: &str) -> Option<&str> {
         self.child(child)
@@ -183,13 +214,59 @@ impl Element {
 /// thousand deep would otherwise overflow the stack and take the app down.
 pub const MAX_DEPTH: usize = 200;
 
+/// Most elements, attributes and pieces of text of a file. Each takes about a
+/// hundred bytes of memory, however short it is, and packed they are next to
+/// nothing: half a megabyte could ask for 20 GB. A workbook of eight million
+/// cells stays below.
+pub const MAX_NODES: usize = 40_000_000;
+
+/// Most attributes of an element, and most namespaces declared around one.
+/// Every name is looked up among them, one after the other; real documents have
+/// a few dozen.
+const MAX_ATTRIBUTES: usize = 1000;
+const MAX_NAMESPACES: usize = 1000;
+
 pub fn parse(bytes: &[u8]) -> Result<Element> {
+    parse_within(bytes, &mut { MAX_NODES })
+}
+
+fn take(nodes: &mut usize, n: usize) -> Result<()> {
+    match nodes.checked_sub(n) {
+        Some(left) => {
+            *nodes = left;
+            Ok(())
+        }
+        None => {
+            *nodes = 0;
+            Err(Error::Xml("the document has too many elements".into()))
+        }
+    }
+}
+
+/// Adds text to an element. What stands together is one text, also where an
+/// entity such as `&amp;` interrupts it.
+fn push_text(el: &mut Element, text: &str, nodes: &mut usize) -> Result<()> {
+    match el.children.last_mut() {
+        Some(Node::Text(t)) => t.push_str(text),
+        _ => {
+            take(nodes, 1)?;
+            el.children.push(Node::Text(text.to_string()));
+        }
+    }
+    Ok(())
+}
+
+/// Like [`parse`], for a document that may have `nodes` elements, attributes
+/// and texts. What it has is taken off; nothing is left if it has more.
+pub(crate) fn parse_within(bytes: &[u8], nodes: &mut usize) -> Result<Element> {
     let mut reader = NsReader::from_reader(bytes);
     reader.config_mut().trim_text(false);
     let mut stack: Vec<Element> = vec![Element {
         name: "#document".into(),
         ..Default::default()
     }];
+    // Namespaces declared by the open elements, each with the ones around it.
+    let mut declared: Vec<usize> = vec![0];
     let mut buf = Vec::new();
     loop {
         let (ns, event) = reader
@@ -206,7 +283,18 @@ pub fn parse(bytes: &[u8]) -> Result<Element> {
                     _ => local,
                 };
                 let mut attrs = Vec::new();
-                for a in start.attributes().flatten() {
+                let mut namespaces = declared.last().copied().unwrap_or(0);
+                // Of two attributes with one name the first is found; comparing
+                // each with all others here would take too long.
+                for a in start.attributes().with_checks(false).flatten() {
+                    if a.key.as_namespace_binding().is_some() {
+                        namespaces += 1;
+                        continue;
+                    }
+                    if attrs.len() == MAX_ATTRIBUTES {
+                        return Err(Error::Xml("too many attributes".into()));
+                    }
+                    take(nodes, 1)?;
                     let (rns, lname) = reader.resolver().resolve_attribute(a.key);
                     let lname = String::from_utf8_lossy(lname.as_ref()).into_owned();
                     let key = match rns {
@@ -217,18 +305,18 @@ pub fn parse(bytes: &[u8]) -> Result<Element> {
                             }
                             None => lname,
                         },
-                        _ => {
-                            if a.key.as_ref().starts_with(b"xmlns") {
-                                continue;
-                            }
-                            lname
-                        }
+                        _ => lname,
                     };
                     let value = a
                         .normalized_value(XmlVersion::Implicit1_0)
                         .map(|v| v.into_owned())
                         .unwrap_or_default();
                     attrs.push((key, value));
+                }
+                attrs.shrink_to_fit();
+                take(nodes, 1)?;
+                if namespaces > MAX_NAMESPACES {
+                    return Err(Error::Xml("too many namespaces".into()));
                 }
                 let el = Element {
                     name,
@@ -242,12 +330,15 @@ pub fn parse(bytes: &[u8]) -> Result<Element> {
                         return Err(Error::Xml("elements are nested too deeply".into()));
                     }
                     stack.push(el);
+                    declared.push(namespaces);
                 }
             }
             (_, Event::End(_)) => {
-                let el = stack
+                let mut el = stack
                     .pop()
                     .ok_or_else(|| Error::Xml("unbalanced XML".into()))?;
+                el.children.shrink_to_fit();
+                declared.pop();
                 stack
                     .last_mut()
                     .ok_or_else(|| Error::Xml("unbalanced XML".into()))?
@@ -256,10 +347,7 @@ pub fn parse(bytes: &[u8]) -> Result<Element> {
             }
             (_, Event::Text(t)) => {
                 let t = t.decode().map_err(|e| Error::Xml(e.to_string()))?;
-                let t = quick_xml::escape::unescape(&t)
-                    .map(|c| c.into_owned())
-                    .unwrap_or_else(|_| t.into_owned());
-                stack.last_mut().unwrap().children.push(Node::Text(t));
+                push_text(stack.last_mut().unwrap(), &t, nodes)?;
             }
             (_, Event::GeneralRef(r)) => {
                 let name = r.decode().map_err(|e| Error::Xml(e.to_string()))?;
@@ -282,14 +370,14 @@ pub fn parse(bytes: &[u8]) -> Result<Element> {
                         .unwrap_or_default(),
                     _ => String::new(),
                 };
-                stack.last_mut().unwrap().children.push(Node::Text(text));
+                push_text(stack.last_mut().unwrap(), &text, nodes)?;
             }
             (_, Event::CData(t)) => {
-                stack
-                    .last_mut()
-                    .unwrap()
-                    .children
-                    .push(Node::Text(String::from_utf8_lossy(&t).into_owned()));
+                push_text(
+                    stack.last_mut().unwrap(),
+                    &String::from_utf8_lossy(&t),
+                    nodes,
+                )?;
             }
             (_, Event::Eof) => break,
             _ => {}
@@ -335,5 +423,46 @@ mod tests {
         assert!(parse(deep.as_bytes()).is_err());
         let fine = format!("{}{}", "<a>".repeat(150), "</a>".repeat(150));
         assert!(parse(fine.as_bytes()).is_ok());
+    }
+
+    #[test]
+    fn elements_are_counted() {
+        let xml = br#"<a b="1" xmlns:x="y">t&amp;u<c/><c/></a>"#;
+        // Two elements more than the one around them, an attribute, a text.
+        let mut nodes = 5;
+        let root = parse_within(xml, &mut nodes).unwrap();
+        assert_eq!((nodes, root.text().as_str()), (0, "t&u"));
+        assert_eq!(root.children.len(), 3);
+        let mut nodes = 4;
+        assert!(parse_within(xml, &mut nodes).is_err());
+        assert_eq!(nodes, 0);
+    }
+
+    /// Names are looked up among all attributes and namespaces of an element.
+    #[test]
+    fn attributes_have_an_end() {
+        let with = |n: usize, prefix: &str| {
+            let attrs: String = (0..n).map(|i| format!(r#" {prefix}{i}="v""#)).collect();
+            parse(format!("<a{attrs}><b/></a>").as_bytes())
+        };
+        let root = with(MAX_ATTRIBUTES, "a").unwrap();
+        assert_eq!(root.attr("a999"), Some("v"));
+        assert!(with(MAX_ATTRIBUTES + 1, "a").is_err());
+        assert!(with(200_000, "a").is_err());
+        assert!(with(50, "xmlns:n").is_ok());
+        assert!(with(20_000, "xmlns:n").is_err());
+        // Of two with one name the first counts.
+        assert_eq!(parse(br#"<a b="1" b="2"/>"#).unwrap().attr("b"), Some("1"));
+    }
+
+    #[test]
+    fn found_elements_do_not_overlap() {
+        let root = parse(b"<r><p>a<p>b<q>c</q></p></p><p>d</p></r>").unwrap();
+        let texts = |found: Vec<&Element>| found.iter().map(|e| e.text()).collect::<Vec<_>>();
+        let (mut outer, mut all) = (Vec::new(), Vec::new());
+        root.find_all("p", &mut outer);
+        root.find_nested("p", &mut all);
+        assert_eq!(texts(outer), ["abc", "d"]);
+        assert_eq!(texts(all), ["abc", "bc", "d"]);
     }
 }

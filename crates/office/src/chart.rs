@@ -5,8 +5,11 @@
 //! references (spreadsheets) and cached values (slides, and the caches
 //! written for other applications).
 
+use std::collections::HashSet;
+
 use serde::{Deserialize, Serialize};
 
+use crate::package::Package;
 use crate::plain;
 use crate::xml::{Element, esc};
 
@@ -91,13 +94,26 @@ const KINDS: [(&str, &str); 10] = [
 /// Most points of a series that are read, whatever number the file states.
 pub(crate) const MAX_POINTS: usize = 100_000;
 
+/// Most series of a chart. Excel ends at 255.
+pub(crate) const MAX_SERIES: usize = 1000;
+
+/// `count` points without a value, of which the file has `given`. The others
+/// are only a number in the file, but take room here.
+pub(crate) fn empty_points(pkg: &Package, count: usize, given: usize) -> Vec<String> {
+    let count = count.min(MAX_POINTS);
+    if !pkg.copy(count.saturating_sub(given) * size_of::<String>()) {
+        return Vec::new();
+    }
+    vec![String::new(); count]
+}
+
 fn rich_text(e: &Element) -> String {
     let mut runs = Vec::new();
     e.find_all("a:t", &mut runs);
     runs.iter().map(|t| t.text()).collect()
 }
 
-fn str_cache(e: &Element) -> (Option<String>, Vec<String>) {
+fn str_cache(e: &Element, pkg: &Package) -> (Option<String>, Vec<String>) {
     // <c:strRef>/<c:numRef> with a cache, or literal <c:strLit>/<c:numLit>/<c:v>.
     let reference = e
         .find("c:f")
@@ -119,7 +135,7 @@ fn str_cache(e: &Element) -> (Option<String>, Vec<String>) {
         .and_then(|v| v.parse::<usize>().ok())
         .unwrap_or(0)
         .max(pts.iter().map(|(i, _)| i + 1).max().unwrap_or(0));
-    let mut out = vec![String::new(); count.min(MAX_POINTS)];
+    let mut out = empty_points(pkg, count, pts.len());
     for (i, v) in pts {
         if let Some(slot) = out.get_mut(i) {
             *slot = v;
@@ -144,7 +160,7 @@ fn solid_color(sp: Option<&Element>) -> Option<String> {
 
 /// Parse a `c:chartSpace` root. Returns the chart and whether parts of it
 /// (combination charts, secondary axes) were dropped.
-pub fn read(root: &Element) -> Option<(Chart, bool)> {
+pub fn read(root: &Element, pkg: &Package) -> Option<(Chart, bool)> {
     let chart = root.child("c:chart")?;
     let plot = chart.child("c:plotArea")?;
     let groups: Vec<(&Element, &str)> = plot
@@ -169,24 +185,19 @@ pub fn read(root: &Element) -> Option<(Chart, bool)> {
     let stacked = matches!(grouping, "stacked" | "percentStacked");
     let mut series = Vec::new();
     // Value axes on the right are secondary axes.
-    let secondary_axes: Vec<String> = plot
+    let secondary_axes: HashSet<&str> = plot
         .children_named("c:valAx")
         .filter(|a| {
             a.child("c:axPos").and_then(|p| p.attr("val")) == Some("r")
                 || a.child("c:crosses").and_then(|c| c.attr("val")) == Some("max")
         })
-        .filter_map(|a| {
-            a.child("c:axId")
-                .and_then(|i| i.attr("val"))
-                .map(String::from)
-        })
+        .filter_map(|a| a.child("c:axId").and_then(|i| i.attr("val")))
         .collect();
     let combo = groups.len() > 1;
     for (g, gk) in &groups {
-        let on_secondary = g.children_named("c:axId").any(|a| {
-            a.attr("val")
-                .is_some_and(|v| secondary_axes.iter().any(|x| x == v))
-        });
+        let on_secondary = g
+            .children_named("c:axId")
+            .any(|a| a.attr("val").is_some_and(|v| secondary_axes.contains(v)));
         let gkind =
             if *gk == "column" && g.child("c:barDir").and_then(|d| d.attr("val")) == Some("bar") {
                 "bar"
@@ -194,23 +205,27 @@ pub fn read(root: &Element) -> Option<(Chart, bool)> {
                 gk
             };
         for ser in g.children_named("c:ser") {
+            if series.len() == MAX_SERIES {
+                pkg.too_much();
+                break;
+            }
             let mut s = Series {
                 kind: combo.then(|| gkind.to_string()),
                 secondary: on_secondary,
                 ..Default::default()
             };
             if let Some(tx) = ser.child("c:tx") {
-                let (r, vals) = str_cache(tx);
+                let (r, vals) = str_cache(tx, pkg);
                 s.name_ref = r;
                 s.name = vals.into_iter().next().filter(|v| !v.is_empty());
             }
             if let Some(cat) = ser.child("c:cat").or_else(|| ser.child("c:xVal")) {
-                let (r, vals) = str_cache(cat);
+                let (r, vals) = str_cache(cat, pkg);
                 s.cat_ref = r;
                 s.categories = vals;
             }
             if let Some(val) = ser.child("c:val").or_else(|| ser.child("c:yVal")) {
-                let (r, vals) = str_cache(val);
+                let (r, vals) = str_cache(val, pkg);
                 s.val_ref = r;
                 s.values = vals.iter().map(|v| plain::number(v.trim())).collect();
             }
@@ -223,7 +238,7 @@ pub fn read(root: &Element) -> Option<(Chart, bool)> {
         if let Some(rich) = tx.child("c:rich") {
             return Some(rich_text(rich));
         }
-        str_cache(tx).1.into_iter().next()
+        str_cache(tx, pkg).1.into_iter().next()
     });
     let auto_deleted = chart
         .child("c:autoTitleDeleted")
@@ -240,6 +255,7 @@ pub fn read(root: &Element) -> Option<(Chart, bool)> {
     let legend = chart.child("c:legend").map(|l| {
         l.child("c:legendPos")
             .and_then(|p| p.attr("val"))
+            .filter(|p| matches!(*p, "l" | "t" | "b" | "tr"))
             .unwrap_or("r")
             .to_string()
     });

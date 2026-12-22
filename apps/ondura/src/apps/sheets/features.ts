@@ -3,7 +3,7 @@
 import type { Chart, ChartKind, ChartSeries } from "../chart/ChartView";
 import { type Scalar, colName, dateToSerial, evaluate, fromDisplayFormula, isError, serialToDate, shiftFormula } from "./formula";
 import { formatValue } from "./format";
-import { type Book, type CalcResult, type CellStyle, type CondRule, type Rect, type SCell, type SheetState, type Validation, evalContext, internStyle, key, newSheet, parsed, unkey } from "./model";
+import { type Book, type CalcResult, type CellStyle, type CondRule, type Rect, type SCell, type SheetState, type Validation, MAX_COLS, MAX_ROWS, evalContext, internStyle, key, newSheet, parsed, unkey } from "./model";
 import { tl, LOCALE } from "../../lib/i18n";
 import { table } from "../../lib/table";
 import { least, most } from "../../lib/extremes";
@@ -420,8 +420,12 @@ export function chartFromRange(book: Book, values: CalcResult, si: number, rect:
   return { kind, series: pie ? series.slice(0, 1) : series, legend: pie || series.length > 1 ? (pie ? "r" : "b") : undefined };
 }
 
-/** Cells of a reference like 'Blatt 1'!$A$1:$A$9. */
-function refCells(book: Book, values: CalcResult, si: number, ref: string): { v: Scalar; text: string }[] | null {
+/** What the series of one chart, or the sparklines of a sheet, may read: a file
+ *  can have thousands of them, each over the whole sheet. */
+const source = () => ({ steps: 2_000_000 });
+
+/** The first cells of a reference like 'Blatt 1'!$A$1:$A$9. */
+function refCells(book: Book, values: CalcResult, si: number, ref: string, left: { steps: number }, limit = 5000): { v: Scalar; text: string }[] | null {
   const m = ref.match(/^(?:(?:'((?:[^']|'')+)'|([^!]+))!)?\$?([A-Z]{1,3})\$?(\d+)(?::\$?([A-Z]{1,3})\$?(\d+))?$/i);
   if (!m) return null;
   const sheetName = (m[1]?.replace(/''/g, "'") ?? m[2])?.toLowerCase();
@@ -434,12 +438,18 @@ function refCells(book: Book, values: CalcResult, si: number, ref: string): { v:
   const r2 = m[6] ? Number(m[6]) - 1 : r1;
   const out: { v: Scalar; text: string }[] = [];
   const sheet = book.sheets[s];
-  for (let r = Math.min(r1, r2); r <= Math.max(r1, r2) && out.length < 5000; r++)
-    for (let c = Math.min(c1, c2); c <= Math.max(c1, c2); c++) {
-      // Hidden (filtered) rows are skipped (SUBTOTAL/AGGREGATE semantics).
-      if (sheet.hiddenRows.has(r) || sheet.hiddenCols.has(c)) continue;
+  // Hidden (filtered) rows and columns are skipped (SUBTOTAL/AGGREGATE semantics).
+  const cols: number[] = [];
+  for (let c = Math.min(c1, c2); c <= Math.min(Math.max(c1, c2), MAX_COLS - 1) && cols.length < limit; c++) if (!sheet.hiddenCols.has(c)) cols.push(c);
+  if (!cols.length) return out;
+  for (let r = Math.min(r1, r2); r <= Math.min(Math.max(r1, r2), MAX_ROWS - 1) && left.steps-- > 0; r++) {
+    if (sheet.hiddenRows.has(r)) continue;
+    for (const c of cols) {
+      if (out.length >= limit) return out;
       out.push({ v: cellValue(book, values, s, r, c), text: displayText(book, values, s, r, c) });
     }
+    left.steps -= cols.length;
+  }
   return out;
 }
 
@@ -451,16 +461,25 @@ function refWidth(ref: string): number {
   return Math.abs(col(m[2]) - col(m[1])) + 1;
 }
 
-export const refCellsPublic = (book: Book, values: CalcResult, si: number, ref: string) => refCells(book, values, si, ref);
+const resolved = new WeakMap<Chart, { book: Book; values: CalcResult; si: number; chart: Chart }>();
 
-/** The chart with series data read from the workbook. */
+/** The chart with series data read from the workbook, which is the same as long as the workbook is. */
 export function resolveChart(book: Book, values: CalcResult, si: number, chart: Chart): Chart {
+  const known = resolved.get(chart);
+  if (known && known.book === book && known.values === values && known.si === si) return known.chart;
+  const result = readChart(book, values, si, chart);
+  resolved.set(chart, { book, values, si, chart: result });
+  return result;
+}
+
+function readChart(book: Book, values: CalcResult, si: number, chart: Chart): Chart {
+  const left = source();
   return {
     ...chart,
     series: chart.series.map((s) => {
-      const name = s.nameRef ? refCells(book, values, si, s.nameRef)?.[0]?.text : undefined;
-      const cats = s.catRef ? refCells(book, values, si, s.catRef) : null;
-      const vals = s.valRef ? refCells(book, values, si, s.valRef) : null;
+      const name = s.nameRef ? refCells(book, values, si, s.nameRef, left, 1)?.[0]?.text : undefined;
+      const cats = s.catRef ? refCells(book, values, si, s.catRef, left) : null;
+      const vals = s.valRef ? refCells(book, values, si, s.valRef, left) : null;
       const width = s.catRef ? refWidth(s.catRef) : 1;
       if (cats && width > 1 && (chart.kind === "treemap" || chart.kind === "sunburst")) {
         // One path per row; empty cells continue the parent above.
@@ -594,9 +613,10 @@ export function validate(book: Book, values: CalcResult, si: number, v: Validati
 
 // ------------------------------------------------------------- sparklines --
 
-/** Numbers of a sparkline's source range. */
-export function sparklineValues(book: Book, values: CalcResult, si: number, source: string): (number | null)[] {
-  return (refCellsPublic(book, values, si, source) ?? []).map((x) => (typeof x.v === "number" ? x.v : null));
+/** The sparklines of a sheet with the numbers of their source ranges. */
+export function sparklines(book: Book, values: CalcResult, si: number) {
+  const left = source();
+  return book.sheets[si].sparklines.map((sp) => ({ ...sp, values: (refCells(book, values, si, sp.source, left) ?? []).map((x) => (typeof x.v === "number" ? x.v : null)) }));
 }
 
 // ------------------------------------------------------------ pivot table --

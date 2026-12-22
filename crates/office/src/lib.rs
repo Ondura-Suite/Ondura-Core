@@ -15,25 +15,45 @@
 //! reported as warnings, so the user knows what will not survive a save.
 
 pub mod chart;
-pub mod crypto;
 mod chartex;
-pub mod page;
+pub mod crypto;
 pub mod docx;
 pub mod odf;
 pub mod odp;
 pub mod ods;
 pub mod odt;
 pub mod package;
+pub mod page;
 mod plain;
 pub mod pptx;
-pub mod xlsx;
 mod structured;
 mod xlfn;
+pub mod xlsx;
 pub mod xml;
 
 /// Widest span of a table cell in a text or a presentation. Browsers draw no
 /// more either, and Word ends at 63 columns.
 pub(crate) const MAX_SPAN: u32 = 1000;
+
+/// A list that has every text once.
+#[derive(Default)]
+pub(crate) struct Once {
+    pub list: Vec<String>,
+    at: std::collections::HashMap<String, usize>,
+}
+
+impl Once {
+    /// The place of a text, which is added if it is new.
+    pub fn add(&mut self, text: String) -> usize {
+        if let Some(i) = self.at.get(&text) {
+            return *i;
+        }
+        let i = self.list.len();
+        self.at.insert(text.clone(), i);
+        self.list.push(text);
+        i
+    }
+}
 
 #[derive(Debug, thiserror::Error)]
 pub enum Error {

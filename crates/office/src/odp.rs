@@ -6,15 +6,16 @@
 //! equivalents are not.
 
 use std::collections::{BTreeSet, HashMap};
+use std::rc::Rc;
 
-use crate::{MAX_SPAN, Result};
-use crate::odf::{self, AutoStyles, Extra, OdfDoc, Styles, cm_px, esc_attr, px, text_xml};
+use crate::odf::{self, AutoStyles, COLUMN, Extra, OdfDoc, Styles, cm_px, esc_attr, px, text_xml};
 use crate::plain;
 use crate::pptx::{
     Animation, Loaded, Para, Presentation, Run, Shape, Slide, SmartArt, SmartArtMeta, Table,
-    TableCell, TableRow, Transition, slide_side, table_cell_fill,
+    TableCell, TableRow, Transition, copies, slide_side, table_cell_fill,
 };
 use crate::xml::{Element, Node};
+use crate::{MAX_SPAN, Result};
 
 /// pptx geometry ↔ ODF custom shape type.
 const GEOMETRY: [(&str, &str); 22] = [
@@ -96,7 +97,25 @@ struct Reader<'a> {
     /// draw:id / xml:id → shape id (per slide).
     ids: HashMap<String, u32>,
     master: String,
+    /// Master pages by name, and the first one.
+    masters: HashMap<&'a str, &'a Element>,
+    first_master: Option<&'a Element>,
+    /// What the slides of a master page show of it.
+    decorations: HashMap<String, Rc<Decorations>>,
+    /// Fill images by name.
+    fill_images: HashMap<&'a str, &'a Element>,
+    /// List styles by name, in the order they are asked.
+    lists: [HashMap<&'a str, &'a Element>; 3],
 }
+
+/// The shapes of a master page, except for its placeholders.
+struct Decorations {
+    shapes: Vec<Shape>,
+    ids: HashMap<String, u32>,
+    next_id: u32,
+}
+
+const LIST: &str = "text:list-style";
 
 /// Parse an .odp file.
 pub fn read(bytes: &[u8]) -> Result<Loaded> {
@@ -109,6 +128,25 @@ pub fn read(bytes: &[u8]) -> Result<Loaded> {
         next_id: 1,
         ids: HashMap::new(),
         master: "Default".into(),
+        masters: doc.master_pages(),
+        first_master: doc
+            .styles
+            .as_ref()
+            .and_then(|s| s.child("office:master-styles"))
+            .and_then(|m| m.child("style:master-page")),
+        decorations: HashMap::new(),
+        fill_images: doc
+            .styles
+            .iter()
+            .filter_map(|s| s.child("office:styles"))
+            .flat_map(|s| s.children_named("draw:fill-image"))
+            .filter_map(|i| Some((i.attr("draw:name")?, i)))
+            .collect(),
+        lists: [
+            odf::named(&doc.content, "office:automatic-styles", LIST),
+            doc.named_styles("office:styles", LIST),
+            doc.named_styles("office:automatic-styles", LIST),
+        ],
     };
     let mut p = Presentation {
         slides: Vec::new(),
@@ -143,8 +181,12 @@ pub fn read(bytes: &[u8]) -> Result<Loaded> {
         }
     }
     for page in pages {
+        if !doc.pkg.room::<Slide>() || doc.pkg.is_full() {
+            break;
+        }
         p.slides.push(r.slide(page));
     }
+    doc.pkg.checked()?;
     if p.slides.is_empty() {
         p.slides.push(Slide::default());
     }
@@ -156,25 +198,19 @@ pub fn read(bytes: &[u8]) -> Result<Loaded> {
 
 impl<'a> Reader<'a> {
     fn master_page(&self, name: &str) -> Option<&'a Element> {
-        let doc: &'a OdfDoc = self.doc;
-        let ms = doc.styles.as_ref()?.child("office:master-styles")?;
-        ms.children_named("style:master-page")
-            .find(|m| m.attr("style:name") == Some(name))
-            .or_else(|| ms.children_named("style:master-page").next())
+        self.masters.get(name).copied().or(self.first_master)
     }
 
     fn slide(&mut self, page: &Element) -> Slide {
         self.ids.clear();
         self.next_id = 2;
-        self.master = page
-            .attr("draw:master-page-name")
+        self.master = odf::style_ref(page, "draw:master-page-name")
             .unwrap_or("Default")
             .to_string();
         let mut s = Slide::default();
         let ps = page.attr("draw:style-name");
-        let master_style = self
-            .master_page(&self.master.clone())
-            .and_then(|m| m.attr("draw:style-name"));
+        let master = self.master_page(&self.master);
+        let master_style = master.and_then(|m| m.attr("draw:style-name"));
         // Background: page style, else the master's.
         for style in [ps, master_style] {
             let g = |a: &str| self.st.get("drawing-page", style, a);
@@ -192,15 +228,10 @@ impl<'a> Reader<'a> {
         s.hidden = self.st.get("drawing-page", ps, "presentation:visibility") == Some("hidden");
         s.transition = self.transition(ps);
         // Master decoration (non-placeholder shapes) first.
-        if let Some(m) = self.master_page(&self.master.clone()) {
-            let mut deco = Vec::new();
-            for e in m
-                .elements()
-                .filter(|e| e.attr("presentation:class").is_none())
-            {
-                self.element(e, &mut deco);
-            }
-            s.shapes.extend(deco);
+        let deco = master.map(|m| self.of_master(m));
+        if let Some(d) = &deco {
+            s.shapes = copies(&self.doc.pkg, &d.shapes);
+            self.next_id = d.next_id;
         }
         for e in page.elements() {
             match e.name.as_str() {
@@ -224,7 +255,7 @@ impl<'a> Reader<'a> {
             }
         }
         if let Some(t) = page.child("anim:par") {
-            s.animations = self.animations(t);
+            s.animations = self.animations(t, deco.as_deref());
             let dur = t
                 .children_named("anim:par")
                 .find_map(|p| {
@@ -240,11 +271,29 @@ impl<'a> Reader<'a> {
         s
     }
 
+    /// The decorations of a master page, read for its first slide.
+    fn of_master(&mut self, master: &Element) -> Rc<Decorations> {
+        if let Some(d) = self.decorations.get(&self.master) {
+            return d.clone();
+        }
+        let mut shapes = Vec::new();
+        for e in master
+            .elements()
+            .filter(|e| e.attr("presentation:class").is_none())
+        {
+            self.element(e, &mut shapes);
+        }
+        let own = Rc::new(Decorations {
+            shapes,
+            ids: std::mem::take(&mut self.ids),
+            next_id: self.next_id,
+        });
+        self.decorations.insert(self.master.clone(), own.clone());
+        own
+    }
+
     fn fill_image(&self, name: &str) -> Option<String> {
-        let st = self.doc.styles.as_ref()?.child("office:styles")?;
-        let img = st
-            .children_named("draw:fill-image")
-            .find(|i| i.attr("draw:name") == Some(name))?;
+        let img = self.fill_images.get(name)?;
         self.doc.data_url(img.attr("xlink:href")?)
     }
 
@@ -350,6 +399,9 @@ impl<'a> Reader<'a> {
     }
 
     fn element(&mut self, e: &Element, out: &mut Vec<Shape>) {
+        if !self.doc.pkg.room::<Shape>() {
+            return;
+        }
         match e.name.as_str() {
             "draw:frame" => self.frame(e, out),
             "draw:custom-shape" | "draw:rect" | "draw:ellipse" => {
@@ -526,11 +578,15 @@ impl<'a> Reader<'a> {
     fn table(&mut self, t: &Element, shape: &Shape) -> Table {
         let mut table = Table::default();
         for c in t.children_named("table:table-column") {
+            let room = MAX_SPAN as usize - table.cols.len();
             let n = c
                 .attr("table:number-columns-repeated")
                 .and_then(|v| v.parse::<usize>().ok())
                 .unwrap_or(1)
-                .min(64);
+                .min(room);
+            if n > 1 && !self.doc.pkg.copy(COLUMN * (n - 1)) {
+                break;
+            }
             let w = self
                 .st
                 .get(
@@ -613,7 +669,8 @@ impl<'a> Reader<'a> {
         table
     }
 
-    /// Run properties of a style (following parents).
+    /// Run properties of a style (following parents); `base` is the look of
+    /// the text around it, without a text of its own.
     fn run_props(&self, family: &str, style: Option<&str>, base: &Run) -> Run {
         let g = |a: &str| self.st.get(family, style, a);
         let mut r = base.clone();
@@ -741,7 +798,9 @@ impl<'a> Reader<'a> {
                     if para.runs.is_empty() {
                         para.size = pr.size;
                     }
-                    out.push(para);
+                    if self.doc.pkg.room::<Para>() {
+                        out.push(para);
+                    }
                 }
                 "text:list" => {
                     let lvl = list.as_ref().map(|l| l.1 + 1).unwrap_or(0);
@@ -761,74 +820,53 @@ impl<'a> Reader<'a> {
 
     /// Bullet character (`#` = numbered, empty = none) of a list level.
     fn bullet(&self, style: Option<&str>, level: u8, class: Option<&str>) -> String {
-        let doc: &OdfDoc = self.doc;
-        let find = |root: Option<&Element>| -> Option<String> {
-            let root = root?;
-            let ls = root
-                .children_named("text:list-style")
-                .find(|l| l.attr("style:name") == style)?;
-            let lv = ls.elements().find(|l| {
+        let find = |lists: &HashMap<&str, &Element>| -> Option<String> {
+            let lv = lists.get(style?)?.elements().find(|l| {
                 l.attr("text:level").and_then(|v| v.parse::<u8>().ok()) == Some(level + 1)
             })?;
             Some(match lv.name.as_str() {
                 "text:list-level-style-number" => "#".into(),
                 "text:list-level-style-bullet" => {
-                    lv.attr("text:bullet-char").unwrap_or("•").to_string()
+                    plain::short(lv.attr("text:bullet-char").unwrap_or("•"), 4)
                 }
                 _ => String::new(),
             })
         };
-        find(doc.content.child("office:automatic-styles"))
-            .or_else(|| find(doc.styles.as_ref().and_then(|s| s.child("office:styles"))))
-            .or_else(|| {
-                find(
-                    doc.styles
-                        .as_ref()
-                        .and_then(|s| s.child("office:automatic-styles")),
-                )
-            })
-            .unwrap_or_else(|| {
-                if class == Some("outline") {
-                    "•".into()
-                } else {
-                    String::new()
-                }
-            })
+        self.lists.iter().find_map(find).unwrap_or_else(|| {
+            if class == Some("outline") {
+                "•".into()
+            } else {
+                String::new()
+            }
+        })
     }
 
     fn runs(&mut self, e: &Element, base: &Run, out: &mut Vec<Run>) {
         for c in &e.children {
             match c {
-                Node::Text(t) => push_run(out, base, t.replace(['\n', '\r'], " ")),
+                Node::Text(t) => self.push_run(out, base, t.replace(['\n', '\r'], " ")),
                 Node::Element(x) => match x.name.as_str() {
                     "text:span" => {
                         let r = self.run_props("text", x.attr("text:style-name"), base);
                         self.runs(x, &r, out);
                     }
-                    "text:s" => push_run(
-                        out,
-                        base,
-                        " ".repeat(
-                            x.attr("text:c")
-                                .and_then(|v| v.parse().ok())
-                                .unwrap_or(1usize)
-                                .min(1000),
-                        ),
-                    ),
-                    "text:tab" => push_run(out, base, "\t".into()),
+                    "text:s" => self.push_run(out, base, " ".repeat(odf::blanks(x))),
+                    "text:tab" => self.push_run(out, base, "\t".into()),
                     "text:page-number" | "text:date" | "text:time" => {
                         let field = if x.name == "text:page-number" {
                             "slidenum"
                         } else {
                             "datetime"
                         };
-                        out.push(Run {
-                            text: x.text(),
-                            field: Some(field.into()),
-                            ..base.clone()
-                        });
+                        if self.doc.pkg.room::<Run>() {
+                            out.push(Run {
+                                text: x.text(),
+                                field: Some(field.into()),
+                                ..base.clone()
+                            });
+                        }
                     }
-                    "text:line-break" => push_run(out, base, "\n".into()),
+                    "text:line-break" => self.push_run(out, base, "\n".into()),
                     "office:annotation"
                     | "text:bookmark"
                     | "text:bookmark-start"
@@ -839,9 +877,23 @@ impl<'a> Reader<'a> {
         }
     }
 
-    fn animations(&mut self, root: &Element) -> Vec<Animation> {
+    fn push_run(&self, out: &mut Vec<Run>, base: &Run, text: String) {
+        if text.is_empty() {
+            return;
+        }
+        if let Some(last) = out.last_mut().filter(|last| same_look(last, base)) {
+            last.text.push_str(&text);
+        } else if self.doc.pkg.room::<Run>() {
+            out.push(Run {
+                text,
+                ..base.clone()
+            });
+        }
+    }
+
+    fn animations(&mut self, root: &Element, deco: Option<&Decorations>) -> Vec<Animation> {
         let mut nodes = Vec::new();
-        root.find_all("anim:par", &mut nodes);
+        root.find_nested("anim:par", &mut nodes);
         let mut out = Vec::new();
         for n in nodes {
             let (Some(class), Some(preset)) = (
@@ -895,13 +947,12 @@ impl<'a> Reader<'a> {
                         if class == "emph" { "pulse" } else { "fade" }
                     })
             };
-            let mut targets = Vec::new();
-            for c in n.elements() {
-                if let Some(t) = c.attr("smil:targetElement") {
-                    targets.push(t.to_string());
-                }
-            }
-            let Some(shape) = targets.first().and_then(|t| self.ids.get(t)).copied() else {
+            let target = n.elements().find_map(|c| c.attr("smil:targetElement"));
+            let shape = target.and_then(|t| {
+                let own = self.ids.get(t);
+                own.or_else(|| deco?.ids.get(t)).copied()
+            });
+            let Some(shape) = shape else {
                 continue;
             };
             let trigger = match n.attr("presentation:node-type") {
@@ -964,24 +1015,12 @@ fn merge_run(over: &Run, base: &Run) -> Run {
     }
 }
 
-fn push_run(out: &mut Vec<Run>, base: &Run, text: String) {
-    if text.is_empty() {
-        return;
-    }
-    if let Some(last) = out.last_mut() {
-        let mut l = last.clone();
-        l.text = String::new();
-        let mut b = base.clone();
-        b.text = String::new();
-        if l == b {
-            last.text.push_str(&text);
-            return;
-        }
-    }
-    out.push(Run {
-        text,
-        ..base.clone()
-    });
+/// Whether two runs differ in nothing but their text.
+fn same_look(a: &Run, b: &Run) -> bool {
+    (a.bold, a.italic, a.underline, a.strike) == (b.bold, b.italic, b.underline, b.strike)
+        && (a.size, a.baseline, a.spacing) == (b.size, b.baseline, b.spacing)
+        && (&a.color, &a.font, &a.highlight) == (&b.color, &b.font, &b.highlight)
+        && a.field == b.field
 }
 
 /// `rotate (a) translate (x y)` → rotation (clockwise degrees) and position.

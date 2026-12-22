@@ -1,11 +1,13 @@
 // Treemap, sunburst and box & whisker charts (Excel 2016 chart types).
 
 import type { Chart, ChartSeries } from "./ChartView";
+import { MAX_POINTS, niceScale, shortLabel, ticksOf } from "./points";
 import { LOCALE } from "../../lib/i18n";
 import { least, most } from "../../lib/extremes";
 
 const PALETTE = ["#4472c4", "#ed7d31", "#a5a5a5", "#ffc000", "#5b9bd5", "#70ad47", "#264478", "#9e480e", "#636363", "#997300"];
-const fmt = (v: number) => v.toLocaleString(LOCALE, { maximumFractionDigits: 2 });
+const plain = new Intl.NumberFormat(LOCALE, { maximumFractionDigits: 2 });
+const fmt = (v: number) => plain.format(v);
 
 interface TreeNode {
   name: string;
@@ -15,21 +17,28 @@ interface TreeNode {
   branch: number;
 }
 
+/** Deepest level that is drawn. */
+const MAX_LEVELS = 32;
+
 /** Tree of the category paths of a series (empty path parts are skipped). */
 export function buildTree(s: ChartSeries): TreeNode {
   const root: TreeNode = { name: "", value: 0, children: [], branch: 0 };
+  // The children of a node by name.
+  const named = new Map<TreeNode, Map<string, TreeNode>>([[root, new Map()]]);
   const n = Math.max(s.values.length, s.levels?.length ?? s.categories.length);
   for (let i = 0; i < n; i++) {
     const v = Math.max(0, s.values[i] ?? 0);
     if (!v) continue;
-    const path = (s.levels?.[i] ?? [s.categories[i] ?? String(i + 1)]).filter((x) => x !== "");
+    const path = (s.levels?.[i] ?? [s.categories[i] ?? String(i + 1)]).filter((x) => x !== "").slice(0, MAX_LEVELS);
     let node = root;
     root.value += v;
     path.forEach((name, d) => {
-      let child = node.children.find((c) => c.name === name);
+      let child = named.get(node)!.get(name);
       if (!child) {
-        child = { name, value: 0, children: [], branch: d === 0 ? root.children.length : node.branch };
+        child = { name: shortLabel(name), value: 0, children: [], branch: d === 0 ? root.children.length : node.branch };
         node.children.push(child);
+        named.get(node)!.set(name, child);
+        named.set(child, new Map());
       }
       child.value += v;
       node = child;
@@ -49,28 +58,30 @@ interface Rect {
 function squarify<T extends { value: number }>(items: T[], box: Rect): (T & Rect)[] {
   const out: (T & Rect)[] = [];
   const total = items.reduce((a, b) => a + b.value, 0);
-  if (!total || box.w <= 0 || box.h <= 0) return out;
+  if (!total || !Number.isFinite(total) || box.w <= 0 || box.h <= 0) return out;
   const scale = (box.w * box.h) / total;
-  const rest = [...items].sort((a, b) => b.value - a.value);
+  const sorted = [...items].sort((a, b) => b.value - a.value);
   let { x, y, w, h } = box;
-  while (rest.length) {
+  let next = 0;
+  while (next < sorted.length) {
     const side = Math.min(w, h);
-    const row: T[] = [];
+    // The first of a row is its largest one, the last its smallest.
+    const from = next;
+    const max = sorted[from].value * scale;
+    let sum = 0;
     let worst = Infinity;
-    while (rest.length) {
-      const cand = [...row, rest[0]];
-      const sum = cand.reduce((a, b) => a + b.value * scale, 0);
-      const max = most(cand.map((c) => c.value * scale));
-      const min = least(cand.map((c) => c.value * scale));
-      const ratio = Math.max((side * side * max) / (sum * sum), (sum * sum) / (side * side * min));
+    while (next < sorted.length) {
+      const min = sorted[next].value * scale;
+      const all = sum + min;
+      const ratio = Math.max((side * side * max) / (all * all), (all * all) / (side * side * min));
       if (ratio > worst) break;
       worst = ratio;
-      row.push(rest.shift()!);
+      sum = all;
+      next++;
     }
-    const sum = row.reduce((a, b) => a + b.value * scale, 0);
     const thick = sum / side;
     let off = 0;
-    for (const it of row) {
+    for (const it of sorted.slice(from, next)) {
       const len = (it.value * scale) / thick;
       out.push(w >= h ? { ...it, x, y: y + off, w: thick, h: len } : { ...it, x: x + off, y, w: len, h: thick });
       off += len;
@@ -100,6 +111,7 @@ export function renderTreemap(chart: Chart, box: Rect, scale: number, font: numb
   const header = font * 1.4;
   const draw = (nodes: TreeNode[], area: Rect, depth: number) => {
     for (const n of squarify(nodes, area)) {
+      if (out.length > MAX_POINTS) return;
       const color = PALETTE[n.branch % PALETTE.length];
       const key = `tm${depth}-${n.branch}-${n.name}-${Math.round(n.x)}-${Math.round(n.y)}`;
       if (n.children.length) {
@@ -135,6 +147,7 @@ export function renderSunburst(chart: Chart, box: Rect, scale: number, font: num
   const draw = (nodes: TreeNode[], a0: number, a1: number, d: number, total: number) => {
     let a = a0;
     for (const n of nodes) {
+      if (out.length > MAX_POINTS) return;
       const span = ((a1 - a0) * n.value) / (total || 1);
       const b = a + span;
       const r0 = hole + d * ring;
@@ -185,24 +198,33 @@ export function boxStats(values: number[]) {
   };
 }
 
-export function renderBoxWhisker(chart: Chart, box: Rect, scale: number, font: number, out: React.ReactNode[], niceScale: (a: number, b: number) => { lo: number; hi: number; step: number }) {
+/** Categories that get a box. */
+const MAX_BOXES = 1000;
+
+export function renderBoxWhisker(chart: Chart, box: Rect, scale: number, font: number, out: React.ReactNode[]) {
   const series = chart.series.filter((s) => s.values.length);
   if (!series.length) return;
   // Groups: categories of a single series, otherwise one box per series.
-  const cats = series.length === 1 && series[0].categories.some((c) => c) ? [...new Set(series[0].categories)] : [""];
-  const stats = cats.map((cat) =>
-    series.map((s) => boxStats(s.values.filter((_, i) => !cat || s.categories[i] === cat).map((x) => x ?? NaN))),
-  );
+  const byCat = new Map<string, number[]>();
+  if (series.length === 1 && series[0].categories.some((c) => c)) {
+    const s = series[0];
+    for (const c of s.categories) if (!byCat.has(c) && byCat.size < MAX_BOXES) byCat.set(c, []);
+    s.values.forEach((v, i) => byCat.get(s.categories[i])?.push(v ?? NaN));
+    // Without a category, a box stands for all values.
+    if (byCat.has("")) byCat.set("", s.values.map((v) => v ?? NaN));
+  }
+  const cats = byCat.size ? [...byCat.keys()] : [""];
+  const stats = byCat.size ? cats.map((c) => [boxStats(byCat.get(c)!)]) : [series.map((s) => boxStats(s.values.map((x) => x ?? NaN)))];
   const all = stats.flat().flatMap((st) => (st ? [st.lo, st.hi, ...st.outliers] : []));
   if (!all.length) return;
   const ys = niceScale(least(all), most(all));
   const axisW = Math.max(...[ys.lo, ys.hi].map((v) => fmt(v).length)) * font * 0.6 + 8 * scale;
   const plot = { x: box.x + axisW, y: box.y + font / 2, w: box.w - axisW, h: box.h - font * 2.2 };
   const Y = (v: number) => plot.y + plot.h - ((v - ys.lo) / (ys.hi - ys.lo || 1)) * plot.h;
-  for (let v = ys.lo, i = 0; v <= ys.hi + ys.step / 2; v += ys.step, i++) {
+  ticksOf(ys).forEach((v, i) => {
     out.push(<line key={`bg${i}`} x1={plot.x} x2={plot.x + plot.w} y1={Y(v)} y2={Y(v)} stroke="#e6e6e6" />);
-    out.push(<text key={`by${i}`} x={plot.x - 4 * scale} y={Y(v) + font / 3} textAnchor="end" fontSize={font * 0.9} fill="#595959">{fmt(Math.round(v * 1e9) / 1e9)}</text>);
-  }
+    out.push(<text key={`by${i}`} x={plot.x - 4 * scale} y={Y(v) + font / 3} textAnchor="end" fontSize={font * 0.9} fill="#595959">{fmt(v)}</text>);
+  });
   const band = plot.w / cats.length;
   stats.forEach((group, gi) => {
     const bw = (band * 0.7) / series.length;
@@ -221,7 +243,14 @@ export function renderBoxWhisker(chart: Chart, box: Rect, scale: number, font: n
       const my = Y(st.mean);
       const r = 3 * scale;
       out.push(<path key={`${k}x`} d={`M${cx - r},${my - r}L${cx + r},${my + r}M${cx - r},${my + r}L${cx + r},${my - r}`} stroke="#fff" strokeWidth={1.4 * scale} />);
-      st.outliers.forEach((o, oi) => out.push(<circle key={`${k}o${oi}`} cx={cx} cy={Y(o)} r={2.5 * scale} fill="none" stroke={color} strokeWidth={scale} />));
+      const drawn = new Set<number>();
+      st.outliers.forEach((o, oi) => {
+        // Of those on the same spot one is enough.
+        const spot = Math.round(Y(o) * 4);
+        if (drawn.has(spot) || out.length > MAX_POINTS) return;
+        drawn.add(spot);
+        out.push(<circle key={`${k}o${oi}`} cx={cx} cy={Y(o)} r={2.5 * scale} fill="none" stroke={color} strokeWidth={scale} />);
+      });
     });
   });
 }
