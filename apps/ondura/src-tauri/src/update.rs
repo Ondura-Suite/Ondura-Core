@@ -28,6 +28,8 @@ use std::time::Duration;
 use serde::Serialize;
 use tauri::{AppHandle, Emitter, Manager};
 
+use crate::update_helper::{MAX_PACKAGE, version_in_name};
+
 const REPO: &str = "Ondura-Suite/Ondura-Core";
 pub(crate) const CURRENT: &str = env!("CARGO_PKG_VERSION");
 pub(crate) const PUBKEY: Option<&str> = option_env!("ONDURA_UPDATE_PUBKEY");
@@ -92,6 +94,16 @@ pub(crate) fn parse_version(v: &str) -> Vec<u64> {
     v.trim().trim_start_matches('v').split(['-', '+']).next().unwrap_or("").split('.').map(|p| p.parse().unwrap_or(0)).collect()
 }
 
+/// A version the way releases of Ondura are called (`1.2.3`, also `v1.2.3`),
+/// without the `v`. It comes from GitHub, from an Ondura server or from
+/// another app; nothing else is taken for one.
+pub(crate) fn plain_version(v: &str) -> Option<&str> {
+    let v = v.trim();
+    let v = v.strip_prefix('v').unwrap_or(v);
+    let numbers = v.split('.').filter(|p| !p.is_empty() && p.bytes().all(|b| b.is_ascii_digit())).count();
+    (v.len() <= 20 && numbers == 3 && v.split('.').count() == 3).then_some(v)
+}
+
 pub(crate) fn newer(candidate: &str, current: &str) -> bool {
     let (a, b) = (parse_version(candidate), parse_version(current));
     for i in 0..a.len().max(b.len()) {
@@ -135,8 +147,11 @@ struct GhRelease {
     assets: Vec<GhAsset>,
 }
 
-fn pick_asset(kind: Kind, assets: &[GhAsset]) -> Option<&GhAsset> {
-    let ends = |a: &&GhAsset, suffix: &str| a.name.to_ascii_lowercase().ends_with(suffix);
+/// The file of a release for this kind of installation. Its name has to say
+/// the release's version (see `verify`): an older file put into a newer
+/// release is not offered.
+fn pick_asset<'a>(kind: Kind, version: &str, assets: &'a [GhAsset]) -> Option<&'a GhAsset> {
+    let ends = |a: &&GhAsset, suffix: &str| a.name.to_ascii_lowercase().ends_with(suffix) && version_in_name(&a.name).as_deref() == Some(version);
     match kind {
         // The NSIS installer of the app, not the "Ondura Setup" wrapper.
         Kind::WindowsNsis => assets.iter().find(|a| ends(a, "_silentinstall.exe")).or_else(|| assets.iter().find(|a| ends(a, "-setup.exe"))),
@@ -173,13 +188,14 @@ pub async fn update_check() -> CmdResult<Option<UpdateInfo>> {
     if rel.draft || rel.prerelease || !newer(&rel.tag_name, CURRENT) {
         return Ok(None);
     }
-    Ok(Some(info_from(rel)))
+    Ok(info_from(rel))
 }
 
-/// What a release offers this installation.
-fn info_from(rel: GhRelease) -> UpdateInfo {
+/// What a release offers this installation (`None`: its tag is no version).
+fn info_from(rel: GhRelease) -> Option<UpdateInfo> {
+    let version = plain_version(&rel.tag_name)?.to_string();
     let kind = install_kind();
-    let asset = pick_asset(kind, &rel.assets);
+    let asset = pick_asset(kind, &version, &rel.assets);
     let sig = asset.and_then(|a| rel.assets.iter().find(|s| s.name == format!("{}.sig", a.name)));
     let manual_reason = if PUBKEY.is_none() {
         Some(ondura_i18n::tr!("Diese Version wurde ohne Update-Schlüssel gebaut.").to_string())
@@ -192,8 +208,8 @@ fn info_from(rel: GhRelease) -> UpdateInfo {
     } else {
         None
     };
-    UpdateInfo {
-        version: rel.tag_name.trim_start_matches('v').to_string(),
+    Some(UpdateInfo {
+        version,
         current: CURRENT.to_string(),
         notes: rel.body.unwrap_or_default(),
         published: rel.published_at.unwrap_or_default(),
@@ -203,7 +219,7 @@ fn info_from(rel: GhRelease) -> UpdateInfo {
             _ => None,
         },
         manual_reason,
-    }
+    })
 }
 
 #[derive(Clone, Serialize)]
@@ -257,6 +273,9 @@ pub async fn update_download(app: AppHandle, asset: Asset) -> CmdResult<String> 
     if !asset.url.starts_with(&prefix) || !asset.sig_url.starts_with(&prefix) || asset.name.contains(['/', '\\']) {
         return Err(ondura_i18n::tr!("Ungültige Update-Adresse."));
     }
+    if !version_in_name(&asset.name).is_some_and(|v| newer(&v, CURRENT)) {
+        return Err(ondura_i18n::tr!("Diese Version ist bereits installiert."));
+    }
     // Several windows may ask at once; download only once.
     static LOCK: tokio::sync::Mutex<()> = tokio::sync::Mutex::const_new(());
     let _guard = LOCK.lock().await;
@@ -272,10 +291,13 @@ pub async fn update_download(app: AppHandle, asset: Asset) -> CmdResult<String> 
     let http = client(None);
     let sig = http.get(&asset.sig_url).send().await.and_then(|r| r.error_for_status()).map_err(|e| ondura_i18n::tr!("Die Signatur konnte nicht geladen werden: {0}", e))?.text().await.map_err(|e| e.to_string())?;
     let mut resp = http.get(&asset.url).send().await.and_then(|r| r.error_for_status()).map_err(|e| ondura_i18n::tr!("Der Download ist fehlgeschlagen: {0}", e))?;
-    let total = resp.content_length().unwrap_or(asset.size);
+    let total = resp.content_length().unwrap_or(asset.size).min(MAX_PACKAGE);
     let mut data = Vec::with_capacity(total as usize);
     let mut last = 0u64;
     while let Some(chunk) = resp.chunk().await.map_err(|e| ondura_i18n::tr!("Der Download wurde unterbrochen: {0}", e))? {
+        if (data.len() + chunk.len()) as u64 > MAX_PACKAGE {
+            return Err(ondura_i18n::tr!("Ungültige Update-Datei."));
+        }
         data.extend_from_slice(&chunk);
         let done = data.len() as u64;
         if done - last >= 256 * 1024 || done == total {
@@ -302,8 +324,10 @@ pub async fn update_download(app: AppHandle, asset: Asset) -> CmdResult<String> 
 static PENDING: std::sync::Mutex<Option<(PathBuf, String)>> = std::sync::Mutex::new(None);
 
 fn valid_download(path: &Path, version: &str) -> CmdResult<()> {
-    // Only files written by update_download.
-    if path.parent() != Some(download_dir().as_path()) || !path.exists() {
+    // Only files written by update_download, and only as the version their
+    // (signed) name says.
+    let named = path.file_name().and_then(|n| n.to_str()).and_then(version_in_name);
+    if path.parent() != Some(download_dir().as_path()) || !path.exists() || named.as_deref() != Some(version) {
         return Err(ondura_i18n::tr!("Ungültige Update-Datei."));
     }
     if !newer(version, CURRENT) {
@@ -786,15 +810,17 @@ async fn release(version: &str) -> CmdResult<UpdateInfo> {
         if rel.draft || rel.prerelease {
             break;
         }
-        return Ok(info_from(rel));
+        if let Some(info) = info_from(rel) {
+            return Ok(info);
+        }
     }
     Err(format!("no release {version}"))
 }
 
 /// An Ondura server whose organisation may manage the updates asked for `version`.
 pub fn requested_by_server(version: &str) {
-    let version = version.trim().trim_start_matches('v').to_string();
-    if !self_updating() || !newer(&version, CURRENT) || version.len() > 20 || !version.bytes().all(|b| b.is_ascii_digit() || b == b'.') {
+    let Some(version) = plain_version(version).map(str::to_string) else { return };
+    if !self_updating() || !newer(&version, CURRENT) {
         return;
     }
     let Some(app) = APP.get().cloned() else { return };
@@ -838,6 +864,7 @@ async fn install_requested(app: &AppHandle, version: &str) -> CmdResult<()> {
 /// Installs without a prompt; this app and the others of the suite quit
 /// and come back the way they were.
 async fn install_auto(app: &AppHandle, kind: Kind, path: &Path, version: &str) -> CmdResult<()> {
+    valid_download(path, version)?;
     // Not a second time on the way out.
     PENDING.lock().unwrap_or_else(|e| e.into_inner()).take();
     match kind {
@@ -879,6 +906,25 @@ mod tests {
         assert!(newer("1.0.10", "1.0.9"));
         assert!(!newer("v0.1.0", "0.1.0"));
         assert!(!newer("0.1.0-beta", "0.1.0"));
+    }
+
+    #[test]
+    fn only_plain_versions() {
+        assert_eq!(plain_version("v1.1.107"), Some("1.1.107"));
+        assert_eq!(plain_version(" 1.10.0\n"), Some("1.10.0"));
+        for odd in ["", "v", "1.2", "1.2.3.4", "1..3", "1.2.3-beta", "99.0.0'", "99.0.0\u{2019};x", "../../x", "1.2.3/../..", "vv1.2.3", "100000000.100000000.100000000"] {
+            assert_eq!(plain_version(odd), None, "{odd}");
+        }
+    }
+
+    #[test]
+    fn an_older_file_in_a_newer_release_is_not_offered() {
+        let asset = |name: &str| GhAsset { name: name.into(), browser_download_url: String::new(), size: 1 };
+        let release = ["Ondura-1.1.106-1.x86_64.rpm", "Ondura-1.1.106-1.x86_64.rpm.sig", "Ondura_1.1.106_amd64.AppImage", "Ondura_1.1.106_amd64.AppImage.sig", "Ondura_1.1.106_amd64.deb", "Ondura_1.1.106_amd64.deb.sig", "Ondura_1.1.106_universal.app.tar.gz", "Ondura_1.1.106_universal.app.tar.gz.sig", "Ondura_1.1.106_x64_Setup.exe", "Ondura_1.1.106_x64_SilentInstall.exe", "Ondura_1.1.106_x64_SilentInstall.exe.sig"].map(asset);
+        for (kind, name) in [(Kind::WindowsNsis, "Ondura_1.1.106_x64_SilentInstall.exe"), (Kind::MacApp, "Ondura_1.1.106_universal.app.tar.gz"), (Kind::AppImage, "Ondura_1.1.106_amd64.AppImage"), (Kind::Deb, "Ondura_1.1.106_amd64.deb"), (Kind::Rpm, "Ondura-1.1.106-1.x86_64.rpm")] {
+            assert_eq!(pick_asset(kind, "1.1.106", &release).map(|a| a.name.as_str()), Some(name));
+            assert!(pick_asset(kind, "1.1.107", &release).is_none(), "{name}");
+        }
     }
 
     /// Key pair made with `tauri signer generate` only for this test.

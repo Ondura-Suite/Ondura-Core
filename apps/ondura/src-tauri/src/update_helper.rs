@@ -22,9 +22,11 @@
 use std::path::Path;
 
 use crate::update::{CURRENT, PUBKEY, newer, verify};
+#[cfg(windows)]
+use crate::update::plain_version;
 
-/// The largest update file the helpers read.
-const MAX_PACKAGE: u64 = 1024 * 1024 * 1024;
+/// The largest update file that is loaded and that the helpers read.
+pub(crate) const MAX_PACKAGE: u64 = 1024 * 1024 * 1024;
 
 /// Read a downloaded file and its `.sig` and check the signature.
 fn verified(path: &Path) -> Result<Vec<u8>, String> {
@@ -74,7 +76,7 @@ fn read_file(path: &Path, max: u64) -> Result<Vec<u8>, String> {
 
 /// One line for the log: what a request says may hold line breaks and other
 /// control characters, and must not write lines of its own.
-#[cfg_attr(not(windows), allow(dead_code))]
+#[cfg_attr(target_os = "macos", allow(dead_code))]
 fn log_line(text: &str) -> String {
     text.chars().map(|c| if c.is_control() { ' ' } else { c }).take(500).collect()
 }
@@ -141,7 +143,7 @@ fn random_suffix() -> String {
 
 /// Version in a release file name (`Ondura_1.2.3_x64_SilentInstall.exe`,
 /// `ondura_1.2.3_amd64.deb`).
-fn version_in_name(name: &str) -> Option<String> {
+pub(crate) fn version_in_name(name: &str) -> Option<String> {
     name.split(['_', '-']).find(|p| p.split('.').count() == 3 && p.split('.').all(|n| !n.is_empty() && n.chars().all(|c| c.is_ascii_digit()))).map(String::from)
 }
 
@@ -290,6 +292,24 @@ fn staging() -> Result<(std::path::PathBuf, std::path::PathBuf), String> {
     Ok((dir, target))
 }
 
+/// Waits until the new version is in place and the installer has ended (named
+/// `Ondura_<v>_x64_SilentInstall`, before 0.1.2 `…-setup`), then starts
+/// Ondura. The program, the version and the arguments are variables of the
+/// environment: in the text of the script a quote in a folder's name would
+/// end the string (PowerShell takes typographic ones for that, too).
+#[cfg(any(windows, test))]
+const RELAUNCH_SCRIPT: &str = "$p = $env:ONDURA_PROGRAM; $v = $env:ONDURA_VERSION; $a = @($env:ONDURA_ARGUMENTS -split ' ' | Where-Object { $_ }); \
+    Start-Sleep -Seconds 3; \
+    for ($i = 0; $i -lt 600; $i++) { \
+    try { \
+    $ok = (Get-Item -LiteralPath $p).VersionInfo.ProductVersion -like \"$v*\"; \
+    $busy = Get-Process -Name 'ondura-update-*','Ondura_*-setup','Ondura_*_SilentInstall' -ErrorAction SilentlyContinue; \
+    if ($ok -and -not $busy) { \
+    if ($a.Count) { Start-Process -FilePath $p -ArgumentList $a } else { Start-Process -FilePath $p }; \
+    exit } \
+    } catch {}; \
+    Start-Sleep -Seconds 1 }";
+
 /// Start Ondura again once the installer has put `version` in place: a
 /// hidden PowerShell waits for the new file version and for the installer
 /// to finish.
@@ -302,18 +322,13 @@ pub fn relaunch_when_installed(exe: &Path, version: &str) -> Result<(), String> 
 #[cfg(windows)]
 pub fn relaunch_when_installed_with(exe: &Path, version: &str, args: &[&str]) -> Result<(), String> {
     use std::os::windows::process::CommandExt;
-    let q = |s: &str| s.replace('\'', "''");
-    let arg_list = if args.is_empty() { String::new() } else { format!(" -ArgumentList {}", args.iter().map(|a| format!("'{}'", q(a))).collect::<Vec<_>>().join(",")) };
-    // Waits until the new version is in place and the installer has ended
-    // (named `Ondura_<v>_x64_SilentInstall`, before 0.1.2 `…-setup`).
-    let script = format!(
-        "$p='{}'; $v='{}'; Start-Sleep -Seconds 3; for($i=0; $i -lt 600; $i++){{ try {{ $ok = (Get-Item -LiteralPath $p).VersionInfo.ProductVersion -like \"$v*\"; $busy = Get-Process -Name 'ondura-update-*','Ondura_*-setup','Ondura_*_SilentInstall' -ErrorAction SilentlyContinue; if($ok -and -not $busy){{ Start-Process -FilePath $p{arg_list}; exit }} }} catch {{}}; Start-Sleep -Seconds 1 }}",
-        q(&exe.display().to_string()),
-        q(version)
-    );
+    let version = plain_version(version).ok_or("not a version")?;
     const CREATE_NO_WINDOW: u32 = 0x0800_0000;
     std::process::Command::new("powershell.exe")
-        .args(["-NoProfile", "-NonInteractive", "-WindowStyle", "Hidden", "-Command", &script])
+        .args(["-NoProfile", "-NonInteractive", "-WindowStyle", "Hidden", "-Command", RELAUNCH_SCRIPT])
+        .env("ONDURA_PROGRAM", exe)
+        .env("ONDURA_VERSION", version)
+        .env("ONDURA_ARGUMENTS", args.join(" "))
         .creation_flags(CREATE_NO_WINDOW)
         .spawn()
         .map(|_| ())
@@ -399,7 +414,7 @@ pub fn apply_linux_requests() -> i32 {
             Ok(version) => Status { version, ok: true, message: "installed".into() },
             Err((version, message)) => {
                 code = 1;
-                eprintln!("ondura update rejected: {message}");
+                eprintln!("ondura update rejected: {}", log_line(&message));
                 Status { version, ok: false, message }
             }
         };
@@ -496,6 +511,16 @@ fn apply_linux(package: &Path) -> Result<String, (String, String)> {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    /// The program's folder is a name someone chose: it is never part of the
+    /// script's text.
+    #[test]
+    fn the_restart_script_holds_no_values() {
+        for v in ["PROGRAM", "VERSION", "ARGUMENTS"] {
+            assert_eq!(RELAUNCH_SCRIPT.matches(&format!("$env:ONDURA_{v}")).count(), 1, "{v}");
+        }
+        assert!(!RELAUNCH_SCRIPT.contains("Invoke-") && !RELAUNCH_SCRIPT.contains("iex"));
+    }
 
     #[test]
     fn versions_from_release_names() {
