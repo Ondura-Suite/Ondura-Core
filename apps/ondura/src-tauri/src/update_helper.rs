@@ -6,7 +6,7 @@
 //!   and allows every user to start it. Ondura starts it with the path of
 //!   the downloaded installer; the service reads the file, checks its
 //!   minisign signature against the key compiled into Ondura, copies it to
-//!   the system temp folder and runs it silently (`/S /UPDATE`).
+//!   a folder in the program folder and runs it silently (`/S /UPDATE`).
 //! * Linux (.deb/.rpm): Ondura writes a request into
 //!   `/var/lib/ondura/updates` (world-writable, sticky). The systemd path
 //!   unit `ondura-update.path` starts `ondura-update.service`, which runs
@@ -14,8 +14,10 @@
 //!   way, checks that it is newer than the installed version and installs
 //!   it with dpkg or rpm. The result is written to `status.json`.
 //!
-//! Only packages signed with the Ondura update key are ever installed, so
-//! the helpers can't be used to run other code with elevated rights.
+//! Only packages signed with the Ondura update key are ever installed, under
+//! the name they were signed with and only if they are newer than what is
+//! installed. So the helpers can't be used to run other code with elevated
+//! rights, nor to go back to a release with a hole that is closed by now.
 
 use std::path::Path;
 
@@ -27,10 +29,10 @@ const MAX_PACKAGE: u64 = 1024 * 1024 * 1024;
 /// Read a downloaded file and its `.sig` and check the signature.
 fn verified(path: &Path) -> Result<Vec<u8>, String> {
     let key = PUBKEY.ok_or("built without update key")?;
+    let name = path.file_name().and_then(|n| n.to_str()).ok_or("bad file name")?;
     let data = read_file(path, MAX_PACKAGE)?;
-    let sig_path = path.with_file_name(format!("{}.sig", path.file_name().and_then(|n| n.to_str()).unwrap_or_default()));
-    let sig = String::from_utf8(read_file(&sig_path, 64 * 1024)?).map_err(|_| "the signature file is not text".to_string())?;
-    verify(key, &data, &sig)?;
+    let sig = String::from_utf8(read_file(&path.with_file_name(format!("{name}.sig")), 64 * 1024)?).map_err(|_| "the signature file is not text".to_string())?;
+    verify(key, name, &data, &sig)?;
     Ok(data)
 }
 
@@ -48,6 +50,14 @@ fn read_file(path: &Path, max: u64) -> Result<Vec<u8>, String> {
     {
         use std::os::unix::fs::OpenOptionsExt;
         options.custom_flags(libc::O_NONBLOCK);
+    }
+    // Should the name lead to a named pipe after all, whoever listens there
+    // learns who is asking and can't act in the machine's name.
+    #[cfg(windows)]
+    {
+        use std::os::windows::fs::OpenOptionsExt;
+        const SECURITY_IDENTIFICATION: u32 = 0x0001_0000;
+        options.security_qos_flags(SECURITY_IDENTIFICATION);
     }
     let file = options.open(path).map_err(|_| unreadable())?;
     let meta = file.metadata().map_err(|_| unreadable())?;
@@ -238,9 +248,10 @@ fn apply_windows(path: &Path) -> Result<(), String> {
         return Err(format!("{version} is not newer than {CURRENT}"));
     }
     let data = verified(path)?;
-    // A fresh file the user can't touch: the system temp folder of the
-    // service account, created exclusively.
-    let target = std::env::temp_dir().join(format!("ondura-update-{}.exe", random_suffix()));
+    // A folder only administrators write to: the system's temp folder takes
+    // files from every user, and a DLL put beside the installer, or a plug-in
+    // swapped while it unpacks, would run as the system.
+    let (dir, target) = staging()?;
     let mut f = std::fs::OpenOptions::new().write(true).create_new(true).open(&target).map_err(|e| e.to_string())?;
     f.write_all(&data).map_err(|e| e.to_string())?;
     drop(f);
@@ -248,11 +259,35 @@ fn apply_windows(path: &Path) -> Result<(), String> {
     const DETACHED_PROCESS: u32 = 0x0000_0008;
     std::process::Command::new(&target)
         .args(["/S", "/UPDATE"])
+        .env("TEMP", &dir)
+        .env("TMP", &dir)
         .creation_flags(CREATE_NO_WINDOW | DETACHED_PROCESS)
         .spawn()
         .map_err(|e| format!("start installer: {e}"))?;
     log(&format!("installing {version} from {}", path.display()));
     Ok(())
+}
+
+/// A new folder in the program folder that one installer starts from and
+/// unpacks its parts in, and the installer's path there. Those of earlier
+/// updates go, except of one whose installer is still running (its file
+/// can't be deleted then).
+#[cfg(windows)]
+fn staging() -> Result<(std::path::PathBuf, std::path::PathBuf), String> {
+    let exe = std::env::current_exe().map_err(|e| e.to_string())?;
+    let base = exe.parent().ok_or("no program folder")?.join("update");
+    let installer = |dir: &Path| dir.join(format!("{}.exe", dir.file_name().and_then(|n| n.to_str()).unwrap_or_default()));
+    for old in std::fs::read_dir(&base).into_iter().flatten().flatten() {
+        let old = old.path();
+        let exe = installer(&old);
+        if !exe.exists() || std::fs::remove_file(&exe).is_ok() {
+            let _ = std::fs::remove_dir_all(&old);
+        }
+    }
+    let dir = base.join(format!("ondura-update-{}", random_suffix()));
+    std::fs::create_dir_all(&dir).map_err(|e| e.to_string())?;
+    let target = installer(&dir);
+    Ok((dir, target))
 }
 
 /// Start Ondura again once the installer has put `version` in place: a

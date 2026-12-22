@@ -227,15 +227,25 @@ fn download_dir() -> PathBuf {
 }
 
 /// Verifies a minisign signature (both values base64-encoded as written by
-/// `tauri signer`).
-pub(crate) fn verify(pubkey_b64: &str, data: &[u8], sig_b64: &str) -> Result<(), String> {
+/// `tauri signer`) of the release file `name`.
+///
+/// The signature also covers the name the file had when it was signed
+/// (`file:…` in its trusted comment), and that name carries the version. An
+/// older release keeps its valid signature forever: under the name of a
+/// newer one it would bring back what has been fixed since.
+pub(crate) fn verify(pubkey_b64: &str, name: &str, data: &[u8], sig_b64: &str) -> Result<(), String> {
     use base64::Engine;
     let b64 = base64::engine::general_purpose::STANDARD;
     let pk_text = String::from_utf8(b64.decode(pubkey_b64.trim()).map_err(|e| e.to_string())?).map_err(|e| e.to_string())?;
     let sig_text = String::from_utf8(b64.decode(sig_b64.trim()).map_err(|_| ondura_i18n::tr!("Ungültige Signatur").to_string())?).map_err(|e| e.to_string())?;
     let pk = minisign_verify::PublicKey::decode(&pk_text).map_err(|e| ondura_i18n::tr!("Ungültiger Update-Schlüssel: {0}", e))?;
     let sig = minisign_verify::Signature::decode(&sig_text).map_err(|e| ondura_i18n::tr!("Ungültige Signatur: {0}", e))?;
-    pk.verify(data, &sig, false).map_err(|_| ondura_i18n::tr!("Die Signatur des Updates ist ungültig – die Datei wurde nicht installiert.").to_string())
+    let invalid = || ondura_i18n::tr!("Die Signatur des Updates ist ungültig – die Datei wurde nicht installiert.").to_string();
+    pk.verify(data, &sig, false).map_err(|_| invalid())?;
+    if sig.trusted_comment().split('\t').find_map(|f| f.strip_prefix("file:")) != Some(name) {
+        return Err(invalid());
+    }
+    Ok(())
 }
 
 /// Downloads and verifies the update; returns the path of the file.
@@ -254,7 +264,7 @@ pub async fn update_download(app: AppHandle, asset: Asset) -> CmdResult<String> 
     let path = dir.join(&asset.name);
     let sig_path = dir.join(format!("{}.sig", asset.name));
     if let (Ok(data), Ok(sig), Some(key)) = (tokio::fs::read(&path).await, tokio::fs::read_to_string(&sig_path).await, PUBKEY)
-        && verify(key, &data, &sig).is_ok()
+        && verify(key, &asset.name, &data, &sig).is_ok()
     {
         let _ = app.emit("update-progress", Progress { downloaded: data.len() as u64, total: data.len() as u64 });
         return Ok(path.display().to_string());
@@ -273,7 +283,7 @@ pub async fn update_download(app: AppHandle, asset: Asset) -> CmdResult<String> 
             let _ = app.emit("update-progress", Progress { downloaded: done, total });
         }
     }
-    verify(PUBKEY.ok_or_else(|| ondura_i18n::tr!("Diese Version wurde ohne Update-Schlüssel gebaut."))?, &data, &sig)?;
+    verify(PUBKEY.ok_or_else(|| ondura_i18n::tr!("Diese Version wurde ohne Update-Schlüssel gebaut."))?, &asset.name, &data, &sig)?;
     tokio::fs::create_dir_all(&dir).await.map_err(|e| e.to_string())?;
     // Packages of earlier versions go: nothing else clears this folder.
     if let Ok(mut old) = tokio::fs::read_dir(&dir).await {
@@ -878,7 +888,11 @@ mod tests {
     #[test]
     fn signatures() {
         let data = b"Nexora update test payload\n";
-        assert!(verify(TEST_PUBKEY, data, TEST_SIG).is_ok());
-        assert!(verify(TEST_PUBKEY, b"tampered", TEST_SIG).is_err());
+        assert!(verify(TEST_PUBKEY, "payload.bin", data, TEST_SIG).is_ok());
+        assert!(verify(TEST_PUBKEY, "payload.bin", b"tampered", TEST_SIG).is_err());
+        // Signed, but as another file: an old release under a newer name.
+        for name in ["Ondura_99.0.0_x64_SilentInstall.exe", "payload.bin.exe", "PAYLOAD.BIN", ""] {
+            assert!(verify(TEST_PUBKEY, name, data, TEST_SIG).is_err(), "{name}");
+        }
     }
 }

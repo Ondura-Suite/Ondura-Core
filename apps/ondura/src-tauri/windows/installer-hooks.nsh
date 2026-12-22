@@ -41,6 +41,8 @@ Var OnduraDesktop
 Var OnduraDesktopBox
 ; 1: an Ondura shortcut was on the desktop when the installer started.
 Var OnduraDesktopSeen
+; 1: only administrators can write into the installation folder.
+Var OnduraClosed
 
 ; Called from .onInit, before an older version is removed.
 Function OnduraDesktopProbe
@@ -377,7 +379,47 @@ FunctionEnd
 !define ONDURA_SERVICE "OnduraUpdate"
 !define ONDURA_SC '"$SYSDIR\sc.exe"'
 
+; What lies in the installation folder runs as the system: the service itself
+; and the uninstaller an update calls. Program Files is closed to users; on
+; another drive ("D:\Ondura") a new folder usually lets everyone write. A
+; folder of Ondura's own is closed here, before anything is copied: system and
+; administrators full control, users read and run. Any other folder may hold
+; someone's files and is left as it is; there Ondura gets no service, and an
+; update asks for administrator rights.
+!macro ONDURA_CLOSE_FOLDER
+  StrCpy $OnduraClosed 0
+  StrLen $0 "$PROGRAMFILES64\"
+  StrCpy $1 "$INSTDIR\" $0
+  ${If} $1 == "$PROGRAMFILES64\"
+    StrCpy $OnduraClosed 1
+  ${Else}
+    ${GetFileName} "$INSTDIR" $0
+    ${StrLoc} $1 "$0" "Ondura" ">"
+    ${If} $1 != ""
+      ; Whoever made the folder could open it again as its owner.
+      nsExec::Exec '"$SYSDIR\icacls.exe" "$INSTDIR" /setowner *S-1-5-32-544'
+      Pop $0
+      nsExec::Exec '"$SYSDIR\icacls.exe" "$INSTDIR" /inheritance:r /grant:r *S-1-5-18:(OI)(CI)F *S-1-5-32-544:(OI)(CI)F *S-1-5-32-545:(OI)(CI)RX'
+      Pop $0
+      ${If} $0 == 0
+        StrCpy $OnduraClosed 1
+        ; Libraries put here while it was open would be loaded by the service.
+        Delete "$INSTDIR\*.dll"
+      ${EndIf}
+    ${EndIf}
+  ${EndIf}
+!macroend
+
 !macro ONDURA_SERVICE_INSTALL
+  ${If} $OnduraClosed == 1
+    !insertmacro ONDURA_SERVICE_CREATE
+  ${Else}
+    nsExec::Exec '${ONDURA_SC} delete ${ONDURA_SERVICE}'
+    Pop $0
+  ${EndIf}
+!macroend
+
+!macro ONDURA_SERVICE_CREATE
   nsExec::Exec '${ONDURA_SC} create ${ONDURA_SERVICE} binPath= "\"$INSTDIR\${MAINBINARYNAME}.exe\" --update-service" start= demand obj= LocalSystem DisplayName= "Ondura Update"'
   Pop $0
   nsExec::Exec '${ONDURA_SC} config ${ONDURA_SERVICE} binPath= "\"$INSTDIR\${MAINBINARYNAME}.exe\" --update-service" start= demand obj= LocalSystem'
@@ -400,6 +442,7 @@ FunctionEnd
 
 !macro NSIS_HOOK_PREINSTALL
   !insertmacro ONDURA_SERVICE_STOP
+  !insertmacro ONDURA_CLOSE_FOLDER
   Call OnduraDefaults
   ; Earlier versions installed per user; remove such an installation so only
   ; the system-wide one remains.
@@ -491,6 +534,10 @@ FunctionEnd
   ${If} $UpdateMode <> 1
     nsExec::Exec '${ONDURA_SC} delete ${ONDURA_SERVICE}'
     Pop $0
+    ; What the service keeps in the program folder: its log and the folder
+    ; it starts installers from.
+    Delete "$INSTDIR\update.log"
+    RMDir /r "$INSTDIR\update"
   ${EndIf}
   !insertmacro ONDURA_APP_REMOVE "Ondura Mail"
   !insertmacro ONDURA_APP_REMOVE "Ondura Meet"
