@@ -151,37 +151,76 @@ const DONE_PAGE: &str = "<!doctype html><html lang=\"de\"><meta charset=\"utf-8\
 <p style=\"margin:0;color:#424242\">Sie k&ouml;nnen dieses Fenster jetzt schlie&szlig;en und zu Ondura zur&uuml;ckkehren.</p>\
 </div></body></html>";
 
+/// Waits for the browser to bring the answer of the sign-in. Any page open in
+/// a browser can send requests to a local port: what doesn't carry the
+/// `state` of this sign-in gets a 404 and changes nothing, neither ends the
+/// sign-in nor has its text shown. Connections are read side by side, so one
+/// that stays silent (browsers open some ahead) doesn't hold up the others.
 async fn wait_for_code(listener: &TcpListener, expected_state: &str) -> Result<String> {
+    let mut open = tokio::task::JoinSet::new();
     loop {
-        let (mut socket, _) = listener.accept().await?;
-        let mut buf = vec![0u8; 8192];
-        let n = socket.read(&mut buf).await?;
-        let request = String::from_utf8_lossy(&buf[..n]);
-        let target = request.lines().next().and_then(|l| l.split_whitespace().nth(1)).unwrap_or("/");
-        let url = url::Url::parse(&format!("http://localhost{target}")).map_err(Error::protocol)?;
-        let param = |k: &str| url.query_pairs().find(|(key, _)| key == k).map(|(_, v)| v.into_owned());
-
-        let (code, error) = (param("code"), param("error"));
-        if code.is_none() && error.is_none() {
-            // e.g. /favicon.ico
-            let _ = socket.write_all(b"HTTP/1.1 404 Not Found\r\nContent-Length: 0\r\n\r\n").await;
-            continue;
+        tokio::select! {
+            accepted = listener.accept() => {
+                let Ok((socket, _)) = accepted else {
+                    // Out of file handles, say: it may work again in a moment.
+                    tokio::time::sleep(Duration::from_millis(100)).await;
+                    continue;
+                };
+                if open.len() < MAX_WAITING {
+                    let state = expected_state.to_string();
+                    open.spawn(async move { tokio::time::timeout(READ_TIMEOUT, answer(socket, &state)).await.ok().flatten() });
+                }
+            }
+            Some(done) = open.join_next(), if !open.is_empty() => {
+                if let Ok(Some(result)) = done {
+                    debug!("received the answer of the sign-in");
+                    return result;
+                }
+            }
         }
-        let response = format!(
-            "HTTP/1.1 200 OK\r\nContent-Type: text/html; charset=utf-8\r\nContent-Length: {}\r\nConnection: close\r\n\r\n{}",
-            DONE_PAGE.len(),
-            DONE_PAGE
-        );
-        let _ = socket.write_all(response.as_bytes()).await;
-        if let Some(e) = error {
-            return Err(Error::Auth(format!("{e}: {}", param("error_description").unwrap_or_default())));
-        }
-        if param("state").as_deref() != Some(expected_state) {
-            return Err(Error::Auth("state mismatch".into()));
-        }
-        debug!("received authorization code");
-        return Ok(code.expect("checked above"));
     }
+}
+
+/// Connections of the browser read at the same time.
+const MAX_WAITING: usize = 32;
+/// How long a connection may take to say what it wants.
+const READ_TIMEOUT: Duration = Duration::from_secs(20);
+
+/// Reads one request; the code or the error it brings if it belongs to this
+/// sign-in, `None` for anything else (`/favicon.ico`, other pages).
+async fn answer(mut socket: tokio::net::TcpStream, expected_state: &str) -> Option<Result<String>> {
+    // The first line is all that counts; an answer of Microsoft's stays far
+    // below this size.
+    let mut head = Vec::new();
+    let mut buf = [0u8; 4096];
+    while !head.contains(&b'\n') && head.len() < 32 * 1024 {
+        match socket.read(&mut buf).await {
+            Ok(n) if n > 0 => head.extend_from_slice(&buf[..n]),
+            _ => return None,
+        }
+    }
+    let result = String::from_utf8_lossy(&head).lines().next().and_then(|line| sign_in_answer(line, expected_state));
+    let response = match &result {
+        Some(_) => format!("HTTP/1.1 200 OK\r\nContent-Type: text/html; charset=utf-8\r\nContent-Length: {}\r\nConnection: close\r\n\r\n{DONE_PAGE}", DONE_PAGE.len()),
+        None => "HTTP/1.1 404 Not Found\r\nContent-Length: 0\r\nConnection: close\r\n\r\n".into(),
+    };
+    let _ = socket.write_all(response.as_bytes()).await;
+    result
+}
+
+/// The code or the error in a request line (`GET /?code=…&state=… HTTP/1.1`),
+/// if it answers the sign-in with this `state`.
+fn sign_in_answer(line: &str, expected_state: &str) -> Option<Result<String>> {
+    let target = line.strip_prefix("GET ")?.split(' ').next()?;
+    let url = url::Url::parse(&format!("http://localhost{target}")).ok()?;
+    let param = |k: &str| url.query_pairs().find(|(key, _)| key == k).map(|(_, v)| v.into_owned());
+    if param("state").as_deref() != Some(expected_state) {
+        return None;
+    }
+    if let Some(e) = param("error") {
+        return Some(Err(Error::Auth(format!("{e}: {}", param("error_description").unwrap_or_default()))));
+    }
+    param("code").filter(|c| !c.is_empty()).map(Ok)
 }
 
 /// Holds the access token and refreshes it with the refresh token kept in
@@ -289,5 +328,50 @@ impl TokenManager {
     pub async fn invalidate(&self) {
         *self.cached.lock().await = None;
         self.scoped.lock().await.clear();
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn only_the_answer_to_this_sign_in_counts() {
+        let get = |target: &str| sign_in_answer(&format!("GET {target} HTTP/1.1"), "st4te");
+        assert_eq!(get("/?code=abc&state=st4te").unwrap().unwrap(), "abc");
+        assert_eq!(get("/?error=access_denied&error_description=No&state=st4te").unwrap().unwrap_err().to_string(), Error::Auth("access_denied: No".into()).to_string());
+        // From other pages: neither a code nor the end of the sign-in.
+        for other in ["/?code=abc&state=other", "/?code=abc", "/?error=server_error&error_description=Call%20us", "/favicon.ico", "/?state=st4te", "/?code=&state=st4te", "@evil.example/?code=a", "//["] {
+            assert!(get(other).is_none(), "{other}");
+        }
+        assert!(sign_in_answer("POST /?code=abc&state=st4te HTTP/1.1", "st4te").is_none());
+        assert!(sign_in_answer("", "st4te").is_none());
+    }
+
+    #[tokio::test]
+    async fn silent_and_foreign_connections_do_not_hold_up_the_sign_in() {
+        let listener = TcpListener::bind("127.0.0.1:0").await.unwrap();
+        let addr = listener.local_addr().unwrap();
+        let waiting = tokio::spawn(async move { wait_for_code(&listener, "st4te").await });
+        // A browser opens connections ahead and says nothing on them.
+        let _silent = tokio::net::TcpStream::connect(addr).await.unwrap();
+        let ask = |request: &'static str| async move {
+            let mut s = tokio::net::TcpStream::connect(addr).await.unwrap();
+            s.write_all(request.as_bytes()).await.unwrap();
+            let mut answer = String::new();
+            s.read_to_string(&mut answer).await.unwrap();
+            answer
+        };
+        assert!(ask("GET /?error=x&error_description=Your%20account%20is%20locked HTTP/1.1\r\n\r\n").await.starts_with("HTTP/1.1 404"));
+        assert!(ask("GET /favicon.ico HTTP/1.1\r\n\r\n").await.starts_with("HTTP/1.1 404"));
+        // The request may arrive in pieces.
+        let mut s = tokio::net::TcpStream::connect(addr).await.unwrap();
+        s.write_all(b"GET /?code=abc").await.unwrap();
+        tokio::time::sleep(Duration::from_millis(50)).await;
+        s.write_all(b"&state=st4te HTTP/1.1\r\nHost: localhost\r\n\r\n").await.unwrap();
+        let mut answer = String::new();
+        s.read_to_string(&mut answer).await.unwrap();
+        assert!(answer.starts_with("HTTP/1.1 200") && answer.contains("Anmeldung abgeschlossen"));
+        assert_eq!(tokio::time::timeout(Duration::from_secs(5), waiting).await.unwrap().unwrap().unwrap(), "abc");
     }
 }
