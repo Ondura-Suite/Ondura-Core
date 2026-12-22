@@ -23,4 +23,19 @@ describe("formulas", () => {
     const omml = '<m:oMath><m:sSup><m:e><m:r><m:t>e</m:t></m:r></m:e><m:sup><m:r><m:t>iπ</m:t></m:r></m:sup></m:sSup><m:r><m:t>+1=0</m:t></m:r></m:oMath>';
     expect(ommlToLatex(omml)).toBe("e^{i\\pi}+1=0");
   });
+
+  it("shows any text, however it is made", () => {
+    // Endless nesting ends as text instead of in a stack overflow.
+    for (const f of ["{", "(", "x^", "x_", "\\frac", "\\sqrt[", "\\left(", "\\sum_"]) {
+      expect(latexToMathml(f.repeat(50_000))).toContain("<math");
+      expect(latexToOmml(f.repeat(50_000))).toContain("<m:oMath>");
+    }
+    const deep = `<m:oMath>${"<m:sSup><m:e>".repeat(5000)}<m:r><m:t>x</m:t></m:r>${"</m:e></m:sSup>".repeat(5000)}<m:r><m:t>y</m:t></m:r></m:oMath>`;
+    expect(ommlToLatex(deep).endsWith("y")).toBe(true);
+    // Half a formula, as while typing.
+    for (const f of ["\\frac", "\\frac{a}", "\\sqrt", "x^", "\\sum_", "\\left", "\\left(x\\right", "\\", "(", "\\text"]) expect(latexToMathml(f)).toContain("</math>");
+    // Names every object has are no symbols.
+    expect(latexToMathml("\\constructor \\__proto__ \\toString")).toContain("<mi>constructor</mi>");
+    expect(ommlToLatex("<m:oMath><m:r><m:t>a&#x110000;&#xFFFFFFFFFF;b</m:t></m:r></m:oMath>")).toBe("a\ufffd\ufffdb");
+  });
 });

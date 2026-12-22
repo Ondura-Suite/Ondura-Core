@@ -2,6 +2,7 @@
 
 import type { Chart } from "../chart/ChartView";
 import { tl } from "../../lib/i18n";
+import { most } from "../../lib/extremes";
 
 export interface Run {
   text: string;
@@ -429,7 +430,7 @@ export function rerouteConnectors(shapes: Shape[]): Shape[] {
   return changed ? out : shapes;
 }
 
-export const nextId = (s: Slide) => Math.max(1, ...s.shapes.map((x) => x.id)) + 1;
+export const nextId = (s: Slide) => most(s.shapes.map((x) => x.id), 1) + 1;
 
 export interface DesignTheme {
   id: string;

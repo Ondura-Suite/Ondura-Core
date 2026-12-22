@@ -50,7 +50,7 @@ import {
   Share20Regular,
 } from "@fluentui/react-icons";
 import { api, errorMessage, isTauri } from "../../lib/api";
-import { saveFile } from "../../lib/files";
+import { plainName, saveFile } from "../../lib/files";
 import { LOCALE, tl, tlc } from "../../lib/i18n";
 import { ConsentRequired, grantAccess, microsoftAccounts, newId, storeDelete, storeList, storeRead, storeWrite, type CloudAccountInfo, type StoredDoc } from "../../lib/graphApps";
 import { myers } from "../pdf/diff";
@@ -515,12 +515,12 @@ export function NotesApp() {
         void (isTauri ? api.openExternal(src) : window.open(src, "_blank", "noopener"));
       } else if (kind === "file") {
         e.preventDefault();
-        const name = el.getAttribute("data-name") || "Anhang";
+        const name = plainName(el.getAttribute("data-name") ?? "", tl("Anhang"));
         const dot = name.lastIndexOf(".");
         const ext = dot > 0 ? name.slice(dot + 1) : "bin";
         void one
           .attachment(nb.source, src)
-          .then((bytes) => saveFile(null, dot > 0 ? name.slice(0, dot) : name, { name, extensions: [ext] }, bytes, "application/octet-stream"))
+          .then((bytes) => saveFile(null, dot > 0 ? name.slice(0, dot) : name, { name, extensions: [ext] }, bytes, "application/octet-stream", true))
           .catch((err) => (err instanceof ConsentRequired ? setConsent(nb.source) : notify(tl("Anhang konnte nicht gespeichert werden"), errorMessage(err), "error")));
       }
     },

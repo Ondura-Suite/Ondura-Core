@@ -54,6 +54,27 @@ describe("markdown", () => {
     expect(once).toContain("  - Unterpunkt");
   });
 
+  it("keeps text of nested lists as it is", () => {
+    const md = "- Preis $& und $` und $1\n  - unten $& und $`\n    - ganz unten $$\n- weiter\n";
+    const html = markdownToHtml(md);
+    expect(html).toBe("<ul><li><p>Preis $&amp; und $` und $1</p><ul><li><p>unten $&amp; und $`</p><ul><li><p>ganz unten $$</p></li></ul></li></ul></li><li><p>weiter</p></li></ul>");
+    // Quotes without end: the deepest ones stay text.
+    const deep = markdownToHtml(`${">".repeat(100_000)} tief`);
+    expect(deep.split("<blockquote>").length).toBeLessThan(50);
+    expect(deep).toContain("&gt; tief");
+  });
+
+  it("reads headings, pictures and links", () => {
+    expect(markdownToHtml("## Titel ##  \n# C#\n### ###")).toBe("<h2>Titel</h2><h1>C#</h1><h3></h3>");
+    expect(markdownToHtml("[Wiki](https://de.wikipedia.org/wiki/A_(b_c)) [x](javascript:alert)")).toBe('<p><a href="https://de.wikipedia.org/wiki/A_(b_c)">Wiki</a> x</p>');
+    expect(htmlToMarkdown(markdownToHtml("![a \\[b\\] c](/mail/api/image/x)")).trim()).toBe("![a \\[b\\] c](/mail/api/image/x)");
+    // Marks inside an address don't format it, and nothing gets out of it.
+    expect(markdownToHtml('[a](https://x.example/**b**"onclick=1)')).toBe('<p><a href="https://x.example/**b**&quot;onclick=1">a</a></p>');
+    expect(markdownToHtml("a\u00000\u0000b `c`")).toBe("<p>a0b <code>c</code></p>");
+    expect(markdownToHtml("eins\u2028- zwei")).toBe("<p>eins</p><ul><li><p>zwei</p></li></ul>");
+    expect(htmlToMarkdown("<p>a<strong>  b </strong>c<em>  </em></p>").trim()).toBe("a  **b** c");
+  });
+
   it("escapes and unescapes marks in text", () => {
     const md = htmlToMarkdown("<p>2 * 3 = 6 und a_b_c</p>");
     expect(md.trim()).toBe("2 \\* 3 = 6 und a\\_b\\_c");

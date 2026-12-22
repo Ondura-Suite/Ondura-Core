@@ -1,9 +1,10 @@
-import { NO_BROWSER_HEADER } from "../../lib/print";
 // Page layout: paper sizes, margin presets, header/footer codes and the
 // page plan used when printing a sheet.
 
-import { DEFAULT_PAGE, type PageSetup, type Rect, type SheetState, parseRange, usedRange } from "./model";
+import { DEFAULT_PAGE, type PageSetup, type Rect, type SheetState, parseRange, unkey, usedRange } from "./model";
+import { cssText } from "../../lib/css";
 import { tl, LOCALE } from "../../lib/i18n";
+import { NO_BROWSER_HEADER } from "../../lib/print";
 
 export const PAPERS: { id: string; label: string; w: number; h: number }[] = [
   { id: "A4", label: tl("A4 (21 × 29,7 cm)"), w: 210, h: 297 },
@@ -138,7 +139,7 @@ export function cssContent(text: string, ctx: HfContext): string {
     text,
     ctx,
     (c) => ` counter(${c === "P" ? "page" : "pages"}) `,
-    (s) => ` "${s.replace(/\\/g, "\\\\").replace(/"/g, '\\"').replace(/\n/g, "\\A ")}" `,
+    (s) => ` ${cssText(s)} `,
   ).trim();
   return css || '""';
 }
@@ -197,20 +198,38 @@ function withObjects(s: SheetState, used: Rect | null, colWidth: (c: number) => 
   return out;
 }
 
+/** Rows and columns that fit on one page at most. */
+const PAGE_ROWS = 1000;
+const PAGE_COLS = 250;
+/** In a longer print the blank pages are left out. */
+const MANY_PAGES = 500;
+/** What the window can lay out: cells, and a page counts as some as well. */
+const MAX_CELLS = 1_000_000;
+const PAGE_COST = 50;
+
 /**
  * Pages of a sheet: the print area (or used range) split at manual breaks
  * and, automatically, where the printable width/height is full. Pages run
  * down first, then across (Excel's default order).
+ *
+ * One cell far down or far to the right would mean millions of blank pages:
+ * those are left out, and `cut` says that even so not everything fits.
  */
-export function printPages(s: SheetState, colWidth: (c: number) => number, rowHeight: (r: number) => number): { pages: PrintPage[]; scale: number; titleRows: number[]; titleCols: number[] } {
+export function printPages(s: SheetState, colWidth: (c: number) => number, rowHeight: (r: number) => number): { pages: PrintPage[]; scale: number; titleRows: number[]; titleCols: number[]; cut: boolean } {
   const p = pageOf(s);
-  const area: Rect | null = (p.printArea && parseRange(p.printArea)) || withObjects(s, usedRange(s), colWidth, rowHeight);
-  if (!area) return { pages: [], scale: 1, titleRows: [], titleCols: [] };
+  const used = withObjects(s, usedRange(s), colWidth, rowHeight);
+  let area = (p.printArea && parseRange(p.printArea)) || used;
+  if (!area) return { pages: [], scale: 1, titleRows: [], titleCols: [], cut: false };
+  // A print area may reach far beyond the last cell.
+  area = {
+    ...area,
+    r2: Math.min(area.r2, Math.max(area.r1, used?.r2 ?? 0) + PAGE_ROWS),
+    c2: Math.min(area.c2, Math.max(area.c1, used?.c2 ?? 0) + PAGE_COLS),
+  };
   const span = (a: number, b: number) => Array.from({ length: b - a + 1 }, (_, i) => a + i);
-  const tr = parseSpan(p.titleRows, "row");
-  const tc = parseSpan(p.titleCols, "col");
-  const titleRows = tr ? span(tr[0], tr[1]).filter((r) => !s.hiddenRows.has(r)) : [];
-  const titleCols = tc ? span(tc[0], tc[1]).filter((c) => !s.hiddenCols.has(c)) : [];
+  const titles = (t: [number, number] | null, most: number, hidden: Set<number>) => (t && t[1] - t[0] < most ? span(t[0], t[1]).filter((i) => !hidden.has(i)) : []);
+  const titleRows = titles(parseSpan(p.titleRows, "row"), PAGE_ROWS, s.hiddenRows);
+  const titleCols = titles(parseSpan(p.titleCols, "col"), PAGE_COLS, s.hiddenCols);
   const rows = span(area.r1, area.r2).filter((r) => !s.hiddenRows.has(r));
   const cols = span(area.c1, area.c2).filter((c) => !s.hiddenCols.has(c));
   // Printable size in CSS px (96 dpi).
@@ -226,13 +245,14 @@ export function printPages(s: SheetState, colWidth: (c: number) => number, rowHe
     const fh = p.fitHeight ? (p.fitHeight * availH) / (heightOf(rows) + heightOf(titleRows) * p.fitHeight) : Infinity;
     scale = Math.max(0.1, Math.min(1, fw, fh));
   }
-  const split = (items: number[], size: (i: number) => number, avail: number, manual: number[]) => {
+  const split = (items: number[], size: (i: number) => number, avail: number, breaks: number[], most: number) => {
+    const manual = new Set(breaks);
     const chunks: number[][] = [];
     let cur: number[] = [];
     let used = 0;
     for (const i of items) {
       const sz = size(i) * scale;
-      if (cur.length && (manual.includes(i) || used + sz > avail)) {
+      if (cur.length && (manual.has(i) || used + sz > avail || cur.length === most)) {
         chunks.push(cur);
         cur = [];
         used = 0;
@@ -243,9 +263,35 @@ export function printPages(s: SheetState, colWidth: (c: number) => number, rowHe
     if (cur.length) chunks.push(cur);
     return chunks;
   };
-  const rowChunks = split(rows, rowHeight, availH - heightOf(titleRows) * scale, p.rowBreaks ?? []);
-  const colChunks = split(cols, colWidth, availW - widthOf(titleCols) * scale, p.colBreaks ?? []);
+  const rowChunks = split(rows, rowHeight, availH - heightOf(titleRows) * scale, p.rowBreaks ?? [], PAGE_ROWS);
+  const colChunks = split(cols, colWidth, availW - widthOf(titleCols) * scale, p.colBreaks ?? [], PAGE_COLS);
+  const down = rowChunks.length;
+  const order = down * colChunks.length > MANY_PAGES ? filledPages(s, rowChunks, colChunks) : span(0, down * colChunks.length - 1);
   const pages: PrintPage[] = [];
-  for (const cs of colChunks) for (const rs of rowChunks) pages.push({ rows: rs, cols: cs });
-  return { pages, scale, titleRows, titleCols };
+  let room = MAX_CELLS;
+  for (const n of order) {
+    const page = { rows: rowChunks[n % down], cols: colChunks[Math.floor(n / down)] };
+    room -= (page.rows.length + titleRows.length) * (page.cols.length + titleCols.length) + PAGE_COST;
+    if (room < 0 && pages.length) break;
+    pages.push(page);
+  }
+  return { pages, scale, titleRows, titleCols, cut: pages.length < order.length };
+}
+
+/** Numbers of the pages that have something on them, in printing order. */
+function filledPages(s: SheetState, rowChunks: number[][], colChunks: number[][]): number[] {
+  const place = (chunks: number[][]) => new Map(chunks.flatMap((chunk, n) => chunk.map((i) => [i, n] as const)));
+  const [rowPage, colPage] = [place(rowChunks), place(colChunks)];
+  const filled = new Set<number>();
+  const note = (r: number, c: number) => {
+    const [down, across] = [rowPage.get(r), colPage.get(c)];
+    if (down !== undefined && across !== undefined) filled.add(across * rowChunks.length + down);
+  };
+  for (const [k, cell] of s.cells) {
+    if (cell.v === undefined && !cell.f) continue;
+    const { r, c } = unkey(k);
+    note(r, c);
+  }
+  for (const o of s.objects) note(o.anchor.row, o.anchor.col);
+  return [...filled].sort((a, b) => a - b);
 }

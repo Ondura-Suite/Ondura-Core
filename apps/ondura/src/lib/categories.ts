@@ -4,6 +4,8 @@
 // name, so it looks the same everywhere. The palette and the derivation match
 // the engine (crates/mail-core/src/categories.rs).
 
+import { table } from "./table";
+
 /** Ondura's category colours (also Ondura Server's web app palette). */
 export const CATEGORY_PALETTE: { hex: string; label: string }[] = [
   { hex: "#e05260", label: "Rot" },
@@ -18,7 +20,7 @@ export const CATEGORY_PALETTE: { hex: string; label: string }[] = [
 ];
 
 /** Colour names in category names ("Rot", "Blaue Kategorie") keep their colour. */
-const NAMED: Record<string, number> = { rot: 0, red: 0, orange: 1, gelb: 2, yellow: 2, grün: 3, green: 3, türkis: 4, teal: 4, blau: 5, blue: 5, lila: 6, purple: 6, rosa: 7, pink: 7, grau: 8, gray: 8, grey: 8 };
+const NAMED: Record<string, number> = table({ rot: 0, red: 0, orange: 1, gelb: 2, yellow: 2, grün: 3, green: 3, türkis: 4, teal: 4, blau: 5, blue: 5, lila: 6, purple: 6, rosa: 7, pink: 7, grau: 8, gray: 8, grey: 8 });
 
 /** Colours of the category list, by lower-case name. */
 const listColors = new Map<string, string>();

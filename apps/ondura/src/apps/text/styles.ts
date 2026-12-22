@@ -2,6 +2,7 @@
 // print output, and a style taken from the current selection.
 import type { Editor } from "@tiptap/core";
 import type { StyleDef } from "./model";
+import { cssColor, cssFont } from "../../lib/css";
 import { tl, tlc } from "../../lib/i18n";
 
 export const STYLE_NAMES: { id: string; label: string }[] = [
@@ -54,21 +55,27 @@ function selector(id: string): string {
   return `.nx-paper .ProseMirror ${inner}, .nx-print-root ${inner}`;
 }
 
-/** CSS rules for the changed styles (placed after text.css, so they win). */
+const ALIGNMENTS = ["left", "center", "right", "justify"];
+
+/** CSS rules for the changed styles (placed after text.css, so they win).
+ *  The values come from the document, so only plain ones are written. */
 export function styleCss(defs: StyleDef[]): string {
   return defs
+    .filter((d) => STYLE_NAMES.some((s) => s.id === d.id))
     .map((d) => {
       const r: string[] = [];
-      if (d.font) r.push(`font-family: "${d.font.replace(/"/g, "")}", sans-serif`);
-      if (d.size != null) r.push(`font-size: ${d.size}pt`);
-      if (d.color) r.push(`color: ${d.color}`);
+      const font = cssFont(d.font);
+      const color = cssColor(d.color);
+      if (font) r.push(`font-family: "${font}", sans-serif`);
+      if (d.size != null) r.push(`font-size: ${Number(d.size)}pt`);
+      if (color) r.push(`color: ${color}`);
       if (d.bold != null) r.push(`font-weight: ${d.bold ? 700 : 400}`);
       if (d.italic != null) r.push(`font-style: ${d.italic ? "italic" : "normal"}`);
-      if (d.spaceBefore != null) r.push(`margin-top: ${d.spaceBefore}pt`);
-      if (d.spaceAfter != null) r.push(`margin-bottom: ${d.spaceAfter}pt`);
-      if (d.align) r.push(`text-align: ${d.align}`);
+      if (d.spaceBefore != null) r.push(`margin-top: ${Number(d.spaceBefore)}pt`);
+      if (d.spaceAfter != null) r.push(`margin-bottom: ${Number(d.spaceAfter)}pt`);
+      if (d.align && ALIGNMENTS.includes(d.align)) r.push(`text-align: ${d.align}`);
       // Normal is the base of all styles: its font applies everywhere.
-      const base = d.id === "normal" && d.font ? `.nx-paper .ProseMirror, .nx-print-root { font-family: "${d.font.replace(/"/g, "")}", sans-serif; }\n` : "";
+      const base = d.id === "normal" && font ? `.nx-paper .ProseMirror, .nx-print-root { font-family: "${font}", sans-serif; }\n` : "";
       return r.length ? `${base}${selector(d.id)} { ${r.join("; ")}; }` : base;
     })
     .join("\n");

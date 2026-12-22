@@ -78,8 +78,8 @@ import { IconsDialog, iconPng } from "../slides/slidesExtras";
 import { FieldsDialog, captureScreen } from "../text/insertTools";
 import { type Protection, parseA1 } from "./model";
 import { PROTECTED_MESSAGE, checkPassword, formulaHidden, protectionFor, rangeLocked } from "./protect";
-import { LinkDialog, type LinkForm, NoteDialog, ProtectDialog, UnprotectDialog, linkForm, linkTarget } from "./reviewDialogs";
-import { DEFAULT_PAGE, type PageSetup, DEFAULT_COL, DEFAULT_ROW } from "./model";
+import { LinkDialog, type LinkForm, NoteDialog, ProtectDialog, UnprotectDialog, linkForm, linkTarget, placeOf } from "./reviewDialogs";
+import { DEFAULT_PAGE, type PageSetup, type SheetState, DEFAULT_COL, DEFAULT_ROW } from "./model";
 import { pageCss, pageOf, paperMm, printPages } from "./pageLayout";
 import { type PageTab, PageSetupDialog } from "./pageDialog";
 import { type Arrow, ERROR_HELP, dependentArrows, evaluateStep, nextError, precedentArrows } from "./audit";
@@ -88,6 +88,7 @@ import { EvaluateDialog, TextToColumnsDialog } from "./toolDialogs";
 import "./sheets.css";
 import { RecoveryBar, useAutoRecover, type Snapshot } from "../../lib/recovery";
 import { announceMentions } from "../../lib/mentions";
+import { cssColor } from "../../lib/css";
 import { tl, tlc, LOCALE } from "../../lib/i18n";
 import type { DataQuery, SheetView } from "./model";
 import type { SheetExtra } from "./SheetsRibbon";
@@ -97,6 +98,7 @@ import { ShapeDialog } from "../text/textExtras";
 import type { ShapeAttrs } from "../text/layout";
 import { stepZoom, useWheelZoom } from "../../shell/wheelZoom";
 import { ZoomResetButton } from "../../shell/zoomReset";
+import { least, most } from "../../lib/extremes";
 
 const COLOR = "#107c41";
 
@@ -809,7 +811,8 @@ export function SheetsApp() {
         const cell = sheet.cells.get(key(row, c));
         const st = book.styles[cell?.s ?? 0] ?? {};
         const t = cell ? formatValue(cellValue(row, c), st.numFmt).text : "";
-        const css = [st.bold && "font-weight:bold", st.italic && "font-style:italic", st.color && `color:${st.color}`, st.fill && `background:${st.fill}`].filter(Boolean).join(";");
+        const [color, fill] = [cssColor(st.color), cssColor(st.fill)];
+        const css = [st.bold && "font-weight:bold", st.italic && "font-style:italic", color && `color:${color}`, fill && `background:${fill}`].filter(Boolean).join(";");
         h += `<td${css ? ` style="${css}"` : ""}>${esc(t)}</td>`;
       }
       h += "</tr>";
@@ -904,7 +907,7 @@ export function SheetsApp() {
       }),
     );
     setBook(setCells(b, si, updates));
-    setSelection({ anchor: { r: sel.r1, c: sel.c1 }, focus: { r: sel.r1 + rows.length - 1, c: sel.c1 + Math.max(...rows.map((r) => r.length)) - 1 } });
+    setSelection({ anchor: { r: sel.r1, c: sel.c1 }, focus: { r: sel.r1 + rows.length - 1, c: sel.c1 + most(rows.map((r) => r.length)) - 1 } });
   };
 
   const paste = (e: React.ClipboardEvent | null) => {
@@ -1169,6 +1172,8 @@ export function SheetsApp() {
       // The active sheet with its page setup (Excel prints the active sheet).
       const pg = pageOf(sheet);
       const [pw, ph] = paperMm(pg);
+      const { pages, cut } = sheetPages(sheet);
+      if (cut) notify(tl("Es werden nur die ersten {0} Seiten gedruckt.", pages.length), undefined, "warning");
       const style = document.createElement("style");
       style.textContent = pageCss(pg, { sheet: sheet.name, file: name, now: new Date() });
       document.head.appendChild(style);
@@ -1469,7 +1474,7 @@ export function SheetsApp() {
   const loadQuery = (q: DataQuery, data: QueryTable) => {
     setBook((b) => {
       const rows = data.length;
-      const cols = Math.max(0, ...data.map((r) => r.length));
+      const cols = most(data.map((r) => r.length), 0);
       let x = b;
       let target = q.target;
       let ti = target ? x.sheets.findIndex((s2) => s2.name === target!.sheet) : -1;
@@ -1745,13 +1750,13 @@ export function SheetsApp() {
   // Umbruchvorschau: page breaks of the printed pages.
   const pageBreaks = useMemo(() => {
     if (sheetView !== "breaks") return null;
-    const { pages } = printPages(sheet, (c) => sheet.cols.get(c) ?? DEFAULT_COL, (r) => sheet.rows.get(r) ?? DEFAULT_ROW);
+    const { pages } = sheetPages(sheet);
     if (!pages.length) return null;
     const rows = [...new Set(pages.map((p) => p.rows[0]))].filter((x) => x !== undefined).sort((a, b) => a - b).slice(1);
     const cols = [...new Set(pages.map((p) => p.cols[0]))].filter((x) => x !== undefined).sort((a, b) => a - b).slice(1);
     const allRows = pages.flatMap((p) => p.rows);
     const allCols = pages.flatMap((p) => p.cols);
-    return { rows, cols, area: { r1: Math.min(...allRows), r2: Math.max(...allRows), c1: Math.min(...allCols), c2: Math.max(...allCols) } };
+    return { rows, cols, area: { r1: least(allRows), r2: most(allRows), c1: least(allCols), c2: most(allCols) } };
   }, [sheetView, sheet]);
 
   const extraAction = (a: SheetExtra) => {
@@ -2492,9 +2497,9 @@ export function SheetsApp() {
   };
   const openLink = (l: { target: string }) => {
     if (l.target.startsWith("#")) {
-      const m = /^#'?(.+?)'?!(.+)$/.exec(l.target);
-      const si2 = m ? book.sheets.findIndex((x) => x.name === m[1]) : book.active;
-      const at = parseA1((m?.[2] ?? l.target.slice(1)).replace(/\$/g, "").split(":")[0]);
+      const place = placeOf(l.target);
+      const si2 = place.sheet !== null ? book.sheets.findIndex((x) => x.name === place.sheet) : book.active;
+      const at = parseA1(place.cell.replace(/\$/g, "").split(":")[0]);
       if (si2 < 0 || !at) return notify(tl("Bezug ist ungültig"), l.target, "warning");
       setBookState((b) => ({ ...b, active: si2 }));
       setSelection(one(at.r, at.c));
@@ -2632,7 +2637,7 @@ export function SheetsApp() {
     const at = parseA1(dest.replace(/\$/g, "").trim());
     if (!at) return tl("Ungültiger Zielbezug.");
     const rows = ttcLines.map((l) => splitText(l, o));
-    const width = Math.max(1, ...rows.map((r) => r.length));
+    const width = most(rows.map((r) => r.length), 1);
     if (blocked({ r1: at.r, c1: at.c, r2: at.r + rows.length - 1, c2: at.c + width - 1 })) return null;
     const updates = rows.flatMap((parts, i) =>
       Array.from({ length: width }, (_, j) => {
@@ -2671,7 +2676,7 @@ export function SheetsApp() {
     // The first example may be a header row ("Name" → "Vorname"): retry without it.
     const result = flashFill(examples.slice(0, 5), rowsSrc) ?? (examples.length > 1 ? flashFill(examples.slice(1, 6), rowsSrc) : null);
     if (!result) return notify(tl("Blitzvorschau"), tl("Es wurde kein Muster erkannt. Geben Sie ein weiteres Beispiel ein."), "warning");
-    if (blocked({ r1: Math.min(...todo), c1: c, r2: Math.max(...todo), c2: c })) return;
+    if (blocked({ r1: least(todo), c1: c, r2: most(todo), c2: c })) return;
     setBook((b) => setCells(b, b.active, todo.map((r, i) => ({ r, c, cell: result[i] ? { v: result[i], s: sheet.cells.get(key(r, c))?.s } : null }))));
     notify(tl("Blitzvorschau: {0} {1} ausgefüllt", todo.length, todo.length === 1 ? "Zelle" : "Zellen"));
   }
@@ -3382,7 +3387,7 @@ export function SheetsApp() {
               if (typeof cell.v !== "string" || cell.f) continue;
               const p = unkey(k);
               if (!all && (p.r !== r || p.c !== c)) continue;
-              const v = cell.v.replace(re, to);
+              const v = cell.v.replace(re, () => to);
               if (v !== cell.v) updates.push({ r: p.r, c: p.c, cell: { ...cell, v } });
             }
             return setCells(b, b.active, updates);
@@ -3685,6 +3690,8 @@ export function SheetsApp() {
 }
 
 
+const sheetPages = (sh: SheetState) => printPages(sh, (c) => sh.cols.get(c) ?? DEFAULT_COL, (r) => sh.rows.get(r) ?? DEFAULT_ROW);
+
 /** Printed pages of a sheet: print area, titles, breaks, scaling, gridlines and headings. */
 function PrintSheet({ book, values, si }: { book: Book; values: CalcResult; si: number }) {
   const sh = book.sheets[si];
@@ -3693,7 +3700,7 @@ function PrintSheet({ book, values, si }: { book: Book; values: CalcResult; si: 
   const printableMm = paperMm(pg)[1] - (pg.marginTop + pg.marginBottom) * 10;
   const colW = (c: number) => sh.cols.get(c) ?? DEFAULT_COL;
   const rowH = (r: number) => sh.rows.get(r) ?? DEFAULT_ROW;
-  const { pages, scale, titleRows, titleCols } = printPages(sh, colW, rowH);
+  const { pages, scale, titleRows, titleCols } = sheetPages(sh);
   const vals = values[si];
   const cond = condFormatting(book, values, si);
   const td = (r: number, c: number) => <PrintCell key={c} book={book} vals={vals} si={si} r={r} c={c} colW={colW} rowH={rowH} cond={cond} />;

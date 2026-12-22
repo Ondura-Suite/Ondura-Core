@@ -43,6 +43,27 @@ describe("draw.io files", () => {
     expect(p.edges[0].endArrow).toBe("open");
     expect(route(p.edges[0], p)).not.toBeNull();
   });
+
+  it("takes only plain values from a file", async () => {
+    const cell = (id: string, style: string, geometry: string) => `<mxCell id="${id}" value="${id}" style="${style}" vertex="1" parent="1"><mxGeometry ${geometry} as="geometry"/></mxCell>`;
+    const d = await parseDrawio(`<mxGraphModel background="url(https://example.com/x)"><root><mxCell id="0"/><mxCell id="1" parent="0"/>
+      ${cell("a", "ondura=constructor;fillColor=url(https://example.com/x);strokeColor=#ff0000;fontColor=none;strokeWidth=1e300;fontSize=-5", 'x="NaN" y="1e300" width="-3" height="Infinity"')}
+      ${cell("b", "shape=__proto__;fillColor=default;strokeColor=none", 'x="1" y="2" width="30" height="40"')}
+    </root></mxGraphModel>`);
+    const [p] = d.pages;
+    expect(p.background).toBeUndefined();
+    const [a, b] = p.shapes;
+    expect([a.kind, a.fill, a.stroke, a.fontColor]).toEqual(["rect", "#ffffff", "#ff0000", "none"]);
+    for (const n of [a.x, a.y, a.w, a.h, a.strokeWidth, a.fontSize]) expect(Math.abs(n)).toBeLessThanOrEqual(100_000);
+    expect([a.x, a.w, a.fontSize]).toEqual([0, 0, 1]);
+    expect([b.kind, b.fill, b.stroke, b.w]).toEqual(["rect", "#ffffff", "none", 30]);
+    expect(toDrawio(d)).not.toContain("example.com/x");
+  });
+
+  it("stops unpacking a file that never ends", async () => {
+    const packed = deflateRawSync(Buffer.alloc(120_000_000, 65)).toString("base64");
+    await expect(parseDrawio(`<mxfile><diagram>${packed}</diagram></mxfile>`)).rejects.toThrow("zu groß");
+  });
 });
 
 describe("routes", () => {

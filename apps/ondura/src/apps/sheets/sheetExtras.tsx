@@ -12,7 +12,10 @@ import type { Scalar } from "./formula";
 import type { CalcResult } from "./model";
 import { cellValue, displayText } from "./features";
 import { formatValue } from "./format";
+import { cssColor } from "../../lib/css";
 import { tl, LOCALE } from "../../lib/i18n";
+import { table } from "../../lib/table";
+import { least, most } from "../../lib/extremes";
 
 const useStyles = makeStyles({
   col: { display: "flex", flexDirection: "column", gap: "10px" },
@@ -55,12 +58,12 @@ const useStyles = makeStyles({
 
 // ------------------------------------------------------------------ shapes --
 
-const SHAPE_SVG: Record<string, string> = {
+const SHAPE_SVG: Record<string, string> = table({
   triangle: '<polygon points="50,2 98,98 2,98"/>',
   rightArrow: '<polygon points="2,30 62,30 62,5 98,50 62,95 62,70 2,70"/>',
   star5: '<polygon points="50,3 61,38 98,38 68,60 79,96 50,74 21,96 32,60 2,38 39,38"/>',
   line: '<line x1="0" y1="50" x2="100" y2="50"/>',
-};
+});
 
 export function ShapeBody({ shape, z }: { shape: NonNullable<SheetObject["shape"]>; z: number }) {
   const svg = SHAPE_SVG[shape.kind];
@@ -68,7 +71,7 @@ export function ShapeBody({ shape, z }: { shape: NonNullable<SheetObject["shape"
   return (
     <div style={{ ...box, pointerEvents: "none" }}>
       {svg ? (
-        <svg viewBox="0 0 100 100" preserveAspectRatio="none" width="100%" height="100%" style={{ ...box, overflow: "visible" }} dangerouslySetInnerHTML={{ __html: `<g fill="${shape.fill ?? "none"}" stroke="${shape.line ?? "none"}" stroke-width="1.5" vector-effect="non-scaling-stroke">${svg}</g>` }} />
+        <svg viewBox="0 0 100 100" preserveAspectRatio="none" width="100%" height="100%" style={{ ...box, overflow: "visible" }} dangerouslySetInnerHTML={{ __html: `<g fill="${cssColor(shape.fill) || "none"}" stroke="${cssColor(shape.line) || "none"}" stroke-width="1.5" vector-effect="non-scaling-stroke">${svg}</g>` }} />
       ) : (
         <div style={{ ...box, background: shape.fill ?? "transparent", border: shape.line ? `${Math.max(1, z)}px solid ${shape.line}` : "none", borderRadius: shape.kind === "ellipse" ? "50%" : shape.kind === "roundRect" ? "12%" : 0 }} />
       )}
@@ -174,8 +177,8 @@ export function SlicerBody({
       const d = new Date(Date.UTC(1899, 11, 30) + Math.floor(serial) * 86400000);
       return d.getUTCFullYear() * 12 + d.getUTCMonth();
     };
-    const lo = Math.min(...serials.map(toMonth));
-    const hi = Math.max(...serials.map(toMonth));
+    const lo = least(serials.map(toMonth));
+    const hi = most(serials.map(toMonth));
     const months = Array.from({ length: Math.min(240, hi - lo + 1) }, (_, i) => lo + i);
     const selectedMonths = new Set<number>();
     if (!all) for (const [t, v] of vals) if (src.selected.includes(t) && typeof v === "number") selectedMonths.add(toMonth(v));
@@ -324,9 +327,9 @@ export function consolidate(book: Book, values: CalcResult, si: number, refs: st
       case "COUNT":
         return xs.length;
       case "MAX":
-        return Math.max(...xs);
+        return most(xs);
       case "MIN":
-        return Math.min(...xs);
+        return least(xs);
       case "PRODUCT":
         return xs.reduce((a, b) => a * b, 1);
     }

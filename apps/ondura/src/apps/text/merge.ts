@@ -6,6 +6,7 @@ import type { Contact } from "../../lib/pim";
 import type { RustWorkbook } from "../sheets/model";
 import { parseA1 } from "../sheets/model";
 import { LOCALE } from "../../lib/i18n";
+import { most } from "../../lib/extremes";
 
 export interface MergeData {
   /** Shown name of the source (file name, "Kontakte"). */
@@ -80,7 +81,7 @@ export function parseCsv(text: string, source = "Liste"): MergeData {
 /** First row = column names; empty or duplicate names are made unique. */
 function table(rows: string[][], source: string): MergeData {
   const head = rows[0] ?? [];
-  const width = Math.max(head.length, ...rows.map((r) => r.length));
+  const width = most(rows.map((r) => r.length), head.length);
   const columns: string[] = [];
   for (let i = 0; i < width; i++) {
     const base = (head[i] ?? "").trim() || `Spalte ${i + 1}`;

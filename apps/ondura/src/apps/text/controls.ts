@@ -3,6 +3,7 @@
 import { Node, type Editor } from "@tiptap/core";
 import type { Node as PMNode } from "@tiptap/pm/model";
 import { LOCALE, tl } from "../../lib/i18n";
+import { pastedControl } from "./paste";
 
 export type ControlKind = "text" | "checkbox" | "dropdown" | "date";
 
@@ -99,13 +100,7 @@ export const ContentControl = Node.create({
   parseHTML: () => [
     {
       tag: "span[data-control]",
-      getAttrs: (el) => {
-        try {
-          return JSON.parse((el as HTMLElement).getAttribute("data-control") ?? "{}");
-        } catch {
-          return false;
-        }
-      },
+      getAttrs: (el) => pastedControl((el as HTMLElement).getAttribute("data-control")) ?? false,
     },
   ],
   renderHTML: ({ node }) => ["span", { "data-control": JSON.stringify(node.attrs), class: `nx-cc nx-cc-${node.attrs.kind}${node.attrs.placeholder ? " nx-cc-placeholder" : ""}` }, controlText(node.attrs as ControlAttrs)],

@@ -24,6 +24,7 @@ import { Extension } from "@tiptap/core";
 import { Plugin, PluginKey } from "@tiptap/pm/state";
 import { Decoration, DecorationSet, type EditorView } from "@tiptap/pm/view";
 import type { PageFrame } from "./pageFrames";
+import { most } from "../../lib/extremes";
 
 export interface Note {
   n: number;
@@ -486,7 +487,7 @@ export function measure(view: EditorView, o: PaginationOptions): Layout & { minH
             return null;
           }
           const headHeight = heads ? rows.slice(0, heads).reduce((h, x) => h + x.offsetHeight, 0) : 0;
-          const cols = Math.max(1, ...rows.map((x) => [...x.children].reduce((n, c) => n + ((c as HTMLTableCellElement).colSpan || 1), 0)));
+          const cols = most(rows.map((x) => [...x.children].reduce((n, c) => n + ((c as HTMLTableCellElement).colSpan || 1), 0)), 1);
           return {
             pos: p,
             kind: "row",

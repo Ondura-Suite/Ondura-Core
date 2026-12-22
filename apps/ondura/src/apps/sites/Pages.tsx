@@ -15,8 +15,9 @@ import { Confirm, fmtDate, fmtDateTime, fmtTime, Markdown, openExternal, Person,
 import { RecipientInput } from "../mail/RecipientInput";
 import { addressesIn } from "../../lib/onduraPeople";
 import { FileIcon } from "../../shell/fileIcon";
+import { table } from "../../lib/table";
 
-const GRID: Record<PageSection["kind"], string> = { one: "1fr", two: "1fr 1fr", three: "1fr 1fr 1fr", left: "2fr 1fr", right: "1fr 2fr" };
+const GRID: Record<PageSection["kind"], string> = table({ one: "1fr", two: "1fr 1fr", three: "1fr 1fr 1fr", left: "2fr 1fr", right: "1fr 2fr" });
 const COLUMNS: Record<PageSection["kind"], number> = { one: 1, two: 2, three: 3, left: 2, right: 2 };
 
 const PART_KINDS: [WebPart["kind"], () => string][] = [

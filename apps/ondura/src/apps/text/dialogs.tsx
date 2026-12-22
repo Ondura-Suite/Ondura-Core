@@ -142,6 +142,14 @@ export interface HeaderFooterValue {
   footerEven: Block[];
 }
 
+/** The footer without "· Seite {Seite} von {Seiten}". */
+function withoutPageNumber(text: string): string {
+  const mark = "Seite {Seite}";
+  const at = text.indexOf(mark);
+  const rest = at < 0 ? text : text.slice(0, at).trimEnd().replace(/·$/, "").trimEnd() + text.slice(at + mark.length).replace(/^ von \{Seiten\}/, "");
+  return rest.replace(/\{Seiten?\}/g, "");
+}
+
 export function HeaderFooterDialog({
   open,
   value,
@@ -225,7 +233,7 @@ export function HeaderFooterDialog({
               checked={hasPage}
               label={tl("Seitenzahl in der Fußzeile („Seite {Seite} von {Seiten}“)")}
               onChange={(_, d) =>
-                setF(d.checked ? { text: `${f.text.trim() ? f.text.trim() + "  ·  " : ""}Seite {Seite} von {Seiten}`, align: f.text.trim() ? f.align : "center" } : { ...f, text: f.text.replace(/\s*·?\s*Seite \{Seite\}( von \{Seiten\})?/, "").replace(/\{Seiten?\}/g, "") })
+                setF(d.checked ? { text: `${f.text.trim() ? f.text.trim() + "  ·  " : ""}Seite {Seite} von {Seiten}`, align: f.text.trim() ? f.align : "center" } : { ...f, text: withoutPageNumber(f.text) })
               }
             />
           </DialogContent>

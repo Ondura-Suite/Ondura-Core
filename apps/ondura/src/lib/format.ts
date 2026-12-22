@@ -1,6 +1,7 @@
 import type { FolderRole } from "./types";
 import type { Address, MessageSummary } from "./types";
 import { LANG, tl, LOCALE } from "./i18n";
+import { nameAndAddress } from "./linear";
 
 const timeFmt = new Intl.DateTimeFormat(LOCALE, { hour: "2-digit", minute: "2-digit" });
 const weekdayFmt = new Intl.DateTimeFormat(LOCALE, { weekday: "short", hour: "2-digit", minute: "2-digit" });
@@ -72,11 +73,7 @@ export function parseAddresses(input: string): Address[] {
     .split(/[;,]/)
     .map((s) => s.trim())
     .filter(Boolean)
-    .map((s) => {
-      const m = s.match(/^(.*)<([^>]+)>$/);
-      if (m) return { name: m[1].trim().replace(/^"|"$/g, "") || null, email: m[2].trim() };
-      return { name: null, email: s };
-    });
+    .map((s) => nameAndAddress(s) ?? { name: null, email: s });
 }
 
 /** File size in the UI language's number format (one formatter for every view). */

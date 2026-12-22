@@ -128,7 +128,7 @@ export function groupLines(runs: TextRun[], pageHeight: number): TextLine[] {
       }
       const last = l[l.length - 1];
       const y = l.reduce((m, r) => m + r.y, 0) / l.length;
-      return { runs: l, segments, x: l[0].x, right: last.x + last.width, y, top: pageHeight - y, size, text: text.replace(/\s+$/, "") };
+      return { runs: l, segments, x: l[0].x, right: last.x + last.width, y, top: pageHeight - y, size, text: text.trimEnd() };
     })
     .sort((p, q) => p.top - q.top);
 }

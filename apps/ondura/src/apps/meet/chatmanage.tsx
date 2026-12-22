@@ -28,6 +28,7 @@ import { RecipientInput } from "../mail/RecipientInput";
 import { addressesIn, suggestOnduraPeople } from "../../lib/onduraPeople";
 import { PersonAvatar } from "../mail/personPhoto";
 import { chatMdPlain } from "./chatfmt";
+import { cutEnd } from "../../lib/linear";
 import type { Chat, HistoryShare, LinkPreview, MeetApi, ScheduledMessage } from "./api";
 
 const useStyles = makeStyles({
@@ -326,7 +327,7 @@ export function ScheduledStrip(p: { items: ScheduledMessage[]; onNow: (m: Schedu
 /** The first web address in a message (for its preview card). */
 export function firstLink(text: string): string | null {
   const m = /https?:\/\/[^\s<>"'`)\]]+/.exec(text);
-  return m ? m[0].replace(/[.,;:!?]+$/, "") : null;
+  return m ? cutEnd(m[0], ".,;:!?") : null;
 }
 
 const previews = new Map<string, Promise<LinkPreview>>();

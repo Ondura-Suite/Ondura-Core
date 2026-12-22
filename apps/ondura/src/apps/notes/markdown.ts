@@ -4,29 +4,48 @@
 // lists, task lists, quotes, code blocks and horizontal rules. Task list
 // items become to-do paragraphs of the editor (`data-tag="to-do"`).
 
+import { cutEnd } from "../../lib/linear";
+
 const esc = (s: string) => s.replace(/&/g, "&amp;").replace(/</g, "&lt;").replace(/>/g, "&gt;").replace(/"/g, "&quot;");
+
+/** Quotes and lists inside each other are followed this deep. */
+const MAX_NESTED = 30;
 
 /** Inline Markdown → HTML. */
 function inline(text: string): string {
+  // Finished pieces, which the patterns below must not touch any more.
   const codes: string[] = [];
+  const back = (s: string) => s.replace(/\u0000(\d+)\u0000/g, (_, i: string) => codes[+i]);
   const keep = (html: string) => {
-    codes.push(html);
+    codes.push(back(html));
     return `\u0000${codes.length - 1}\u0000`;
   };
   let s = text.replace(/`([^`]+)`/g, (_, c: string) => keep(`<code>${esc(c)}</code>`)).replace(/\\([*_`~[\]\\#>!-])/g, (_, c: string) => keep(esc(c)));
   s = esc(s);
-  s = s.replace(/!\[([^\]]*)\]\(([^)\s]+)\)/g, (_, alt: string, src: string) => `<img src="${src}" alt="${alt}">`);
-  s = s.replace(/\[([^\]]+)\]\(([^)\s]+)\)/g, (_, t: string, href: string) => (/^(https?:|mailto:|\/)/i.test(href.replace(/&amp;/g, "&")) ? `<a href="${href}">${t}</a>` : t));
+  s = s.replace(/!\[([^\][]*)\]\(((?:[^()\s]|\([^()\s]*\))+)\)/g, (_, alt: string, src: string) => keep(`<img src="${src}" alt="${alt}">`));
+  s = s.replace(/\[([^\][]+)\]\(((?:[^()\s]|\([^()\s]*\))+)\)/g, (_, t: string, href: string) => (/^(https?:|mailto:|\/)/i.test(href) ? `${keep(`<a href="${href}">`)}${t}</a>` : t));
   s = s.replace(/\*\*([^*]+)\*\*|__([^_]+)__/g, (_, a?: string, b?: string) => `<strong>${a ?? b}</strong>`);
   s = s.replace(/(^|[^*])\*([^*\s][^*]*)\*/g, (_, p: string, t: string) => `${p}<em>${t}</em>`);
   s = s.replace(/(^|[\s(])_([^_\s][^_]*)_(?=$|[\s.,;:!?)])/g, (_, p: string, t: string) => `${p}<em>${t}</em>`);
   s = s.replace(/~~([^~]+)~~/g, "<s>$1</s>");
-  return s.replace(/\u0000(\d+)\u0000/g, (_, i: string) => codes[+i]);
+  return back(s);
+}
+
+/** Text of a heading without the `##` that may close it. */
+function heading(text: string): string {
+  const all = text.trimEnd();
+  const open = cutEnd(all, "#");
+  return !open || /\s/.test(open.slice(-1)) ? open.trimEnd() : all;
 }
 
 /** Markdown → editor HTML. */
 export function markdownToHtml(md: string): string {
-  const lines = md.replace(/\r\n?/g, "\n").split("\n");
+  return blocks(md.replace(/\r\n?|[\u2028\u2029]/g, "\n").replace(/\u0000/g, ""), 0);
+}
+
+function blocks(md: string, depth: number): string {
+  const lines = md.split("\n");
+  if (depth > MAX_NESTED) return `<p>${lines.map(esc).join("<br>")}</p>`;
   const out: string[] = [];
   let i = 0;
   const listItem = /^(\s*)([-*+]|\d+[.)])\s+(.*)$/;
@@ -45,9 +64,9 @@ export function markdownToHtml(md: string): string {
       out.push(`<pre><code${fence[2] ? ` class="language-${esc(fence[2])}"` : ""}>${esc(body.join("\n"))}</code></pre>`);
       continue;
     }
-    const h = /^(#{1,6})\s+(.*?)\s*#*\s*$/.exec(line);
+    const h = /^(#{1,6})\s+(.*)$/.exec(line);
     if (h) {
-      out.push(`<h${h[1].length}>${inline(h[2])}</h${h[1].length}>`);
+      out.push(`<h${h[1].length}>${inline(heading(h[2]))}</h${h[1].length}>`);
       i++;
       continue;
     }
@@ -59,7 +78,7 @@ export function markdownToHtml(md: string): string {
     if (line.startsWith(">")) {
       const body: string[] = [];
       while (i < lines.length && lines[i].startsWith(">")) body.push(lines[i++].replace(/^>\s?/, ""));
-      out.push(`<blockquote>${markdownToHtml(body.join("\n"))}</blockquote>`);
+      out.push(`<blockquote>${blocks(body.join("\n"), depth + 1)}</blockquote>`);
       continue;
     }
     const task = /^\s*[-*+]\s+\[([ xX])\]\s+(.*)$/.exec(line);
@@ -79,7 +98,7 @@ export function markdownToHtml(md: string): string {
           if (m && m[1].length > li[1].length && items.length) {
             const nested: string[] = [];
             while (i < lines.length && (listItem.exec(lines[i])?.[1].length ?? -1) > li[1].length) nested.push(lines[i++].slice(li[1].length + 2));
-            items[items.length - 1] = items[items.length - 1].replace(/<\/li>$/, `${markdownToHtml(nested.join("\n"))}</li>`);
+            items[items.length - 1] = `${items[items.length - 1].slice(0, -"</li>".length)}${blocks(nested.join("\n"), depth + 1)}</li>`;
             continue;
           }
           break;
@@ -114,8 +133,11 @@ export function htmlToMarkdown(html: string): string {
   );
 }
 
+/** Text whose marks stay text. */
+const marks = (text: string) => text.replace(/([*_`~[\]\\])/g, "\\$1");
+
 function inlineMd(node: Node): string {
-  if (node.nodeType === Node.TEXT_NODE) return (node.textContent ?? "").replace(/([*_`~[\]\\])/g, "\\$1");
+  if (node.nodeType === Node.TEXT_NODE) return marks(node.textContent ?? "");
   if (!(node instanceof Element)) return "";
   const inner = () => Array.from(node.childNodes).map(inlineMd).join("");
   switch (node.tagName) {
@@ -137,7 +159,7 @@ function inlineMd(node: Node): string {
     }
     case "IMG": {
       const src = node.getAttribute("data-src") || node.getAttribute("src") || "";
-      return src ? `![${node.getAttribute("alt") ?? ""}](${src})` : "";
+      return src ? `![${marks(node.getAttribute("alt") ?? "")}](${src})` : "";
     }
     case "BR":
       return "\n";
@@ -148,8 +170,9 @@ function inlineMd(node: Node): string {
 
 /** Marks around text, keeping outer spaces outside (`** x**` is not bold). */
 function wrap(text: string, mark: string): string {
-  const m = /^(\s*)([\s\S]*?)(\s*)$/.exec(text)!;
-  return m[2] ? `${m[1]}${mark}${m[2]}${mark}${m[3]}` : text;
+  const inner = text.trim();
+  const at = text.length - text.trimStart().length;
+  return inner ? `${text.slice(0, at)}${mark}${inner}${mark}${text.slice(at + inner.length)}` : text;
 }
 
 function block(node: Node, indent: string): string | null {

@@ -5,6 +5,7 @@ import { Button, Dialog, DialogActions, DialogBody, DialogContent, DialogSurface
 import { Add16Regular, Delete16Regular } from "@fluentui/react-icons";
 import type { Chart, ChartKind } from "../chart/ChartView";
 import { tl } from "../../lib/i18n";
+import { most } from "../../lib/extremes";
 
 const useStyles = makeStyles({
   picker: { padding: "8px", display: "flex", flexDirection: "column", gap: "6px" },
@@ -75,7 +76,7 @@ export function ChartDataDialog({ chart, onClose, onApply }: { chart: Chart | nu
   const [vals, setVals] = useState<string[][]>([]);
   useEffect(() => {
     if (!chart) return;
-    const n = Math.max(1, ...chart.series.map((x) => Math.max(x.values.length, x.categories.length)));
+    const n = most(chart.series.map((x) => Math.max(x.values.length, x.categories.length)), 1);
     const c = chart.series.find((x) => x.categories.length)?.categories ?? [];
     setNames(chart.series.map((x, i) => x.name ?? tl("Reihe {0}", i + 1)));
     setCats(Array.from({ length: n }, (_, i) => c[i] ?? ""));

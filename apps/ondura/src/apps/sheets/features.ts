@@ -5,6 +5,8 @@ import { type Scalar, colName, dateToSerial, evaluate, fromDisplayFormula, isErr
 import { formatValue } from "./format";
 import { type Book, type CalcResult, type CellStyle, type CondRule, type Rect, type SCell, type SheetState, type Validation, evalContext, internStyle, key, newSheet, parsed, unkey } from "./model";
 import { tl, LOCALE } from "../../lib/i18n";
+import { table } from "../../lib/table";
+import { least, most } from "../../lib/extremes";
 
 // ------------------------------------------------------------------ values --
 
@@ -186,8 +188,8 @@ export function condFormatting(book: Book, values: CalcResult, si: number): Map<
         case "colorScale": {
           if (!nums.length) break;
           const colors = rule.colors?.length ? rule.colors : ["#f8696b", "#ffeb84", "#63be7b"];
-          const min = Math.min(...nums);
-          const max = Math.max(...nums);
+          const min = least(nums);
+          const max = most(nums);
           const sorted = [...nums].sort((a, b) => a - b);
           const mid = sorted[Math.floor((sorted.length - 1) / 2)] + (sorted.length % 2 ? 0 : (sorted[sorted.length / 2] - sorted[sorted.length / 2 - 1]) / 2);
           vals.forEach((v, i) => {
@@ -204,8 +206,8 @@ export function condFormatting(book: Book, values: CalcResult, si: number): Map<
         case "dataBar": {
           if (!nums.length) break;
           const color = rule.colors?.[0] ?? "#638ec6";
-          const lo = Math.min(0, ...nums);
-          const hi = Math.max(0, ...nums);
+          const lo = least(nums, 0);
+          const hi = most(nums, 0);
           const span = hi - lo || 1;
           const zero = (0 - lo) / span;
           vals.forEach((v, i) => {
@@ -734,7 +736,7 @@ export function buildPivot(book: Book, values: CalcResult, si: number, src: Rect
   const set = (r: number, c: number, cell: SCell) => out.cells.set(key(r, c), cell);
   /** A criterion: as SUMIFS arguments and as a condition over the rows (FILTER). */
   type Crit = { ifs: string; cond: string };
-  const FILTERED: Partial<Record<PivotAgg, string>> = { PRODUCT: "PRODUCT", COUNTNUMS: "COUNT", STDEV: "STDEV.S", STDEVP: "STDEV.P", VAR: "VAR.S", VARP: "VAR.P" };
+  const FILTERED: Partial<Record<PivotAgg, string>> = table({ PRODUCT: "PRODUCT", COUNTNUMS: "COUNT", STDEV: "STDEV.S", STDEVP: "STDEV.P", VAR: "VAR.S", VARP: "VAR.P" });
   const sumOf = (c: number, crit: Crit[]) => (crit.length ? `SUMIFS(${col(c)},${crit.map((x) => x.ifs).join(",")})` : `SUM(${col(c)})`);
   /** Calculated field: the field names (in brackets) become their sums. */
   const calcExpr = (() => {
@@ -742,7 +744,7 @@ export function buildPivot(book: Book, values: CalcResult, si: number, src: Rect
     const names = Array.from({ length: src.c2 - src.c1 + 1 }, (_, i) => ({ c: src.c1 + i, name: head(src.c1 + i).trim().toLowerCase() }));
     const used: number[] = [];
     let text = opts.calc.formula.trim().replace(/^=/, "");
-    text = text.replace(/\[([^\]]+)\]/g, (m, n: string) => {
+    text = text.replace(/\[([^\][]+)\]/g, (m, n: string) => {
       const f = names.find((x) => x.name === n.trim().toLowerCase());
       if (!f) return m;
       used.push(f.c);

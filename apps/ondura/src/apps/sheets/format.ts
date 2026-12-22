@@ -3,6 +3,7 @@
 
 import { type Scalar, ERROR_TEXT, dateToSerial, formatGeneral, isError, serialToDate, setTextFormatter } from "./formula";
 import { LOCALE, tl } from "../../lib/i18n";
+import { table } from "../../lib/table";
 
 // Month and day names of the UI language (number formats mmmm, ddd …).
 const names = (n: number, f: (i: number) => Date, o: Intl.DateTimeFormatOptions) => Array.from({ length: n }, (_, i) => new Intl.DateTimeFormat(LOCALE, o).format(f(i)).replace(/\.$/, ""));
@@ -18,7 +19,7 @@ export interface Formatted {
   numeric: boolean;
 }
 
-const COLORS: Record<string, string> = { red: "#c00000", rot: "#c00000", blue: "#0070c0", blau: "#0070c0", green: "#00a000", grün: "#00a000", black: "#000000", schwarz: "#000000", magenta: "#c000c0", cyan: "#00a0c0", yellow: "#c0a000", white: "#ffffff" };
+const COLORS: Record<string, string> = table({ red: "#c00000", rot: "#c00000", blue: "#0070c0", blau: "#0070c0", green: "#00a000", grün: "#00a000", black: "#000000", schwarz: "#000000", magenta: "#c000c0", cyan: "#00a0c0", yellow: "#c0a000", white: "#ffffff" });
 
 interface Section {
   code: string;
@@ -27,8 +28,13 @@ interface Section {
 }
 
 const cache = new Map<string, Section[]>();
+/** A longer code (Excel allows no more) counts as General. */
+const MAX_CODE = 255;
+/** The longest text of a cell. */
+const MAX_TEXT = 32_767;
 
 function sections(code: string): Section[] {
+  if (code.length > MAX_CODE) return [{ code: "General" }];
   let s = cache.get(code);
   if (s) return s;
   const parts: string[] = [];
@@ -68,6 +74,7 @@ function sections(code: string): Section[] {
     });
     return sec;
   });
+  if (cache.size >= 5000) cache.clear();
   cache.set(code, s);
   return s;
 }
@@ -190,6 +197,20 @@ export function fitGeneral(n: number, fits: (text: string) => boolean): string |
   return null;
 }
 
+/** A text in the text section of a format, where `@` stands for it. */
+function formatText(v: string, code: string): string {
+  let out = "";
+  for (const t of code.match(/"[^"]*"|[\\_*][^]|[^]/g) ?? []) {
+    if (t === "@") out += v;
+    else if (t.length === 1) out += t;
+    else if (t[0] === '"') out += t.slice(1, -1);
+    else if (t[0] === "\\") out += t[1];
+    else if (t[0] === "_") out += " ";
+    if (out.length > MAX_TEXT) return out.slice(0, MAX_TEXT);
+  }
+  return out;
+}
+
 /** Format a cell value with an Excel format code. */
 export function formatValue(v: Scalar, code: string | undefined | null): Formatted {
   if (v === null || v === undefined) return { text: "", numeric: false };
@@ -198,7 +219,7 @@ export function formatValue(v: Scalar, code: string | undefined | null): Formatt
   const fmt = code && code !== "General" ? code : null;
   if (typeof v === "string") {
     const text = fmt ? sections(fmt)[3]?.code : undefined;
-    return { text: text ? text.replace(/@/g, v).replace(/"([^"]*)"/g, "$1") : v, numeric: false };
+    return { text: text ? formatText(v, text) : v, numeric: false };
   }
   if (!fmt) return { text: formatGeneral(v), numeric: true };
   if (fmt === "@") return { text: formatGeneral(v), numeric: false };

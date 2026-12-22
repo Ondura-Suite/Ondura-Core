@@ -138,6 +138,7 @@ import { SiteLogo } from "../sites/ui";
 import { CHANNEL_TAB_KEY, ChannelFilesTab, TeamsPane, teamsUnread } from "./teams";
 import { ChatAvatar, firstLink, LinkPreviewCard, PeopleDialog, pickPicture, ScheduleDialog, ScheduledStrip } from "./chatmanage";
 import { useUpdateBusy } from "../../lib/updateBusy";
+import { table } from "../../lib/table";
 
 /** One colour for all four borders (Griffel takes no borderColor shorthand). */
 const bc = (c: string) => ({ borderTopColor: c, borderRightColor: c, borderBottomColor: c, borderLeftColor: c });
@@ -329,15 +330,20 @@ function setChatDraft(id: number, md: string) {
   }
 }
 /** Names of the quick reactions (their tooltips). */
-const REACTION_NAMES: Record<string, () => string> = {
+const REACTION_NAMES: Record<string, () => string> = table({
   "👍": () => tl("Gefällt mir"),
   "❤️": () => tl("Herz"),
   "😂": () => tl("Lachen"),
   "😮": () => tl("Überrascht"),
   "😢": () => tl("Traurig"),
   "🙏": () => tl("Danke"),
-};
+});
 const reactionName = (e: string) => REACTION_NAMES[e]?.() ?? e;
+/** Who reacted that way. */
+function reactionTip(r: { emoji: string; users: number[] }, chat: Pick<Chat, "members">): string {
+  const names = r.users.map((u) => chat.members.find((x) => x.userId === u)?.name).filter(Boolean);
+  return names.length ? `${reactionName(r.emoji)}: ${names.join(", ")}` : r.emoji;
+}
 /** More reactions in a message's menu. */
 const MORE_REACTIONS = ["👏", "🎉", "🔥", "✅", "👀", "💯", "😍", "🤔"];
 
@@ -1946,13 +1952,7 @@ function Conversation(p: {
                   <Tooltip
                     key={r.emoji}
                     relationship="label"
-                    content={
-                      r.users
-                        .map((u) => chat.members.find((x) => x.userId === u)?.name ?? "")
-                        .filter(Boolean)
-                        .join(", ")
-                        .replace(/^(.+)$/, `${reactionName(r.emoji)}: $1`) || r.emoji
-                    }
+                    content={reactionTip(r, chat)}
                   >
                     <button className={mergeClasses(s.reaction, r.users.includes(me) && s.reactionMine)} onClick={() => void api.react(m.id, r.emoji).then(p.onChanged, p.report)}>
                       {r.emoji} {r.users.length}

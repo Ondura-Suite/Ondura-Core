@@ -2,9 +2,10 @@
 // (crates/office/src/xlsx.rs).
 
 import type { Chart } from "../chart/ChartView";
-import { type Node, type Scalar, ERRORS, adjustFormula, colName, err, evaluate, isError, isLambda, parse, renameSheetInFormula, shiftFormula } from "./formula";
+import { type Node, type Scalar, Deeper, ERRORS, adjustFormula, colName, err, evaluateCell, isError, isLambda, newCalculation, outOfStack, parse, renameSheetInFormula, shiftFormula, spend } from "./formula";
 import { LOCALE } from "../../lib/i18n";
 import { tl } from "../../lib/i18n";
+import { cutEnd } from "../../lib/linear";
 
 export const MAX_ROWS = 1048576;
 export const MAX_COLS = 16384;
@@ -711,8 +712,19 @@ export interface SpillInfo {
 const spills = new WeakMap<CalcResult, SpillInfo>();
 export const spillInfo = (values: CalcResult): SpillInfo | undefined => spills.get(values);
 
-/** Largest result a formula may spill (cells). */
+/** Largest result a formula may spill (cells), and all formulas together. */
 const MAX_SPILL = 2_000_000;
+const MAX_SPILLED = 10_000_000;
+
+/**
+ * Cells worked out inside one another. A running balance with the newest entry
+ * on top makes a chain as long as the list; from here on the rest of a chain is
+ * worked out first, by itself, so that its length doesn't use up the stack.
+ */
+const MAX_NESTED = 50;
+
+/** Empty cells remembered per sheet as read; beyond, all of them count as read. */
+const MAX_NOTED = 1_000_000;
 
 /** Evaluate all formulas of the workbook. */
 export function calculate(book: Book): CalcResult {
@@ -720,6 +732,7 @@ export function calculate(book: Book): CalcResult {
   // empty that later turned out to be spilled into needs another pass that
   // knows the spill ranges up front (rare: forward references to spills).
   let known: SpillInfo | null = null;
+  newCalculation();
   for (let pass = 0; pass < 4; pass++) {
     const r = calculatePass(book, known);
     if (!r.stale) return r.out;
@@ -757,7 +770,8 @@ export function evaluatorWith(book: Book, overrides: Overrides) {
   return makeEvaluator(book, null, overrides).cellValue;
 }
 
-function makeEvaluator(book: Book, known: SpillInfo | null, overrides: Overrides | null) {
+/** `part`: works cells out for a formula that is being worked out itself. */
+function makeEvaluator(book: Book, known: SpillInfo | null, overrides: Overrides | null, part = false) {
   const out: CalcResult = book.sheets.map(() => new Map());
   const info: SpillInfo = { areas: book.sheets.map(() => new Map()), owner: book.sheets.map(() => new Map()) };
   spills.set(out, info);
@@ -770,11 +784,16 @@ function makeEvaluator(book: Book, known: SpillInfo | null, overrides: Overrides
       if (e) extents[si] = { rows: Math.max(e.rows, r + size.rows), cols: Math.max(e.cols, c + size.cols) };
     }),
   );
+  /** Cells being worked out, and those that wait for the end of their chain. */
   const visiting = new Set<string>();
+  const waiting = new Set<string>();
+  let nested = 0;
+  let spilled = 0;
   const byName = new Map(book.sheets.map((s, i) => [s.name.toLowerCase(), i]));
   const name = nameResolver(book);
   const table = tableResolver(book);
-  const readEmpty = new Set<string>();
+  const readEmpty = book.sheets.map(() => new Set<number>());
+  const cellCount = book.sheets.reduce((n, s) => n + s.cells.size, 0);
   const extentRead = new Set<number>();
   let stale = false;
 
@@ -799,47 +818,91 @@ function makeEvaluator(book: Book, known: SpillInfo | null, overrides: Overrides
         const v = out[si].get(k);
         if (v !== undefined) return v;
       }
-      readEmpty.add(`${si}:${k}`);
+      if (readEmpty[si].size < MAX_NOTED) readEmpty[si].add(k);
       return null;
     }
     if (!cell!.f) return cell!.e ? err(cell!.e) : (cell!.v as Scalar);
     const id = `${si}:${k}`;
-    if (visiting.has(id)) return err(ERRORS.circ);
+    if (visiting.has(id) || waiting.has(id)) return err(ERRORS.circ);
+    if (nested >= MAX_NESTED) throw new Deeper(si, r, c);
+    return nested ? formulaValue(si, r, c) : settle(si, r, c);
+  };
+
+  /** Works out a cell no other one waits for, chain by chain (see `MAX_NESTED`). */
+  const settle = (si: number, r: number, c: number): Scalar => {
+    const chain = [{ si, r, c }];
+    try {
+      for (;;) {
+        const at = chain[chain.length - 1];
+        const id = `${at.si}:${key(at.r, at.c)}`;
+        waiting.add(id);
+        try {
+          const v = formulaValue(at.si, at.r, at.c);
+          waiting.delete(id);
+          chain.pop();
+          if (!chain.length) return v;
+        } catch (e) {
+          if (!(e instanceof Deeper)) throw e;
+          chain.push({ si: e.sheet, r: e.row, c: e.col });
+        }
+      }
+    } finally {
+      waiting.clear();
+    }
+  };
+
+  const formulaValue = (si: number, r: number, c: number): Scalar => {
+    const k = key(r, c);
+    const id = `${si}:${k}`;
+    const cell = book.sheets[si].cells.get(k)!;
     visiting.add(id);
+    nested++;
     let v: Scalar;
-    const node = parsed(cell!.f);
-    if (node instanceof Error) v = err(ERRORS.name);
-    else {
-      const res = evaluate(node, {
-        cell: cellValue,
-        sheetIndex: (n) => byName.get(n.toLowerCase()) ?? -1,
-        extent: (s) => {
-          extentRead.add(s);
-          return extents[s] ?? { rows: 0, cols: 0 };
-        },
-        name,
-        sheet: si,
-        row: r,
-        col: c,
-        formula: (s, rr, cc) => book.sheets[s]?.cells.get(key(rr, cc))?.f ?? null,
-        sheetCount: book.sheets.length,
-        table,
-        evalWith: (s, rr, cc, pairs) => {
-          const merged = new Map(overrides ?? []);
-          for (const p of pairs) merged.set(`${p.sheet}:${key(p.r, p.c)}`, p.v);
-          return makeEvaluator(book, known, merged).cellValue(s, rr, cc);
-        },
-        spill: (s, rr, cc) => {
-          cellValue(s, rr, cc);
-          return info.areas[s]?.get(key(rr, cc)) ?? null;
-        },
-      });
-      v = Array.isArray(res) ? spill(si, r, c, res) : res;
+    try {
+      const node = parsed(cell.f!);
+      if (node instanceof Error) v = err(ERRORS.name);
+      else {
+        const res = evaluateCell(node, {
+          cell: cellValue,
+          sheetIndex: (n) => byName.get(n.toLowerCase()) ?? -1,
+          extent: (s) => {
+            extentRead.add(s);
+            return extents[s] ?? { rows: 0, cols: 0 };
+          },
+          name,
+          sheet: si,
+          row: r,
+          col: c,
+          formula: (s, rr, cc) => book.sheets[s]?.cells.get(key(rr, cc))?.f ?? null,
+          sheetCount: book.sheets.length,
+          table,
+          evalWith: (s, rr, cc, pairs) => {
+            spend(1000 + cellCount);
+            const merged = new Map(overrides ?? []);
+            for (const p of pairs) merged.set(`${p.sheet}:${key(p.r, p.c)}`, p.v);
+            return makeEvaluator(book, known, merged, true).cellValue(s, rr, cc);
+          },
+          spill: (s, rr, cc) => {
+            cellValue(s, rr, cc);
+            return info.areas[s]?.get(key(rr, cc)) ?? null;
+          },
+          part,
+        });
+        v = Array.isArray(res) ? spill(si, r, c, res) : res;
+      }
+    } catch (e) {
+      if (!outOfStack(e)) throw e;
+      // Long formulas use up the stack earlier: this cell goes first, then.
+      if (nested > 1) throw new Deeper(si, r, c);
+      if (part) throw e;
+      v = err(ERRORS.calc);
+    } finally {
+      nested--;
+      visiting.delete(id);
     }
     if (isLambda(v)) v = err(ERRORS.calc);
     // Unknown functions: keep the value Excel saved.
-    if (isError(v) && v.error === ERRORS.name && (cell!.v !== undefined || cell!.e)) v = cell!.e ? err(cell!.e) : (cell!.v as Scalar);
-    visiting.delete(id);
+    if (isError(v) && v.error === ERRORS.name && (cell.v !== undefined || cell.e)) v = cell.e ? err(cell.e) : (cell.v as Scalar);
     out[si].set(k, v);
     return v;
   };
@@ -850,14 +913,22 @@ function makeEvaluator(book: Book, known: SpillInfo | null, overrides: Overrides
     const cols = m[0]?.length ?? 0;
     if (!rows || !cols) return err(ERRORS.calc);
     if (rows === 1 && cols === 1) return m[0][0] ?? null;
-    if (rows * cols > MAX_SPILL || r + rows > 1048576 || c + cols > 16384) return err(ERRORS.spill);
+    if (rows * cols > MAX_SPILL || spilled + rows * cols > MAX_SPILLED || r + rows > 1048576 || c + cols > 16384) return err(ERRORS.spill);
     const sheet = book.sheets[si];
+    // Merged cells in the way; the formula's own cell may be one.
+    const merged = sheet.merges.some((mg) => {
+      const r2 = Math.min(mg.r2, r + rows - 1);
+      const c2 = Math.min(mg.c2, c + cols - 1);
+      return mg.r1 <= r2 && r2 >= r && mg.c1 <= c2 && c2 >= c && (r2 > r || c2 > c);
+    });
+    if (merged) return err(ERRORS.spill);
     for (let i = 0; i < rows; i++)
       for (let j = 0; j < cols; j++) {
         if (!i && !j) continue;
         const k = key(r + i, c + j);
-        if (occupied(sheet.cells.get(k)) || info.owner[si].has(k) || sheet.merges.some((mg) => r + i >= mg.r1 && r + i <= mg.r2 && c + j >= mg.c1 && c + j <= mg.c2)) return err(ERRORS.spill);
+        if (occupied(sheet.cells.get(k)) || info.owner[si].has(k)) return err(ERRORS.spill);
       }
+    spilled += rows * cols;
     const ak = key(r, c);
     info.areas[si].set(ak, { rows, cols });
     for (let i = 0; i < rows; i++)
@@ -868,7 +939,7 @@ function makeEvaluator(book: Book, known: SpillInfo | null, overrides: Overrides
         let x = m[i][j];
         if (isLambda(x)) x = err(ERRORS.calc);
         out[si].set(k, x ?? null);
-        if (readEmpty.has(`${si}:${k}`)) stale = true;
+        if (readEmpty[si].size >= MAX_NOTED || readEmpty[si].has(k)) stale = true;
       }
     const e = extents[si];
     if (e && (e.rows < r + rows || e.cols < c + cols)) {
@@ -936,7 +1007,8 @@ export function evalContext(book: Book, values: CalcResult, si: number, r: numbe
     formula: (s: number, rr: number, cc: number) => book.sheets[s]?.cells.get(key(rr, cc))?.f ?? null,
     sheetCount: book.sheets.length,
     table: tableResolver(book),
-    evalWith: (s: number, rr: number, cc: number, pairs: { sheet: number; r: number; c: number; v: Scalar }[]) => evaluateWith(book, s, rr, cc, new Map(pairs.map((p) => [`${p.sheet}:${key(p.r, p.c)}`, p.v]))),
+    evalWith: (s: number, rr: number, cc: number, pairs: { sheet: number; r: number; c: number; v: Scalar }[]) =>
+      makeEvaluator(book, null, new Map(pairs.map((p) => [`${p.sheet}:${key(p.r, p.c)}`, p.v])), true).cellValue(s, rr, cc),
     spill: (s: number, rr: number, cc: number) => spillInfo(values)?.areas[s]?.get(key(rr, cc)) ?? null,
     sheetIndex: (n: string) => byName.get(n.toLowerCase()) ?? -1,
     extent: (s: number) => {
@@ -1291,7 +1363,10 @@ export function fillSeries(book: Book, si: number, src: Rect, dest: Rect, values
     const nums = seq.map((c) => (c && !c.f && typeof c.v === "number" ? c.v : null));
     const allNum = nums.every((n) => n !== null);
     const step = allNum && len > 1 ? (nums[len - 1]! - nums[0]!) / (len - 1) : allNum ? 1 : 0;
-    const textNum = len === 1 && typeof seq[0]?.v === "string" ? (seq[0].v as string).match(/^(.*?)(\d+)$/) : null;
+    // "Raum 1": the number at the end goes on.
+    const text = len === 1 && typeof seq[0]?.v === "string" ? seq[0].v : "";
+    const stem = cutEnd(text, "0123456789");
+    const textNum = stem.length < text.length ? Number(text.slice(stem.length)) : null;
     const span = vertical ? dest.r2 - dest.r1 + 1 : dest.c2 - dest.c1 + 1;
     const start = vertical ? dest.r1 : dest.c1;
     const srcStart = vertical ? src.r1 : src.c1;
@@ -1310,7 +1385,7 @@ export function fillSeries(book: Book, si: number, src: Rect, dest: Rect, values
       let cell: SCell = { ...base };
       if (base.f) cell.f = shiftFormula(base.f, vertical ? pos - at(k).r : 0, vertical ? 0 : pos - at(k).c);
       else if (allNum && (len > 1 || (base.s && /[dy]/i.test(book.styles[base.s]?.numFmt ?? "")))) cell.v = nums[0]! + step * idx;
-      else if (textNum) cell = { ...base, v: `${textNum[1]}${Number(textNum[2]) + idx}` };
+      else if (textNum !== null) cell = { ...base, v: `${stem}${textNum + idx}` };
       updates.push({ r, c, cell });
     }
   }

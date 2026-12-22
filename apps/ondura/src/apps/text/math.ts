@@ -1,6 +1,8 @@
 // Formulas: a LaTeX subset as input, MathML for display and Office Math
 // (OMML) for .docx files – and OMML back to LaTeX for imported formulas.
 
+import { table } from "../../lib/table";
+
 type MNode =
   | { t: "row"; items: MNode[] }
   | { t: "id" | "num" | "op" | "text"; v: string }
@@ -10,22 +12,27 @@ type MNode =
   | { t: "nary"; op: string; sub?: MNode; sup?: MNode; body: MNode }
   | { t: "fenced"; open: string; close: string; body: MNode };
 
+/** Formulas come from documents and the clipboard. No real one is nested this
+ *  deep; what is inside shows as text. */
+const MAX_NESTED = 100;
+
 /** LaTeX command → character. */
-export const SYMBOLS: Record<string, string> = {
+const SYMBOLS = table<Record<string, string | undefined>>({
   alpha: "α", beta: "β", gamma: "γ", delta: "δ", epsilon: "ε", varepsilon: "ε", zeta: "ζ", eta: "η", theta: "θ", iota: "ι", kappa: "κ",
   lambda: "λ", mu: "μ", nu: "ν", xi: "ξ", pi: "π", rho: "ρ", sigma: "σ", tau: "τ", upsilon: "υ", phi: "φ", varphi: "φ", chi: "χ", psi: "ψ", omega: "ω",
   Gamma: "Γ", Delta: "Δ", Theta: "Θ", Lambda: "Λ", Xi: "Ξ", Pi: "Π", Sigma: "Σ", Phi: "Φ", Psi: "Ψ", Omega: "Ω",
   pm: "±", mp: "∓", times: "×", cdot: "·", div: "÷", leq: "≤", le: "≤", geq: "≥", ge: "≥", neq: "≠", ne: "≠", approx: "≈", equiv: "≡",
   infty: "∞", partial: "∂", nabla: "∇", to: "→", rightarrow: "→", leftarrow: "←", Rightarrow: "⇒", Leftrightarrow: "⇔", in: "∈", notin: "∉",
   subset: "⊂", subseteq: "⊆", cup: "∪", cap: "∩", forall: "∀", exists: "∃", cdots: "⋯", ldots: "…", degree: "°", circ: "∘", propto: "∝",
-};
-const NARY: Record<string, string> = { sum: "∑", prod: "∏", int: "∫", iint: "∬", oint: "∮", bigcup: "⋃", bigcap: "⋂" };
+});
+const NARY = table<Record<string, string | undefined>>({ sum: "∑", prod: "∏", int: "∫", iint: "∬", oint: "∮", bigcup: "⋃", bigcap: "⋂" });
 const FUNCS = ["sin", "cos", "tan", "log", "ln", "exp", "lim", "max", "min", "det"];
 
 // ---------------------------------------------------------------- parse --
 
 class Parser {
   private i = 0;
+  private depth = 0;
   constructor(private s: string) {}
 
   parse(): MNode {
@@ -84,8 +91,23 @@ class Parser {
     return sub || sup ? { t: "script", base, sub, sup } : base;
   }
 
-  private atom(_before: MNode[]): MNode | null {
+  /** The next part; every nested one comes through here. */
+  private atom(before: MNode[]): MNode | null {
+    if (this.depth === MAX_NESTED) {
+      const v = this.s.slice(this.i);
+      this.i = this.s.length;
+      return { t: "text", v };
+    }
+    this.depth++;
+    const n = this.part(before);
+    this.depth--;
+    return n;
+  }
+
+  private part(_before: MNode[]): MNode | null {
     const c = this.peek();
+    // `\frac` with nothing behind it: an empty place.
+    if (c === undefined) return null;
     if (c === " ") {
       this.i++;
       return null;
@@ -111,16 +133,18 @@ class Parser {
         return { t: "text", v: flatText(g) };
       }
       if (name === "left") {
-        const open = this.peek() === "\\" ? this.command() : this.s[this.i++];
+        const bracket = () => (this.peek() === "\\" ? this.command() : (this.s[this.i++] ?? ""));
+        const open = bracket();
         const body = this.row(")");
         let close = ")";
         if (this.s.startsWith("\\right", this.i)) {
           this.i += 6;
-          close = this.peek() === "\\" ? this.command() : this.s[this.i++];
+          close = bracket();
         }
         return this.scripts({ t: "fenced", open: open === "." ? "" : open, close: close === "." ? "" : close, body });
       }
-      if (NARY[name]) {
+      const nary = NARY[name];
+      if (nary) {
         let sub: MNode | undefined;
         let sup: MNode | undefined;
         for (;;) {
@@ -130,12 +154,12 @@ class Parser {
         }
         while (this.peek() === " ") this.i++;
         const body = this.i < this.s.length && this.peek() !== "}" ? this.group() : { t: "row" as const, items: [] };
-        return { t: "nary", op: NARY[name], sub, sup, body };
+        return { t: "nary", op: nary, sub, sup, body };
       }
       if (FUNCS.includes(name)) return this.scripts({ t: "text", v: name });
       if (name === "," || name === ";" || name === "quad") return { t: "op", v: name === "quad" ? " " : " " };
-      if (SYMBOLS[name]) {
-        const v = SYMBOLS[name];
+      const v = SYMBOLS[name];
+      if (v) {
         return this.scripts(/[α-ωΑ-Ω]/.test(v) ? { t: "id", v } : { t: "op", v });
       }
       return this.scripts({ t: "id", v: name });
@@ -259,9 +283,7 @@ export function latexToOmml(latex: string): string {
   return `<m:oMath>${toOmml(parseLatex(latex))}</m:oMath>`;
 }
 
-const REVERSE: Record<string, string> = Object.fromEntries(
-  Object.entries({ ...SYMBOLS, ...NARY }).map(([k, v]) => [v, `\\${k}`]),
-);
+const REVERSE = table<Record<string, string>>(Object.fromEntries(Object.entries({ ...SYMBOLS, ...NARY }).map(([k, v]) => [v, `\\${k}`])));
 REVERSE["·"] = "\\cdot";
 REVERSE["−"] = "-";
 
@@ -273,28 +295,51 @@ interface XNode {
   children: (XNode | string)[];
 }
 
+const character = (code: number) => (code <= 0x10ffff ? String.fromCodePoint(code) : "\ufffd");
+
 const unesc = (t: string) =>
   t.replace(/&(lt|gt|amp|quot|apos|#x[0-9a-f]+|#\d+);/gi, (_, e: string) =>
-    e === "lt" ? "<" : e === "gt" ? ">" : e === "amp" ? "&" : e === "quot" ? '"' : e === "apos" ? "'" : String.fromCodePoint(e[1] === "x" || e[1] === "X" ? parseInt(e.slice(2), 16) : parseInt(e.slice(1), 10)),
+    e === "lt" ? "<" : e === "gt" ? ">" : e === "amp" ? "&" : e === "quot" ? '"' : e === "apos" ? "'" : character(e[1] === "x" || e[1] === "X" ? parseInt(e.slice(2), 16) : parseInt(e.slice(1), 10)),
   );
 
-/** Small XML reader for OMML fragments (no DOM needed). */
+/** Small XML reader for OMML fragments (no DOM needed), in one pass. */
 function parseXml(src: string): XNode {
   const root: XNode = { name: "#root", attrs: {}, children: [] };
   const stack = [root];
-  const re = /<!--[\s\S]*?-->|<\?[\s\S]*?\?>|<\/([^\s>]+)\s*>|<([^\s/>]+)((?:\s+[^\s=]+\s*=\s*(?:"[^"]*"|'[^']*'))*)\s*(\/?)>|([^<]+)/g;
-  let m: RegExpExecArray | null;
-  while ((m = re.exec(src))) {
+  const tag = /<\/([^\s<>]+)\s*>|<([^\s/<>"'=]+)((?:\s+[^\s=<>"']+\s*=\s*(?:"[^"]*"|'[^']*'))*)\s*(\/?)>/y;
+  for (let at = 0; at < src.length; ) {
     const top = stack[stack.length - 1];
+    if (src[at] !== "<") {
+      const next = src.indexOf("<", at);
+      const end = next < 0 ? src.length : next;
+      top.children.push(unesc(src.slice(at, end)));
+      at = end;
+      continue;
+    }
+    // Comments and processing instructions; without an end they are the rest.
+    const close = src.startsWith("<!--", at) ? "-->" : src.startsWith("<?", at) ? "?>" : null;
+    if (close) {
+      const end = src.indexOf(close, at + 2);
+      if (end < 0) break;
+      at = end + close.length;
+      continue;
+    }
+    tag.lastIndex = at;
+    const m = tag.exec(src);
+    if (!m) {
+      at++;
+      continue;
+    }
+    at = tag.lastIndex;
     if (m[1]) {
       if (stack.length > 1) stack.pop();
-    } else if (m[2]) {
-      const attrs: Record<string, string> = {};
-      for (const a of m[3].matchAll(/([^\s=]+)\s*=\s*(?:"([^"]*)"|'([^']*)')/g)) attrs[a[1]] = unesc(a[2] ?? a[3] ?? "");
-      const el: XNode = { name: m[2].replace(/^[^:]+:/, ""), attrs, children: [] };
-      top.children.push(el);
-      if (!m[4]) stack.push(el);
-    } else if (m[5]) top.children.push(unesc(m[5]));
+      continue;
+    }
+    const attrs: Record<string, string> = {};
+    for (const a of m[3].matchAll(/([^\s=]+)\s*=\s*(?:"([^"]*)"|'([^']*)')/g)) attrs[a[1]] = unesc(a[2] ?? a[3] ?? "");
+    const el: XNode = { name: m[2].replace(/^[^:]+:/, ""), attrs, children: [] };
+    if (stack.length <= MAX_NESTED) top.children.push(el);
+    if (!m[4]) stack.push(el);
   }
   return root;
 }

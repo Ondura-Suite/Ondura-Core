@@ -38,6 +38,7 @@ import { PersonAvatar } from "../mail/personPhoto";
 import { PersonHover, presenceBadge } from "./presence";
 import { chatMsgText } from "./chatfmt";
 import type { ActivityItem, CallEntry, MeetApi, SpeedDial } from "./api";
+import { table } from "../../lib/table";
 
 const useStyles = makeStyles({
   pane: { flex: 1, minWidth: 0, overflow: "auto", padding: "18px 24px", boxSizing: "border-box" },
@@ -88,13 +89,13 @@ const useStyles = makeStyles({
 });
 
 /** The Meet notices of the activity feed and their icons. */
-export const MEET_ACTIVITY: Record<string, ComponentType<{ className?: string }>> = {
+export const MEET_ACTIVITY: Record<string, ComponentType<{ className?: string }>> = table({
   chat_mention: Mention16Regular,
   chat_reply: ArrowReply16Regular,
   chat_reaction: Emoji16Regular,
   call_missed: CallMissed16Regular,
   chat_request: PersonAdd16Regular,
-};
+});
 
 const chatOf = (link: string) => Number((/\/meet\/(\d+)/.exec(link) ?? [])[1] ?? 0);
 const whenShort = (ts: number) => {
@@ -199,13 +200,13 @@ const useActStyles = makeStyles({
 
 /** The words of a notice for the list: who, then what. */
 function activityLine(a: ActivityItem) {
-  const tpl: Record<string, string> = {
+  const tpl: Record<string, string> = table({
     chat_mention: tl("{0} hat Sie erwähnt"),
     chat_reply: tl("{0} hat geantwortet"),
     chat_reaction: tl("{0} hat auf Ihre Nachricht reagiert"),
     call_missed: tl("Verpasster Anruf von {0}"),
     chat_request: tl("{0} möchte mit Ihnen chatten"),
-  };
+  });
   return tpl[a.kind] ?? "{0}";
 }
 

@@ -1,4 +1,5 @@
 import { LOCALE } from "../../lib/i18n";
+import { most } from "../../lib/extremes";
 // Data tools: text to columns (Text in Spalten) and flash fill (Blitzvorschau).
 
 // ------------------------------------------------------- text to columns --
@@ -54,7 +55,7 @@ export function splitText(text: string, o: SplitOptions): string[] {
 
 /** Proposed column breaks for fixed width: positions where every line has a space. */
 export function guessBreaks(lines: string[]): number[] {
-  const max = Math.max(0, ...lines.map((l) => l.length));
+  const max = most(lines.map((l) => l.length), 0);
   const out: number[] = [];
   for (let p = 1; p < max; p++) {
     const blank = lines.every((l) => p >= l.length || l[p - 1] === " ");

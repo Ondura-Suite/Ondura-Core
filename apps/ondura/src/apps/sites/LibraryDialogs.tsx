@@ -13,6 +13,7 @@ import type { LibraryView } from "./libraryView";
 import { Confirm, fmtDateTime, useSiteStyles } from "./ui";
 import { RecipientInput } from "../mail/RecipientInput";
 import { FileIcon } from "../../shell/fileIcon";
+import { table } from "../../lib/table";
 
 function Shell({ title, onClose, children, actions, wide }: { title: string; onClose: () => void; children: React.ReactNode; actions?: React.ReactNode; wide?: boolean }) {
   return (
@@ -435,13 +436,13 @@ export function ReviewDialog({ api, entry, onClose, onChanged }: { api: SitesApi
   );
 }
 
-const KIND_NAMES: Record<LibraryColumn["kind"], () => string> = {
+const KIND_NAMES: Record<LibraryColumn["kind"], () => string> = table({
   text: () => tl("Text"),
   number: () => tl("Zahl"),
   date: () => tl("Datum"),
   choice: () => tl("Auswahl"),
   yesno: () => tl("Ja/Nein"),
-};
+});
 
 /** A metadata value as shown in the file list. */
 export function fieldText(c: LibraryColumn, v: string | undefined): string {

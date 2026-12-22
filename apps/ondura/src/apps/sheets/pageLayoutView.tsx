@@ -200,12 +200,13 @@ export function PageObjects({ book, values, si, cols, rows, colW, rowH, headings
   const sh = book.sheets[si];
   const x0 = headings ? 40 : 0;
   const y0 = headings ? 20 : 0;
+  // The titles come first, so both lists ascend.
   const xOf = (c: number) => {
-    const i = cols.indexOf(c);
+    const i = c < cols[0] || c > cols[cols.length - 1] ? -1 : cols.indexOf(c);
     return i < 0 ? null : x0 + cols.slice(0, i).reduce((n, k) => n + colW(k), 0);
   };
   const yOf = (r: number) => {
-    const i = rows.indexOf(r);
+    const i = r < rows[0] || r > rows[rows.length - 1] ? -1 : rows.indexOf(r);
     return i < 0 ? null : y0 + rows.slice(0, i).reduce((n, k) => n + rowH(k), 0);
   };
   const body = (o: SheetObject) =>

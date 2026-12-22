@@ -4,6 +4,7 @@
 import { type Scalar, type Token, type Value, evaluate, formatGeneral, isError, parse, tokenize } from "./formula";
 import { type Book, type CalcResult, type Rect, evalContext, key, unkey, usedRange } from "./model";
 import { tl } from "../../lib/i18n";
+import { table } from "../../lib/table";
 
 /** A trace arrow: from a cell or range to a formula cell (same sheet). */
 export interface Arrow {
@@ -82,7 +83,7 @@ export function dependentArrows(book: Book, si: number, r: number, c: number): A
 }
 
 /** Explanation of an error value, for the error check. */
-export const ERROR_HELP: Record<string, string> = {
+export const ERROR_HELP: Record<string, string> = table({
   "#DIV/0!": tl("Die Formel teilt durch null oder eine leere Zelle."),
   "#N/A": tl("Ein Wert ist nicht verfügbar, z. B. wurde ein Suchwert nicht gefunden."),
   "#NAME?": tl("Die Formel enthält unbekannten Text – ein falsch geschriebener Funktions- oder Bereichsname."),
@@ -92,7 +93,7 @@ export const ERROR_HELP: Record<string, string> = {
   "#VALUE!": tl("Ein Argument hat den falschen Datentyp."),
   "#SPILL!": tl("Der Überlaufbereich ist nicht leer."),
   "#CALC!": tl("Bei der Berechnung ist ein Fehler aufgetreten, z. B. ein leeres Array."),
-};
+});
 
 /** Next cell (row by row, after r/c, wrapping) whose value is an error. */
 export function nextError(book: Book, values: CalcResult, si: number, r: number, c: number): { r: number; c: number; code: string } | null {

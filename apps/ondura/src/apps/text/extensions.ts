@@ -21,7 +21,10 @@ import { ContentControl } from "./controls";
 import { CommentMark, DeletionMark, Footnote, InsertionMark, Toc, TrackChanges } from "./review";
 import type { PageSetup, SectionStart } from "./model";
 import { Columns, DropCap, MathNode, ShapeNode } from "./layout";
+import { pastedPage, pastedStart } from "./paste";
+import { cssColor } from "../../lib/css";
 import { tl } from "../../lib/i18n";
+import { table } from "../../lib/table";
 
 declare module "@tiptap/core" {
   interface Commands<ReturnType> {
@@ -156,7 +159,7 @@ const paperName = (p: PageSetup) => {
   return `${name} ${p.widthMm > p.heightMm ? tl("Querformat") : tl("Hochformat")}`;
 };
 
-const SECTION_LABEL: Record<string, string> = { continuous: tl("Abschnittswechsel (fortlaufend){0}"), evenPage: tl("Abschnittswechsel (gerade Seite){0}"), oddPage: tl("Abschnittswechsel (ungerade Seite){0}") };
+const SECTION_LABEL: Record<string, string> = table({ continuous: tl("Abschnittswechsel (fortlaufend){0}"), evenPage: tl("Abschnittswechsel (gerade Seite){0}"), oddPage: tl("Abschnittswechsel (ungerade Seite){0}") });
 
 /** End of a section; the section before it has its own page setup. `next`
  *  says how the following section starts (absent: on the next page). */
@@ -166,7 +169,7 @@ const SectionBreak = Node.create({
   atom: true,
   selectable: true,
   addAttributes: () => ({ page: { default: null }, next: { default: null } }),
-  parseHTML: () => [{ tag: "div[data-section-break]", getAttrs: (el) => ({ page: JSON.parse((el as HTMLElement).getAttribute("data-page") || "null"), next: (el as HTMLElement).getAttribute("data-next") || null }) }],
+  parseHTML: () => [{ tag: "div[data-section-break]", getAttrs: (el) => ({ page: pastedPage((el as HTMLElement).getAttribute("data-page")), next: pastedStart((el as HTMLElement).getAttribute("data-next")) }) }],
   renderHTML: ({ node }) => [
     "div",
     {
@@ -238,8 +241,11 @@ const Field = Node.create({
 const cellBackground = {
   background: {
     default: null,
-    parseHTML: (el: HTMLElement) => el.getAttribute("data-background"),
-    renderHTML: (a: Record<string, unknown>) => (a.background ? { "data-background": a.background, style: `background-color:${a.background}` } : {}),
+    parseHTML: (el: HTMLElement) => cssColor(el.getAttribute("data-background")) || null,
+    renderHTML: (a: Record<string, unknown>) => {
+      const color = cssColor(a.background);
+      return color ? { "data-background": color, style: `background-color:${color}` } : {};
+    },
   },
 };
 

@@ -1,5 +1,6 @@
 import { tl, LOCALE } from "../../lib/i18n";
 import { renderBoxWhisker, renderSunburst, renderTreemap } from "./hierarchy";
+import { least, most } from "../../lib/extremes";
 // SVG rendering of the chart model shared by Tabellen and Präsentation
 // (mirrors crates/office/src/chart.rs).
 
@@ -154,7 +155,7 @@ export function ChartView({ chart, width, height, scale = 1 }: { chart: Chart; w
   if (legend && entries.length) {
     const sw = 9 * scale;
     if (legend === "r" || legend === "l") {
-      const lw = Math.min(width * 0.35, Math.max(...entries.map((e) => e.label.length)) * font * 0.6 + sw + 12 * scale);
+      const lw = Math.min(width * 0.35, most(entries.map((e) => e.label.length)) * font * 0.6 + sw + 12 * scale);
       const x0 = legend === "r" ? right - lw : left;
       const y0 = (top + bottom) / 2 - (entries.length * font * 1.5) / 2;
       entries.forEach((e, i) => {
@@ -192,9 +193,9 @@ export function ChartView({ chart, width, height, scale = 1 }: { chart: Chart; w
   } else if (chart.kind === "funnel") {
     const s = series[0];
     const vals = s.values.map((v) => Math.max(0, v ?? 0));
-    const max = Math.max(...vals, 1);
+    const max = most(vals, 1);
     const n = vals.length;
-    const labelW = Math.min((right - left) * 0.3, Math.max(...cats.map((c) => c.length), 1) * font * 0.6 + 8 * scale);
+    const labelW = Math.min((right - left) * 0.3, most(cats.map((c) => c.length), 1) * font * 0.6 + 8 * scale);
     const x0 = left + labelW;
     const w = right - x0;
     const band = (bottom - top) / Math.max(1, n);
@@ -271,14 +272,14 @@ export function ChartView({ chart, width, height, scale = 1 }: { chart: Chart; w
     const xVals = scatter ? series.map((s) => s.values.map((_, i) => Number(String(s.categories[i] ?? i + 1).replace(",", ".")))) : [];
     if (scatter) {
       const all = xVals.flat().filter(Number.isFinite);
-      xs = niceScale(Math.min(...all), Math.max(...all));
+      xs = niceScale(least(all), most(all));
     }
     // Axis label space.
     const ticks: number[] = [];
     for (let v = ys.lo; v <= ys.hi + ys.step / 2; v += ys.step) ticks.push(Math.round(v * 1e9) / 1e9);
-    const tickW = Math.max(...ticks.map((t) => fmt(t).length)) * font * 0.6 + 6 * scale;
+    const tickW = most(ticks.map((t) => fmt(t).length)) * font * 0.6 + 6 * scale;
     const catH = font * 1.6;
-    const catW = horizontal ? Math.min((right - left) * 0.3, Math.max(...cats.map((c) => c.length), 1) * font * 0.6 + 6 * scale) : 0;
+    const catW = horizontal ? Math.min((right - left) * 0.3, most(cats.map((c) => c.length), 1) * font * 0.6 + 6 * scale) : 0;
     const plot = horizontal ? { x: left + catW, y: top, w: right - left - catW, h: bottom - top - catH } : { x: left + tickW, y: top + font / 2, w: right - left - tickW, h: bottom - top - catH - font / 2 };
     if (plot.w < 10 || plot.h < 10) return <svg width={width} height={height} />;
     const valPos = (v: number) => (horizontal ? plot.x + ((v - ys.lo) / (ys.hi - ys.lo)) * plot.w : plot.y + plot.h - ((v - ys.lo) / (ys.hi - ys.lo)) * plot.h);
@@ -298,7 +299,7 @@ export function ChartView({ chart, width, height, scale = 1 }: { chart: Chart; w
     const catPos = (i: number) => (horizontal ? plot.y + band * (i + 0.5) : plot.x + band * (i + 0.5));
     // Category labels (thinned out if crowded).
     if (!scatter) {
-      const every = Math.max(1, Math.ceil((Math.max(...cats.map((c) => c.length), 1) * font * 0.6) / (horizontal ? font * 1.5 : band)));
+      const every = Math.max(1, Math.ceil((most(cats.map((c) => c.length), 1) * font * 0.6) / (horizontal ? font * 1.5 : band)));
       for (let i = 0; i < nCat; i += horizontal ? Math.max(1, Math.ceil(font * 1.3 / band)) : every) {
         const label = cats[i] ?? String(i + 1);
         if (horizontal)
@@ -448,8 +449,8 @@ function renderMixed(chart: Chart, series0: ChartSeries[], cats0: string[], nCat
   };
   const ticks = ticksOf(ys);
   const ticks2 = ys2 ? ticksOf(ys2) : [];
-  const tickW = Math.max(...ticks.map((t) => fmt(t).length)) * font * 0.6 + 6 * scale;
-  const tickW2 = ys2 ? Math.max(...ticks2.map((t) => fmt(t).length)) * font * 0.6 + 6 * scale : 0;
+  const tickW = most(ticks.map((t) => fmt(t).length)) * font * 0.6 + 6 * scale;
+  const tickW2 = ys2 ? most(ticks2.map((t) => fmt(t).length)) * font * 0.6 + 6 * scale : 0;
   const catH = font * 1.6;
   const plot = { x: box.left + tickW, y: box.top + font / 2, w: box.right - box.left - tickW - tickW2, h: box.bottom - box.top - catH - font / 2 };
   if (plot.w < 10 || plot.h < 10) return;
@@ -467,7 +468,7 @@ function renderMixed(chart: Chart, series0: ChartSeries[], cats0: string[], nCat
     });
   const band = plot.w / Math.max(1, nCat);
   const cx = (i: number) => plot.x + band * (i + 0.5);
-  const every = Math.max(1, Math.ceil((Math.max(...cats.map((c) => c.length), 1) * font * 0.6) / band));
+  const every = Math.max(1, Math.ceil((most(cats.map((c) => c.length), 1) * font * 0.6) / band));
   for (let i = 0; i < nCat; i += every) out.push(<text key={`mc${i}`} x={cx(i)} y={plot.y + plot.h + font * 1.2} textAnchor="middle" fontSize={font * 0.9} fill="#595959">{cats[i] ?? i + 1}</text>);
   const zero = pos(Math.max(ys.lo, Math.min(0, ys.hi)), ys);
   out.push(<line key="maxis" x1={plot.x} x2={plot.x + plot.w} y1={zero} y2={zero} stroke="#bfbfbf" />);

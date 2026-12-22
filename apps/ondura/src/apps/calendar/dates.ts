@@ -3,6 +3,7 @@
 
 import type { CalEvent } from "../../lib/pim";
 import { tl, LOCALE } from "../../lib/i18n";
+import { table } from "../../lib/table";
 
 export const DAY_MS = 86_400_000;
 
@@ -96,7 +97,7 @@ export function isoWeek(d: Date): number {
   return Math.ceil(((t.getTime() - yearStart.getTime()) / DAY_MS + 1) / 7);
 }
 
-const RECUR_DAYS: Record<string, string> = { MO: "Mo", TU: "Di", WE: "Mi", TH: "Do", FR: "Fr", SA: "Sa", SU: "So" };
+const RECUR_DAYS: Record<string, string> = table({ MO: "Mo", TU: "Di", WE: "Mi", TH: "Do", FR: "Fr", SA: "Sa", SU: "So" });
 
 /** Human-readable recurrence ("Jede Woche am Mo, Mi"). */
 export function describeRecurrence(e: CalEvent): string | null {

@@ -2141,7 +2141,7 @@ function SlidesEditor() {
         onGo={(r, c) => (setIndex(r), setSelected([c]))}
         onReplace={(r, c, from, to, all) => {
           const re = new RegExp(`(?<![\\p{L}])${from.replace(/[.*+?^${}()|[\]\\]/g, "\\$&")}(?![\\p{L}])`, "gu");
-          setPres((p) => ({ ...p, slides: p.slides.map((sl, i) => (!all && i !== r ? sl : { ...sl, shapes: sl.shapes.map((x) => (!all && x.id !== c ? x : mapRuns(x, (run) => (run.field ? run : { ...run, text: run.text.replace(re, to) })))) })) }));
+          setPres((p) => ({ ...p, slides: p.slides.map((sl, i) => (!all && i !== r ? sl : { ...sl, shapes: sl.shapes.map((x) => (!all && x.id !== c ? x : mapRuns(x, (run) => (run.field ? run : { ...run, text: run.text.replace(re, () => to) })))) })) }));
         }}
         onClose={() => setPDialog(null)}
       />

@@ -168,7 +168,12 @@ export const JOIN_MEETING_KEY = "ondura.meet.join";
 
 /** A link to an Ondura Meet meeting in a text (event description, location). */
 export function meetingLink(text: string | null | undefined): string | null {
-  return /https?:\/\/\S+\/meet\/join\/[A-Za-z0-9_-]+/.exec(text ?? "")?.[0] ?? null;
+  for (const word of (text ?? "").split(/\s+/)) {
+    const at = word.search(/https?:\/\//);
+    const link = at < 0 ? null : /^https?:\/\/\S+?\/meet\/join\/[A-Za-z0-9_-]+/.exec(word.slice(at));
+    if (link) return link[0];
+  }
+  return null;
 }
 
 /** Joins an Ondura Meet meeting in the Ondura Meet app. */

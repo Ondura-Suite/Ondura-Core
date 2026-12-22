@@ -53,7 +53,7 @@ function simpson(f: (x: number) => number, a: number, b: number, n = 2000): numb
 }
 
 export function registerLibrary2(F: Record<string, Fn>, h: Helpers) {
-  const { err, ERRORS, isError, toNum, toStr, toBool, scalar, collect } = h;
+  const { err, ERRORS, isError, toNum, toStr, toBool, scalar, collect, spend, room, isDay } = h;
   const isMatrix = (v: Value): v is Matrix => Array.isArray(v);
   const asMatrix = (v: Value): Matrix => (isMatrix(v) ? v : [[v]]);
   const E = (k: keyof Helpers["ERRORS"]) => err(ERRORS[k]);
@@ -82,14 +82,14 @@ export function registerLibrary2(F: Record<string, Fn>, h: Helpers) {
     if (typeof v === "boolean") return E("value");
     const s = String(v ?? "").replace(/\s+/g, "");
     if (s === "") return { c: [0, 0], unit: "i" };
-    const m = /^([+-]?(?:\d+\.?\d*|\.\d+)(?:[eE][+-]?\d+)?)?(?:([+-])((?:\d+\.?\d*|\.\d+)(?:[eE][+-]?\d+)?)?([ij]))?$/.exec(s);
+    const m = /^([+-]?(?:\d+(?:\.\d*)?|\.\d+)(?:[eE][+-]?\d+)?)?(?:([+-])((?:\d+(?:\.\d*)?|\.\d+)(?:[eE][+-]?\d+)?)?([ij]))?$/.exec(s);
     if (m && (m[1] !== undefined || m[4])) {
       const re = m[1] !== undefined ? Number(m[1]) : 0;
       const im = m[4] ? (m[2] === "-" ? -1 : 1) * (m[3] !== undefined ? Number(m[3]) : 1) : 0;
       return { c: [re, im], unit: m[4] ?? "i" };
     }
     // Pure imaginary: "3i", "-i", "i".
-    const p = /^([+-]?)((?:\d+\.?\d*|\.\d+)(?:[eE][+-]?\d+)?)?([ij])$/.exec(s);
+    const p = /^([+-]?)((?:\d+(?:\.\d*)?|\.\d+)(?:[eE][+-]?\d+)?)?([ij])$/.exec(s);
     if (p) return { c: [0, (p[1] === "-" ? -1 : 1) * (p[2] !== undefined ? Number(p[2]) : 1)], unit: p[3] };
     return E("num");
   };
@@ -229,6 +229,7 @@ export function registerLibrary2(F: Record<string, Fn>, h: Helpers) {
     numeric([undefined, undefined], (x, n) => {
       n = Math.trunc(n);
       if (n < 0 || (positive && x <= 0)) return E("num");
+      spend(2000);
       return f(x, n);
     });
   def("BESSELJ", bessel(besselJ, false));
@@ -259,11 +260,15 @@ export function registerLibrary2(F: Record<string, Fn>, h: Helpers) {
   };
   /** Coupon dates around the settlement: previous, next and the number left. */
   const coupons = (settle: number, mat: number, freq: number) => {
+    if (!isDay(settle) || !isDay(mat)) return { pcd: NaN, ncd: NaN, num: NaN };
     const step = 12 / freq;
     const eom = isEom(mat);
-    let n = 0;
-    let ncd = mat;
-    let pcd = addMonths(mat, -step, eom);
+    // Most of the periods are skipped at once, only the last ones are stepped through.
+    const a = h.serialToDate(settle);
+    const b = h.serialToDate(mat);
+    let n = Math.max(0, Math.floor(((b.y - a.y) * 12 + b.m - a.m) / step) - 1);
+    let ncd = n ? addMonths(mat, -step * n, eom) : mat;
+    let pcd = addMonths(mat, -step * (n + 1), eom);
     while (pcd > settle) {
       ncd = pcd;
       n++;
@@ -418,7 +423,7 @@ export function registerLibrary2(F: Record<string, Fn>, h: Helpers) {
     for (const x of [iss, first, s, rate, par, freq, basis]) if (isError(x)) return x;
     const fromIssue = a[7] === undefined || a[7] === null || a[7] === "" ? true : toBool(scalar(a[7]));
     if (isError(fromIssue)) return fromIssue;
-    if ((iss as number) >= (s as number) || (rate as number) <= 0 || (par as number) <= 0 || !checkFreq(Math.trunc(freq as number), Math.trunc(basis as number))) return E("num");
+    if ((iss as number) >= (s as number) || (rate as number) <= 0 || (par as number) <= 0 || !checkFreq(Math.trunc(freq as number), Math.trunc(basis as number)) || !isDay(s as number)) return E("num");
     // Without calc_method, interest runs from the last coupon before the settlement.
     let start = iss as number;
     if (!fromIssue && (s as number) > (first as number)) {
@@ -474,6 +479,7 @@ export function registerLibrary2(F: Record<string, Fn>, h: Helpers) {
     let dep = Math.round(cost * r * t0);
     let rest = cost - dep;
     if (period === 0) return dep;
+    spend(period);
     for (let p = 1; p <= period; p++) {
       const remaining = Math.ceil(life) - p;
       if (remaining <= 1) {
@@ -543,6 +549,7 @@ export function registerLibrary2(F: Record<string, Fn>, h: Helpers) {
     const lo = Math.trunc(s1);
     const hi = Math.trunc(s2);
     if (p < 0 || p > 1 || lo < 0 || lo > N || hi < lo || hi > N) return E("num");
+    spend(hi);
     let lc = 0; // log C(N, k)
     let sum = 0;
     for (let k = 0; k <= hi; k++) {
@@ -578,6 +585,7 @@ export function registerLibrary2(F: Record<string, Fn>, h: Helpers) {
     const d = y.map((v, i) => v - m - ((i - (n - 1) / 2) * (y[n - 1] - y[0])) / Math.max(1, n - 1));
     const c0 = d.reduce((p, q) => p + q * q, 0);
     if (c0 === 0) return 1;
+    spend((Math.min(n / 2, 8760) * n) / 50);
     let best = 1;
     let bestR = 0.3;
     for (let lag = 2; lag <= Math.min(Math.floor(n / 2), 8760); lag++) {
@@ -638,19 +646,20 @@ export function registerLibrary2(F: Record<string, Fn>, h: Helpers) {
       if (Math.abs(first + i * step - t) > step * 1e-6) return E("num");
       if (v !== null) grid[i] = grid[i] === null ? v : (grid[i] as number) + v;
     }
+    // Gaps are filled from the left: the value before one is always there.
+    let next = 0;
     for (let i = 0; i < n; i++) {
       if (grid[i] !== null) continue;
       if (completion === 0) {
         grid[i] = 0;
         continue;
       }
-      let a = i - 1;
-      while (a >= 0 && grid[a] === null) a--;
-      let b = i + 1;
-      while (b < n && grid[b] === null) b++;
+      const a = i - 1;
+      if (next <= i) next = i + 1;
+      while (next < n && grid[next] === null) next++;
       const va = a >= 0 ? (grid[a] as number) : null;
-      const vb = b < n ? (grid[b] as number) : null;
-      grid[i] = va !== null && vb !== null ? va + ((vb - va) * (i - a)) / (b - a) : (va ?? vb ?? 0);
+      const vb = next < n ? (grid[next] as number) : null;
+      grid[i] = va !== null && vb !== null ? va + ((vb - va) * (i - a)) / (next - a) : (va ?? vb ?? 0);
     }
     const y = grid as number[];
     const period = seasonality === 1 ? detectSeason(y) : seasonality > 1 ? Math.trunc(seasonality) : 1;
@@ -799,16 +808,20 @@ export function registerLibrary2(F: Record<string, Fn>, h: Helpers) {
     const colSort = nums(a, 8, 1) as number;
     const start = headers === 1 || headers === 3 ? 1 : 0;
     const key = (r: Scalar[]) => JSON.stringify(r);
+    const rkeys = rk.map(key);
+    const ckeys = ck.map(key);
     const rows = new Map<string, Scalar[]>();
     const cols = new Map<string, Scalar[]>();
     for (let i = start; i < vals.length; i++) {
-      rows.set(key(rk[i]), rk[i]);
-      cols.set(key(ck[i]), ck[i]);
+      rows.set(rkeys[i], rk[i]);
+      cols.set(ckeys[i], ck[i]);
     }
     const order = (list: Scalar[][], s: number) => (s === 0 ? list : list.sort((x, y) => h.compare(x[0] ?? null, y[0] ?? null) * (s < 0 ? -1 : 1)));
     const rlist = order([...rows.values()], rowSort);
     const clist = order([...cols.values()], colSort);
     const width = vals[0]?.length ?? 1;
+    room(rlist.length + 1, (clist.length + 1) * width);
+    spend(((rlist.length + 1) * (clist.length + 1) * width * vals.length) / 10);
     const agg = (pick: (i: number) => boolean) => {
       const out: Scalar[] = [];
       for (let c = 0; c < width; c++) {
@@ -839,16 +852,16 @@ export function registerLibrary2(F: Record<string, Fn>, h: Helpers) {
       const row: Scalar[] = [...r];
       for (const c of clist) {
         const ckKey = key(c);
-        row.push(...agg((i) => key(rk[i]) === rkKey && key(ck[i]) === ckKey));
+        row.push(...agg((i) => rkeys[i] === rkKey && ckeys[i] === ckKey));
       }
-      if (colTotals !== 0) row.push(...agg((i) => key(rk[i]) === rkKey));
+      if (colTotals !== 0) row.push(...agg((i) => rkeys[i] === rkKey));
       out.push(row);
     }
     if (rowTotals !== 0) {
       const row: Scalar[] = [total, ...Array(rkw - 1).fill("")];
       for (const c of clist) {
         const ckKey = key(c);
-        row.push(...agg((i) => key(ck[i]) === ckKey));
+        row.push(...agg((i) => ckeys[i] === ckKey));
       }
       if (colTotals !== 0) row.push(...agg(() => true));
       out.push(row);

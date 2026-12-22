@@ -27,7 +27,7 @@ export const ERRORS = {
 };
 
 /** German display names of error values. */
-export const ERROR_DE: Record<string, string> = {
+export const ERROR_DE: Record<string, string> = table({
   "#DIV/0!": "#DIV/0!",
   "#VALUE!": "#WERT!",
   "#REF!": "#BEZUG!",
@@ -38,13 +38,15 @@ export const ERROR_DE: Record<string, string> = {
   "#CIRC!": "#ZIRKEL!",
   "#SPILL!": "#ÜBERLAUF!",
   "#CALC!": "#KALK!",
-};
+});
 
 import { ELEMENTWISE, LIBRARY_CATEGORIES, LIBRARY_DE, registerLibrary, type Helpers } from "./library";
 import { LIBRARY2_CATEGORIES, LIBRARY2_DE, LIBRARY2_ELEMENTWISE, registerLibrary2 } from "./library2";
 import { LIBRARY3_CATEGORIES, LIBRARY3_DE, LIBRARY3_ELEMENTWISE, registerLibrary3 } from "./library3";
 import { type TableInfo, bracketEnd, resolveSpec, specText } from "./tables";
 import { LANG, LOCALE, tl } from "../../lib/i18n";
+import { table } from "../../lib/table";
+import { least, most } from "../../lib/extremes";
 
 // ------------------------------------------------------------- tokenizer --
 
@@ -554,7 +556,7 @@ function serialize(toks: Token[], to: Locale): string {
 export const UI_FORMULA_LOCALE: Locale = LANG === "de" ? "de" : "en";
 
 /** Display names of error values in the UI language. */
-export const ERROR_TEXT: Record<string, string> = UI_FORMULA_LOCALE === "de" ? ERROR_DE : {};
+export const ERROR_TEXT: Record<string, string> = UI_FORMULA_LOCALE === "de" ? ERROR_DE : table({});
 
 /** Stored (English) formula → display form of the UI language. */
 export function toDisplayFormula(f: string): string {
@@ -653,6 +655,73 @@ export function renameSheetInFormula(f: string, from: string, to: string): strin
   }
 }
 
+// ---------------------------------------------------------------- effort --
+
+/** Most work one formula may do: values read and made, steps of its functions. */
+const MAX_WORK = 50_000_000;
+/** Most cells one array may have, 20 full columns. */
+const MAX_CELLS = 20_971_520;
+/** Longest text a formula makes. A cell of Excel holds 32,767 characters. */
+const MAX_TEXT = 1_000_000;
+/** The last day a date can be, 31.12.9999. */
+const LAST_DAY = 2_958_465;
+
+class TooMuch extends Error {}
+
+let work = 0;
+let limit = MAX_WORK;
+let running = 0;
+/** Formulas of this calculation that wanted more; the next ones get less. */
+let greedy = 0;
+
+/**
+ * Pays for `n` steps before they are made. A formula can come with a file from
+ * someone else, and it is worked out as soon as the file is open: whatever its
+ * numbers say, it must neither hold up the window nor fill the memory. So every
+ * loop and every array whose size comes from a value goes through here.
+ */
+export function spend(n: number) {
+  if (!running) return;
+  work += n;
+  if (!(work <= limit)) throw new TooMuch();
+}
+
+/** Starts a new calculation of the workbook: every formula has its full share again. */
+export function newCalculation() {
+  greedy = 0;
+}
+
+/** Pays for an array of this size. */
+function room(rows: number, cols: number) {
+  if (!(rows * cols <= MAX_CELLS)) throw new TooMuch();
+  spend(rows * cols);
+}
+
+/** A text of this length can be made. */
+const fits = (length: number) => length <= MAX_TEXT;
+
+/** A value a formula made; long texts are paid for like arrays. */
+function made(v: Scalar): Scalar {
+  if (typeof v !== "string") return v;
+  spend(v.length / 4);
+  return fits(v.length) ? v : err(ERRORS.value);
+}
+
+/**
+ * The cell named here has to be worked out first: the chain of cells that lead
+ * to it is too long to work them out inside one another (see model.ts).
+ */
+export class Deeper {
+  constructor(
+    readonly sheet: number,
+    readonly row: number,
+    readonly col: number,
+  ) {}
+}
+
+/** The call stack is used up; Firefox has a name of its own for it. */
+export const outOfStack = (e: unknown) => e instanceof Error && ((e instanceof RangeError && /call stack/i.test(e.message)) || e.name === "InternalError");
+
 // ------------------------------------------------------------ evaluation --
 
 export interface EvalContext {
@@ -677,6 +746,8 @@ export interface EvalContext {
   evalWith?: (sheet: number, r: number, c: number, overrides: { sheet: number; r: number; c: number; v: Scalar }[]) => Scalar;
   /** Size of the spill range of a dynamic array formula. */
   spill?: (sheet: number, r: number, c: number) => { rows: number; cols: number } | null;
+  /** The cell is worked out as part of another formula, which pays for it. */
+  part?: boolean;
 }
 
 /** A LAMBDA value; shown as #CALC! where a value is needed. */
@@ -705,15 +776,16 @@ export function applyLambda(l: LambdaValue, args: Value[], ctx: EvalContext): Va
   if (args.length > params.length) return err(ERRORS.value);
   const inner = new Map(scope);
   params.forEach((p, i) => inner.set(p, i < args.length ? args[i] : OMITTED));
-  return evaluate(body, { ...ctx, scope: inner });
+  return run(body, { ...ctx, scope: inner });
 }
 
 /** Element-wise operation with Excel's broadcasting of arrays. */
 export function broadcast(vals: Value[], f: (xs: Scalar[]) => Scalar): Value {
-  if (!vals.some((v) => isMatrix(v) && (v.length > 1 || (v[0]?.length ?? 0) > 1))) return f(vals.map((v) => scalar(v)));
+  if (!vals.some((v) => isMatrix(v) && (v.length > 1 || (v[0]?.length ?? 0) > 1))) return made(f(vals.map((v) => scalar(v))));
   const ms = vals.map(asMatrix);
-  const rows = Math.max(...ms.map((m) => m.length));
-  const cols = Math.max(...ms.map((m) => m[0]?.length ?? 0));
+  const rows = most(ms.map((m) => m.length));
+  const cols = most(ms.map((m) => m[0]?.length ?? 0));
+  room(rows, cols);
   const at = (m: Matrix, r: number, c: number): Scalar => {
     const rr = m.length === 1 ? 0 : r;
     const cc = (m[0]?.length ?? 0) === 1 ? 0 : c;
@@ -722,7 +794,7 @@ export function broadcast(vals: Value[], f: (xs: Scalar[]) => Scalar): Value {
   const out: Matrix = [];
   for (let r = 0; r < rows; r++) {
     const row: Scalar[] = [];
-    for (let c = 0; c < cols; c++) row.push(f(ms.map((m) => at(m, r, c))));
+    for (let c = 0; c < cols; c++) row.push(made(f(ms.map((m) => at(m, r, c)))));
     out.push(row);
   }
   return out;
@@ -795,6 +867,62 @@ function collect(args: Value[], countText = false): number[] | FormulaError {
   return out;
 }
 
+/** Lower case, with every character in its old place. */
+function fold(s: string) {
+  const l = s.toLowerCase();
+  if (l.length === s.length) return l;
+  return Array.from({ length: s.length }, (_, i) => {
+    const c = s[i].toLowerCase();
+    return c.length === 1 ? c : s[i];
+  }).join("");
+}
+
+/**
+ * Search for a text pattern of Excel: `*` stands for any characters, `?` for
+ * one, `~` in front of them for the character itself. The result finds the
+ * first place from `from` on, or with `whole` tells whether the pattern covers
+ * the text (0), otherwise -1. It goes through the text once and never back,
+ * unlike a regular expression made of the same pattern.
+ */
+export function textPattern(src: string): (text: string, from: number, whole: boolean) => number {
+  // The parts between the asterisks; null is a question mark.
+  const parts: (string | null)[][] = [[]];
+  const p = fold(src);
+  for (let i = 0; i < p.length; i++) {
+    if (p[i] === "*") parts.push([]);
+    else if (p[i] === "~" && "*?~".includes(p[i + 1] ?? "x")) parts[parts.length - 1].push(p[++i]);
+    else parts[parts.length - 1].push(p[i] === "?" ? null : p[i]);
+  }
+  const at = (part: (string | null)[], t: string, i: number) => part.every((c, k) => c === null || c === t[i + k]);
+  const find = (part: (string | null)[], t: string, from: number, last: number) => {
+    if (part.length && !part.includes(null)) {
+      const i = t.indexOf(part.join(""), from);
+      return i <= last ? i : -1;
+    }
+    for (let i = from; i <= last; i++) if (at(part, t, i)) return i;
+    return -1;
+  };
+  const size = parts.reduce((n, x) => n + x.length, 0);
+  return (text, from, whole) => {
+    spend(1 + (text.length * p.length) / 500);
+    const t = fold(text);
+    if (t.length - from < size) return -1;
+    if (whole && parts.length === 1) return t.length === size && at(parts[0], t, 0) ? 0 : -1;
+    const tail = whole ? parts[parts.length - 1] : [];
+    const end = t.length - tail.length;
+    if (whole && !(at(parts[0], t, 0) && at(tail, t, end))) return -1;
+    let i = whole ? parts[0].length : from;
+    let first = whole ? 0 : -1;
+    for (const part of whole ? parts.slice(1, -1) : parts) {
+      i = find(part, t, i, end - part.length);
+      if (i < 0) return -1;
+      if (first < 0) first = i;
+      i += part.length;
+    }
+    return first;
+  };
+}
+
 /** COUNTIF-style criteria: ">5", "<>x", "=a*", "abc", 5. */
 function criterion(c: Scalar): (v: Scalar) => boolean {
   if (typeof c === "number" || typeof c === "boolean") return (v) => v === c || (typeof v === "string" && toNum(v) === c);
@@ -809,14 +937,11 @@ function criterion(c: Scalar): (v: Scalar) => boolean {
       return op === "<" ? v < rn : op === ">" ? v > rn : op === "<=" ? v <= rn : v >= rn;
     };
   }
-  const wildcard = new RegExp(
-    "^" + rhs.replace(/[.+^${}()|[\]\\]/g, "\\$&").replace(/~\*/g, "\u0001").replace(/~\?/g, "\u0002").replace(/\*/g, ".*").replace(/\?/g, ".").replace(/\u0001/g, "\\*").replace(/\u0002/g, "\\?") + "$",
-    "i",
-  );
+  const fitsPattern = textPattern(rhs);
   const eq = (v: Scalar) => {
     if (!Number.isNaN(rn) && typeof v === "number") return v === rn;
     if (rhs === "") return v === null || v === "";
-    return wildcard.test(v === null ? "" : String(isError(v) ? v.error : v));
+    return fitsPattern(v === null ? "" : String(isError(v) ? v.error : v), 0, true) === 0;
   };
   return op === "<>" ? (v) => !eq(v) : eq;
 }
@@ -886,7 +1011,21 @@ function ifsAggregate(args: Value[], first: number): boolean[] | FormulaError {
   return Array.from({ length: n }, (_, i) => tests.every((t, k) => t(flat[k][i])));
 }
 
-function workdays(start: number, end: number, holidays: Set<number>) {
+const isDay = (d: number) => d >= 0 && d < LAST_DAY + 1;
+
+/** Making a number format takes a hundred times longer than using it. */
+const formats = new Map<string, Intl.NumberFormat>();
+function fixed(x: number, digits: number, how: Intl.NumberFormatOptions) {
+  const d = Math.max(0, Math.trunc(digits));
+  const id = `${d}${JSON.stringify(how)}`;
+  let f = formats.get(id);
+  if (!f) formats.set(id, (f = new Intl.NumberFormat(LOCALE, { ...how, minimumFractionDigits: d, maximumFractionDigits: d })));
+  return f.format(x);
+}
+
+function workdays(start: number, end: number, holidays: Set<number>): number | FormulaError {
+  if (!isDay(start) || !isDay(end)) return err(ERRORS.num);
+  spend(Math.abs(end - start));
   let n = 0;
   const step = start <= end ? 1 : -1;
   for (let d = Math.floor(start); step > 0 ? d <= end : d >= end; d += step) {
@@ -921,11 +1060,11 @@ export const FUNCTIONS: Record<string, Fn> = {
   },
   MIN: (a) => {
     const n = collect(a);
-    return isError(n) ? n : n.length ? Math.min(...n) : 0;
+    return isError(n) ? n : n.length ? least(n) : 0;
   },
   MAX: (a) => {
     const n = collect(a);
-    return isError(n) ? n : n.length ? Math.max(...n) : 0;
+    return isError(n) ? n : n.length ? most(n) : 0;
   },
   MINA: (a) => FUNCTIONS.MIN(a.map((x) => (isMatrix(x) ? x.map((r) => r.map((v) => (typeof v === "boolean" ? Number(v) : typeof v === "string" && v !== "" ? 0 : v))) : x)), null!, []),
   MAXA: (a) => FUNCTIONS.MAX(a.map((x) => (isMatrix(x) ? x.map((r) => r.map((v) => (typeof v === "boolean" ? Number(v) : typeof v === "string" && v !== "" ? 0 : v))) : x)), null!, []),
@@ -1042,13 +1181,13 @@ export const FUNCTIONS: Record<string, Fn> = {
     const m = ifsAggregate(a, 1);
     if (isError(m)) return m;
     const n = asMatrix(a[0]).flat().filter((v, i) => m[i] && typeof v === "number") as number[];
-    return n.length ? Math.max(...n) : 0;
+    return n.length ? most(n) : 0;
   },
   MINIFS: (a) => {
     const m = ifsAggregate(a, 1);
     if (isError(m)) return m;
     const n = asMatrix(a[0]).flat().filter((v, i) => m[i] && typeof v === "number") as number[];
-    return n.length ? Math.min(...n) : 0;
+    return n.length ? least(n) : 0;
   },
   SUMPRODUCT: (a) => {
     const ms = a.map((x) => asMatrix(x).flat());
@@ -1192,7 +1331,7 @@ export const FUNCTIONS: Record<string, Fn> = {
   FACT: (a) => {
     const x = toNum(scalar(a[0]));
     if (isError(x)) return x;
-    if (x < 0) return err(ERRORS.num);
+    if (x < 0 || x >= 171) return err(ERRORS.num);
     let r = 1;
     for (let i = 2; i <= Math.floor(x); i++) r *= i;
     return r;
@@ -1280,7 +1419,7 @@ export const FUNCTIONS: Record<string, Fn> = {
   REPT: (a) => {
     const s = toStr(scalar(a[0]));
     const n = toNum(scalar(a[1]));
-    return isError(s) ? s : isError(n) ? n : n < 0 ? err(ERRORS.value) : s.repeat(Math.floor(n));
+    return isError(s) ? s : isError(n) ? n : n < 0 || !fits(s.length * n) ? err(ERRORS.value) : s.repeat(Math.floor(n));
   },
   EXACT: (a) => toStr(scalar(a[0])) === toStr(scalar(a[1])),
   CHAR: (a) => {
@@ -1309,7 +1448,8 @@ export const FUNCTIONS: Record<string, Fn> = {
       }
       return s.slice(0, idx) + n + s.slice(idx + o.length);
     }
-    return s.split(o).join(n);
+    const parts = s.split(o);
+    return fits(s.length + (parts.length - 1) * (n.length - o.length)) ? parts.join(n) : err(ERRORS.value);
   },
   REPLACE: (a) => {
     const s = toStr(scalar(a[0]));
@@ -1339,9 +1479,9 @@ export const FUNCTIONS: Record<string, Fn> = {
     if (isError(f)) return f;
     if (isError(s)) return s;
     if (isError(st)) return st;
-    const re = new RegExp(f.replace(/[.+^${}()|[\]\\]/g, "\\$&").replace(/\*/g, ".*").replace(/\?/g, "."), "i");
-    const m = s.slice(st - 1).search(re);
-    return m < 0 ? err(ERRORS.value) : m + st;
+    if (st < 1) return err(ERRORS.value);
+    const i = textPattern(f)(s, Math.trunc(st) - 1, false);
+    return i < 0 ? err(ERRORS.value) : i + 1;
   },
   VALUE: (a) => {
     const v = scalar(a[0]);
@@ -1372,14 +1512,14 @@ export const FUNCTIONS: Record<string, Fn> = {
     if (isError(x)) return x;
     if (isError(d)) return d;
     const noSep = a[2] !== undefined && toBool(scalar(a[2])) === true;
-    return x.toLocaleString(LOCALE, { minimumFractionDigits: Math.max(0, d), maximumFractionDigits: Math.max(0, d), useGrouping: !noSep });
+    return fixed(x, d, { useGrouping: !noSep });
   },
   DOLLAR: (a) => {
     const x = toNum(scalar(a[0]));
     const d = toNum(scalar(a[1] ?? 2));
     if (isError(x)) return x;
     if (isError(d)) return d;
-    return x.toLocaleString(LOCALE, { style: "currency", currency: "EUR", minimumFractionDigits: Math.max(0, d), maximumFractionDigits: Math.max(0, d) });
+    return fixed(x, d, { style: "currency", currency: "EUR" });
   },
   TODAY: () => Math.floor(nowSerial()),
   NOW: () => nowSerial(),
@@ -1491,8 +1631,11 @@ export const FUNCTIONS: Record<string, Fn> = {
     let d = Math.floor(s);
     let left = Math.abs(Math.trunc(n));
     const step = n >= 0 ? 1 : -1;
+    if (!isDay(d) || left > LAST_DAY) return err(ERRORS.num);
+    spend(left);
     while (left > 0) {
       d += step;
+      if (!isDay(d)) return err(ERRORS.num);
       const wd = serialToDate(d).wd;
       if (wd !== 0 && wd !== 6 && !hol.has(d)) left--;
     }
@@ -1610,6 +1753,7 @@ export const FUNCTIONS: Record<string, Fn> = {
     const s = toNum(scalar(a[2] ?? 1));
     const st = toNum(scalar(a[3] ?? 1));
     if ([r, c, s, st].some(isError)) return err(ERRORS.value);
+    room(r as number, c as number);
     const out: Matrix = [];
     let v = s as number;
     for (let i = 0; i < (r as number); i++) {
@@ -1676,7 +1820,41 @@ const LAZY = new Set(["IF", "IFERROR", "IFNA", "IFS", "CHOOSE"]);
 
 let nameDepth = 0;
 
+/**
+ * Value of the formula of a cell. Throws [`Deeper`] or the browser's own error
+ * when the stack is used up; the calculation of the workbook goes on from there.
+ */
+export function evaluateCell(node: Node, ctx: EvalContext): Value {
+  const before = { work, limit };
+  if (!ctx.part) {
+    work = 0;
+    limit = MAX_WORK / (1 + greedy) ** 2;
+  }
+  running++;
+  try {
+    return run(node, ctx);
+  } catch (e) {
+    if (e instanceof Deeper || outOfStack(e)) throw e;
+    if (!(e instanceof TooMuch)) return err(ERRORS.value);
+    if (!ctx.part) greedy++;
+    return err(ERRORS.calc);
+  } finally {
+    running--;
+    if (!ctx.part) ({ work, limit } = before);
+  }
+}
+
+/** Value of a formula outside a cell (conditional formats, names, validation). */
 export function evaluate(node: Node, ctx: EvalContext): Value {
+  try {
+    return evaluateCell(node, ctx);
+  } catch {
+    return err(ERRORS.calc);
+  }
+}
+
+function run(node: Node, ctx: EvalContext): Value {
+  spend(1);
   switch (node.k) {
     case "eta": {
       const args: Value[] = [];
@@ -1723,7 +1901,7 @@ export function evaluate(node: Node, ctx: EvalContext): Value {
       if (!target || nameDepth > 32) return err(ERRORS.name);
       nameDepth++;
       try {
-        return evaluate(target, ctx);
+        return run(target, ctx);
       } finally {
         nameDepth--;
       }
@@ -1739,6 +1917,7 @@ export function evaluate(node: Node, ctx: EvalContext): Value {
       const ext = ctx.extent(s);
       const r2 = Math.min(node.r2, Math.max(node.r1, ext.rows - 1));
       const c2 = Math.min(node.c2, Math.max(node.c1, ext.cols - 1));
+      room(r2 - node.r1 + 1, c2 - node.c1 + 1);
       const m: Matrix = [];
       for (let r = node.r1; r <= r2; r++) {
         const row: Scalar[] = [];
@@ -1751,25 +1930,25 @@ export function evaluate(node: Node, ctx: EvalContext): Value {
       const s = node.sheet ? ctx.sheetIndex(node.sheet) : ctx.sheet;
       const size = s < 0 ? null : ctx.spill?.(s, node.r, node.c);
       if (!size) return err(ERRORS.ref);
-      return evaluate({ k: "range", sheet: node.sheet, r1: node.r, c1: node.c, r2: node.r + size.rows - 1, c2: node.c + size.cols - 1 }, ctx);
+      return run({ k: "range", sheet: node.sheet, r1: node.r, c1: node.c, r2: node.r + size.rows - 1, c2: node.c + size.cols - 1 }, ctx);
     }
     case "call": {
-      const f = evaluate(node.fn, ctx);
+      const f = run(node.fn, ctx);
       if (!isLambda(f)) return isError(f) ? f : err(ERRORS.value);
-      return applyLambda(f, node.args.map((a) => evaluate(a, ctx)), ctx);
+      return applyLambda(f, node.args.map((a) => run(a, ctx)), ctx);
     }
     case "pct":
-      return broadcast([evaluate(node.a, ctx)], ([x]) => {
+      return broadcast([run(node.a, ctx)], ([x]) => {
         const v = toNum(x);
         return isError(v) ? v : v / 100;
       });
     case "un":
-      return broadcast([evaluate(node.a, ctx)], ([x]) => {
+      return broadcast([run(node.a, ctx)], ([x]) => {
         const v = toNum(x);
         return isError(v) ? v : node.op === "-" ? -v : v;
       });
     case "bin":
-      return broadcast([evaluate(node.a, ctx), evaluate(node.b, ctx)], ([a, b]) => binary(node.op, a, b));
+      return broadcast([run(node.a, ctx), run(node.b, ctx)], ([a, b]) => binary(node.op, a, b));
     case "fn": {
       if (node.name === "LET") {
         // LET(name1, value1, [name2, value2, …], result)
@@ -1778,9 +1957,9 @@ export function evaluate(node: Node, ctx: EvalContext): Value {
         for (let i = 0; i + 1 < node.args.length; i += 2) {
           const n = node.args[i];
           if (n.k !== "name") return err(ERRORS.value);
-          scope.set(n.v.toLowerCase(), evaluate(node.args[i + 1], inner));
+          scope.set(n.v.toLowerCase(), run(node.args[i + 1], inner));
         }
-        return node.args.length % 2 ? evaluate(node.args[node.args.length - 1], inner) : err(ERRORS.value);
+        return node.args.length % 2 ? run(node.args[node.args.length - 1], inner) : err(ERRORS.value);
       }
       if (node.name === "LAMBDA") {
         // Parameters: names, optional ones in brackets ([y]).
@@ -1795,8 +1974,8 @@ export function evaluate(node: Node, ctx: EvalContext): Value {
       }
       if (!FUNCTIONS[node.name]) {
         // A LET-bound lambda or a defined name holding a LAMBDA.
-        const f = evaluate({ k: "name", v: node.name }, ctx);
-        if (isLambda(f)) return applyLambda(f, node.args.map((a) => evaluate(a, ctx)), ctx);
+        const f = run({ k: "name", v: node.name }, ctx);
+        if (isLambda(f)) return applyLambda(f, node.args.map((a) => run(a, ctx)), ctx);
         return err(ERRORS.name);
       }
       return callFunction(node, ctx);
@@ -1806,6 +1985,7 @@ export function evaluate(node: Node, ctx: EvalContext): Value {
 
 function rangeValue(sheet: number, r: { r1: number; c1: number; r2: number; c2: number }, ctx: EvalContext): Value {
   if (r.r1 === r.r2 && r.c1 === r.c2) return ctx.cell(sheet, r.r1, r.c1);
+  room(r.r2 - r.r1 + 1, r.c2 - r.c1 + 1);
   const m: Matrix = [];
   for (let y = r.r1; y <= r.r2; y++) {
     const row: Scalar[] = [];
@@ -1864,11 +2044,11 @@ function callFunction(node: Extract<Node, { k: "fn" }>, ctx: EvalContext): Value
   if (LAZY.has(node.name)) {
     // Evaluate the condition first, then only the branch taken.
     if (node.name === "IF") {
-      const cv = evaluate(node.args[0] ?? { k: "bool", v: false }, ctx);
+      const cv = run(node.args[0] ?? { k: "bool", v: false }, ctx);
       if (isMatrix(cv) && (cv.length > 1 || (cv[0]?.length ?? 0) > 1)) {
         // Array condition: both branches, element by element.
-        const t = node.args[1] ? evaluate(node.args[1], ctx) : true;
-        const e = node.args[2] ? evaluate(node.args[2], ctx) : false;
+        const t = node.args[1] ? run(node.args[1], ctx) : true;
+        const e = node.args[2] ? run(node.args[2], ctx) : false;
         return broadcast([cv, t, e], ([c, x, y]) => {
           const b = toBool(c);
           return isError(b) ? b : b ? x : y;
@@ -1877,36 +2057,38 @@ function callFunction(node: Extract<Node, { k: "fn" }>, ctx: EvalContext): Value
       const c = toBool(scalar(cv));
       if (isError(c)) return c;
       const branch = c ? node.args[1] : node.args[2];
-      return branch ? evaluate(branch, ctx) : c;
+      return branch ? run(branch, ctx) : c;
     }
     if (node.name === "IFERROR" || node.name === "IFNA") {
-      const v = evaluate(node.args[0], ctx);
+      const v = run(node.args[0], ctx);
       const s = scalar(v);
       const hit = isError(s) && (node.name === "IFERROR" || s.error === ERRORS.na);
-      return hit ? (node.args[1] ? evaluate(node.args[1], ctx) : "") : v;
+      return hit ? (node.args[1] ? run(node.args[1], ctx) : "") : v;
     }
     if (node.name === "CHOOSE") {
-      const i = toNum(scalar(evaluate(node.args[0], ctx)));
+      const i = toNum(scalar(run(node.args[0], ctx)));
       if (isError(i)) return i;
       const pick = node.args[Math.floor(i)];
-      return pick ? evaluate(pick, ctx) : err(ERRORS.value);
+      return pick ? run(pick, ctx) : err(ERRORS.value);
     }
     if (node.name === "IFS") {
       for (let i = 0; i + 1 < node.args.length; i += 2) {
-        const c = toBool(scalar(evaluate(node.args[i], ctx)));
+        const c = toBool(scalar(run(node.args[i], ctx)));
         if (isError(c)) return c;
-        if (c) return evaluate(node.args[i + 1], ctx);
+        if (c) return run(node.args[i + 1], ctx);
       }
       return err(ERRORS.na);
     }
   }
   try {
-    return f(
-      node.args.map((a) => evaluate(a, ctx)),
+    const v = f(
+      node.args.map((a) => run(a, ctx)),
       ctx,
       node.args,
     );
-  } catch {
+    return isMatrix(v) ? v : made(v);
+  } catch (e) {
+    if (e instanceof TooMuch || e instanceof Deeper || outOfStack(e)) throw e;
     return err(ERRORS.value);
   }
 }
@@ -1927,7 +2109,10 @@ const HELPERS: Helpers = {
   lookupEq,
   dateToSerial,
   serialToDate,
-  evaluate,
+  evaluate: run,
+  spend,
+  room,
+  isDay,
   parse: (src) => parse(src, "en"),
   formatText: (v, code) => (textFormatter ? textFormatter(v, code) : String(v ?? "")),
 };

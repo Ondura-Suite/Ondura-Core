@@ -33,6 +33,8 @@ import { describeRecurrence, fmtEventTime } from "./dates";
 import { CategoryChips } from "../mail/Categories";
 import { Tag16Regular, CalendarEdit16Regular } from "@fluentui/react-icons";
 import { tl } from "../../lib/i18n";
+import { table } from "../../lib/table";
+import { hasTags } from "../../lib/linear";
 
 const useStyles = makeStyles({
   card: { width: "360px", padding: 0, overflow: "hidden" },
@@ -50,11 +52,11 @@ const useStyles = makeStyles({
   respond: { display: "flex", flexDirection: "column", gap: "6px", padding: "10px 16px" },
 });
 
-const RESPONSE: Record<string, string> = { accepted: tl("Zugesagt"), declined: tl("Abgesagt"), tentative: tl("Mit Vorbehalt"), needsAction: tl("Keine Antwort"), none: tl("Keine Antwort"), organizer: "Organisator" };
-const SHOW_AS: Record<string, string> = { free: tl("Frei"), tentative: tl("Mit Vorbehalt"), busy: tl("Gebucht"), outOfOffice: tl("Abwesend") };
+const RESPONSE: Record<string, string> = table({ accepted: tl("Zugesagt"), declined: tl("Abgesagt"), tentative: tl("Mit Vorbehalt"), needsAction: tl("Keine Antwort"), none: tl("Keine Antwort"), organizer: "Organisator" });
+const SHOW_AS: Record<string, string> = table({ free: tl("Frei"), tentative: tl("Mit Vorbehalt"), busy: tl("Gebucht"), outOfOffice: tl("Abwesend") });
 
 function bodyText(body: string): string {
-  if (!/<\w+[^>]*>/.test(body)) return body.trim();
+  if (!hasTags(body)) return body.trim();
   const doc = new DOMParser().parseFromString(body.replace(/<br\s*\/?>/gi, "\n").replace(/<\/p>/gi, "\n"), "text/html");
   return (doc.body.textContent ?? "").replace(/\n{3,}/g, "\n\n").trim();
 }

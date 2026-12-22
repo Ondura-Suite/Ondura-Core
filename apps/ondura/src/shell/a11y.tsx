@@ -28,6 +28,7 @@ import {
   Warning16Filled,
 } from "@fluentui/react-icons";
 import { tl } from "../lib/i18n";
+import { cutEnd } from "../lib/linear";
 
 export type Severity = "error" | "warning" | "tip";
 
@@ -87,7 +88,7 @@ export function contrastTooLow(fg: string | null | undefined, bg: string | null 
 
 /** Link texts that say nothing about the target. */
 export function vagueLinkText(text: string): boolean {
-  const t = text.trim().toLowerCase().replace(/[.!:]+$/, "");
+  const t = cutEnd(text.trim().toLowerCase(), ".!:");
   return /^(hier|klicken sie hier|hier klicken|link|mehr|weiterlesen|click here|here|more|read more|https?:\/\/\S+)$/.test(t);
 }
 

@@ -51,5 +51,6 @@ export async function suggestOnduraPeople(key: string, query: string, limit = 8)
 
 /** The addresses in a field like "Anna <anna@x.de>, max@x.de". */
 export function addressesIn(text: string): string[] {
-  return [...new Set((text.match(/[^\s<>,;"']+@[^\s<>,;"']+/g) ?? []).map((a) => a.toLowerCase()))];
+  const words = text.toLowerCase().split(/[\s<>,;"']+/);
+  return [...new Set(words.filter((w) => /^[^@]+@./.test(w)))];
 }

@@ -11,6 +11,8 @@ import { type CondCell, sheetFilters } from "./features";
 import { tableAt, tableLook } from "./tables";
 import { type Chart, ChartView } from "../chart/ChartView";
 import { tl } from "../../lib/i18n";
+import { table } from "../../lib/table";
+import { least, most } from "../../lib/extremes";
 
 export interface Pos {
   r: number;
@@ -134,8 +136,8 @@ function SparkSvg({ s, w, h }: { s: SparkView; w: number; h: number }) {
   const neg = s.negativeColor ?? "#d00000";
   const n = vals.length;
   if (s.kind === "line") {
-    const lo = Math.min(...nums);
-    const hi = Math.max(...nums);
+    const lo = least(nums);
+    const hi = most(nums);
     const y = (v: number) => pad + (h - 2 * pad) * (hi === lo ? 0.5 : 1 - (v - lo) / (hi - lo));
     const x = (i: number) => pad + (n <= 1 ? (w - 2 * pad) / 2 : ((w - 2 * pad) * i) / (n - 1));
     let d = "";
@@ -160,8 +162,8 @@ function SparkSvg({ s, w, h }: { s: SparkView; w: number; h: number }) {
       </svg>
     );
   }
-  const lo = Math.min(0, ...nums);
-  const hi = Math.max(0, ...nums);
+  const lo = least(nums, 0);
+  const hi = most(nums, 0);
   const y = (v: number) => pad + (h - 2 * pad) * (hi === lo ? 0.5 : 1 - (v - lo) / (hi - lo));
   return (
     <svg width={w} height={h} style={{ position: "absolute", inset: 0 }}>
@@ -189,7 +191,7 @@ function outlineRuns(levels: Map<number, number>, level: number): [number, numbe
   return runs;
 }
 
-const BORDER: Record<string, string> = {
+const BORDER: Record<string, string> = table({
   thin: "1px solid #000",
   hair: "1px solid #999",
   medium: "2px solid #000",
@@ -202,7 +204,7 @@ const BORDER: Record<string, string> = {
   mediumDashDot: "2px dashed #000",
   dashDotDot: "1px dotted #000",
   slantDashDot: "2px dashed #000",
-};
+});
 
 let measure: CanvasRenderingContext2D | null = null;
 /** Rendered width of a cell text in px (same font as the cell; the grid's default font otherwise). */
@@ -239,8 +241,8 @@ export const Grid = forwardRef<GridHandle, GridProps>(function Grid(p, ref) {
   const drag = useRef<null | "select" | "point" | "fill" | "rows" | "cols">(null);
   const [objDrag, setObjDrag] = useState<ObjDrag | null>(null);
   const z = p.zoom;
-  const rowDepth = Math.max(0, ...sheet.rowLevels.values());
-  const colDepth = Math.max(0, ...sheet.colLevels.values());
+  const rowDepth = most(sheet.rowLevels.values(), 0);
+  const colDepth = most(sheet.colLevels.values(), 0);
   const OW = rowDepth ? (rowDepth + 1) * OUTLINE_STEP + 4 : 0;
   const OH = colDepth ? (colDepth + 1) * OUTLINE_STEP + 4 : 0;
   // Row and column headings can be hidden (Ansicht > Überschriften).
@@ -1152,7 +1154,7 @@ export const Grid = forwardRef<GridHandle, GridProps>(function Grid(p, ref) {
               top: editBox.top - 1,
               minWidth: editBox.width + 2,
               minHeight: editBox.height + 2,
-              width: Math.min(view.w - editBox.left - 4, Math.max(editBox.width + 2, (Math.max(...p.editing.text.split("\n").map((l) => l.length)) + 2) * 7.5 * z)),
+              width: Math.min(view.w - editBox.left - 4, Math.max(editBox.width + 2, (most(p.editing.text.split("\n").map((l) => l.length)) + 2) * 7.5 * z)),
               height: Math.max(editBox.height + 2, p.editing.text.split("\n").length * 15 * z + 6),
               textAlign: (editStyle?.hAlign as React.CSSProperties["textAlign"]) ?? "left",
               zIndex: 20,

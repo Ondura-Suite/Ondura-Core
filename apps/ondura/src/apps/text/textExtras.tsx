@@ -9,6 +9,7 @@ import { A4, emptyDocument } from "./model";
 import { latexToMathml } from "./math";
 import type { ShapeAttrs } from "./layout";
 import { tl } from "../../lib/i18n";
+import { table } from "../../lib/table";
 
 const useStyles = makeStyles({
   col: { display: "flex", flexDirection: "column", gap: "12px" },
@@ -305,12 +306,12 @@ export function sheetDecoration(d: PageDesign): { style: React.CSSProperties; wa
 
 // ---------------------------------------------------------- restrictions
 
-export const PROTECTION_LABEL: Record<Protection["edit"], string> = {
+export const PROTECTION_LABEL: Record<Protection["edit"], string> = table({
   readOnly: tl("Keine Änderungen (schreibgeschützt)"),
   comments: tl("Nur Kommentare"),
   trackedChanges: tl("Nur nachverfolgte Änderungen"),
   forms: tl("Nur Formulare ausfüllen"),
-};
+});
 
 export function ProtectDialog({
   open,

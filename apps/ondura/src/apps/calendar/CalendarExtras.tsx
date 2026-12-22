@@ -45,6 +45,7 @@ import { DE_STATES, HOLIDAY_COUNTRIES, holidaysBetween } from "./holidays";
 import { RecipientInput } from "../mail/RecipientInput";
 import { voteBlock } from "../mail/MailExtras";
 import { escapeHtml, parseAddresses } from "../../lib/format";
+import { hasTags } from "../../lib/linear";
 
 // ----------------------------------------------------------------- options
 
@@ -546,7 +547,7 @@ export function calendarIcs(name: string, events: CalEvent[]): string {
       `SUMMARY:${icsEsc(e.title)}`,
     );
     if (e.location) lines.push(`LOCATION:${icsEsc(e.location)}`);
-    if (e.body && !/<\w+[^>]*>/.test(e.body)) lines.push(`DESCRIPTION:${icsEsc(e.body)}`);
+    if (e.body && !hasTags(e.body)) lines.push(`DESCRIPTION:${icsEsc(e.body)}`);
     if (e.categories?.length) lines.push(`CATEGORIES:${e.categories.map(icsEsc).join(",")}`);
     lines.push(`TRANSP:${e.showAs === "free" ? "TRANSPARENT" : "OPAQUE"}`, "END:VEVENT");
   }
@@ -621,13 +622,13 @@ export function ProposeTimeDialog({ event, onClose, onDone }: { event: CalEvent 
         let ics: string = isTauri ? await invoke("pim_invitation_ics", { eventId: event.id }) : "BEGIN:VCALENDAR\r\nMETHOD:REQUEST\r\nBEGIN:VEVENT\r\nEND:VEVENT\r\nEND:VCALENDAR\r\n";
         ics = ics
           .replace(/^METHOD:.*$/m, "METHOD:COUNTER")
-          .replace(/^DTSTART[^:\r\n]*:.*$/m, `DTSTART:${icsUtc(s0.toISOString())}`)
-          .replace(/^DTEND[^:\r\n]*:.*$/m, `DTEND:${icsUtc(e0.toISOString())}`)
+          .replace(/^DTSTART[:;][^\r\n]*/m, `DTSTART:${icsUtc(s0.toISOString())}`)
+          .replace(/^DTEND[:;][^\r\n]*/m, `DTEND:${icsUtc(e0.toISOString())}`)
           .replace(/^DURATION:.*\r?\n/m, "")
-          .replace(/^ATTENDEE([^:\r\n]*)PARTSTAT=[A-Z-]+([^:\r\n]*):mailto:(.*)$/gim, (line, a, b, mail) =>
-            mail.trim().toLowerCase() === from.email.toLowerCase() ? `ATTENDEE${a}PARTSTAT=TENTATIVE${b}:mailto:${mail}` : line,
+          .replace(/^ATTENDEE[:;][^\r\n]*/gim, (line) =>
+            line.slice(line.toLowerCase().lastIndexOf(":mailto:") + 8).trim().toLowerCase() === from.email.toLowerCase() ? line.replace(/PARTSTAT=[A-Z-]+/i, "PARTSTAT=TENTATIVE") : line,
           );
-        if (comment.trim()) ics = ics.replace(/END:VEVENT/, `COMMENT:${icsEsc(comment.trim())}\r\nEND:VEVENT`);
+        if (comment.trim()) ics = ics.replace(/END:VEVENT/, () => `COMMENT:${icsEsc(comment.trim())}\r\nEND:VEVENT`);
         const when = `${s0.toLocaleString(LOCALE, { dateStyle: "full", timeStyle: "short" })} – ${e0.toLocaleTimeString(LOCALE, { timeStyle: "short" })}`;
         await api.send(from.id, {
           to: [event.organizer as Address],

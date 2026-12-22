@@ -7,6 +7,7 @@ import { Plugin, PluginKey } from "@tiptap/pm/state";
 import { Decoration, DecorationSet, type EditorView } from "@tiptap/pm/view";
 import type { Lang, Request, Response } from "./spell.worker";
 import { LANG as UI_LANG } from "../../../lib/i18n";
+import { cutEnd } from "../../../lib/linear";
 
 // ---------------------------------------------------------------- client --
 
@@ -136,7 +137,7 @@ export function documentWords(doc: PmNode): WordAt[] {
       }
     });
     for (const m of text.matchAll(WORD_RE)) {
-      const raw = m[0].replace(/['’-]+$/, "");
+      const raw = cutEnd(m[0], "'’-");
       const start = m.index!;
       // Skip parts of URLs, e-mail addresses and words glued to digits.
       const before = text[start - 1] ?? "";

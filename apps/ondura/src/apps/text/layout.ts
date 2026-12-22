@@ -4,7 +4,9 @@ import { Extension, Node, mergeAttributes } from "@tiptap/core";
 import { NodeSelection } from "@tiptap/pm/state";
 import type { ShapeKind } from "./model";
 import { latexToMathml, latexToOmml } from "./math";
+import { cssColor } from "../../lib/css";
 import { tl } from "../../lib/i18n";
+import { table } from "../../lib/table";
 
 declare module "@tiptap/core" {
   interface Commands<ReturnType> {
@@ -159,12 +161,12 @@ export const MathNode = Node.create({
   },
 });
 
-const SHAPE_SVG: Partial<Record<ShapeKind, string>> = {
+const SHAPE_SVG: Partial<Record<ShapeKind, string>> = table({
   triangle: '<polygon points="50,2 98,98 2,98"/>',
   rightArrow: '<polygon points="2,30 62,30 62,5 98,50 62,95 62,70 2,70"/>',
   star5: '<polygon points="50,3 61,38 98,38 68,60 79,96 50,74 21,96 32,60 2,38 39,38"/>',
   line: '<line x1="0" y1="50" x2="100" y2="50"/>',
-};
+});
 
 /** Shapes and text boxes. */
 export const ShapeNode = Node.create({
@@ -197,7 +199,7 @@ export const ShapeNode = Node.create({
       dom.style.height = `${a.heightMm}mm`;
       const svg = SHAPE_SVG[a.kind];
       if (svg) {
-        dom.innerHTML = `<svg viewBox="0 0 100 100" preserveAspectRatio="none" width="100%" height="100%" style="position:absolute;inset:0;overflow:visible"><g fill="${a.fill ?? "none"}" stroke="${a.line ?? "none"}" stroke-width="1.5" vector-effect="non-scaling-stroke">${svg}</g></svg>`;
+        dom.innerHTML = `<svg viewBox="0 0 100 100" preserveAspectRatio="none" width="100%" height="100%" style="position:absolute;inset:0;overflow:visible"><g fill="${cssColor(a.fill) || "none"}" stroke="${cssColor(a.line) || "none"}" stroke-width="1.5" vector-effect="non-scaling-stroke">${svg}</g></svg>`;
       } else {
         dom.style.background = a.fill ?? "transparent";
         dom.style.border = a.line ? `1px solid ${a.line}` : "none";

@@ -5,6 +5,7 @@
 // its helpers in so this module does not import engine values at load time.
 
 import type { EvalContext, FormulaError, LambdaValue, Matrix, Node, Scalar, Value } from "./formula";
+import { table } from "../../lib/table";
 
 type Fn = (args: Value[], ctx: EvalContext, raw: Node[]) => Value;
 
@@ -25,6 +26,11 @@ export interface Helpers {
   dateToSerial: (y: number, m: number, d: number) => number;
   serialToDate: (s: number) => { y: number; m: number; d: number; wd: number };
   evaluate: (n: Node, ctx: EvalContext) => Value;
+  /** Pays for loops and arrays whose size comes from a value (formula.ts). */
+  spend: (steps: number) => void;
+  room: (rows: number, cols: number) => void;
+  /** Whether a number is a day of the calendar. */
+  isDay: (serial: number) => boolean;
   parse: (src: string) => Node;
   formatText: (v: Scalar, code: string) => string;
 }
@@ -261,9 +267,9 @@ const binomPmf = (k: number, n: number, p: number) => (p === 0 ? (k === 0 ? 1 : 
 
 // ---------------------------------------------------------------- units --
 
-const PREFIX: Record<string, number> = { Y: 1e24, Z: 1e21, E: 1e18, P: 1e15, T: 1e12, G: 1e9, M: 1e6, k: 1e3, h: 1e2, da: 1e1, d: 1e-1, c: 1e-2, m: 1e-3, u: 1e-6, n: 1e-9, p: 1e-12, f: 1e-15, a: 1e-18, z: 1e-21, y: 1e-24, Ki: 1024, Mi: 1024 ** 2, Gi: 1024 ** 3, Ti: 1024 ** 4 };
+const PREFIX: Record<string, number> = table({ Y: 1e24, Z: 1e21, E: 1e18, P: 1e15, T: 1e12, G: 1e9, M: 1e6, k: 1e3, h: 1e2, da: 1e1, d: 1e-1, c: 1e-2, m: 1e-3, u: 1e-6, n: 1e-9, p: 1e-12, f: 1e-15, a: 1e-18, z: 1e-21, y: 1e-24, Ki: 1024, Mi: 1024 ** 2, Gi: 1024 ** 3, Ti: 1024 ** 4 });
 /** [category, factor to the base unit, takes metric prefixes]. */
-const UNITS: Record<string, [string, number, boolean]> = {
+const UNITS: Record<string, [string, number, boolean]> = table({
   g: ["mass", 1, true], sg: ["mass", 14593.90294, false], lbm: ["mass", 453.59237, false], u: ["mass", 1.66053906660e-24, true], ozm: ["mass", 28.349523125, false], stone: ["mass", 6350.29318, false], ton: ["mass", 907184.74, false], uk_ton: ["mass", 1016046.9088, false], LTON: ["mass", 1016046.9088, false], brton: ["mass", 1016046.9088, false], cwt: ["mass", 45359.237, false], shweight: ["mass", 45359.237, false], uk_cwt: ["mass", 50802.34544, false], lcwt: ["mass", 50802.34544, false], hweight: ["mass", 50802.34544, false], grain: ["mass", 0.06479891, false],
   m: ["length", 1, true], mi: ["length", 1609.344, false], Nmi: ["length", 1852, false], in: ["length", 0.0254, false], ft: ["length", 0.3048, false], yd: ["length", 0.9144, false], ang: ["length", 1e-10, true], ell: ["length", 1.143, false], ly: ["length", 9.4607304725808e15, true], parsec: ["length", 3.08567758149137e16, true], pc: ["length", 3.08567758149137e16, true], Pica: ["length", 0.0254 / 72, false], Picapt: ["length", 0.0254 / 72, false], pica: ["length", 0.0254 / 6, false], survey_mi: ["length", 1609.3472186944, false],
   yr: ["time", 31557600, false], day: ["time", 86400, false], d: ["time", 86400, false], hr: ["time", 3600, false], mn: ["time", 60, false], min: ["time", 60, false], sec: ["time", 1, true], s: ["time", 1, true],
@@ -276,7 +282,7 @@ const UNITS: Record<string, [string, number, boolean]> = {
   "m2": ["area", 1, true], ha: ["area", 1e4, false], ar: ["area", 100, true], uk_acre: ["area", 4046.8564224, false], us_acre: ["area", 4046.87260987425, false], "ft2": ["area", 0.09290304, false], "in2": ["area", 6.4516e-4, false], "yd2": ["area", 0.83612736, false], "mi2": ["area", 2589988.110336, false], Morgen: ["area", 2500, false],
   bit: ["information", 1, true], byte: ["information", 8, true],
   "m/s": ["speed", 1, true], "m/sec": ["speed", 1, true], "m/h": ["speed", 1 / 3600, true], "m/hr": ["speed", 1 / 3600, true], mph: ["speed", 0.44704, false], kn: ["speed", 0.514444444444444, false], admkn: ["speed", 0.514773333333333, false],
-};
+});
 function unit(u: string): [string, number] | null {
   const direct = UNITS[u];
   if (direct) return [direct[0], direct[1]];
@@ -294,12 +300,12 @@ function unit(u: string): [string, number] | null {
   return null;
 }
 function convertTemp(x: number, from: string, to: string): number | null {
-  const k: Record<string, [(v: number) => number, (v: number) => number]> = {
+  const k: Record<string, [(v: number) => number, (v: number) => number]> = table({
     C: [(v) => v + 273.15, (v) => v - 273.15], cel: [(v) => v + 273.15, (v) => v - 273.15],
     F: [(v) => ((v - 32) * 5) / 9 + 273.15, (v) => ((v - 273.15) * 9) / 5 + 32], fah: [(v) => ((v - 32) * 5) / 9 + 273.15, (v) => ((v - 273.15) * 9) / 5 + 32],
     K: [(v) => v, (v) => v], kel: [(v) => v, (v) => v],
     Rank: [(v) => (v * 5) / 9, (v) => (v * 9) / 5], Reau: [(v) => v * 1.25 + 273.15, (v) => (v - 273.15) * 0.8],
-  };
+  });
   if (!k[from] || !k[to]) return null;
   return k[to][1](k[from][0](x));
 }
@@ -307,7 +313,7 @@ function convertTemp(x: number, from: string, to: string): number | null {
 // ------------------------------------------------------------- registry --
 
 export function registerLibrary(F: Record<string, Fn>, h: Helpers) {
-  const { err, ERRORS, isError, toNum, toStr, toBool, scalar, collect, criterion, compare, lookupEq, dateToSerial, serialToDate } = h;
+  const { err, ERRORS, isError, toNum, toStr, toBool, scalar, collect, criterion, compare, lookupEq, dateToSerial, serialToDate, spend, room, isDay } = h;
   const isMatrix = (v: Value): v is Matrix => Array.isArray(v);
   const asMatrix = (v: Value): Matrix => (isMatrix(v) ? v : [[v]]);
   const E = (k: keyof Helpers["ERRORS"]) => err(ERRORS[k]);
@@ -425,7 +431,7 @@ export function registerLibrary(F: Record<string, Fn>, h: Helpers) {
     return x < 0 ? -r : r;
   }));
   def("FACTDOUBLE", one((x) => {
-    if (x < 0) return NaN;
+    if (x < 0 || x >= 301) return NaN;
     let r = 1;
     for (let i = Math.floor(x); i > 1; i -= 2) r *= i;
     return r;
@@ -513,7 +519,7 @@ export function registerLibrary(F: Record<string, Fn>, h: Helpers) {
     return neg ? -n : n;
   });
   def("BASE", numeric([undefined, undefined, 0], (n, radix, len) => {
-    if (n < 0 || radix < 2 || radix > 36) return E("num");
+    if (n < 0 || radix < 2 || radix > 36 || len < 0 || len > 255) return E("num");
     return Math.trunc(n).toString(Math.trunc(radix)).toUpperCase().padStart(Math.trunc(len), "0");
   }));
   def("DECIMAL", (a) => {
@@ -564,6 +570,7 @@ export function registerLibrary(F: Record<string, Fn>, h: Helpers) {
     const [rows, cols, min, max] = [nums(a, 0, 1), nums(a, 1, 1), nums(a, 2, 0), nums(a, 3, 1)];
     for (const v of [rows, cols, min, max]) if (isError(v)) return v;
     const whole = bool(a[4], false);
+    room(rows as number, cols as number);
     const out: Matrix = [];
     for (let r = 0; r < (rows as number); r++) {
       const row: Scalar[] = [];
@@ -575,6 +582,8 @@ export function registerLibrary(F: Record<string, Fn>, h: Helpers) {
     }
     return out;
   });
+  /** Plain sums and products are many times quicker than a step of a formula. */
+  const sums = (n: number) => spend(n / 50);
   const numMatrix = (v: Value): number[][] | FormulaError => {
     const m = asMatrix(v);
     const out: number[][] = [];
@@ -594,10 +603,13 @@ export function registerLibrary(F: Record<string, Fn>, h: Helpers) {
     if (isError(x)) return x;
     if (isError(y)) return y;
     if ((x[0]?.length ?? 0) !== y.length) return E("value");
+    room(x.length, y[0].length);
+    sums(x.length * y[0].length * y.length);
     return x.map((r) => y[0].map((_, j) => r.reduce((s, v, k) => s + v * y[k][j], 0)));
   });
   const det = (m: number[][]): number => {
     const n = m.length;
+    sums(n ** 3);
     const a = m.map((r) => [...r]);
     let d = 1;
     for (let i = 0; i < n; i++) {
@@ -624,6 +636,7 @@ export function registerLibrary(F: Record<string, Fn>, h: Helpers) {
     if (isError(m)) return m;
     const n = m.length;
     if (m.some((r) => r.length !== n)) return E("value");
+    sums(4 * n ** 3);
     const aug = m.map((r, i) => [...r, ...Array.from({ length: n }, (_, j) => (i === j ? 1 : 0))]);
     for (let i = 0; i < n; i++) {
       let p = i;
@@ -644,6 +657,7 @@ export function registerLibrary(F: Record<string, Fn>, h: Helpers) {
     const n = toNum(scalar(a[0]));
     if (isError(n)) return n;
     if (n < 1) return E("value");
+    room(n, n);
     return Array.from({ length: Math.trunc(n) }, (_, i) => Array.from({ length: Math.trunc(n) }, (_, j) => (i === j ? 1 : 0)));
   });
 
@@ -801,6 +815,7 @@ export function registerLibrary(F: Record<string, Fn>, h: Helpers) {
     const k = X[0].length;
     const A = X.map((r) => (constant ? [...r, 1] : r));
     const p = A[0].length;
+    sums(p * p * (n + p));
     const AtA = Array.from({ length: p }, (_, i) => Array.from({ length: p }, (_, j) => A.reduce((s, r) => s + r[i] * r[j], 0)));
     const Aty = Array.from({ length: p }, (_, i) => A.reduce((s, r, t) => s + r[i] * ys[t], 0));
     // Gauss-Jordan
@@ -932,7 +947,7 @@ export function registerLibrary(F: Record<string, Fn>, h: Helpers) {
     if (isError(n)) return n;
     const counts = new Map<number, number>();
     for (const x of n) counts.set(x, (counts.get(x) ?? 0) + 1);
-    const max = Math.max(0, ...counts.values());
+    const max = [...counts.values()].reduce((m, c) => Math.max(m, c), 0);
     if (max < 2) return E("na");
     return [...counts].filter(([, c]) => c === max).map(([x]) => [x]);
   });
@@ -941,6 +956,7 @@ export function registerLibrary(F: Record<string, Fn>, h: Helpers) {
     const bins = collect([a[1]]);
     if (isError(data)) return data;
     if (isError(bins)) return bins;
+    sums(data.length * bins.length);
     const order = bins.map((b, i) => [b, i] as const).sort((x, y) => x[0] - y[0]);
     const out = new Array(bins.length + 1).fill(0);
     for (const d of data) {
@@ -1127,6 +1143,7 @@ export function registerLibrary(F: Record<string, Fn>, h: Helpers) {
     const n = Math.trunc(n0);
     if (k < 0 || k > n || p < 0 || p > 1) return E("num");
     if (!bool(a[3], false)) return binomPmf(k, n, p);
+    spend(k);
     let s = 0;
     for (let i = 0; i <= k; i++) s += binomPmf(i, n, p);
     return Math.min(1, s);
@@ -1134,6 +1151,7 @@ export function registerLibrary(F: Record<string, Fn>, h: Helpers) {
   alias("BINOM.DIST", "BINOMDIST");
   def("BINOM.INV", numeric([undefined, undefined, undefined], (n, p, alpha) => {
     if (n < 0 || p < 0 || p > 1 || alpha <= 0 || alpha >= 1) return E("num");
+    spend(n);
     let s = 0;
     for (let k = 0; k <= n; k++) {
       s += binomPmf(k, Math.trunc(n), p);
@@ -1152,6 +1170,7 @@ export function registerLibrary(F: Record<string, Fn>, h: Helpers) {
     if (f < 0 || s < 1 || p <= 0 || p >= 1) return E("num");
     const pmf = (x: number) => Math.exp(lnComb(x + s - 1, s - 1) + s * Math.log(p) + x * Math.log(1 - p));
     if (!bool(a[3], false)) return pmf(f);
+    spend(f);
     let t = 0;
     for (let i = 0; i <= f; i++) t += pmf(i);
     return t;
@@ -1160,11 +1179,13 @@ export function registerLibrary(F: Record<string, Fn>, h: Helpers) {
     const [x0, n0, M0, N0] = [0, 1, 2, 3].map((i) => toNum(scalar(a[i])));
     for (const v of [x0, n0, M0, N0]) if (isError(v)) return v;
     const [x, n, M, N] = [x0, n0, M0, N0].map((v) => Math.trunc(v as number));
-    if (x < 0 || x > n || x > M || n > N || M > N) return E("num");
+    if (x < 0 || x > n || x > M || n > N || M > N || !Number.isSafeInteger(N)) return E("num");
     const pmf = (k: number) => Math.exp(lnComb(M, k) + lnComb(N - M, n - k) - lnComb(N, n));
     if (!bool(a[4], false)) return pmf(x);
+    const from = Math.max(0, n - N + M);
+    spend(x - from);
     let t = 0;
-    for (let i = Math.max(0, n - N + M); i <= x; i++) t += pmf(i);
+    for (let i = from; i <= x; i++) t += pmf(i);
     return t;
   });
   def("POISSON.DIST", (a) => {
@@ -1276,7 +1297,8 @@ export function registerLibrary(F: Record<string, Fn>, h: Helpers) {
     return pmt(r, n, pv, fv, type) - i;
   }));
   const cum = (principal: boolean): Fn => numeric([undefined, undefined, undefined, undefined, undefined, undefined], (r, n, pv, s, e, type) => {
-    if (r <= 0 || n <= 0 || pv <= 0 || s < 1 || e < s || e > n || (type !== 0 && type !== 1)) return E("num");
+    if (r <= 0 || n <= 0 || pv <= 0 || s < 1 || e < s || e > n || e > Number.MAX_SAFE_INTEGER || (type !== 0 && type !== 1)) return E("num");
+    spend(e - s);
     let t = 0;
     for (let per = Math.trunc(s); per <= Math.trunc(e); per++) {
       const i = F.IPMT([r, per, n, pv, 0, type], null!, []) as number;
@@ -1369,6 +1391,7 @@ export function registerLibrary(F: Record<string, Fn>, h: Helpers) {
   def("DB", numeric([undefined, undefined, undefined, undefined, 12], (c, s, l, per, m) => {
     if (c < 0 || s < 0 || l <= 0 || per < 1 || m < 1 || m > 12 || per > l + 1) return E("num");
     const rate = Math.round((1 - Math.pow(s / c, 1 / l)) * 1000) / 1000;
+    spend(per);
     let total = 0;
     let dep = 0;
     for (let p = 1; p <= per; p++) {
@@ -1380,6 +1403,7 @@ export function registerLibrary(F: Record<string, Fn>, h: Helpers) {
     return dep;
   }));
   const ddb = (c: number, s: number, l: number, per: number, f: number) => {
+    spend(per);
     let total = 0;
     let dep = 0;
     for (let p = 1; p <= per; p++) {
@@ -1396,6 +1420,7 @@ export function registerLibrary(F: Record<string, Fn>, h: Helpers) {
     const noSwitch = bool(a[6], false);
     const C = c as number, S = s as number, L = l as number, A = st as number, B = en as number, Fc = f as number;
     if (A < 0 || B < A || B > L) return E("num");
+    room(L, 1);
     // Depreciation per period with an optional switch to straight line.
     let total = 0;
     let book = C;
@@ -1492,7 +1517,8 @@ export function registerLibrary(F: Record<string, Fn>, h: Helpers) {
       return ignore ? parts.filter((p) => p !== "") : parts;
     };
     const rows = split(t, rd).map((r) => split(r, cd));
-    const w = Math.max(...rows.map((r) => r.length));
+    const w = rows.reduce((n, r) => Math.max(n, r.length), 0);
+    room(rows.length, w);
     return rows.map((r) => [...r, ...Array(w - r.length).fill(pad)]);
   });
   def("UNICHAR", (a) => {
@@ -1711,6 +1737,8 @@ export function registerLibrary(F: Record<string, Fn>, h: Helpers) {
     if (isError(mask)) return mask;
     const hol = new Set((collect([a[3] ?? []]) as number[]).map(Math.floor));
     const [lo, hi] = s <= e ? [Math.floor(s), Math.floor(e)] : [Math.floor(e), Math.floor(s)];
+    if (!isDay(lo) || !isDay(hi)) return E("num");
+    spend(hi - lo);
     let n = 0;
     for (let d = lo; d <= hi; d++) if (!mask[dow(d)] && !hol.has(d)) n++;
     return s <= e ? n : -n;
@@ -1729,6 +1757,8 @@ export function registerLibrary(F: Record<string, Fn>, h: Helpers) {
     const step = left < 0 ? -1 : 1;
     while (left !== 0) {
       d += step;
+      if (!isDay(d)) return E("num");
+      spend(1);
       if (!mask[dow(d)] && !hol.has(d)) left -= step;
     }
     return d;
@@ -1791,6 +1821,9 @@ export function registerLibrary(F: Record<string, Fn>, h: Helpers) {
     if (n.k === "fn" && (n.name === "OFFSET" || n.name === "INDIRECT")) return refTarget(n, ctx);
     return null;
   };
+  /** The range, if a sheet has these cells. */
+  const onSheet = <R extends { r1: number; c1: number; r2: number; c2: number }>(r: R): R | null =>
+    r.r1 >= 0 && r.c1 >= 0 && r.r2 >= r.r1 && r.c2 >= r.c1 && r.r2 < 1048576 && r.c2 < 16384 ? r : null;
   const rangeNode = (r: { sheet?: string; r1: number; c1: number; r2: number; c2: number }): Node =>
     r.r1 === r.r2 && r.c1 === r.c2 ? { k: "ref", sheet: r.sheet, r: r.r1, c: r.c1 } : { k: "range", ...r };
   const refTarget = (n: Extract<Node, { k: "fn" }>, ctx: EvalContext): { sheet?: string; r1: number; c1: number; r2: number; c2: number } | null => {
@@ -1804,8 +1837,7 @@ export function registerLibrary(F: Record<string, Fn>, h: Helpers) {
       const ww = n.args[4] && !(n.args[4].k === "str" && n.args[4].v === "") ? (v[3] as number) : base.c2 - base.c1 + 1;
       const r1 = base.r1 + Math.trunc(dr);
       const c1 = base.c1 + Math.trunc(dc);
-      if (r1 < 0 || c1 < 0 || hh < 1 || ww < 1) return null;
-      return { sheet: base.sheet, r1, c1, r2: r1 + Math.trunc(hh) - 1, c2: c1 + Math.trunc(ww) - 1 };
+      return onSheet({ sheet: base.sheet, r1, c1, r2: r1 + Math.trunc(hh) - 1, c2: c1 + Math.trunc(ww) - 1 });
     }
     const text = toStr(scalar(h.evaluate(n.args[0], ctx)));
     if (isError(text)) return null;
@@ -1814,7 +1846,7 @@ export function registerLibrary(F: Record<string, Fn>, h: Helpers) {
       // R1C1 style: R2C3 or R2C3:R4C5
       const m = t.match(/^(?:(.+)!)?R(\d+)C(\d+)(?::R(\d+)C(\d+))?$/i);
       if (!m) return null;
-      return { sheet: m[1]?.replace(/^'|'$/g, ""), r1: +m[2] - 1, c1: +m[3] - 1, r2: +(m[4] ?? m[2]) - 1, c2: +(m[5] ?? m[3]) - 1 };
+      return onSheet({ sheet: m[1]?.replace(/^'|'$/g, ""), r1: +m[2] - 1, c1: +m[3] - 1, r2: +(m[4] ?? m[2]) - 1, c2: +(m[5] ?? m[3]) - 1 });
     }
     try {
       const node = h.parse(t.startsWith("=") ? (t = t.slice(1)) : t);
@@ -1910,17 +1942,20 @@ export function registerLibrary(F: Record<string, Fn>, h: Helpers) {
     if (isError(rows)) return rows;
     if (isError(cols)) return cols;
     if (rows < m.length || cols < (m[0]?.length ?? 0)) return E("value");
+    room(rows, cols);
     const pad = a[3] !== undefined ? scalar(a[3]) : E("na");
     return Array.from({ length: Math.trunc(rows) }, (_, r) => Array.from({ length: Math.trunc(cols) }, (_, c) => m[r]?.[c] ?? pad));
   });
   def("VSTACK", (a) => {
     const ms = a.map(asMatrix);
     const w = Math.max(...ms.map((m) => m[0]?.length ?? 0));
+    room(ms.reduce((n, m) => n + m.length, 0), w);
     return ms.flatMap((m) => m.map((r) => [...r, ...Array(w - r.length).fill(E("na"))]));
   });
   def("HSTACK", (a) => {
     const ms = a.map(asMatrix);
     const hgt = Math.max(...ms.map((m) => m.length));
+    room(hgt, ms.reduce((n, m) => n + (m[0]?.length ?? 0), 0));
     return Array.from({ length: hgt }, (_, r) => ms.flatMap((m) => m[r] ?? Array(m[0]?.length ?? 0).fill(E("na"))));
   });
   const keep = (x: Scalar, ignore: number) => !((ignore === 1 || ignore === 3) && x === null) && !((ignore === 2 || ignore === 3) && isError(x));
@@ -1944,6 +1979,7 @@ export function registerLibrary(F: Record<string, Fn>, h: Helpers) {
     if (isError(n)) return n;
     const k = Math.trunc(n);
     if (k < 1) return E("value");
+    room(k, Math.ceil(v.length / k));
     const pad = a[2] !== undefined ? scalar(a[2]) : E("na");
     const groups: Scalar[][] = [];
     for (let i = 0; i < v.length; i += k) groups.push([...v.slice(i, i + k), ...Array(Math.max(0, i + k - v.length)).fill(pad)]);
@@ -2028,7 +2064,7 @@ export function registerLibrary(F: Record<string, Fn>, h: Helpers) {
   def("ERROR.TYPE", (a) => {
     const v = scalar(a[0]);
     if (!isError(v)) return E("na");
-    const codes: Record<string, number> = { "#NULL!": 1, "#DIV/0!": 2, "#VALUE!": 3, "#REF!": 4, "#NAME?": 5, "#NUM!": 6, "#N/A": 7, "#GETTING_DATA": 8, "#SPILL!": 9, "#CALC!": 14 };
+    const codes: Record<string, number> = table({ "#NULL!": 1, "#DIV/0!": 2, "#VALUE!": 3, "#REF!": 4, "#NAME?": 5, "#NUM!": 6, "#N/A": 7, "#GETTING_DATA": 8, "#SPILL!": 9, "#CALC!": 14 });
     return codes[v.error] ?? E("na");
   });
   def("ISNONTEXT", (a) => typeof scalar(a[0]) !== "string");
@@ -2048,6 +2084,7 @@ export function registerLibrary(F: Record<string, Fn>, h: Helpers) {
     const arrays = a.slice(0, -1).map(asMatrix);
     const rows = Math.max(...arrays.map((m) => m.length));
     const cols = Math.max(...arrays.map((m) => m[0]?.length ?? 0));
+    room(rows, cols);
     return Array.from({ length: rows }, (_, r) => Array.from({ length: cols }, (_, c) => scalar(h.applyLambda(f, arrays.map((m) => m[r]?.[c] ?? E("na")), ctx))));
   });
   def("REDUCE", (a, ctx) => {
@@ -2086,6 +2123,7 @@ export function registerLibrary(F: Record<string, Fn>, h: Helpers) {
     if (isError(rows)) return rows;
     if (isError(cols)) return cols;
     if (!f || rows < 1 || cols < 1) return E("value");
+    room(rows, cols);
     return Array.from({ length: Math.trunc(rows) }, (_, r) => Array.from({ length: Math.trunc(cols) }, (_, c) => scalar(h.applyLambda(f, [r + 1, c + 1], ctx))));
   });
   def("GROUPBY", (a, ctx) => {
@@ -2220,12 +2258,14 @@ export function registerLibrary(F: Record<string, Fn>, h: Helpers) {
     const conds = crit.slice(1).map((row) =>
       row
         .map((c, j) => ({ c, j: head.findIndex((x) => typeof x === "string" && typeof chead[j] === "string" && x.toLowerCase() === (chead[j] as string).toLowerCase()) }))
-        .filter(({ c }) => c !== null && c !== ""),
+        .filter(({ c }) => c !== null && c !== "")
+        .map(({ c, j }) => ({ test: criterion(c), j })),
     );
     if (conds.some((cs) => cs.some(({ j }) => j < 0))) return E("value");
+    spend((db.length * conds.length) / 5);
     const out: Scalar[] = [];
     for (const row of db.slice(1)) {
-      const hit = !conds.length || conds.some((cs) => cs.every(({ c, j }) => criterion(c)(row[j])));
+      const hit = !conds.length || conds.some((cs) => cs.every(({ test, j }) => test(row[j])));
       if (hit) out.push(row[col]);
     }
     return out;

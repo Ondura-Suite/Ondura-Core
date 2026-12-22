@@ -17,6 +17,7 @@ import { useNotify } from "../../shell/notify";
 import { key, openContextMenu, readClipboardHtml, readClipboardText } from "../../shell/contextMenu";
 import { splashDone } from "../../shell/splash";
 import { errorMessage, isTauri } from "../../lib/api";
+import { cssText } from "../../lib/css";
 import { NO_BROWSER_HEADER, runPrintJob, type PrintJob } from "../../lib/print";
 import { addRecent, baseName, extOf, guardClose, initialFile, lossMessage, officeInvoke, openDocumentWindow, openTemplateWindow, pickOpenPath, pickPdfPath, pickSavePath, setWindowTitle, takeTemplate, withoutExt, openProtected } from "../../lib/office";
 import { textExtensions, replaceAll, replaceCurrent, searchState, setSearch, stepSearch } from "./extensions";
@@ -66,6 +67,7 @@ import { IconsDialog, iconPng } from "../slides/slidesExtras";
 import { ChartDataDialog, sampleChart } from "../slides/objects";
 import type { Chart } from "../chart/ChartView";
 import { ZoomResetButton } from "../../shell/zoomReset";
+import { most } from "../../lib/extremes";
 
 const COLOR = "#2b5bd7";
 const PANE_W = 290;
@@ -158,10 +160,6 @@ function hfDom(blocks: Block[], page: number, pages: number): HTMLElement | null
   return wrap;
 }
 
-function cssString(s: string) {
-  return `"${s.replace(/\\/g, "\\\\").replace(/"/g, '\\"')}"`;
-}
-
 /** `content:` value for an @page margin box. */
 function hfCss(blocks: Block[]): { content: string; align: string } | null {
   const paras = blocks.filter((b): b is Paragraph => b.type === "paragraph");
@@ -170,7 +168,7 @@ function hfCss(blocks: Block[]): { content: string; align: string } | null {
   paras.forEach((p, n) => {
     if (n > 0) parts.push('"\\A"');
     for (const i of p.content) {
-      if (i.type === "text") parts.push(cssString(i.text));
+      if (i.type === "text") parts.push(cssText(i.text));
       else if (i.type === "field") parts.push(i.field === "pages" ? "counter(pages)" : "counter(page)");
       else if (i.type === "tab") parts.push('"  "');
     }
@@ -719,13 +717,17 @@ export function TextApp() {
       // Sections become named pages with their own size and margins.
       const pages: PageSetup[] = [];
       const starts: (string | null)[] = [];
-      doc.forEach((n) => {
-        if (n.type.name === "sectionBreak") {
-          if (n.attrs.page) pages.push(n.attrs.page as PageSetup);
-          starts.push(n.attrs.next ?? null);
-        }
+      const parts: string[] = [];
+      let from = 0;
+      const section = (to: number) => parts.push(getHTMLFromFragment(doc.content.cut(from, to), editor.schema));
+      doc.forEach((n, offset) => {
+        if (n.type.name !== "sectionBreak") return;
+        section(offset);
+        from = offset + n.nodeSize;
+        if (n.attrs.page) pages.push(n.attrs.page as PageSetup);
+        starts.push(n.attrs.next ?? null);
       });
-      const parts = getHTMLFromFragment(doc.content, editor.schema).split(/<div[^>]*data-section-break[^>]*>.*?<\/div>/);
+      section(doc.content.size);
       const gutterTop = docLayoutRef.current.gutterAtTop;
       let css = "";
       const html = parts
@@ -846,7 +848,7 @@ export function TextApp() {
         a = from - (off - s0);
         b = from + (e0 - off);
       }
-      const id = Math.max(0, ...comments.map((c) => c.id)) + 1;
+      const id = most(comments.map((c) => c.id), 0) + 1;
       editor.chain().focus().setTextSelection({ from: a, to: b }).setMark("comment", { id }).run();
       setComments((c) => [...c, { id, author, date: new Date().toISOString().replace(/\.\d+Z$/, "Z"), text: "" }]);
       setFocusComment(id);
@@ -1923,7 +1925,7 @@ export function TextApp() {
                   onDelete={deleteComment}
                   author={author}
                   onReply={(parent) => {
-                    const id = Math.max(0, ...comments.map((c) => c.id)) + 1;
+                    const id = most(comments.map((c) => c.id), 0) + 1;
                     setComments((c) => [...c, { id, parent, author, date: new Date().toISOString(), text: "" }]);
                     setFocusComment(id);
                     setDirty(true);

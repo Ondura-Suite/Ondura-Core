@@ -142,8 +142,11 @@ function unit(from: Point, to: Point): Point {
   return { x: (to.x - from.x) / l, y: (to.y - from.y) / l };
 }
 
-/** Lines of a text wrapped to `width` (measured with a canvas). */
 let measureCtx: CanvasRenderingContext2D | null = null;
+/** Lines a label shows at most. */
+const MAX_LINES = 2000;
+
+/** Lines of a text wrapped to `width` (measured with a canvas). */
 export function wrapText(text: string, width: number, fontSize: number, bold = false, italic = false): string[] {
   if (!text) return [];
   if (typeof document === "undefined") return text.split("\n");
@@ -151,24 +154,29 @@ export function wrapText(text: string, width: number, fontSize: number, bold = f
   const ctx = measureCtx;
   if (!ctx) return text.split("\n");
   ctx.font = `${italic ? "italic " : ""}${bold ? "700 " : ""}${fontSize}px "Segoe UI", Inter, Arial, sans-serif`;
+  // Hardly a character is narrower than a sixth of its size: pieces longer
+  // than this are too wide without measuring them (a word can be endless).
+  const most = Math.ceil((width * 6) / fontSize);
+  const wide = (t: string) => t.length > most || ctx.measureText(t).width > width;
   const out: string[] = [];
-  for (const para of text.split("\n")) {
+  for (const para of text.split("\n", MAX_LINES)) {
     let line = "";
     for (const word of para.split(/(\s+)/)) {
       const next = line + word;
-      if (line && ctx.measureText(next.trimEnd()).width > width) {
+      if (line && wide(next.trimEnd())) {
         out.push(line.trimEnd());
         line = word.trimStart();
         // A single word wider than the box is broken by characters.
-        while (ctx.measureText(line).width > width && line.length > 1) {
-          let cut = line.length - 1;
-          while (cut > 1 && ctx.measureText(line.slice(0, cut)).width > width) cut--;
+        while (line.length > 1 && wide(line)) {
+          let cut = Math.min(line.length - 1, most);
+          while (cut > 1 && wide(line.slice(0, cut))) cut--;
           out.push(line.slice(0, cut));
           line = line.slice(cut);
         }
       } else line = next;
     }
     out.push(line.trimEnd());
+    if (out.length >= MAX_LINES) break;
   }
   return out;
 }

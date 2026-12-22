@@ -8,6 +8,7 @@ import { Alert20Regular } from "@fluentui/react-icons";
 import { api, isTauri } from "../lib/api";
 import { LOCALE, tl } from "../lib/i18n";
 import { onduraApi, primaryOndura, type OnduraAccount } from "../lib/ondura";
+import { table } from "../lib/table";
 
 interface Notice {
   id: number;
@@ -33,7 +34,7 @@ const useStyles = makeStyles({
 
 /** One line for a notice, by kind. */
 function describe(n: Notice): string {
-  const t: Record<string, string> = {
+  const t: Record<string, string> = table({
     mention: tl("{0} hat Sie in „{1}“ erwähnt", n.actor, n.subject),
     doc_shared: tl("{0} hat „{1}“ mit Ihnen geteilt", n.actor, n.subject),
     notebook_shared: tl("{0} hat das Notizbuch „{1}“ mit Ihnen geteilt", n.actor, n.subject),
@@ -54,7 +55,7 @@ function describe(n: Notice): string {
     chat_request: tl("{0} aus einer anderen Organisation möchte mit Ihnen chatten", n.actor),
     call_missed: tl("Verpasster Anruf von {0}", n.actor),
     send_failed: tl("„{0}“ konnte nicht gesendet werden", n.subject),
-  };
+  });
   return t[n.kind] ?? (n.actor ? `${n.actor}: ${n.subject}` : n.subject);
 }
 

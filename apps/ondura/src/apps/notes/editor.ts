@@ -15,6 +15,7 @@ import { getHTMLFromFragment } from "@tiptap/core";
 import { Fragment } from "@tiptap/pm/model";
 import { tl } from "../../lib/i18n";
 import { InkDrawing } from "./drawing";
+import { withoutTags } from "../../lib/linear";
 
 /** Note tags (OneNote's `data-tag` values). */
 export const TAGS = [
@@ -180,14 +181,14 @@ export function forOneNote(html: string): string {
   return (
     html
       // Checked/unchecked to-dos keep their tag; OneNote has no <mark>, it uses spans.
-      .replace(/<mark data-color="([^"]+)"[^>]*>/g, '<span style="background-color:$1">')
-      .replace(/<mark[^>]*>/g, '<span style="background-color:yellow">')
+      .replace(/<mark data-color="([^"<>]+)"[^<>]*>/g, '<span style="background-color:$1">')
+      .replace(/<mark\b[^<>]*>/g, '<span style="background-color:yellow">')
       .replace(/<\/mark>/g, "</span>")
-      .replace(/<colgroup>.*?<\/colgroup>/g, "")
+      .replace(/<colgroup>(?:<col\b[^<>]*>)*<\/colgroup>/g, "")
   );
 }
 
 /** Plain text of HTML (search, page previews). */
 export function htmlText(html: string): string {
-  return html.replace(/<[^>]+>/g, " ").replace(/&nbsp;/g, " ").replace(/&amp;/g, "&").replace(/&lt;/g, "<").replace(/&gt;/g, ">").replace(/\s+/g, " ").trim();
+  return withoutTags(html).replace(/&nbsp;/g, " ").replace(/&amp;/g, "&").replace(/&lt;/g, "<").replace(/&gt;/g, ">").replace(/\s+/g, " ").trim();
 }

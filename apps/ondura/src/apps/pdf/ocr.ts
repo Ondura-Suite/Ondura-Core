@@ -7,6 +7,7 @@ import { PDFDocument, StandardFonts, degrees, type PDFFont } from "@cantoo/pdf-l
 import { openDocument } from "./pdfjs";
 import { pageRuns } from "./textModel";
 import { tl } from "../../lib/i18n";
+import { most } from "../../lib/extremes";
 
 export type OcrLanguage = "deu" | "eng";
 
@@ -116,7 +117,7 @@ export async function ocrPdf(bytes: Uint8Array, opts: OcrOptions): Promise<OcrRe
         if (!items.length) continue;
         const sorted = items.map((it) => it.fit).sort((a, b) => a - b);
         const size = sorted[Math.floor(sorted.length / 2)];
-        const baseline = Math.max(...items.map((it) => it.w.bbox.y1));
+        const baseline = most(items.map((it) => it.w.bbox.y1));
         for (const it of items) {
           // Baseline-left corner (display) in PDF points.
           const [px, py] = vp.convertToPdfPoint(it.w.bbox.x0, baseline);

@@ -3,6 +3,7 @@
 
 import { newId } from "../../lib/graphApps";
 import { tl } from "../../lib/i18n";
+import { table } from "../../lib/table";
 
 export type Progress = 0 | 50 | 100;
 /** Planner's priorities: 1 urgent, 3 important, 5 medium, 9 low. */
@@ -70,7 +71,7 @@ export interface Plan {
 }
 
 /** Planner's 25 label colours. */
-export const LABEL_COLORS: Record<string, string> = {
+export const LABEL_COLORS: Record<string, string> = table({
   category1: "#e3008c",
   category2: "#d13438",
   category3: "#ffaa44",
@@ -96,7 +97,7 @@ export const LABEL_COLORS: Record<string, string> = {
   category23: "#881798",
   category24: "#bebbb8",
   category25: "#3b3a39",
-};
+});
 export const LABEL_IDS = Object.keys(LABEL_COLORS);
 
 export const PRIORITIES: { value: Priority; label: () => string; color: string }[] = [

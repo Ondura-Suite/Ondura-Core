@@ -122,6 +122,7 @@ import {
   Link24Regular,
   Share24Regular,
 } from "@fluentui/react-icons";
+import { cssColor } from "../../lib/css";
 import type { DesignTheme, Presentation, Shape, Slide, SlideComment } from "./model";
 import { nextId } from "./model";
 import { SlideThumb, SlideView } from "./SlideView";
@@ -255,7 +256,7 @@ export async function iconPng(name: string, color: string, size = 256): Promise<
   if (!C) return null;
   let svg = renderToStaticMarkup(<C style={{ color }} />);
   svg = svg
-    .replace(/fill="currentColor"/g, `fill="${color}"`)
+    .replace(/fill="currentColor"/g, `fill="${cssColor(color) || "#000000"}"`)
     .replace(/<svg([^>]*)>/, (_, attrs: string) => `<svg${attrs.replace(/\s(width|height|xmlns|class|style|color)="[^"]*"/g, "")} xmlns="http://www.w3.org/2000/svg" width="${size}" height="${size}">`);
   const img = new Image();
   img.src = `data:image/svg+xml;charset=utf-8,${encodeURIComponent(svg)}`;

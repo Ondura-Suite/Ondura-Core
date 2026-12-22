@@ -65,6 +65,8 @@ import { PollDialog, isoToZoned, localZone, timeZones, zonedToIso } from "./Cale
 import { RecipientInput } from "../mail/RecipientInput";
 import { suggestSlots, type Busy } from "./suggest";
 import { writeClipboardText } from "../../shell/contextMenu";
+import { table } from "../../lib/table";
+import { hasTags, nameAndAddress } from "../../lib/linear";
 
 const useStyles = makeStyles({
   surface: { width: "min(980px, 96vw)", maxWidth: "min(980px, 96vw)", padding: 0 },
@@ -132,7 +134,7 @@ const REMINDERS: [string, number | null][] = [
 
 const SHOW_AS: Record<ShowAs, string> = { free: tl("Frei"), tentative: tl("Mit Vorbehalt"), busy: tl("Gebucht"), outOfOffice: tl("Abwesend") };
 const SHOW_AS_COLOR: Record<ShowAs, string> = { free: "#ffffff", tentative: "#979bf4", busy: "#4f54d4", outOfOffice: "#8764b8" };
-const RESPONSE: Record<string, string> = { accepted: tl("Zugesagt"), tentative: tl("Mit Vorbehalt"), declined: tl("Abgesagt"), needsAction: tl("Keine Antwort") };
+const RESPONSE: Record<string, string> = table({ accepted: tl("Zugesagt"), tentative: tl("Mit Vorbehalt"), declined: tl("Abgesagt"), needsAction: tl("Keine Antwort") });
 const BYDAY = ["MO", "TU", "WE", "TH", "FR", "SA", "SU"];
 const BYDAY_LABEL = [tl("Mo"), tl("Di"), tl("Mi"), tl("Do"), tl("Fr"), tl("Sa"), tl("So")];
 const WEEKDAYS = ["MO", "TU", "WE", "TH", "FR"];
@@ -208,10 +210,7 @@ const parseList = (text: string): Address[] =>
     .split(/[,;\n]/)
     .map((p) => p.trim())
     .filter(Boolean)
-    .map((p) => {
-      const m = p.match(/^(.*?)\s*<([^>]+)>$/);
-      return m ? { name: m[1].replace(/^"|"$/g, "").trim() || null, email: m[2].trim() } : { name: null, email: p };
-    });
+    .map((p) => nameAndAddress(p) ?? { name: null, email: p });
 
 const formatList = (list: Address[]) => list.map((a) => (a.name ? `${a.name} <${a.email}>` : a.email)).join(", ");
 
@@ -547,7 +546,7 @@ export function EventEditor({ target, calendars, onClose, onSaved, onNotify, ann
   };
 
   const heading = !editing ? (hasAttendees ? tl("Neue Besprechung") : tl("Neuer Termin")) : editing.isRecurring ? (scope === "series" ? tl("Serie bearbeiten") : tl("Dieses Ereignis bearbeiten")) : tl("Termin bearbeiten");
-  const isHtmlBody = !!editing && /<\w+[^>]*>/.test(editing.body);
+  const isHtmlBody = !!editing && hasTags(editing.body);
   const primaryLabel = hasAttendees ? (editing ? tl("Update senden") : tl("Senden")) : tl("Speichern");
   const responses = editing?.attendees.filter((a) => a.address.email) ?? [];
   const slotLabel = (d: Date) => {

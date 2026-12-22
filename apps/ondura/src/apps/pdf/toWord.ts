@@ -7,6 +7,7 @@
 import type { Block, Inline, Marks, Paragraph, Table, TextDocument } from "../text/model";
 import { openDocument, pdfjsLib, type PDFPageProxy } from "./pdfjs";
 import { groupLines, pageRuns, segmentText, type TextLine, type TextRun } from "./textModel";
+import { least, most } from "../../lib/extremes";
 
 const PT_TO_MM = 25.4 / 72;
 const PT_TO_PX = 96 / 72;
@@ -133,10 +134,10 @@ async function imageBoxes(page: PDFPageProxy): Promise<{ x: number; top: number;
       ].map(([u, v]) => [ctm[0] * u + ctm[2] * v + ctm[4] - vx, ctm[1] * u + ctm[3] * v + ctm[5] - vy]);
       const xs = pts.map((p) => p[0]);
       const ys = pts.map((p) => p[1]);
-      const x = Math.max(0, Math.min(...xs));
-      const y0 = Math.max(0, Math.min(...ys));
-      const width = Math.min(vp.width, Math.max(...xs)) - x;
-      const height = Math.min(vp.height, Math.max(...ys)) - y0;
+      const x = Math.max(0, least(xs));
+      const y0 = Math.max(0, least(ys));
+      const width = Math.min(vp.width, most(xs)) - x;
+      const height = Math.min(vp.height, most(ys)) - y0;
       if (width > 12 && height > 12) boxes.push({ x, top: vp.height - y0 - height, width, height });
     }
   }
@@ -167,8 +168,8 @@ export async function pdfToDocument(bytes: Uint8Array, onProgress?: (page: numbe
     }
     const allLines = pages.flatMap((p) => p.lines);
     const body = mode(allLines.flatMap((l) => l.runs.map((r) => r.size)));
-    const left = allLines.length ? Math.min(...allLines.map((l) => l.x)) : 72;
-    const right = allLines.length ? Math.max(...allLines.map((l) => l.right)) : first.width - 72;
+    const left = allLines.length ? least(allLines.map((l) => l.x)) : 72;
+    const right = allLines.length ? most(allLines.map((l) => l.right)) : first.width - 72;
     const sizes = [...new Set(allLines.map((l) => Math.round(l.size)).filter((s) => s >= body * 1.2))].sort((a, b) => b - a);
     const headingLevel = (size: number) => {
       if (size < body * 1.2) return 0;
@@ -193,7 +194,7 @@ export async function pdfToDocument(bytes: Uint8Array, onProgress?: (page: numbe
       const flush = () => {
         if (!para) return;
         const ls = para.lines;
-        const size = Math.max(...ls.map((l) => l.size));
+        const size = most(ls.map((l) => l.size));
         const level = para.list ? 0 : headingLevel(size);
         const content: Inline[] = [];
         ls.forEach((l, k) => {
@@ -231,7 +232,7 @@ export async function pdfToDocument(bytes: Uint8Array, onProgress?: (page: numbe
         const mid = (firstLine.x + firstLine.right) / 2;
         const centered = ls.length <= 3 && Math.abs(mid - (left + right) / 2) < body * 2 && firstLine.x - left > body * 3;
         const rightAligned = !centered && ls.every((l) => Math.abs(l.right - right) < body) && firstLine.x - left > (right - left) * 0.4;
-        const indentMm = !centered && !rightAligned && firstLine.x - left > body * 1.5 && !para.list ? Math.round((Math.min(...ls.map((l) => l.x)) - left) * PT_TO_MM) : undefined;
+        const indentMm = !centered && !rightAligned && firstLine.x - left > body * 1.5 && !para.list ? Math.round((least(ls.map((l) => l.x)) - left) * PT_TO_MM) : undefined;
         const p: Paragraph = { type: "paragraph", content };
         if (level) p.style = `heading${level}`;
         if (centered) p.align = "center";

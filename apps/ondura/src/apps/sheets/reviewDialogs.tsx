@@ -62,12 +62,21 @@ export interface LinkForm {
   subject: string;
 }
 
+/** Sheet and cell of a link into the workbook (`#'Sheet 1'!A1`). */
+export function placeOf(target: string): { sheet: string | null; cell: string } {
+  const at = target.lastIndexOf("!");
+  if (at < 0) return { sheet: null, cell: target.slice(1) };
+  const name = target.slice(1, at);
+  const quoted = name.length > 2 && name.startsWith("'") && name.endsWith("'");
+  return { sheet: quoted ? name.slice(1, -1).replace(/''/g, "'") : name, cell: target.slice(at + 1) };
+}
+
 /** Splits a stored target into the dialog's fields. */
 export function linkForm(target: string, text: string, tooltip: string | undefined, sheets: string[]): LinkForm {
   const base: LinkForm = { kind: "web", target: "", text, tooltip: tooltip ?? "", sheet: sheets[0] ?? "", cell: "A1", subject: "" };
   if (target.startsWith("#")) {
-    const m = /^#'?(.+?)'?!(.+)$/.exec(target);
-    return { ...base, kind: "place", sheet: m?.[1] ?? base.sheet, cell: m?.[2] ?? target.slice(1) };
+    const place = placeOf(target);
+    return { ...base, kind: "place", sheet: place.sheet ?? base.sheet, cell: place.cell };
   }
   if (target.startsWith("mailto:")) {
     const [addr, q] = target.slice(7).split("?");
@@ -79,7 +88,7 @@ export function linkForm(target: string, text: string, tooltip: string | undefin
 
 /** The stored link target of the dialog's fields. */
 export function linkTarget(f: LinkForm): string {
-  if (f.kind === "place") return `#${/[^A-Za-z0-9_äöüÄÖÜß]/.test(f.sheet) ? `'${f.sheet}'` : f.sheet}!${f.cell.trim() || "A1"}`;
+  if (f.kind === "place") return `#${/[^A-Za-z0-9_äöüÄÖÜß]/.test(f.sheet) ? `'${f.sheet.replace(/'/g, "''")}'` : f.sheet}!${f.cell.trim() || "A1"}`;
   if (f.kind === "mail") return `mailto:${f.target.trim()}${f.subject ? `?subject=${encodeURIComponent(f.subject)}` : ""}`;
   const t = f.target.trim();
   return /^[a-z][a-z0-9+.-]*:/i.test(t) || t.startsWith("\\\\") ? t : `https://${t}`;

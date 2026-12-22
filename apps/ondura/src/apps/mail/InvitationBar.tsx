@@ -11,7 +11,7 @@ import { tl, LOCALE } from "../../lib/i18n";
 function summarize(ics: string): { title: string; when: string; location: string } | null {
   const unfolded = ics.replace(/\r?\n[ \t]/g, "");
   if (!/BEGIN:VEVENT/i.test(unfolded)) return null;
-  const get = (name: string) => unfolded.match(new RegExp(`^${name}(?:;[^:\\r\\n]*)?:(.*)$`, "mi"))?.[1]?.trim().replace(/\\([,;\\])/g, "$1").replace(/\\n/gi, " ") ?? "";
+  const get = (name: string) => unfolded.match(new RegExp(`^${name}(?:;[^:\\r\\n\\u2028\\u2029]*)?:(.*)$`, "mi"))?.[1]?.trim().replace(/\\([,;\\])/g, "$1").replace(/\\n/gi, " ") ?? "";
   const parse = (v: string) => {
     const m = v.match(/^(\d{4})(\d{2})(\d{2})(?:T(\d{2})(\d{2})(\d{2})(Z)?)?/);
     if (!m) return null;

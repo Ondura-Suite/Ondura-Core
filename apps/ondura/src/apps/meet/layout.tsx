@@ -70,6 +70,7 @@ import { FileIcon } from "../../shell/fileIcon";
 import { RecipientInput } from "../mail/RecipientInput";
 import { addressesIn, suggestOnduraPeople } from "../../lib/onduraPeople";
 import { meetingToken, type CalEvent, type ChatFile, type EventDetail, type Gif, type MeetApi, type Message } from "./api";
+import { table } from "../../lib/table";
 
 const useStyles = makeStyles({
   rail: { width: "68px", flexShrink: 0, display: "flex", flexDirection: "column", alignItems: "center", gap: "2px", padding: "8px 0 10px", backgroundColor: tokens.colorNeutralBackground3, borderRight: `1px solid ${tokens.colorNeutralStroke2}` },
@@ -503,12 +504,12 @@ export function MeetCalendar({ api, onJoin, onJoinId, onMeetNow, onChatWith, bus
   );
 }
 
-const RESPONSE_LABEL: Record<string, () => string> = {
+const RESPONSE_LABEL: Record<string, () => string> = table({
   accepted: () => tl("Zugesagt"),
   tentative: () => tl("Mit Vorbehalt"),
   declined: () => tl("Abgesagt"),
   organizer: () => tl("Organisator"),
-};
+});
 
 /** A meeting opened from the Meet calendar: when, who (with their answers), Join and RSVP. */
 function EventDialog({ api, ev, busy, onClose, onJoin, onChat, onRespond, report }: { api: MeetApi; ev: CalEvent; busy: boolean; onClose: () => void; onJoin: (url: string) => void; onChat: () => void; onRespond: (r: "accepted" | "tentative" | "declined") => void; report: (e: unknown) => void }) {

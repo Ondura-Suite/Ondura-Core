@@ -61,6 +61,7 @@ import { TEMPLATES, blankDiagram } from "./templates";
 import { stepZoom, useWheelZoom } from "../../shell/wheelZoom";
 import { ZoomResetButton } from "../../shell/zoomReset";
 import { useUpdateBusy } from "../../lib/updateBusy";
+import { least, most } from "../../lib/extremes";
 
 const COLOR = "#4f52b2";
 const GRID = 10;
@@ -512,10 +513,10 @@ export function DiagramApp() {
 
   const align = (how: "left" | "center" | "right" | "top" | "middle" | "bottom") => {
     if (selShapes.length < 2) return;
-    const x0 = Math.min(...selShapes.map((x) => x.x));
-    const x1 = Math.max(...selShapes.map((x) => x.x + x.w));
-    const y0 = Math.min(...selShapes.map((x) => x.y));
-    const y1 = Math.max(...selShapes.map((x) => x.y + x.h));
+    const x0 = least(selShapes.map((x) => x.x));
+    const x1 = most(selShapes.map((x) => x.x + x.w));
+    const y0 = least(selShapes.map((x) => x.y));
+    const y1 = most(selShapes.map((x) => x.y + x.h));
     commit((pg) => ({
       ...pg,
       shapes: pg.shapes.map((x) => {

@@ -74,7 +74,7 @@ export function bahtText(x: number): string {
 }
 
 export function registerLibrary3(F: Record<string, Fn>, h: Helpers) {
-  const { err, ERRORS, isError, toNum, toStr, scalar } = h;
+  const { err, ERRORS, isError, toNum, toStr, scalar, isDay } = h;
   const E = (k: keyof Helpers["ERRORS"]) => err(ERRORS[k]);
   const def = (name: string, f: Fn) => (F[name] = f);
   const call = (name: string, args: Value[], ctx: EvalContext): Value => F[name](args, ctx, []);
@@ -165,28 +165,28 @@ export function registerLibrary3(F: Record<string, Fn>, h: Helpers) {
     const x = numsOf(a, 9, [, , , , , , , , 0]);
     if (isError(x)) return x;
     const [s, m, iss, fc, rate, yld, red, freq, basis] = [...x.slice(0, 4).map(Math.floor), x[4], x[5], x[6], Math.trunc(x[7]), Math.trunc(x[8])];
-    if (!(m > fc && fc > s && s > iss) || rate < 0 || yld < 0 || red <= 0 || !checkFreq(freq, basis)) return E("num");
+    if (!(m > fc && fc > s && s > iss) || ![s, m, iss].every(isDay) || rate < 0 || yld < 0 || red <= 0 || !checkFreq(freq, basis)) return E("num");
     return fin(oddFirstPrice(s, m, iss, fc, rate, yld, red, freq, basis, ctx));
   });
   def("ODDFYIELD", (a, ctx) => {
     const x = numsOf(a, 9, [, , , , , , , , 0]);
     if (isError(x)) return x;
     const [s, m, iss, fc, rate, pr, red, freq, basis] = [...x.slice(0, 4).map(Math.floor), x[4], x[5], x[6], Math.trunc(x[7]), Math.trunc(x[8])];
-    if (!(m > fc && fc > s && s > iss) || rate < 0 || pr <= 0 || red <= 0 || !checkFreq(freq, basis)) return E("num");
+    if (!(m > fc && fc > s && s > iss) || ![s, m, iss].every(isDay) || rate < 0 || pr <= 0 || red <= 0 || !checkFreq(freq, basis)) return E("num");
     return fin(solve((y) => oddFirstPrice(s, m, iss, fc, rate, y, red, freq, basis, ctx), pr));
   });
   def("ODDLPRICE", (a, ctx) => {
     const x = numsOf(a, 8, [, , , , , , , 0]);
     if (isError(x)) return x;
     const [s, m, li, rate, yld, red, freq, basis] = [...x.slice(0, 3).map(Math.floor), x[3], x[4], x[5], Math.trunc(x[6]), Math.trunc(x[7])];
-    if (!(m > s && m > li) || rate < 0 || yld < 0 || red <= 0 || !checkFreq(freq, basis)) return E("num");
+    if (!(m > s && m > li) || ![s, m, li].every(isDay) || rate < 0 || yld < 0 || red <= 0 || !checkFreq(freq, basis)) return E("num");
     return fin(oddLastPrice(s, m, li, rate, yld, red, freq, basis, ctx));
   });
   def("ODDLYIELD", (a, ctx) => {
     const x = numsOf(a, 8, [, , , , , , , 0]);
     if (isError(x)) return x;
     const [s, m, li, rate, pr, red, freq, basis] = [...x.slice(0, 3).map(Math.floor), x[3], x[4], x[5], Math.trunc(x[6]), Math.trunc(x[7])];
-    if (!(m > s && m > li) || rate < 0 || pr <= 0 || red <= 0 || !checkFreq(freq, basis)) return E("num");
+    if (!(m > s && m > li) || ![s, m, li].every(isDay) || rate < 0 || pr <= 0 || red <= 0 || !checkFreq(freq, basis)) return E("num");
     return fin(solve((y) => oddLastPrice(s, m, li, rate, y, red, freq, basis, ctx), pr));
   });
 

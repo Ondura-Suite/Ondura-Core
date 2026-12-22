@@ -48,6 +48,7 @@ import { PeopleSync16Regular, Organization16Regular } from "@fluentui/react-icon
 import { tl, LOCALE } from "../../lib/i18n";
 import { ContactGroupsDialog, useOnduraMailAccount } from "./OnduraGroups";
 import { openContextMenu, type MenuEntry } from "../../shell/contextMenu";
+import { table } from "../../lib/table";
 
 const useStyles = makeStyles({
   root: { height: "100vh", display: "flex", flexDirection: "column", backgroundColor: tokens.colorNeutralBackground3 },
@@ -129,7 +130,7 @@ const useStyles = makeStyles({
   toolbar: { padding: "6px 16px", borderBottom: `1px solid ${tokens.colorNeutralStroke2}`, display: "flex", gap: "4px" },
 });
 
-const LABELS: Record<string, string> = { work: tl("Geschäftlich"), home: tl("Privat"), mobile: tl("Mobil"), cell: tl("Mobil"), other: tl("Sonstige"), fax: tl("Fax"), main: tl("Haupt"), "": "Sonstige" };
+const LABELS: Record<string, string> = table({ work: tl("Geschäftlich"), home: tl("Privat"), mobile: tl("Mobil"), cell: tl("Mobil"), other: tl("Sonstige"), fax: tl("Fax"), main: tl("Haupt"), "": "Sonstige" });
 const label = (l: string) => LABELS[l.toLowerCase()] ?? l;
 
 function initialOf(c: Contact): string {

@@ -2,6 +2,7 @@
 
 import type { Chart, ChartSeries } from "./ChartView";
 import { LOCALE } from "../../lib/i18n";
+import { least, most } from "../../lib/extremes";
 
 const PALETTE = ["#4472c4", "#ed7d31", "#a5a5a5", "#ffc000", "#5b9bd5", "#70ad47", "#264478", "#9e480e", "#636363", "#997300"];
 const fmt = (v: number) => v.toLocaleString(LOCALE, { maximumFractionDigits: 2 });
@@ -59,8 +60,8 @@ function squarify<T extends { value: number }>(items: T[], box: Rect): (T & Rect
     while (rest.length) {
       const cand = [...row, rest[0]];
       const sum = cand.reduce((a, b) => a + b.value * scale, 0);
-      const max = Math.max(...cand.map((c) => c.value * scale));
-      const min = Math.min(...cand.map((c) => c.value * scale));
+      const max = most(cand.map((c) => c.value * scale));
+      const min = least(cand.map((c) => c.value * scale));
       const ratio = Math.max((side * side * max) / (sum * sum), (sum * sum) / (side * side * min));
       if (ratio > worst) break;
       worst = ratio;
@@ -123,7 +124,7 @@ export function renderSunburst(chart: Chart, box: Rect, scale: number, font: num
   const s = chart.series.find((x) => x.values.length);
   if (!s) return;
   const root = buildTree(s);
-  const depth = (n: TreeNode): number => (n.children.length ? 1 + Math.max(...n.children.map(depth)) : 0);
+  const depth = (n: TreeNode): number => (n.children.length ? 1 + most(n.children.map(depth)) : 0);
   const levels = Math.max(1, depth(root));
   const cx = box.x + box.w / 2;
   const cy = box.y + box.h / 2;
@@ -194,7 +195,7 @@ export function renderBoxWhisker(chart: Chart, box: Rect, scale: number, font: n
   );
   const all = stats.flat().flatMap((st) => (st ? [st.lo, st.hi, ...st.outliers] : []));
   if (!all.length) return;
-  const ys = niceScale(Math.min(...all), Math.max(...all));
+  const ys = niceScale(least(all), most(all));
   const axisW = Math.max(...[ys.lo, ys.hi].map((v) => fmt(v).length)) * font * 0.6 + 8 * scale;
   const plot = { x: box.x + axisW, y: box.y + font / 2, w: box.w - axisW, h: box.h - font * 2.2 };
   const Y = (v: number) => plot.y + plot.h - ((v - ys.lo) / (ys.hi - ys.lo || 1)) * plot.h;

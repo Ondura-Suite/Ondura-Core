@@ -3,8 +3,11 @@
 // does not know are drawn as rectangles and keep their original style.
 
 import { newEdge, newShape, uid, type Arrow, type Diagram, type Edge, type Page, type Shape, type ShapeKind } from "./model";
+import { cssColor } from "../../lib/css";
+import { cutEnd } from "../../lib/linear";
+import { table } from "../../lib/table";
 
-const KIND_STYLE: Record<ShapeKind, string> = {
+const KIND_STYLE: Record<ShapeKind, string> = table({
   rect: "rounded=0;whiteSpace=wrap;html=1;",
   roundRect: "rounded=1;whiteSpace=wrap;html=1;",
   ellipse: "ellipse;whiteSpace=wrap;html=1;",
@@ -32,7 +35,7 @@ const KIND_STYLE: Record<ShapeKind, string> = {
   firewall: "sketch=0;outlineConnect=0;shape=mxgraph.cisco.security.firewall;verticalLabelPosition=bottom;verticalAlign=top;html=1;",
   database: "shape=cylinder3;whiteSpace=wrap;html=1;boundedLbl=1;backgroundOutline=1;size=15;verticalLabelPosition=bottom;verticalAlign=top;",
   internet: "ellipse;shape=cloud;whiteSpace=wrap;html=1;",
-};
+});
 
 const ARROW_OUT: Record<Arrow, string> = { none: "none", arrow: "classic", open: "open", diamond: "diamond", circle: "oval" };
 
@@ -54,7 +57,7 @@ function labelText(value: string, html: boolean): string {
   if (!html || !/[<&]/.test(value)) return value;
   const withBreaks = value.replace(/<br\s*\/?>/gi, "\n").replace(/<\/(div|p|li)>/gi, "\n");
   const doc = new DOMParser().parseFromString(`<body>${withBreaks}</body>`, "text/html");
-  return (doc.body.textContent ?? "").replace(/\n+$/, "");
+  return cutEnd(doc.body.textContent ?? "", "\n");
 }
 
 function kindOf(st: Map<string, string>): { kind: ShapeKind; known: boolean } {
@@ -67,7 +70,7 @@ function kindOf(st: Map<string, string>): { kind: ShapeKind; known: boolean } {
   if (st.has("triangle") || shape === "triangle") return { kind: "triangle", known: true };
   if (shape === "cloud") return { kind: "cloud", known: true };
   if (st.has("ellipse") || shape === "ellipse") return { kind: "ellipse", known: true };
-  const byShape: Record<string, ShapeKind> = {
+  const byShape: Record<string, ShapeKind> = table({
     parallelogram: "parallelogram",
     hexagon: "hexagon",
     cylinder: "cylinder",
@@ -84,7 +87,7 @@ function kindOf(st: Map<string, string>): { kind: ShapeKind; known: boolean } {
     "mxgraph.cisco.routers.router": "router",
     "mxgraph.cisco.switches.workgroup_switch": "switch",
     "mxgraph.cisco.security.firewall": "firewall",
-  };
+  });
   if (byShape[shape]) return { kind: byShape[shape], known: true };
   if (st.get("rounded") === "1") return { kind: st.get("arcSize") === "50" ? "terminator" : "roundRect", known: true };
   return { kind: "rect", known: !shape };
@@ -99,19 +102,43 @@ const arrowIn = (v: string | undefined, fill: string | undefined, def: Arrow): A
   return "arrow";
 };
 
-const color = (v: string | undefined, def: string) => (!v || v === "default" ? def : v === "none" ? "none" : v);
+const color = (v: string | undefined, def: string) => (v === "default" ? def : cssColor(v) || def);
+
+/** Positions and sizes: drawings are a few thousand units wide. */
+const FAR = 100_000;
+
+/** A number of the file between two limits, else what stands there usually. */
+function num(v: string | null | undefined, usual: number, min = -FAR, max = FAR): number {
+  const n = v == null || v === "" ? NaN : Number(v);
+  return Number.isFinite(n) ? Math.min(max, Math.max(min, n)) : usual;
+}
+
+/** Most text the pages of a file unpack to; a few kilobytes can hold
+ *  gigabytes. */
+const MAX_UNPACKED = 100_000_000;
 
 /** Decompresses a compressed draw.io page (base64 → raw deflate → URI encoded XML). */
-async function inflate(data: string): Promise<string> {
+async function inflate(data: string, room: { left: number }): Promise<string> {
   const bytes = Uint8Array.from(atob(data.trim()), (c) => c.charCodeAt(0));
-  const stream = new Blob([bytes]).stream().pipeThrough(new DecompressionStream("deflate-raw"));
-  const text = await new Response(stream).text();
-  return decodeURIComponent(text);
+  const parts = new Blob([bytes]).stream().pipeThrough(new DecompressionStream("deflate-raw")).getReader();
+  const decoder = new TextDecoder();
+  let text = "";
+  for (;;) {
+    const { done, value } = await parts.read();
+    if (done) break;
+    room.left -= value.length;
+    if (room.left < 0) {
+      void parts.cancel();
+      throw new Error("Die Zeichnung ist zu groß");
+    }
+    text += decoder.decode(value, { stream: true });
+  }
+  return decodeURIComponent(text + decoder.decode());
 }
 
 function readModel(model: Element, name: string): Page {
   const page: Page = { id: uid("p"), name, shapes: [], edges: [] };
-  const bg = model.getAttribute("background");
+  const bg = cssColor(model.getAttribute("background"));
   if (bg && bg !== "none") page.background = bg;
   const cells = Array.from(model.querySelectorAll("mxCell"));
   const byId = new Map(cells.map((c) => [c.getAttribute("id") ?? "", c]));
@@ -122,7 +149,7 @@ function readModel(model: Element, name: string): Page {
     if (!c || c.getAttribute("vertex") !== "1") return { x: 0, y: 0 };
     const g = c.querySelector(":scope > mxGeometry");
     const p = offset(c.getAttribute("parent"), depth + 1);
-    return { x: p.x + Number(g?.getAttribute("x") ?? 0), y: p.y + Number(g?.getAttribute("y") ?? 0) };
+    return { x: p.x + num(g?.getAttribute("x"), 0), y: p.y + num(g?.getAttribute("y"), 0) };
   };
   for (const c of cells) {
     const style = parseStyle(c.getAttribute("style") ?? "");
@@ -133,16 +160,16 @@ function readModel(model: Element, name: string): Page {
       if (style.has("group") && !value) continue;
       const { kind, known } = kindOf(style);
       const pos = offset(c.getAttribute("parent"));
-      const s: Shape = newShape(kind, pos.x + Number(g.getAttribute("x") ?? 0), pos.y + Number(g.getAttribute("y") ?? 0));
+      const s: Shape = newShape(kind, pos.x + num(g.getAttribute("x"), 0), pos.y + num(g.getAttribute("y"), 0));
       s.id = c.getAttribute("id") || uid("s");
-      s.w = Number(g.getAttribute("width") ?? s.w);
-      s.h = Number(g.getAttribute("height") ?? s.h);
+      s.w = num(g.getAttribute("width"), s.w, 0);
+      s.h = num(g.getAttribute("height"), s.h, 0);
       s.text = labelText(value, html);
       s.fill = color(style.get("fillColor"), kind === "text" ? "none" : "#ffffff");
       s.stroke = color(style.get("strokeColor"), kind === "text" ? "none" : "#000000");
-      s.strokeWidth = Number(style.get("strokeWidth") ?? 1);
+      s.strokeWidth = num(style.get("strokeWidth"), 1, 0, 1000);
       s.dashed = style.get("dashed") === "1";
-      s.fontSize = Number(style.get("fontSize") ?? 12);
+      s.fontSize = num(style.get("fontSize"), 12, 1, 1000);
       s.fontColor = color(style.get("fontColor"), "#000000");
       const fs = Number(style.get("fontStyle") ?? 0);
       s.bold = (fs & 1) === 1;
@@ -157,17 +184,17 @@ function readModel(model: Element, name: string): Page {
       const es = style.get("edgeStyle");
       e.style = style.get("curved") === "1" ? "curved" : es && es !== "none" ? "orthogonal" : "straight";
       e.stroke = color(style.get("strokeColor"), "#000000");
-      e.strokeWidth = Number(style.get("strokeWidth") ?? 1);
+      e.strokeWidth = num(style.get("strokeWidth"), 1, 0, 1000);
       e.dashed = style.get("dashed") === "1";
       e.endArrow = arrowIn(style.get("endArrow"), style.get("endFill"), "arrow");
       e.startArrow = arrowIn(style.get("startArrow"), style.get("startFill"), "none");
       e.text = labelText(value, html);
-      e.fontSize = Number(style.get("fontSize") ?? 11);
-      if (style.has("exitX")) e.sourcePort = { x: Number(style.get("exitX")), y: Number(style.get("exitY") ?? 0.5) };
-      if (style.has("entryX")) e.targetPort = { x: Number(style.get("entryX")), y: Number(style.get("entryY") ?? 0.5) };
+      e.fontSize = num(style.get("fontSize"), 11, 1, 1000);
+      if (style.has("exitX")) e.sourcePort = { x: num(style.get("exitX"), 0.5, -10, 10), y: num(style.get("exitY"), 0.5, -10, 10) };
+      if (style.has("entryX")) e.targetPort = { x: num(style.get("entryX"), 0.5, -10, 10), y: num(style.get("entryY"), 0.5, -10, 10) };
       if (g) {
         const off = offset(c.getAttribute("parent"));
-        const pt = (el: Element | null) => (el ? { x: off.x + Number(el.getAttribute("x") ?? 0), y: off.y + Number(el.getAttribute("y") ?? 0) } : null);
+        const pt = (el: Element | null) => (el ? { x: off.x + num(el.getAttribute("x"), 0), y: off.y + num(el.getAttribute("y"), 0) } : null);
         e.from = pt(g.querySelector(':scope > mxPoint[as="sourcePoint"]'));
         e.to = pt(g.querySelector(':scope > mxPoint[as="targetPoint"]'));
         e.points = Array.from(g.querySelectorAll(':scope > Array[as="points"] > mxPoint')).map((p) => pt(p)!);
@@ -176,15 +203,18 @@ function readModel(model: Element, name: string): Page {
     }
   }
   // Labels of edges stored as child cells ("edgeLabel") become the edge text.
+  const edges = new Map(page.edges.map((e) => [e.id, e]));
+  const labels = new Set<string | null>();
   for (const c of cells) {
     const st = parseStyle(c.getAttribute("style") ?? "");
     const parent = c.getAttribute("parent");
     if (st.has("edgeLabel") && parent) {
-      const e = page.edges.find((x) => x.id === parent);
+      const e = edges.get(parent);
       if (e && !e.text) e.text = labelText(c.getAttribute("value") ?? "", st.get("html") === "1");
-      page.shapes = page.shapes.filter((s) => s.id !== c.getAttribute("id"));
+      labels.add(c.getAttribute("id"));
     }
   }
+  if (labels.size) page.shapes = page.shapes.filter((s) => !labels.has(s.id));
   return page;
 }
 
@@ -193,6 +223,7 @@ export async function parseDrawio(xml: string): Promise<Diagram> {
   const doc = new DOMParser().parseFromString(xml, "text/xml");
   if (doc.querySelector("parsererror")) throw new Error("Keine gültige draw.io-Datei");
   const pages: Page[] = [];
+  const room = { left: MAX_UNPACKED };
   const diagrams = Array.from(doc.querySelectorAll("diagram"));
   if (!diagrams.length) {
     const model = doc.querySelector("mxGraphModel");
@@ -203,7 +234,7 @@ export async function parseDrawio(xml: string): Promise<Diagram> {
     const name = d.getAttribute("name") || `Seite-${i + 1}`;
     let model = d.querySelector("mxGraphModel");
     if (!model && d.textContent?.trim()) {
-      const inner = new DOMParser().parseFromString(await inflate(d.textContent), "text/xml");
+      const inner = new DOMParser().parseFromString(await inflate(d.textContent, room), "text/xml");
       model = inner.querySelector("mxGraphModel");
     }
     if (model) pages.push(readModel(model, name));

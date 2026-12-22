@@ -46,9 +46,16 @@ export const toB64 = (bytes: Uint8Array) => {
   return btoa(s);
 };
 
-/** Writes bytes to a path (desktop). */
-export async function writeBytes(path: string, bytes: Uint8Array): Promise<void> {
-  await invoke("save_bytes", { path, data: toB64(bytes) });
+/** Writes bytes to a path (desktop). `received`: the file came from somebody
+ *  else and is marked like a download of the browser. */
+export async function writeBytes(path: string, bytes: Uint8Array, received = false): Promise<void> {
+  await invoke("save_bytes", { path, data: toB64(bytes), received });
+}
+
+/** A name from somebody else as a file name to suggest: no folders, nothing
+ *  invisible and no characters that turn the direction of the text. */
+export function plainName(name: string, otherwise: string): string {
+  return name.replace(/[\\/:*?"<>|\u0000-\u001f\u007f-\u009f\u200e\u200f\u202a-\u202e\u2066-\u2069]/g, "_").replace(/^[. ]+/, "").slice(0, 150).replace(/[. ]+$/, "") || otherwise;
 }
 
 /** Save dialog; returns the chosen path with the extension added if missing. */
@@ -73,8 +80,9 @@ export function download(name: string, data: Blob) {
 /**
  * Saves `data` either to `path`, to a newly chosen path (desktop) or as a
  * download (browser). Returns the path written, or `null` if cancelled.
+ * `received`: see `writeBytes`.
  */
-export async function saveFile(path: string | null, suggested: string, filter: FileFilter, data: Uint8Array | string, mime: string): Promise<string | null> {
+export async function saveFile(path: string | null, suggested: string, filter: FileFilter, data: Uint8Array | string, mime: string, received = false): Promise<string | null> {
   const bytes = typeof data === "string" ? new TextEncoder().encode(data) : data;
   if (!isTauri) {
     download(`${suggested}.${filter.extensions[0]}`, new Blob([bytes as Uint8Array<ArrayBuffer>], { type: mime }));
@@ -82,6 +90,6 @@ export async function saveFile(path: string | null, suggested: string, filter: F
   }
   const target = path ?? (await pickSaveFile(suggested, filter));
   if (!target) return null;
-  await writeBytes(target, bytes);
+  await writeBytes(target, bytes, received);
   return target;
 }

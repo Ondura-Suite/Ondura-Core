@@ -4,6 +4,7 @@
 // edit the same forms.
 
 import { tl } from "../../lib/i18n";
+import { table } from "../../lib/table";
 
 export type Kind = "text" | "long" | "choice" | "multi" | "rating" | "scale" | "number" | "date" | "likert" | "ranking" | "file" | "section";
 
@@ -89,7 +90,7 @@ export const DEFAULT_COLOR = THEME_COLORS[0];
 
 export const KINDS: Kind[] = ["choice", "multi", "text", "long", "rating", "scale", "number", "date", "likert", "ranking", "file", "section"];
 
-export const KIND_LABEL: Record<Kind, () => string> = {
+export const KIND_LABEL: Record<Kind, () => string> = table({
   choice: () => tl("Auswahl"),
   multi: () => tl("Mehrfachauswahl"),
   text: () => tl("Text"),
@@ -102,7 +103,7 @@ export const KIND_LABEL: Record<Kind, () => string> = {
   ranking: () => tl("Rangfolge"),
   file: () => tl("Datei hochladen"),
   section: () => tl("Abschnitt"),
-};
+});
 
 /** Question kinds a quiz scores. */
 export const SCORED: Kind[] = ["choice", "multi", "number", "text"];

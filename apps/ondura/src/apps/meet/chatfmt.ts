@@ -116,7 +116,7 @@ export function chatDomToMd(root: Node): string {
       const inner = inline(x);
       if (!inner.trim()) { s += inner; return; }
       const st = x.style || {};
-      const wrap = (m: string) => { const lead = inner.match(/^\s*/)![0], tail = inner.match(/\s*$/)![0]; s += lead + m + inner.trim() + m + tail; };
+      const wrap = (m: string) => { const at = inner.length - inner.trimStart().length, end = inner.trimEnd().length; s += inner.slice(0, at) + m + inner.slice(at, end) + m + inner.slice(end); };
       if (tg === "B" || tg === "STRONG" || +st.fontWeight >= 600 || st.fontWeight === "bold") wrap("**");
       else if (tg === "I" || tg === "EM" || st.fontStyle === "italic") wrap("*");
       else if (tg === "U" || /underline/.test(st.textDecoration || "")) wrap("__");
@@ -131,7 +131,7 @@ export function chatDomToMd(root: Node): string {
   const block = (n: N, prefix: string) => {
     let buf: string | null = null;
     const push = (text: string, raw?: boolean) => { text.split("\n").forEach((l: string) => lines.push(prefix + (raw ? l : lineStart(l)))); };
-    const end = () => { if (buf !== null) { push(buf.replace(/\s+$/, "")); buf = null; } };
+    const end = () => { if (buf !== null) { push(buf.trimEnd()); buf = null; } };
     n.childNodes.forEach((x: N) => {
       const tg = x.nodeType === 1 ? x.tagName : "";
       if (["DIV", "P", "H1", "H2", "H3", "H4", "H5", "H6", "UL", "OL", "BLOCKQUOTE", "PRE", "HR", "TABLE"].includes(tg)) {
