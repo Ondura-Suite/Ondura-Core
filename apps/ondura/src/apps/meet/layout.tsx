@@ -713,7 +713,7 @@ export function NewMeetingDialog({ api, at, onClose, onCreated, report }: { api:
 // ------------------------------------------------------- files / photos --
 
 /** A picture of the server (chat file or GIF preview) as a blob URL. */
-function useBlobUrl(load: () => Promise<Blob>, key: string): string | null {
+export function useBlobUrl(load: () => Promise<Blob>, key: string): string | null {
   const [url, setUrl] = useState<string | null>(null);
   const loadRef = useRef(load);
   loadRef.current = load;
@@ -736,18 +736,18 @@ function useBlobUrl(load: () => Promise<Blob>, key: string): string | null {
   return url;
 }
 
-function Thumb({ api, file, onOpen }: { api: MeetApi; file: ChatFile; onOpen: (url: string) => void }) {
+function Thumb({ api, file, onOpen }: { api: MeetApi; file: ChatFile; onOpen: (file: ChatFile) => void }) {
   const s = useStyles();
-  const url = useBlobUrl(() => api.file(file), `f${file.id}`);
+  const url = useBlobUrl(() => api.thumb(file), `t${file.id}`);
   return (
-    <button className={s.photo} onClick={() => url && onOpen(url)} title={file.name}>
+    <button className={s.photo} onClick={() => onOpen(file)} title={file.name}>
       {url ? <img src={url} alt={file.name} className={s.photoImg} loading="lazy" /> : <Spinner size="tiny" />}
     </button>
   );
 }
 
 /** The Files or Photos tab: everything ever sent in the conversation. */
-export function ChatFilesTab({ api, chat, pictures, onPicture, onSave, report }: { api: MeetApi; chat: number; pictures: boolean; onPicture: (url: string) => void; onSave: (f: ChatFile) => void; report: (e: unknown) => void }) {
+export function ChatFilesTab({ api, chat, pictures, onPicture, onSave, report }: { api: MeetApi; chat: number; pictures: boolean; onPicture: (file: ChatFile) => void; onSave: (f: ChatFile) => void; report: (e: unknown) => void }) {
   const s = useStyles();
   const [list, setList] = useState<Message[] | null>(null);
   const [more, setMore] = useState(false);

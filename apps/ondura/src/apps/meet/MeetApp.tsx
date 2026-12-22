@@ -127,7 +127,7 @@ import { CallSession } from "./call";
 import { callSound } from "./sounds";
 import { CallView } from "./CallView";
 import { installDemo } from "./demo";
-import { ChatFilesTab, EmojiButton, GifButton, JoinIdDialog, MeetCalendar, MeetRail, NewMeetingDialog, type MeetSection } from "./layout";
+import { ChatFilesTab, EmojiButton, GifButton, JoinIdDialog, MeetCalendar, MeetRail, NewMeetingDialog, useBlobUrl, type MeetSection } from "./layout";
 import { KeysDialog, loadMeetPrefs, meetLocal, meetPrefs, MeetSettings, useMeetLocal } from "./settings";
 import { MeetActivity, MeetCalls, useMeetActivity } from "./activity";
 import { RecipientInput } from "../mail/RecipientInput";
@@ -400,27 +400,19 @@ async function openExternal(url: string) {
   await api.openExternal(url);
 }
 
-/** A picture sent in a conversation, loaded from the server. */
-function Picture({ api, file, onOpen }: { api: MeetApi; file: ChatFile; onOpen: (url: string) => void }) {
+/** A picture sent in a conversation: its small version, the picture itself opens on a click. */
+function Picture({ api, file, onOpen }: { api: MeetApi; file: ChatFile; onOpen: (file: ChatFile) => void }) {
   const s = useStyles();
-  const [url, setUrl] = useState<string | null>(null);
-  useEffect(() => {
-    let u: string | null = null;
-    let live = true;
-    api.file(file).then(
-      (b) => {
-        if (!live) return;
-        u = URL.createObjectURL(b);
-        setUrl(u);
-      },
-      () => {},
-    );
-    return () => {
-      live = false;
-      if (u) URL.revokeObjectURL(u);
-    };
-  }, [api, file]);
-  return url ? <img src={url} alt={file.name} className={s.picture} onClick={() => onOpen(url)} /> : <Spinner size="tiny" />;
+  const url = useBlobUrl(() => api.thumb(file), `t${file.id}`);
+  return url ? <img src={url} alt={file.name} className={s.picture} onClick={() => onOpen(file)} /> : <Spinner size="tiny" />;
+}
+
+/** A picture on its own: the small version until the picture itself is there. */
+function PictureViewer({ api, file, onClose }: { api: MeetApi; file: ChatFile; onClose: () => void }) {
+  const small = useBlobUrl(() => api.thumb(file), `t${file.id}`);
+  const full = useBlobUrl(() => api.file(file), `f${file.id}`);
+  const url = full ?? small;
+  return url ? <img src={url} alt={file.name} style={{ maxWidth: "calc(90vw - 16px)", maxHeight: "85vh", display: "block" }} onClick={onClose} /> : <Spinner size="small" />;
 }
 
 /** `only`: one conversation in a window of its own ("Pop out chat"). */
@@ -506,7 +498,7 @@ function Meet({ account, notify, only }: { account: OnduraAccount; notify: Retur
   useMeetLocal("noPreviews");
   const [joinMeeting, setJoinMeeting] = useState(false);
   const [webinars, setWebinars] = useState(false);
-  const [viewer, setViewer] = useState<string | null>(null);
+  const [viewer, setViewer] = useState<ChatFile | null>(null);
   // The person whose profile is open.
   const [profile, setProfile] = useState<string | null>(null);
   const callRef = useRef<CallSession | null>(null);
@@ -1460,7 +1452,7 @@ function Meet({ account, notify, only }: { account: OnduraAccount; notify: Retur
       <JoinMeetingDialog open={joinMeeting} onClose={() => setJoinMeeting(false)} onJoin={joinRoom} />
       {webinars && <WebinarsDialog api={api} onClose={() => setWebinars(false)} />}
       <Dialog open={!!viewer} onOpenChange={(_, d) => !d.open && setViewer(null)}>
-        <DialogSurface style={{ maxWidth: "90vw", padding: 8 }}>{viewer && <img src={viewer} alt="" style={{ maxWidth: "calc(90vw - 16px)", maxHeight: "85vh", display: "block" }} onClick={() => setViewer(null)} />}</DialogSurface>
+        <DialogSurface style={{ maxWidth: "90vw", padding: 8 }}>{viewer && <PictureViewer api={api} file={viewer} onClose={() => setViewer(null)} />}</DialogSurface>
       </Dialog>
     </div>
     </PersonCardContext.Provider>
@@ -1483,7 +1475,7 @@ function Conversation(p: {
   onCall: (video: boolean) => void;
   onJoin: () => void;
   onLeft: () => void;
-  onPicture: (url: string) => void;
+  onPicture: (file: ChatFile) => void;
   /** Opens a person's profile. */
   onPerson: (email: string) => void;
   /** Status of people by id (presence.tsx). */

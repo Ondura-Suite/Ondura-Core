@@ -497,6 +497,8 @@ export function meetApi(key: string) {
     clearChat: (chat: number) => call("POST", "/chat/clear", {}, { chat }),
     sendFile: (chat: number, file: File, text: string, o: SendOptions = {}) => onduraUpload<{ message: Message }>(key, "/chat/file", { chat: String(chat), name: file.name, text, fmt: o.fmt ? "1" : "0", importance: String(o.importance ?? 0) }, file),
     file: (f: ChatFile) => onduraBlob(key, `/chat/file/${f.id}`, f.contentType),
+    /** A picture's small version for lists (older servers only have the picture itself). */
+    thumb: (f: ChatFile) => onduraBlob(key, `/chat/thumb/${f.id}`).catch(() => onduraBlob(key, `/chat/file/${f.id}`, f.contentType)),
     fileUrl: (f: ChatFile) => `/chat/file/${f.id}`,
     // Calls.
     ice: () => call<{ iceServers: RTCIceServer[] }>("GET", "/call/ice"),
