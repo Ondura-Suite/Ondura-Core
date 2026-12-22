@@ -60,7 +60,7 @@ import { CloudAttachDialog } from "./CloudAttach";
 import { LabelPicker, TemplatesButton, useLabels } from "./onduraMail";
 import { isAddress, resolveSender, senderLabel, useSenderOptions } from "./senders";
 import { escapeHtml, formatAddress, longDate, parseAddresses } from "../../lib/format";
-import { sanitizeHtml } from "../../lib/html";
+import { draftHtml, htmlToSend, quotedHtml, remoteAllowedFor, sanitizeHtml } from "../../lib/html";
 import { api } from "../../lib/api";
 import { LOCALE, tl } from "../../lib/i18n";
 import { FileIcon } from "../../shell/fileIcon";
@@ -105,6 +105,8 @@ const useStyles = makeStyles({
   editor: {
     flex: 1,
     overflowY: "auto",
+    // A quoted message brings its own layout: nothing of it leaves the editor.
+    contain: "paint",
     padding: "16px 20px",
     outline: "none",
     fontSize: tokens.fontSizeBase300,
@@ -171,14 +173,14 @@ function attachmentItems(list: OutgoingAttachment[] = []): AttachmentItem[] {
   return list.map((a, i) => ({ key: `preset-${i}`, name: a.source === "file" ? basename(a.path) : a.name, attachment: a }));
 }
 
-function initialValues(state: ComposeState, accounts: Account[]) {
+function initialValues(state: ComposeState, accounts: Account[], loadRemote: boolean) {
   const account = accounts.find((a) => a.id === state.accountId);
   const sig = signatureBlock(account);
   const join = (list: Address[]) => list.map(formatAddress).join("; ");
 
   if (state.mode === "edit" && state.preset) {
     const p = state.preset;
-    return { to: join(p.to), cc: join(p.cc), bcc: join(p.bcc ?? []), subject: p.subject, body: p.bodyHtml, attachments: attachmentItems(p.attachments), draftId: p.draftId ?? null };
+    return { to: join(p.to), cc: join(p.cc), bcc: join(p.bcc ?? []), subject: p.subject, body: draftHtml(p.bodyHtml, loadRemote), attachments: attachmentItems(p.attachments), draftId: p.draftId ?? null };
   }
   const o = state.original;
   if (!o || state.mode === "new") {
@@ -187,10 +189,13 @@ function initialValues(state: ComposeState, accounts: Account[]) {
     return { to: p ? join(p.to) : "", cc: p ? join(p.cc) : "", bcc: p ? join(p.bcc ?? []) : "", subject: p?.subject ?? "", body: `${p?.bodyHtml || "<p><br></p>"}${sig}`, attachments: [] as AttachmentItem[], draftId: null };
   }
   const m = o.summary;
-  const originalHtml = o.body.html ? sanitizeHtml(o.body.html) : `<pre style="white-space:pre-wrap;font-family:inherit">${escapeHtml(o.body.text ?? "")}</pre>`;
+  const plain = () => `<pre style="white-space:pre-wrap;font-family:inherit">${escapeHtml(o.body.text ?? "")}</pre>`;
+  const remote = loadRemote || remoteAllowedFor(m.id);
   if (state.mode === "draft") {
-    return { to: join(m.to), cc: join(m.cc), bcc: "", subject: m.subject, body: originalHtml, attachments: messageAttachments(o), draftId: m.id };
+    const body = o.body.html ? draftHtml(o.body.html, remote) : plain();
+    return { to: join(m.to), cc: join(m.cc), bcc: "", subject: m.subject, body, attachments: messageAttachments(o), draftId: m.id };
   }
+  const originalHtml = o.body.html ? quotedHtml(o.body.html, remote) : plain();
 
   const header = `<hr><p><b>Von:</b> ${escapeHtml(m.from ? formatAddress(m.from) : "")}<br>
 <b>Gesendet:</b> ${escapeHtml(longDate(m.date))}<br>
@@ -221,16 +226,18 @@ const SIGN_KEY = "ondura-mail.smime.sign";
 export interface ComposeProps {
   state: ComposeState;
   accounts: Account[];
+  /** The user has pictures from the web loaded in every message. */
+  loadRemote?: boolean;
   onSend: (accountId: string, message: OutgoingMessage) => Promise<void>;
   onSaveDraft: (accountId: string, message: OutgoingMessage) => Promise<void>;
   onClose: () => void;
 }
 
-export function Compose({ state, accounts, onSend, onSaveDraft, onClose }: ComposeProps) {
+export function Compose({ state, accounts, loadRemote, onSend, onSaveDraft, onClose }: ComposeProps) {
   const s = useStyles();
   // Computed once per compose session; later account list updates must not reset the form.
   // eslint-disable-next-line react-hooks/exhaustive-deps
-  const init = useMemo(() => initialValues(state, accounts), [state]);
+  const init = useMemo(() => initialValues(state, accounts, !!loadRemote), [state]);
   const [accountId, setAccountId] = useState(state.accountId);
   const [to, setTo] = useState(init.to);
   const [cc, setCc] = useState(init.cc);
@@ -400,7 +407,7 @@ export function Compose({ state, accounts, onSend, onSaveDraft, onClose }: Compo
     cc: parseAddresses(cc),
     bcc: parseAddresses(bcc),
     subject,
-    bodyHtml: editor.current?.innerHTML ?? "",
+    bodyHtml: htmlToSend(editor.current?.innerHTML ?? ""),
     inReplyTo: state.mode === "reply" || state.mode === "replyAll" ? state.original?.summary.internetMessageId : null,
     attachments: attachments.map((a) => a.attachment),
     draftId: init.draftId,
@@ -476,7 +483,7 @@ export function Compose({ state, accounts, onSend, onSaveDraft, onClose }: Compo
     const div = document.createElement("div");
     div.innerHTML = editor.current?.innerHTML ?? "";
     div.querySelectorAll(".ondura-signature").forEach((el) => el.remove());
-    return div.innerHTML;
+    return htmlToSend(div.innerHTML);
   };
 
   /** A template: its text at the caret, its subject if there is none yet. */

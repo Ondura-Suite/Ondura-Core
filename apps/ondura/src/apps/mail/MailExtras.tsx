@@ -123,6 +123,8 @@ ${row(tl("Anlagen:"), attachments)}
   );
   const frame = document.createElement("iframe");
   frame.setAttribute("aria-hidden", "true");
+  // No scripts, forms or navigation, like in the reading pane; printing needs "modals".
+  frame.setAttribute("sandbox", "allow-same-origin allow-modals");
   frame.style.cssText = "position:fixed;right:0;bottom:0;width:0;height:0;border:0;visibility:hidden";
   document.body.appendChild(frame);
   frame.onload = () => {

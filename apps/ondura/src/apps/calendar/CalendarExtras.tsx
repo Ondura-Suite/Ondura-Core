@@ -44,7 +44,7 @@ import { LANG, LOCALE, tl } from "../../lib/i18n";
 import { DE_STATES, HOLIDAY_COUNTRIES, holidaysBetween } from "./holidays";
 import { RecipientInput } from "../mail/RecipientInput";
 import { voteBlock } from "../mail/MailExtras";
-import { parseAddresses } from "../../lib/format";
+import { escapeHtml, parseAddresses } from "../../lib/format";
 
 // ----------------------------------------------------------------- options
 
@@ -634,7 +634,7 @@ export function ProposeTimeDialog({ event, onClose, onDone }: { event: CalEvent 
           cc: [],
           bcc: [],
           subject: tl("Neuer Zeitvorschlag: {0}", event.title),
-          bodyHtml: `<p>${tl("Ich schlage eine neue Zeit vor:")}</p><p><b>${when}</b></p>${comment.trim() ? `<p>${comment.trim().replace(/[<>&]/g, "")}</p>` : ""}`,
+          bodyHtml: `<p>${tl("Ich schlage eine neue Zeit vor:")}</p><p><b>${escapeHtml(when)}</b></p>${comment.trim() ? `<p>${escapeHtml(comment.trim())}</p>` : ""}`,
           attachments: [{ source: "text", name: "vorschlag.ics", contentType: "text/calendar; method=COUNTER; charset=UTF-8", text: ics }],
         });
       }
@@ -734,7 +734,7 @@ export function PollDialog({
         cc: [],
         bcc: [],
         subject,
-        bodyHtml: `<p>${tl("Welche Zeit passt Ihnen für „{0}“?", title || tl("(Ohne Titel)"))}</p>${voteBlock(options, from.email, subject)}<p>${tl("Die Antworten werden in Ondura Mail bei der gesendeten Nachricht gezählt.")}</p>`,
+        bodyHtml: `<p>${escapeHtml(tl("Welche Zeit passt Ihnen für „{0}“?", title || tl("(Ohne Titel)")))}</p>${voteBlock(options, from.email, subject)}<p>${tl("Die Antworten werden in Ondura Mail bei der gesendeten Nachricht gezählt.")}</p>`,
       });
       onSent();
       onClose();

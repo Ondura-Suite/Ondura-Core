@@ -43,6 +43,7 @@ const useStyles = makeStyles({
     minHeight: "110px",
     maxHeight: "200px",
     overflowY: "auto",
+    contain: "paint",
     padding: "8px 10px",
     border: `1px solid ${tokens.colorNeutralStroke1}`,
     borderRadius: tokens.borderRadiusMedium,

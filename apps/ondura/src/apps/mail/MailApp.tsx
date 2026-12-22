@@ -1239,6 +1239,7 @@ export function MailApp() {
       key={`${compose.mode}-${compose.original?.summary.id ?? compose.preset?.subject ?? "new"}`}
       state={compose}
       accounts={accounts ?? []}
+      loadRemote={!!settings?.loadRemoteImages}
       onSend={send}
       onSaveDraft={saveDraft}
       onClose={() => setCompose(null)}

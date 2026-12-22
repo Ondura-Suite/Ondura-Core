@@ -4,13 +4,16 @@ import { escapeHtml } from "./format";
 
 const DROP_ELEMENTS = "script,iframe,frame,frameset,object,embed,applet,link,meta,base,form,input,button,textarea,select,style,title,svg,math,template,noscript";
 
+/** Where the compose editor keeps what a quoted message may not have there (see `quotedHtml`). */
+const HELD = "data-ondura-held";
+
 /**
  * Sanitises mail HTML for insertion into the app document (compose editor).
  * Parsing with DOMParser creates an inert document, so nothing executes
  * while we clean it.
  */
 export function sanitizeHtml(html: string): string {
-  const doc = new DOMParser().parseFromString(html, "text/html");
+  const doc = parseHtml(html);
   doc.querySelectorAll(DROP_ELEMENTS).forEach((el) => el.remove());
   doc.querySelectorAll("*").forEach((el) => {
     for (const attr of Array.from(el.attributes)) {
@@ -18,10 +21,103 @@ export function sanitizeHtml(html: string): string {
       // Browsers drop tabs, line breaks and other control characters from
       // URLs, so "java\tscript:" still runs: compare without them.
       const value = attr.value.replace(/[\s\x00-\x1f]/g, "").toLowerCase();
-      if (name.startsWith("on") || name === "srcset" || name === "srcdoc" || name === "formaction") el.removeAttribute(attr.name);
+      if (name.startsWith("on") || name === "srcset" || name === "srcdoc" || name === "formaction" || name === HELD) el.removeAttribute(attr.name);
       else if ((name === "href" || name === "src" || name === "xlink:href" || name === "action" || name === "poster" || name === "data") && /^(javascript|vbscript|data:text|data:application)/.test(value)) {
         el.removeAttribute(attr.name);
       }
+    }
+  });
+  return doc.body.innerHTML;
+}
+
+/** Attributes that would let a foreign element pass for a part of the app or change how the editor behaves. */
+const EDITOR_ATTRIBUTES = ["class", "slot", "contenteditable", "tabindex", "autofocus", "accesskey", "popover"];
+/** Names within the message (jump marks); in the app's page they could stand for something else. */
+const NAME_ATTRIBUTES = ["id", "name"];
+/** Attributes the browser loads something for. */
+const LOADING_ATTRIBUTES = ["src", "background", "poster", "lowsrc"];
+const HELD_ATTRIBUTES = [...NAME_ATTRIBUTES, ...LOADING_ATTRIBUTES];
+
+const isLocal = (url: string) => /^(?:data|blob|cid):/i.test(url.trim());
+/** Whether a style property loads something from the web. A variable can hold an address written in any way. */
+function loadsFromWeb(property: string, value: string): boolean {
+  if (property.startsWith("--")) return true;
+  if (!/(?:url|src|image|image-set|cross-fade)\(/i.test(value)) return false;
+  return !/^url\(\s*["']?(?:data|blob|cid):[^()]*\)$/i.test(value);
+}
+
+const parseHtml = (html: string) => new DOMParser().parseFromString(html, "text/html");
+
+/** Moves names and (unless they may be loaded) addresses on the web from an element into `HELD`. */
+function hold(el: HTMLElement, loadRemote: boolean): void {
+  const held: Record<string, string> = {};
+  const take = (name: string, value: string) => {
+    held[name] = value;
+    el.removeAttribute(name);
+  };
+  for (const name of NAME_ATTRIBUTES) {
+    const value = el.getAttribute(name);
+    if (value !== null) take(name, value);
+  }
+  if (!loadRemote) {
+    for (const name of LOADING_ATTRIBUTES) {
+      const value = el.getAttribute(name);
+      if (value !== null && !isLocal(value)) take(name, value);
+    }
+    const styles: string[] = [];
+    for (const property of Array.from(el.style ?? [])) {
+      const value = el.style.getPropertyValue(property);
+      if (!loadsFromWeb(property, value)) continue;
+      styles.push(`${property}: ${value}${el.style.getPropertyPriority(property) ? " !important" : ""}`);
+      el.style.removeProperty(property);
+    }
+    if (styles.length) held.style = styles.join("; ");
+  }
+  if (Object.keys(held).length) el.setAttribute(HELD, JSON.stringify(held));
+}
+
+/**
+ * Someone else's message as the quote of a reply or forward. The compose
+ * editor is part of the app's own page: pictures from the web would load
+ * there at once, also those the reading pane held back (tracking pixels).
+ * Unless `loadRemote`, their addresses are kept aside; `htmlToSend` puts them
+ * back into the message that is sent.
+ */
+export function quotedHtml(html: string, loadRemote: boolean): string {
+  const doc = parseHtml(sanitizeHtml(html));
+  doc.body.querySelectorAll<HTMLElement>("*").forEach((el) => {
+    for (const name of EDITOR_ATTRIBUTES) el.removeAttribute(name);
+    hold(el, loadRemote);
+  });
+  return doc.body.innerHTML;
+}
+
+/** The user's own message, opened again: what it quotes is treated like in `quotedHtml`. */
+export function draftHtml(html: string, loadRemote: boolean): string {
+  const doc = parseHtml(sanitizeHtml(html));
+  doc.body.querySelectorAll<HTMLElement>("blockquote, blockquote *").forEach((el) => hold(el, loadRemote));
+  return doc.body.innerHTML;
+}
+
+/** The editor's content with everything `quotedHtml` kept aside (put back without loading anything). */
+export function htmlToSend(html: string): string {
+  if (!html.includes(HELD)) return html;
+  const doc = parseHtml(html);
+  doc.body.querySelectorAll(`[${HELD}]`).forEach((el) => {
+    let held: Record<string, unknown> | null = null;
+    try {
+      held = JSON.parse(el.getAttribute(HELD) ?? "") as Record<string, unknown> | null;
+    } catch {
+      /* nothing to put back */
+    }
+    el.removeAttribute(HELD);
+    for (const name of HELD_ATTRIBUTES) {
+      const value = held?.[name];
+      if (typeof value === "string" && !el.hasAttribute(name)) el.setAttribute(name, value);
+    }
+    if (typeof held?.style === "string") {
+      const own = (el.getAttribute("style") ?? "").trim().replace(/;$/, "");
+      el.setAttribute("style", own ? `${own}; ${held.style}` : held.style);
     }
   });
   return doc.body.innerHTML;

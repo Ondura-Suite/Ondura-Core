@@ -237,6 +237,6 @@ The cache can be deleted at any time; Ondura downloads everything again. The `no
 
 ## Macros and security
 
-- HTML mail is shown in a sandbox: scripts never run, and remote content is blocked until the user allows it.
+- HTML mail is shown in a sandbox: scripts never run, and remote content is blocked until the user allows it. The quote in a reply or forward leaves out the same pictures; the message that is sent has them.
 - Ondura macros are JavaScript scripts that users write or record themselves. They are stored in the user's profile, never in documents, so opening a file can't run code.
 - VBA macros in `.xlsm`, `.docm` or `.pptm` files are never run. Ondura warns when opening such a file; saving it with Ondura doesn't keep the VBA project.

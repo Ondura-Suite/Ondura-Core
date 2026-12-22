@@ -200,7 +200,7 @@ export function MessageWindow({ messageId }: { messageId: string }) {
       )}
       <div className={s.body}>
         {compose ? (
-          <Compose key={compose.mode} state={compose} accounts={accounts} onSend={send} onSaveDraft={saveDraft} onClose={() => setCompose(null)} />
+          <Compose key={compose.mode} state={compose} accounts={accounts} loadRemote={!!settings?.loadRemoteImages} onSend={send} onSaveDraft={saveDraft} onClose={() => setCompose(null)} />
         ) : (
           <ReadingPane
             detail={detail}

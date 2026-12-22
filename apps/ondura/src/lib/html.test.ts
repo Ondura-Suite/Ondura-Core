@@ -1,6 +1,6 @@
 // @vitest-environment happy-dom
 import { describe, expect, it } from "vitest";
-import { allowRemoteFor, buildMailDocument, remoteAllowedFor, sanitizeHtml } from "./html";
+import { allowRemoteFor, buildMailDocument, draftHtml, htmlToSend, quotedHtml, remoteAllowedFor, sanitizeHtml } from "./html";
 
 describe("sanitizeHtml", () => {
   it("drops script URLs also when they are split by whitespace", () => {
@@ -25,5 +25,50 @@ describe("pictures from the web", () => {
     allowRemoteFor("m1");
     expect(remoteAllowedFor("m1")).toBe(true);
     expect(remoteAllowedFor("m2")).toBe(false);
+  });
+});
+
+describe("quoted messages in the compose editor", () => {
+  const mail =
+    '<div id="root" class="fixed" contenteditable="false"><a name="top">x</a><img src="https://tracker.example/p.gif" alt="Logo"><img src="data:image/png;base64,AAAA">' +
+    '<table background="//tracker.example/b.png"><tbody><tr><td style="color: red; background-image: url(https://tracker.example/c.png)">y</td></tr></tbody></table></div>';
+
+  it("load nothing from the web that the reading pane held back", () => {
+    const held = quotedHtml(mail, false);
+    const doc = new DOMParser().parseFromString(held, "text/html");
+    const pictures = Array.from(doc.querySelectorAll("img"), (i) => i.getAttribute("src"));
+    expect(pictures).toEqual([null, "data:image/png;base64,AAAA"]);
+    expect(doc.querySelector("table")!.hasAttribute("background")).toBe(false);
+    expect(doc.querySelector("td")!.getAttribute("style")).not.toContain("tracker");
+    expect(doc.querySelector("td")!.getAttribute("style")).toContain("red");
+    expect(doc.querySelector("[id],[name],[class],[contenteditable]")).toBe(null);
+  });
+
+  it("go out with their pictures", () => {
+    const sent = htmlToSend(quotedHtml(mail, false));
+    const doc = new DOMParser().parseFromString(sent, "text/html");
+    expect(doc.querySelector("img")!.getAttribute("src")).toBe("https://tracker.example/p.gif");
+    expect(doc.querySelector("table")!.getAttribute("background")).toBe("//tracker.example/b.png");
+    expect(doc.querySelector("td")!.getAttribute("style")).toMatch(/red.*tracker\.example\/c\.png/);
+    expect(doc.querySelector("a")!.getAttribute("name")).toBe("top");
+    expect(sent).not.toContain("data-ondura-held");
+  });
+
+  it("show the pictures the user loaded", () => {
+    expect(quotedHtml(mail, true)).toContain('src="https://tracker.example/p.gif"');
+  });
+
+  it("can't bring an address of their own to put back", () => {
+    const own = `<p data-ondura-held='{"src":"https://tracker.example/z.png"}'>x</p>`;
+    expect(htmlToSend(quotedHtml(own, false))).toBe("<p>x</p>");
+    expect(sanitizeHtml(own)).toBe("<p>x</p>");
+  });
+
+  it("stay held back in a draft that is opened again, the user's own pictures don't", () => {
+    const draft = '<div class="ondura-signature"><img src="https://example.org/logo.png"></div><blockquote><img src="https://tracker.example/p.gif"></blockquote>';
+    const doc = new DOMParser().parseFromString(draftHtml(draft, false), "text/html");
+    expect(doc.querySelector(".ondura-signature img")!.getAttribute("src")).toBe("https://example.org/logo.png");
+    expect(doc.querySelector("blockquote img")!.hasAttribute("src")).toBe(false);
+    expect(htmlToSend(draftHtml(draft, false))).toBe(draft);
   });
 });
