@@ -8,6 +8,7 @@ use std::io::{Cursor, Write};
 use zip::write::SimpleFileOptions;
 
 use crate::package::Package;
+use crate::plain;
 use crate::xml::{Element, esc};
 use crate::{Error, Result};
 
@@ -189,11 +190,10 @@ impl Styles {
 
     fn read_fonts(&mut self, decls: &Element) {
         for f in decls.children_named("style:font-face") {
-            if let (Some(n), Some(fam)) = (f.attr("style:name"), f.attr("svg:font-family")) {
-                self.fonts.insert(
-                    n.to_string(),
-                    fam.trim_matches(|c| c == '\'' || c == '"').to_string(),
-                );
+            if let Some(n) = f.attr("style:name")
+                && let Some(fam) = f.attr("svg:font-family").and_then(font_name)
+            {
+                self.fonts.insert(n.to_string(), fam);
             }
         }
     }
@@ -360,11 +360,16 @@ impl Styles {
 
     pub fn font(&self, family: &str, name: Option<&str>) -> Option<String> {
         self.get(family, name, "style:font-name")
-            .map(|f| self.fonts.get(f).cloned().unwrap_or_else(|| f.to_string()))
+            .and_then(|f| self.declared_font(f))
             .or_else(|| {
                 self.get(family, name, "fo:font-family")
-                    .map(|f| f.trim_matches('\'').to_string())
+                    .and_then(font_name)
             })
+    }
+
+    /// The font behind a `style:font-name`.
+    pub fn declared_font(&self, name: &str) -> Option<String> {
+        self.fonts.get(name).cloned().or_else(|| font_name(name))
     }
 }
 
@@ -375,7 +380,7 @@ pub(crate) fn mm(s: &str) -> Option<f64> {
     let s = s.trim();
     let split = s.find(|c: char| c.is_ascii_alphabetic() || c == '%')?;
     let (num, unit) = s.split_at(split);
-    let v: f64 = num.trim().parse().ok()?;
+    let v = plain::measure(num.trim())?;
     Some(match unit {
         "mm" => v,
         "cm" => v * 10.0,
@@ -406,8 +411,12 @@ pub(crate) fn cm_px(px: f64) -> String {
 
 /// `#RRGGBB` → `#rrggbb`; `transparent` → None.
 pub(crate) fn color(s: &str) -> Option<String> {
-    let s = s.trim();
-    (s.starts_with('#') && s.len() == 7).then(|| s.to_ascii_lowercase())
+    plain::color(s.trim().strip_prefix('#')?)
+}
+
+/// A font family, with or without its quotation marks.
+pub(crate) fn font_name(s: &str) -> Option<String> {
+    plain::font(s.trim_matches(|c| c == '\'' || c == '"'))
 }
 
 /// Text with ODF whitespace: runs of spaces become `text:s`, tabs `text:tab`
@@ -460,9 +469,10 @@ fn collect(e: &Element, s: &mut String) {
         match c {
             crate::xml::Node::Text(t) => s.push_str(t),
             crate::xml::Node::Element(x) => match x.name.as_str() {
-                "text:s" => s.push_str(
-                    &" ".repeat(x.attr("text:c").and_then(|v| v.parse().ok()).unwrap_or(1)),
-                ),
+                "text:s" => {
+                    let n = x.attr("text:c").and_then(|v| v.parse().ok()).unwrap_or(1);
+                    s.push_str(&" ".repeat(usize::min(n, 1000)));
+                }
                 "text:tab" => s.push('\t'),
                 "text:line-break" => s.push('\n'),
                 "text:p" | "text:h" => {

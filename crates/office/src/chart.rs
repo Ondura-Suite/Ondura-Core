@@ -7,6 +7,7 @@
 
 use serde::{Deserialize, Serialize};
 
+use crate::plain;
 use crate::xml::{Element, esc};
 
 #[derive(Debug, Clone, Default, Serialize, Deserialize, PartialEq)]
@@ -87,6 +88,9 @@ const KINDS: [(&str, &str); 10] = [
     ("c:scatterChart", "scatter"),
 ];
 
+/// Most points of a series that are read, whatever number the file states.
+pub(crate) const MAX_POINTS: usize = 100_000;
+
 fn rich_text(e: &Element) -> String {
     let mut runs = Vec::new();
     e.find_all("a:t", &mut runs);
@@ -115,7 +119,7 @@ fn str_cache(e: &Element) -> (Option<String>, Vec<String>) {
         .and_then(|v| v.parse::<usize>().ok())
         .unwrap_or(0)
         .max(pts.iter().map(|(i, _)| i + 1).max().unwrap_or(0));
-    let mut out = vec![String::new(); count.min(100_000)];
+    let mut out = vec![String::new(); count.min(MAX_POINTS)];
     for (i, v) in pts {
         if let Some(slot) = out.get_mut(i) {
             *slot = v;
@@ -135,7 +139,7 @@ fn solid_color(sp: Option<&Element>) -> Option<String> {
         .or_else(|| sp?.find("a:ln").and_then(|l| l.child("a:solidFill")))?;
     fill.child("a:srgbClr")
         .and_then(|c| c.attr("val"))
-        .map(|v| format!("#{}", v.to_ascii_lowercase()))
+        .and_then(plain::color)
 }
 
 /// Parse a `c:chartSpace` root. Returns the chart and whether parts of it
@@ -208,7 +212,7 @@ pub fn read(root: &Element) -> Option<(Chart, bool)> {
             if let Some(val) = ser.child("c:val").or_else(|| ser.child("c:yVal")) {
                 let (r, vals) = str_cache(val);
                 s.val_ref = r;
-                s.values = vals.iter().map(|v| v.trim().parse::<f64>().ok()).collect();
+                s.values = vals.iter().map(|v| plain::number(v.trim())).collect();
             }
             s.color = solid_color(ser.child("c:spPr"));
             series.push(s);

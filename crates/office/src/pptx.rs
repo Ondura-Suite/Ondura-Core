@@ -11,9 +11,10 @@ use serde::{Deserialize, Serialize};
 
 use crate::chart::{self, Chart};
 use crate::package::{self, Package, PackageWriter};
+use crate::plain;
 use crate::units::{emu_to_px, px_to_emu};
 use crate::xml::{Element, esc};
-use crate::{Error, Result};
+use crate::{Error, MAX_SPAN, Result};
 
 // ---------------------------------------------------------------- model --
 
@@ -603,8 +604,11 @@ impl Theme {
     fn color(&self, fill: Option<&Element>, override_scheme: Option<&str>) -> Option<String> {
         let e = fill?.elements().next()?;
         let base = match e.name.as_str() {
-            "a:srgbClr" => e.attr("val")?.to_ascii_lowercase(),
-            "a:sysClr" => e.attr("lastClr").unwrap_or("000000").to_ascii_lowercase(),
+            "a:srgbClr" => digits(e.attr("val")?)?,
+            "a:sysClr" => e
+                .attr("lastClr")
+                .and_then(digits)
+                .unwrap_or_else(|| "000000".into()),
             "a:prstClr" => PRESET
                 .iter()
                 .find(|(n, _)| Some(*n) == e.attr("val"))
@@ -631,7 +635,7 @@ impl Theme {
         for m in e.elements() {
             let val = m
                 .attr("val")
-                .and_then(|v| v.parse::<f64>().ok())
+                .and_then(plain::measure)
                 .unwrap_or(100000.0)
                 / 100000.0;
             match m.name.as_str() {
@@ -660,9 +664,20 @@ impl Theme {
         match typeface {
             "+mj-lt" | "+mj-ea" | "+mj-cs" => self.major.clone(),
             "+mn-lt" | "+mn-ea" | "+mn-cs" => self.minor.clone(),
-            other => other.to_string(),
+            other => plain::font(other).unwrap_or_else(|| self.minor.clone()),
         }
     }
+}
+
+/// Width or height of the slides in pixels: PowerPoint ends at 142 cm,
+/// LibreOffice at 3 m.
+pub(crate) fn slide_side(px: f64) -> f64 {
+    px.clamp(10.0, 12_000.0)
+}
+
+/// `RRGGBB` → `rrggbb`.
+fn digits(v: &str) -> Option<String> {
+    plain::color(v).map(|c| c[1..].to_string())
 }
 
 fn read_theme(e: &Element) -> Theme {
@@ -674,22 +689,23 @@ fn read_theme(e: &Element) -> Theme {
                 .child("a:srgbClr")
                 .and_then(|x| x.attr("val"))
                 .or_else(|| c.child("a:sysClr").and_then(|x| x.attr("lastClr")))
-                .unwrap_or("000000");
-            t.colors.insert(name, val.to_ascii_lowercase());
+                .and_then(digits)
+                .unwrap_or_else(|| "000000".into());
+            t.colors.insert(name, val);
         }
     }
     t.major = e
         .find("a:majorFont")
         .and_then(|f| f.child("a:latin"))
         .and_then(|l| l.attr("typeface"))
-        .unwrap_or("Calibri Light")
-        .to_string();
+        .and_then(plain::font)
+        .unwrap_or_else(|| "Calibri Light".into());
     t.minor = e
         .find("a:minorFont")
         .and_then(|f| f.child("a:latin"))
         .and_then(|l| l.attr("typeface"))
-        .unwrap_or("Calibri")
-        .to_string();
+        .and_then(plain::font)
+        .unwrap_or_else(|| "Calibri".into());
     t
 }
 
@@ -748,7 +764,7 @@ fn level_style(theme: &Theme, ppr: Option<&Element>) -> LevelStyle {
     if let Some(d) = ppr.child("a:defRPr") {
         s.size = d
             .attr("sz")
-            .and_then(|v| v.parse::<f64>().ok())
+            .and_then(plain::measure)
             .map(|v| v / 100.0);
         s.bold = d.attr("b").map(|v| v == "1" || v == "true");
         s.italic = d.attr("i").map(|v| v == "1" || v == "true");
@@ -803,7 +819,7 @@ fn xfrm_of(sp_pr: Option<&Element>) -> Option<(f64, f64, f64, f64)> {
     let x = sp_pr?.child("a:xfrm")?;
     let off = x.child("a:off")?;
     let ext = x.child("a:ext")?;
-    let n = |e: &Element, a: &str| e.attr(a).and_then(|v| v.parse::<f64>().ok()).unwrap_or(0.0);
+    let n = |e: &Element, a: &str| e.attr(a).and_then(plain::measure).unwrap_or(0.0);
     Some((n(off, "x"), n(off, "y"), n(ext, "cx"), n(ext, "cy")))
 }
 
@@ -980,7 +996,7 @@ impl SlideCtx<'_> {
                     let n = |c: &str, a: &str| {
                         x.and_then(|x| x.child(c))
                             .and_then(|e| e.attr(a))
-                            .and_then(|v| v.parse::<f64>().ok())
+                            .and_then(plain::measure)
                             .unwrap_or(0.0)
                     };
                     let (gx, gy, gw, gh) = xf.apply((
@@ -1044,7 +1060,7 @@ impl SlideCtx<'_> {
                             let n = |c: &str, a: &str| {
                                 x.child(c)
                                     .and_then(|e| e.attr(a))
-                                    .and_then(|v| v.parse::<f64>().ok())
+                                    .and_then(plain::measure)
                                     .unwrap_or(0.0)
                             };
                             let (ox, oy, ex, ey) = (
@@ -1164,7 +1180,7 @@ impl SlideCtx<'_> {
             h: (h / EMU * 10.0).round() / 10.0,
             rotation: x_el
                 .and_then(|x| x.attr("rot"))
-                .and_then(|v| v.parse::<f64>().ok())
+                .and_then(plain::measure)
                 .map(|v| v / 60000.0)
                 .unwrap_or(0.0),
             flip_h: x_el.and_then(|x| x.attr("flipH")).is_some_and(|v| v == "1"),
@@ -1244,7 +1260,7 @@ impl SlideCtx<'_> {
                     .or_else(|| style_color("a:lnRef"));
                 s.line_width = l
                     .attr("w")
-                    .and_then(|v| v.parse::<f64>().ok())
+                    .and_then(plain::measure)
                     .map(|v| v / 12700.0)
                     .unwrap_or(if s.line.is_some() { 0.75 } else { 0.0 });
             }
@@ -1373,7 +1389,7 @@ impl SlideCtx<'_> {
         let scale = bp
             .and_then(|b| b.child("a:normAutofit"))
             .and_then(|n| n.attr("fontScale"))
-            .and_then(|v| v.parse::<f64>().ok())
+            .and_then(plain::measure)
             .map(|v| v / 100000.0)
             .unwrap_or(1.0);
         let own = list_styles(self.theme, body.child("a:lstStyle"));
@@ -1403,7 +1419,7 @@ impl SlideCtx<'_> {
                     .and_then(|x| x.child("a:lnSpc"))
                     .and_then(|x| x.child("a:spcPct"))
                     .and_then(|x| x.attr("val"))
-                    .and_then(|v| v.parse::<f64>().ok())
+                    .and_then(plain::measure)
                     .map(|v| (v / 1000.0).round() / 100.0)
                     .filter(|v| (*v - 1.0).abs() > 0.001),
                 align: ls.align.clone().filter(|a| a != "left"),
@@ -1427,7 +1443,7 @@ impl SlideCtx<'_> {
                 let flag = |a: &str| rpr.and_then(|x| x.attr(a)).map(|v| v == "1" || v == "true");
                 let size = rpr
                     .and_then(|x| x.attr("sz"))
-                    .and_then(|v| v.parse::<f64>().ok())
+                    .and_then(plain::measure)
                     .map(|v| v / 100.0)
                     .or(ls.size)
                     .unwrap_or(18.0);
@@ -1460,7 +1476,7 @@ impl SlideCtx<'_> {
                         .filter(|v| *v != 0),
                     spacing: rpr
                         .and_then(|x| x.attr("spc"))
-                        .and_then(|v| v.parse::<f64>().ok())
+                        .and_then(plain::measure)
                         .map(|v| v / 100.0)
                         .filter(|v| *v != 0.0),
                     field: (r.name == "a:fld")
@@ -1477,7 +1493,7 @@ impl SlideCtx<'_> {
                 let end = p
                     .child("a:endParaRPr")
                     .and_then(|x| x.attr("sz"))
-                    .and_then(|v| v.parse::<f64>().ok())
+                    .and_then(plain::measure)
                     .map(|v| v / 100.0);
                 para.size = Some((end.or(ls.size).unwrap_or(18.0) * scale * 10.0).round() / 10.0);
             }
@@ -1610,7 +1626,7 @@ impl SlideCtx<'_> {
         let n = |c: &str, a: &str| {
             x.child(c)
                 .and_then(|e| e.attr(a))
-                .and_then(|v| v.parse::<f64>().ok())
+                .and_then(plain::measure)
                 .unwrap_or(0.0)
         };
         let (px, py, pw, ph) = xf.apply((
@@ -1644,7 +1660,7 @@ impl SlideCtx<'_> {
                 g.children_named("a:gridCol")
                     .map(|c| {
                         c.attr("w")
-                            .and_then(|v| v.parse::<f64>().ok())
+                            .and_then(plain::measure)
                             .unwrap_or(0.0)
                             / EMU
                     })
@@ -1678,6 +1694,7 @@ impl SlideCtx<'_> {
                     tc.attr(a)
                         .and_then(|v| v.parse::<u32>().ok())
                         .filter(|v| *v > 1)
+                        .map(|v| v.min(MAX_SPAN))
                 };
                 cells.push(TableCell {
                     paragraphs,
@@ -1694,7 +1711,7 @@ impl SlideCtx<'_> {
             rows.push(TableRow {
                 h: tr
                     .attr("h")
-                    .and_then(|v| v.parse::<f64>().ok())
+                    .and_then(plain::measure)
                     .unwrap_or(370840.0)
                     / EMU,
                 cells,
@@ -1875,7 +1892,7 @@ pub fn path_kind(path: &str) -> &'static str {
     let t: Vec<&str> = path.split_whitespace().collect();
     match t.as_slice() {
         ["M", x0, y0, "L", x1, y1, rest @ ..] if rest.iter().all(|r| *r == "E") => {
-            let n = |v: &str| v.parse::<f64>().unwrap_or(0.0);
+            let n = |v: &str| plain::measure(v).unwrap_or(0.0);
             let (dx, dy) = (n(x1) - n(x0), n(y1) - n(y0));
             if dx.abs() >= dy.abs() {
                 if dx >= 0.0 { "right" } else { "left" }
@@ -1979,7 +1996,8 @@ fn read_animations(timing: &Element, warnings: &mut BTreeSet<String>) -> Vec<Ani
                     .attr("repeatCount")
                     .and_then(|v| v.parse::<u32>().ok())
                     .unwrap_or(1000);
-                Some(d * rev * repeat / 1000)
+                let all = d as u64 * rev;
+                u32::try_from(all.saturating_mul(repeat as u64) / 1000).ok()
             })
             .filter(|d| *d > 1)
             .max()
@@ -2064,16 +2082,9 @@ pub fn read(bytes: &[u8]) -> Result<Loaded> {
         .unwrap_or_default();
     let (mut width, mut height) = (1280.0, 720.0);
     if let Some(sz) = pres.child("p:sldSz") {
-        width = sz
-            .attr("cx")
-            .and_then(|v| v.parse::<f64>().ok())
-            .map(emu_to_px)
-            .unwrap_or(width);
-        height = sz
-            .attr("cy")
-            .and_then(|v| v.parse::<f64>().ok())
-            .map(emu_to_px)
-            .unwrap_or(height);
+        let side = |a: &str| sz.attr(a).and_then(plain::measure).map(emu_to_px);
+        width = side("cx").map_or(width, slide_side);
+        height = side("cy").map_or(height, slide_side);
     }
     let mut slides = Vec::new();
     let mut pres_master: Option<Master> = None;
@@ -2368,7 +2379,7 @@ fn read_comments(cm: &Element, authors: &HashMap<String, String>) -> Vec<SlideCo
         let pos = c.child("p:pos");
         let coord = |a: &str| {
             pos.and_then(|p| p.attr(a))
-                .and_then(|v| v.parse::<f64>().ok())
+                .and_then(plain::measure)
                 .unwrap_or(0.0)
                 * 96.0
                 / 72.0
@@ -2488,11 +2499,12 @@ fn color_xml(c: &str) -> String {
     let hex = c.trim_start_matches('#').to_ascii_uppercase();
     // #rrggbbaa carries transparency.
     if hex.len() == 8
-        && let Ok(a) = u8::from_str_radix(&hex[6..], 16)
+        && let (Some(rgb), Some(alpha)) = (hex.get(..6), hex.get(6..))
+        && let Ok(a) = u8::from_str_radix(alpha, 16)
     {
         return format!(
             r#"<a:solidFill><a:srgbClr val="{}"><a:alpha val="{}"/></a:srgbClr></a:solidFill>"#,
-            esc(&hex[..6]),
+            esc(rgb),
             (a as u32 * 100000) / 255
         );
     }
@@ -3182,7 +3194,7 @@ fn timing_xml(
                 } else {
                     a.duration.max(2)
                 };
-                longest = longest.max(a.delay + dur);
+                longest = longest.max(a.delay.saturating_add(dur));
                 let grp = if text_shapes.contains(&sp) {
                     r#" grpId="0""#
                 } else {
@@ -3281,7 +3293,7 @@ fn timing_xml(
                 seq.push_str("</p:childTnLst></p:cTn></p:par>");
             }
             seq.push_str("</p:childTnLst></p:cTn></p:par>");
-            start += longest;
+            start = start.saturating_add(longest);
         }
         seq.push_str("</p:childTnLst></p:cTn></p:par>");
     }

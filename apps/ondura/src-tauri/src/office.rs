@@ -107,12 +107,17 @@ async fn blocking<T: Send + 'static>(f: impl FnOnce() -> ondura_office::Result<T
     tauri::async_runtime::spawn_blocking(f).await.map_err(err)?.map_err(err)
 }
 
-/// Writes a file sent as base64 (exported videos).
+/// Writes a file sent as base64 (exported videos). `received`: it came from
+/// somebody else (an attachment of a OneNote page), like a download.
 #[tauri::command]
-pub async fn save_bytes(path: String, data: String) -> CmdResult<()> {
+pub async fn save_bytes(path: String, data: String, received: Option<bool>) -> CmdResult<()> {
     use base64::Engine;
     let bytes = base64::engine::general_purpose::STANDARD.decode(data.as_bytes()).map_err(err)?;
-    write_file(&path, &bytes).await
+    write_file(&path, &bytes).await?;
+    if received == Some(true) {
+        crate::names::mark_downloaded(std::path::Path::new(&path));
+    }
+    Ok(())
 }
 
 /// Reads a file as raw bytes (PDF documents); the frontend gets an
@@ -162,8 +167,8 @@ pub async fn text_save(path: String, mut document: docx::Document, password: Opt
 
 /// `true` if `password` lifts the editing restriction of a document.
 #[tauri::command]
-pub fn text_check_protection(protection: docx::Protection, password: String) -> bool {
-    protection.check(&password)
+pub async fn text_check_protection(protection: docx::Protection, password: String) -> CmdResult<bool> {
+    blocking(move || Ok(protection.check(&password))).await
 }
 
 #[tauri::command]

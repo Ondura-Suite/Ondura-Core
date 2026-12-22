@@ -5,9 +5,10 @@ use std::collections::{BTreeSet, HashMap};
 use serde::{Deserialize, Serialize};
 
 use crate::package::{self, Package, PackageWriter, Relationship};
+use crate::plain;
 use crate::units::{emu_to_px, mm_to_twips, px_to_emu, twips_to_mm};
 use crate::xml::{Element, esc};
-use crate::{Error, Result};
+use crate::{Error, MAX_SPAN, Result};
 
 // ---------------------------------------------------------------- model --
 
@@ -163,6 +164,9 @@ impl Protection {
         let b64 = base64::engine::general_purpose::STANDARD;
         if self.hash.is_empty() {
             return true;
+        }
+        if self.spin_count > crate::crypto::MAX_SPIN {
+            return false;
         }
         let Ok(salt) = b64.decode(&self.salt) else {
             return false;
@@ -452,7 +456,7 @@ fn style_def_from(
         chain
             .iter()
             .find_map(|s| s.child("w:pPr")?.child("w:spacing")?.attr(attr))
-            .and_then(|v| v.parse::<f64>().ok())
+            .and_then(plain::measure)
             .map(|v| v / 20.0)
     };
     let mut d = StyleDef {
@@ -464,7 +468,7 @@ fn style_def_from(
     }
     let sz = rpr("w:sz")
         .and_then(|e| e.attr("w:val"))
-        .and_then(|v| v.parse::<f64>().ok())
+        .and_then(plain::measure)
         .map(|v| v / 2.0)
         .unwrap_or(size);
     if sz != spec.size.unwrap_or(size) {
@@ -472,10 +476,9 @@ fn style_def_from(
     }
     let color = rpr("w:color")
         .and_then(|c| c.attr("w:val"))
-        .filter(|c| *c != "auto")
-        .map(|c| c.to_ascii_uppercase());
-    if color != spec.color {
-        d.color = Some(color.map_or("#000000".into(), |c| format!("#{}", c.to_ascii_lowercase())));
+        .and_then(plain::color);
+    if color != spec.color.as_deref().and_then(plain::color) {
+        d.color = Some(color.unwrap_or_else(|| "#000000".into()));
     }
     let b = on(rpr("w:b")).unwrap_or(false);
     if b != spec.bold {
@@ -659,6 +662,30 @@ impl PageSetup {
             self.header_even.take(),
             self.footer_even.take(),
         ]
+    }
+
+    /// A page that can be laid out, whatever the file says: Word ends at 56 cm
+    /// and LibreOffice at 3 m, and the margins leave a centimetre for the text.
+    pub(crate) fn bounded(mut self) -> Self {
+        self.width_mm = self.width_mm.clamp(20.0, 3000.0);
+        self.height_mm = self.height_mm.clamp(20.0, 3000.0);
+        let mut room = self.width_mm - 10.0;
+        for m in [
+            &mut self.margin_left_mm,
+            &mut self.margin_right_mm,
+            &mut self.gutter_mm,
+        ] {
+            *m = m.clamp(0.0, room);
+            room -= *m;
+        }
+        let mut room = self.height_mm - 10.0;
+        for m in [&mut self.margin_top_mm, &mut self.margin_bottom_mm] {
+            *m = m.clamp(0.0, room);
+            room -= *m;
+        }
+        self.header_mm = self.header_mm.clamp(0.0, self.height_mm);
+        self.footer_mm = self.footer_mm.clamp(0.0, self.height_mm);
+        self
     }
 }
 
@@ -1176,12 +1203,12 @@ pub fn read(bytes: &[u8]) -> Result<Loaded> {
             .find("a:minorFont")
             .and_then(|f| f.child("a:latin"))
             .and_then(|l| l.attr("typeface"))
-            .map(String::from);
+            .and_then(plain::font);
         r.theme_major = theme
             .find("a:majorFont")
             .and_then(|f| f.child("a:latin"))
             .and_then(|l| l.attr("typeface"))
-            .map(String::from);
+            .and_then(plain::font);
     }
     let mut doc = Document {
         blocks: Vec::new(),
@@ -1285,7 +1312,7 @@ pub fn read(bytes: &[u8]) -> Result<Loaded> {
     doc.page_color = root
         .child("w:background")
         .and_then(|b| b.attr("w:color"))
-        .and_then(hex_color);
+        .and_then(plain::color);
     if let Some(settings) = by_kind("settings").and_then(|t| pkg.xml(&t).ok().flatten()) {
         doc.mirror_margins = on(settings.child("w:mirrorMargins")) == Some(true);
         doc.gutter_at_top = on(settings.child("w:gutterAtTop")) == Some(true);
@@ -1342,11 +1369,11 @@ pub fn read(bytes: &[u8]) -> Result<Loaded> {
                 },
                 color: t
                     .attr("w:color")
-                    .and_then(hex_color)
+                    .and_then(plain::color)
                     .unwrap_or_else(|| "#000000".into()),
                 width_pt: t
                     .attr("w:sz")
-                    .and_then(|v| v.parse::<f64>().ok())
+                    .and_then(plain::measure)
                     .map(|v| v / 8.0)
                     .unwrap_or(0.5),
             });
@@ -1448,16 +1475,11 @@ fn section_columns(sect: &Element) -> Option<(u32, f64, bool)> {
 fn vml_color(v: &str) -> String {
     let v = v.split_whitespace().next().unwrap_or(v);
     if let Some(hex) = v.strip_prefix('#') {
-        if hex.len() == 3 {
-            return format!(
-                "#{}",
-                hex.chars()
-                    .flat_map(|c| [c, c])
-                    .collect::<String>()
-                    .to_ascii_lowercase()
-            );
-        }
-        if let Some(c) = hex_color(hex) {
+        let long: String = match hex.len() {
+            3 => hex.chars().flat_map(|c| [c, c]).collect(),
+            _ => hex.into(),
+        };
+        if let Some(c) = plain::color(&long) {
             return c;
         }
     }
@@ -1472,7 +1494,7 @@ fn vml_color(v: &str) -> String {
 }
 
 fn twips(e: &Element, attr: &str) -> Option<f64> {
-    e.attr(attr).and_then(|v| v.parse::<f64>().ok())
+    e.attr(attr).and_then(plain::measure)
 }
 
 fn read_page(sect: &Element) -> PageSetup {
@@ -1518,7 +1540,7 @@ fn read_page(sect: &Element) -> PageSetup {
             start: ln
                 .attr("w:start")
                 .and_then(|v| v.parse::<u32>().ok())
-                .map(|v| v + 1)
+                .map(|v| v.saturating_add(1))
                 .unwrap_or(1),
             distance_mm: twips(ln, "w:distance").map(twips_to_mm),
             restart: match ln.attr("w:restart") {
@@ -1528,16 +1550,11 @@ fn read_page(sect: &Element) -> PageSetup {
             },
         });
     }
-    p
+    p.bounded()
 }
 
 fn on(e: Option<&Element>) -> Option<bool> {
     e.map(|e| !matches!(e.attr("w:val"), Some("0" | "false" | "off" | "none")))
-}
-
-fn hex_color(v: &str) -> Option<String> {
-    (v.len() == 6 && v.chars().all(|c| c.is_ascii_hexdigit()))
-        .then(|| format!("#{}", v.to_ascii_lowercase()))
 }
 
 const HIGHLIGHTS: [(&str, &str); 16] = [
@@ -1565,7 +1582,7 @@ impl Reader<'_> {
             doc.default_font = self.font(rpr);
             doc.default_size = rpr
                 .child_val("w:sz")
-                .and_then(|v| v.parse::<f64>().ok())
+                .and_then(plain::measure)
                 .map(|v| v / 2.0);
         }
         for s in styles.children_named("w:style") {
@@ -1599,7 +1616,7 @@ impl Reader<'_> {
                 if let Some(f) = self.font(rpr) {
                     doc.default_font = Some(f);
                 }
-                if let Some(sz) = rpr.child_val("w:sz").and_then(|v| v.parse::<f64>().ok()) {
+                if let Some(sz) = rpr.child_val("w:sz").and_then(plain::measure) {
                     doc.default_size = Some(sz / 2.0);
                 }
             }
@@ -1765,7 +1782,7 @@ impl Reader<'_> {
     fn font(&self, rpr: &Element) -> Option<String> {
         let f = rpr.child("w:rFonts")?;
         if let Some(n) = f.attr("w:ascii").or_else(|| f.attr("w:hAnsi")) {
-            return Some(n.to_string());
+            return plain::font(n);
         }
         match f.attr("w:asciiTheme").or_else(|| f.attr("w:hAnsiTheme")) {
             Some(t) if t.starts_with("major") => self.theme_major.clone(),
@@ -2250,10 +2267,10 @@ impl Reader<'_> {
         if let Some(f) = self.font(rpr) {
             m.font = Some(f);
         }
-        if let Some(sz) = rpr.child_val("w:sz").and_then(|v| v.parse::<f64>().ok()) {
+        if let Some(sz) = rpr.child_val("w:sz").and_then(plain::measure) {
             m.size = Some(sz / 2.0);
         }
-        if let Some(c) = rpr.child_val("w:color").and_then(hex_color) {
+        if let Some(c) = rpr.child_val("w:color").and_then(plain::color) {
             m.color = Some(c);
         }
         if let Some(h) = rpr.child_val("w:highlight") {
@@ -2264,7 +2281,7 @@ impl Reader<'_> {
         } else if let Some(fill) = rpr
             .child("w:shd")
             .and_then(|s| s.attr("w:fill"))
-            .and_then(hex_color)
+            .and_then(plain::color)
         {
             m.highlight = Some(fill);
         }
@@ -2423,7 +2440,7 @@ impl Reader<'_> {
         {
             let emu = |a: &str| {
                 ext.attr(a)
-                    .and_then(|v| v.parse::<f64>().ok())
+                    .and_then(plain::measure)
                     .unwrap_or(0.0)
                     / 36_000.0
             };
@@ -2441,7 +2458,7 @@ impl Reader<'_> {
                 el.child("a:solidFill")
                     .and_then(|f| f.child("a:srgbClr"))
                     .and_then(|c| c.attr("val"))
-                    .and_then(hex_color)
+                    .and_then(plain::color)
             };
             let fill = color(sp);
             let line = color(sp.and_then(|s| s.child("a:ln")));
@@ -2539,12 +2556,12 @@ impl Reader<'_> {
         if let Some(ext) = e.find("wp:extent") {
             w = ext
                 .attr("cx")
-                .and_then(|v| v.parse().ok())
+                .and_then(plain::measure)
                 .map(emu_to_px)
                 .unwrap_or(w);
             h = ext
                 .attr("cy")
-                .and_then(|v| v.parse().ok())
+                .and_then(plain::measure)
                 .map(emu_to_px)
                 .unwrap_or(h);
         }
@@ -2594,7 +2611,7 @@ impl Reader<'_> {
                 .and_then(|p| p.child("w:trHeight"))
                 .filter(|h| h.attr("w:hRule") == Some("exact"))
                 .and_then(|h| h.attr("w:val"))
-                .and_then(|v| v.parse::<f64>().ok())
+                .and_then(plain::measure)
                 .map(twips_to_mm);
             let mut row = Row {
                 header,
@@ -2605,7 +2622,8 @@ impl Reader<'_> {
                 .child("w:trPr")
                 .and_then(|p| p.child_val("w:gridBefore"))
                 .and_then(|v| v.parse().ok())
-                .unwrap_or(0usize);
+                .unwrap_or(0usize)
+                .min(MAX_SPAN as usize);
             for tc in tr
                 .elements()
                 .filter(|e| e.name == "w:tc" || e.name == "w:sdt")
@@ -2622,6 +2640,7 @@ impl Reader<'_> {
                     .and_then(|p| p.child_val("w:gridSpan"))
                     .and_then(|v| v.parse().ok())
                     .unwrap_or(1u32)
+                    .min(MAX_SPAN.saturating_sub(col as u32))
                     .max(1);
                 let vmerge = pr
                     .and_then(|p| p.child("w:vMerge"))
@@ -2636,7 +2655,7 @@ impl Reader<'_> {
                 let background = pr
                     .and_then(|p| p.child("w:shd"))
                     .and_then(|s| s.attr("w:fill"))
-                    .and_then(hex_color);
+                    .and_then(plain::color);
                 let mut blocks = self.blocks(tc);
                 if blocks.is_empty() {
                     blocks.push(Block::Paragraph(Paragraph::default()));
@@ -3604,7 +3623,9 @@ impl Writer<'_> {
             let mut col = 0usize;
             loop {
                 if let Some(&(left, span)) = active.get(&col) {
-                    let w: f64 = widths[col..(col + span as usize).min(cols)].iter().sum();
+                    let w: f64 = widths
+                        .get(col..(col + span as usize).min(cols))
+                        .map_or(0.0, |w| w.iter().sum());
                     out.push_str(&format!(
                         r#"<w:tc><w:tcPr><w:tcW w:w="{}" w:type="dxa"/>"#,
                         mm_to_twips(w)

@@ -4,7 +4,7 @@
 //! file); the app evaluates them and passes the computed values back for
 //! the cached `<v>` elements when saving.
 
-use std::collections::{BTreeMap, BTreeSet, HashMap};
+use std::collections::{BTreeMap, BTreeSet, HashMap, HashSet};
 
 use serde::{Deserialize, Serialize};
 
@@ -12,12 +12,22 @@ use crate::chart::{self, Chart};
 use crate::chartex;
 use crate::package::{self, Package, PackageWriter};
 use crate::page::PageSetup;
+use crate::plain;
 use crate::structured;
 use crate::xlfn;
 use crate::xml::{Element, esc};
 use crate::{Error, Result};
 
 // ---------------------------------------------------------------- model --
+
+/// Rows and columns of a sheet, in Excel as in LibreOffice.
+pub(crate) const MAX_ROWS: u32 = 1_048_576;
+pub(crate) const MAX_COLS: u32 = 16_384;
+/// A range in a file is a few characters long and may still name the whole
+/// sheet with its 17 billion cells. So many are looked at one by one.
+pub(crate) const MAX_STEPS: u64 = 5_000_000;
+/// Results of Excel's data tables in one sheet; each is a formula here.
+const MAX_TABLE_CELLS: u64 = 200_000;
 
 /// Custom document property with Ondura's extra workbook features.
 pub(crate) const EXTRAS_PROPERTY: &str = "OnduraExtras";
@@ -397,10 +407,7 @@ pub struct TableColumn {
 
 impl SheetTable {
     pub(crate) fn rect(&self) -> Option<(u32, u32, u32, u32)> {
-        let (a, b) = self.range.split_once(':')?;
-        let (r1, c1) = parse_ref(a)?;
-        let (r2, c2) = parse_ref(b)?;
-        Some((r1, c1, r2, c2))
+        parse_range(&self.range).filter(|_| self.range.contains(':'))
     }
     pub(crate) fn contains(&self, r: u32, c: u32) -> bool {
         self.rect()
@@ -563,28 +570,67 @@ impl Sheet {
         }
     }
 
-    pub(crate) fn col_px(&self, c: u32) -> f64 {
-        if self.hidden_cols.contains(&c) {
-            0.0
-        } else {
-            self.cols.get(&c).copied().unwrap_or(64.0)
+    /// The results of array formulas are recalculated, not kept: empties the
+    /// cells their ranges cover.
+    pub(crate) fn clear_spilled(&mut self, ranges: &[(u32, u32, u32, u32)]) {
+        let mut steps = MAX_STEPS;
+        for &(r1, c1, r2, c2) in ranges {
+            // The cells of the range or, where those are fewer, of the sheet.
+            let area = cells_of((r1, c1, r2, c2));
+            let filled = self.cells.len() as u64;
+            let Some(left) = steps.checked_sub(area.min(filled)) else {
+                break;
+            };
+            steps = left;
+            let mut covered: Vec<(u32, u32)> = if area <= filled {
+                (r1..=r2)
+                    .flat_map(|r| (c1..=c2).map(move |c| (r, c)))
+                    .collect()
+            } else {
+                let cells = self.cells.keys().filter_map(|k| parse_ref(k));
+                cells
+                    .filter(|(r, c)| (r1..=r2).contains(r) && (c1..=c2).contains(c))
+                    .collect()
+            };
+            covered.retain(|rc| *rc != (r1, c1));
+            for (r, c) in covered {
+                let k = cell_ref(r, c);
+                if let Some(cell) = self.cells.get_mut(&k)
+                    && cell.f.is_none()
+                {
+                    cell.v = None;
+                    cell.e = None;
+                    if cell.s == 0 {
+                        self.cells.remove(&k);
+                    }
+                }
+            }
         }
     }
 
-    pub(crate) fn row_px(&self, r: u32) -> f64 {
-        if self.hidden_rows.contains(&r) {
-            0.0
+    /// Width of a column or height of a row in pixels; hidden ones have none.
+    fn sizes(&self, cols: bool) -> impl Fn(u32) -> f64 + '_ {
+        let (hidden, own, usual) = if cols {
+            (&self.hidden_cols, &self.cols, 64.0)
         } else {
-            self.rows.get(&r).copied().unwrap_or(20.0)
+            (&self.hidden_rows, &self.rows, 20.0)
+        };
+        let hidden: HashSet<u32> = hidden.iter().copied().collect();
+        move |i| {
+            if hidden.contains(&i) {
+                0.0
+            } else {
+                own.get(&i).copied().unwrap_or(usual)
+            }
         }
     }
 
     /// Distance in pixels from the start of `from` (plus `off`) to the
     /// start of `to` (plus `off2`) along columns or rows.
     fn span(&self, cols: bool, from: u32, off: f64, to: u32, off2: f64) -> f64 {
-        let size = |i| if cols { self.col_px(i) } else { self.row_px(i) };
+        let size = self.sizes(cols);
         let mut d = -off + off2;
-        for i in from..to.min(from + 20000) {
+        for i in from..to.min(from.saturating_add(20000)) {
             d += size(i);
         }
         d.max(1.0)
@@ -592,9 +638,9 @@ impl Sheet {
 
     /// Cell and offset at a pixel distance from the start of `from`.
     pub(crate) fn walk(&self, cols: bool, from: u32, mut px: f64) -> (u32, f64) {
-        let size = |i| if cols { self.col_px(i) } else { self.row_px(i) };
+        let size = self.sizes(cols);
         let mut i = from;
-        let limit = if cols { 16383 } else { 1_048_575 };
+        let limit = if cols { MAX_COLS } else { MAX_ROWS } - 1;
         while i < limit && px >= size(i) && (px > 0.0 || size(i) > 0.0) {
             px -= size(i);
             i += 1;
@@ -713,12 +759,12 @@ pub fn col_name(mut c: u32) -> String {
     String::from_utf8(s).unwrap()
 }
 
-/// `B3` → (row 2, col 1), both 0-based.
+/// `B3` → (row 2, col 1), both 0-based. Nothing outside of a sheet.
 pub fn parse_ref(r: &str) -> Option<(u32, u32)> {
     let r = r.trim().trim_start_matches('$');
     let split = r.find(|c: char| c.is_ascii_digit() || c == '$')?;
     let (letters, digits) = r.split_at(split);
-    if letters.is_empty() || !letters.chars().all(|c| c.is_ascii_alphabetic()) {
+    if !(1..=3).contains(&letters.len()) || !letters.chars().all(|c| c.is_ascii_alphabetic()) {
         return None;
     }
     let mut col = 0u32;
@@ -726,7 +772,51 @@ pub fn parse_ref(r: &str) -> Option<(u32, u32)> {
         col = col * 26 + (ch.to_ascii_uppercase() as u32 - 'A' as u32 + 1);
     }
     let row: u32 = digits.trim_start_matches('$').parse().ok()?;
-    (row >= 1).then(|| (row - 1, col - 1))
+    ((1..=MAX_ROWS).contains(&row) && col <= MAX_COLS).then(|| (row - 1, col - 1))
+}
+
+/// `A1:C3` or `B2` → first row, first column, last row, last column,
+/// whichever corners the range names.
+pub(crate) fn parse_range(r: &str) -> Option<(u32, u32, u32, u32)> {
+    let (a, b) = r.split_once(':').unwrap_or((r, r));
+    let ((r1, c1), (r2, c2)) = (parse_ref(a)?, parse_ref(b)?);
+    Some((r1.min(r2), c1.min(c2), r1.max(r2), c1.max(c2)))
+}
+
+/// Print area or title rows/columns as a defined name writes them: `A1:C9`,
+/// `1:2`, `A:B` → `$A$1:$C$9`, `$1:$2`, `$A:$B`. Anything else, from a file or
+/// typed, is none.
+fn print_range(r: &str) -> Option<String> {
+    let parts: Vec<String> = r
+        .split(':')
+        .map(|p| {
+            let letters = p.bytes().take_while(u8::is_ascii_alphabetic).count();
+            let (col, row) = p.split_at(letters);
+            let ok = !p.is_empty()
+                && col.len() <= 3
+                && row.len() <= 7
+                && row.bytes().all(|b| b.is_ascii_digit());
+            ok.then(|| {
+                [col, row]
+                    .into_iter()
+                    .filter(|x| !x.is_empty())
+                    .map(|x| format!("${x}"))
+                    .collect()
+            })
+        })
+        .collect::<Option<_>>()?;
+    (parts.len() <= 2).then(|| parts.join(":"))
+}
+
+/// Width of a column or height of a row in pixels. Excel ends at 1790,
+/// LibreOffice at one metre.
+pub(crate) fn side_px(px: f64) -> f64 {
+    px.clamp(0.0, 4000.0)
+}
+
+/// Number of cells of a range from [`parse_range`].
+pub(crate) fn cells_of((r1, c1, r2, c2): (u32, u32, u32, u32)) -> u64 {
+    (r2 - r1 + 1) as u64 * (c2 - c1 + 1) as u64
 }
 
 pub fn cell_ref(row: u32, col: u32) -> String {
@@ -968,12 +1058,19 @@ fn apply_tint(hex: &str, tint: f64) -> String {
     )
 }
 
+/// Name of a border's line (`thin`, `mediumDashDot`, …).
+fn border_style(side: Option<&Element>) -> Option<String> {
+    side?
+        .attr("style")
+        .filter(|s| *s != "none" && !s.is_empty() && s.bytes().all(|b| b.is_ascii_alphabetic()))
+        .map(String::from)
+}
+
 impl StyleTables {
     fn color(&self, e: Option<&Element>) -> Option<String> {
         let e = e?;
         let base = if let Some(rgb) = e.attr("rgb") {
-            let rgb = if rgb.len() == 8 { &rgb[2..] } else { rgb };
-            rgb.to_string()
+            plain::argb(rgb)?[1..].to_string()
         } else if let Some(t) = e.attr("theme").and_then(|t| t.parse::<usize>().ok()) {
             // SpreadsheetML swaps the light/dark pairs of the scheme.
             let idx = match t {
@@ -992,7 +1089,7 @@ impl StyleTables {
                 .filter(|i| *i < 64)?;
             INDEXED.get(i)?.to_string()
         };
-        let base = match e.attr("tint").and_then(|t| t.parse::<f64>().ok()) {
+        let base = match e.attr("tint").and_then(plain::measure) {
             Some(t) if t.abs() > 1e-6 => apply_tint(&base, t),
             _ => base,
         };
@@ -1054,8 +1151,8 @@ pub fn read(bytes: &[u8]) -> Result<Loaded> {
                     c.child("a:srgbClr")
                         .and_then(|x| x.attr("val"))
                         .or_else(|| c.child("a:sysClr").and_then(|x| x.attr("lastClr")))
-                        .unwrap_or("000000")
-                        .to_string()
+                        .and_then(plain::color)
+                        .map_or_else(|| "000000".into(), |c| c[1..].to_string())
                 })
                 .collect()
         })
@@ -1105,12 +1202,7 @@ pub fn read(bytes: &[u8]) -> Result<Loaded> {
             tables.borders = borders
                 .children_named("x:border")
                 .map(|b| {
-                    let side = |n: &str| {
-                        b.child(n)
-                            .and_then(|s| s.attr("style"))
-                            .filter(|s| *s != "none")
-                            .map(String::from)
-                    };
+                    let side = |n: &str| border_style(b.child(n));
                     [
                         side("x:top"),
                         side("x:bottom"),
@@ -1124,12 +1216,12 @@ pub fn read(bytes: &[u8]) -> Result<Loaded> {
             let name = f0
                 .child("x:name")
                 .and_then(|n| n.attr("val"))
-                .unwrap_or("Calibri")
-                .to_string();
+                .and_then(plain::font)
+                .unwrap_or_else(|| "Calibri".into());
             let size = f0
                 .child("x:sz")
                 .and_then(|n| n.attr("val"))
-                .and_then(|v| v.parse::<f64>().ok())
+                .and_then(plain::measure)
                 .unwrap_or(11.0);
             default_font = Some((name, (size * 10.0).round() as u32));
         }
@@ -1160,12 +1252,7 @@ pub fn read(bytes: &[u8]) -> Result<Loaded> {
                     s.num_fmt = Some(code.to_string());
                 }
                 if let Some(b) = dxf.child("x:border") {
-                    let side = |n: &str| {
-                        b.child(n)
-                            .and_then(|s| s.attr("style"))
-                            .filter(|s| *s != "none")
-                            .map(String::from)
-                    };
+                    let side = |n: &str| border_style(b.child(n));
                     [s.border_top, s.border_bottom, s.border_left, s.border_right] = [
                         side("x:top"),
                         side("x:bottom"),
@@ -1213,11 +1300,11 @@ pub fn read(bytes: &[u8]) -> Result<Loaded> {
                     let name = font
                         .child("x:name")
                         .and_then(|n| n.attr("val"))
-                        .map(String::from);
+                        .and_then(plain::font);
                     let size = font
                         .child("x:sz")
                         .and_then(|n| n.attr("val"))
-                        .and_then(|v| v.parse::<f64>().ok())
+                        .and_then(plain::measure)
                         .map(|v| (v * 10.0).round() as u32);
                     if let Some((dn, ds)) = &default_font {
                         s.font = name.filter(|n| n != dn);
@@ -1352,22 +1439,19 @@ pub fn read(bytes: &[u8]) -> Result<Loaded> {
             .child("x:sheetPr")
             .and_then(|p| p.child("x:tabColor"))
             .and_then(|c| c.attr("rgb"))
-            .filter(|v| v.len() >= 6)
-            .map(|v| format!("#{}", &v[v.len() - 6..]));
+            .and_then(plain::argb);
         if let Some(view) = ws.find("x:sheetView") {
             sheet.show_grid = view.attr("showGridLines") != Some("0");
             if let Some(pane) = view
                 .child("x:pane")
                 .filter(|p| matches!(p.attr("state"), Some("frozen" | "frozenSplit")))
             {
-                sheet.freeze_cols = pane
-                    .attr("xSplit")
-                    .and_then(|v| v.parse::<f64>().ok())
-                    .unwrap_or(0.0) as u32;
-                sheet.freeze_rows = pane
-                    .attr("ySplit")
-                    .and_then(|v| v.parse::<f64>().ok())
-                    .unwrap_or(0.0) as u32;
+                let split = |n: &str, most: u32| {
+                    let v = pane.attr(n).and_then(plain::measure);
+                    (v.unwrap_or(0.0) as u32).min(most)
+                };
+                sheet.freeze_cols = split("xSplit", MAX_COLS);
+                sheet.freeze_rows = split("ySplit", MAX_ROWS);
             }
         }
         if let Some(cols) = ws.child("x:cols") {
@@ -1379,11 +1463,11 @@ pub fn read(bytes: &[u8]) -> Result<Loaded> {
                     continue;
                 };
                 let hidden = matches!(c.attr("hidden"), Some("1" | "true"));
-                let width = c.attr("width").and_then(|v| v.parse::<f64>().ok());
+                let width = c.attr("width").and_then(plain::measure);
                 // Whole-sheet column definitions (max 16384) would explode; cap them.
-                for i in min..=max.min(min + 1000).min(16384) {
+                for i in min.max(1)..=max.min(min.saturating_add(1000)).min(MAX_COLS) {
                     if let Some(w) = width {
-                        sheet.cols.insert(i - 1, (w * 7.0 + 5.0).round());
+                        sheet.cols.insert(i - 1, side_px(w * 7.0 + 5.0).round());
                     }
                     if hidden {
                         sheet.hidden_cols.push(i - 1);
@@ -1399,12 +1483,15 @@ pub fn read(bytes: &[u8]) -> Result<Loaded> {
         let mut data_tables: Vec<((u32, u32), String, bool, bool, String, String)> = Vec::new();
         if let Some(data) = ws.child("x:sheetData") {
             for row in data.children_named("x:row") {
-                let rnum: Option<u32> = row.attr("r").and_then(|v| v.parse().ok());
+                let rnum: Option<u32> = row
+                    .attr("r")
+                    .and_then(|v| v.parse().ok())
+                    .filter(|r| (1..=MAX_ROWS).contains(r));
                 if let (Some(r), Some(ht)) =
-                    (rnum, row.attr("ht").and_then(|v| v.parse::<f64>().ok()))
+                    (rnum, row.attr("ht").and_then(plain::measure))
                     && matches!(row.attr("customHeight"), Some("1" | "true"))
                 {
-                    sheet.rows.insert(r - 1, (ht * 4.0 / 3.0).round());
+                    sheet.rows.insert(r - 1, side_px(ht * 4.0 / 3.0).round());
                 }
                 if let Some(r) = rnum
                     && matches!(row.attr("hidden"), Some("1" | "true"))
@@ -1455,7 +1542,7 @@ pub fn read(bytes: &[u8]) -> Result<Loaded> {
                         "d" => cell.v = v.map(Value::Text),
                         _ => {
                             cell.v = v
-                                .and_then(|v| v.trim().parse::<f64>().ok())
+                                .and_then(|v| plain::number(v.trim()))
                                 .map(Value::Number)
                         }
                     }
@@ -1484,14 +1571,13 @@ pub fn read(bytes: &[u8]) -> Result<Loaded> {
                             }
                         } else if !text.trim().is_empty() {
                             if f.attr("t") == Some("array")
-                                && let Some(range) = f.attr("ref").filter(|r| r.contains(':'))
-                                && let Some((a, b)) = range.split_once(':')
-                                && let (Some((r1, c1)), Some((r2, c2))) =
-                                    (parse_ref(a), parse_ref(b))
-                                && (r2 > r1 || c2 > c1)
+                                && let Some(range) = f.attr("ref").and_then(parse_range)
+                                && cells_of(range) > 1
                             {
-                                spill_ranges.push((r1, c1, r2, c2));
-                                cell.spill = Some(range.to_string());
+                                let (r1, c1, r2, c2) = range;
+                                spill_ranges.push(range);
+                                cell.spill =
+                                    Some(format!("{}:{}", cell_ref(r1, c1), cell_ref(r2, c2)));
                             }
                             cell.f = Some(text);
                         }
@@ -1505,38 +1591,20 @@ pub fn read(bytes: &[u8]) -> Result<Loaded> {
                 }
             }
         }
-        for (r1, c1, r2, c2) in spill_ranges {
-            for r in r1..=r2 {
-                for c in c1..=c2 {
-                    if (r, c) == (r1, c1) {
-                        continue;
-                    }
-                    let k = cell_ref(r, c);
-                    if let Some(cell) = sheet.cells.get_mut(&k)
-                        && cell.f.is_none()
-                    {
-                        cell.v = None;
-                        cell.e = None;
-                        if cell.s == 0 {
-                            sheet.cells.remove(&k);
-                        }
-                    }
-                }
-            }
-        }
+        sheet.clear_spilled(&spill_ranges);
+        let mut room = MAX_TABLE_CELLS;
         for (_, range, two_d, row_input, r1, r2) in data_tables {
-            let Some((a, b)) = range
-                .split_once(':')
-                .or(Some((range.as_str(), range.as_str())))
-            else {
-                continue;
-            };
-            let (Some((top, left)), Some((bottom, right))) = (parse_ref(a), parse_ref(b)) else {
+            let Some((top, left, bottom, right)) = parse_range(&range) else {
                 continue;
             };
             if top == 0 || left == 0 {
                 continue;
             }
+            // Too many: the results in the file stay as they are.
+            let Some(rest) = room.checked_sub(cells_of((top, left, bottom, right))) else {
+                continue;
+            };
+            room = rest;
             let abs = |r: u32, c: u32| format!("${}${}", col_name(c), r + 1);
             let input = |s: &str| parse_ref(s).map(|(r, c)| abs(r, c));
             let (Some(i1), i2) = (input(&r1), input(&r2)) else {
@@ -1590,8 +1658,8 @@ pub fn read(bytes: &[u8]) -> Result<Loaded> {
         if let Some(m) = ws.child("x:mergeCells") {
             sheet.merges = m
                 .children_named("x:mergeCell")
-                .filter_map(|c| c.attr("ref"))
-                .map(String::from)
+                .filter_map(|c| parse_range(c.attr("ref")?))
+                .map(|(r1, c1, r2, c2)| format!("{}:{}", cell_ref(r1, c1), cell_ref(r2, c2)))
                 .collect();
         }
         if let Some(af) = ws
@@ -1693,7 +1761,11 @@ pub fn read(bytes: &[u8]) -> Result<Loaded> {
                     .rsplit_once('!')
                     .map(|x| x.1)
                     .unwrap_or(part)
+                    .trim()
                     .replace('$', "");
+                if print_range(&r).is_none() {
+                    continue;
+                }
                 if kind == "_xlnm.Print_Area" {
                     page.print_area = Some(r);
                 } else if r.chars().next().is_some_and(|c| c.is_ascii_digit()) {
@@ -1739,14 +1811,9 @@ pub fn read(bytes: &[u8]) -> Result<Loaded> {
         ws.find_all("sparklineGroup", &mut groups);
         for g in groups {
             let color = |n: &str| {
-                g.child(n).and_then(|c| c.attr("rgb")).map(|v| {
-                    format!(
-                        "#{}",
-                        v.get(v.len().saturating_sub(6)..)
-                            .unwrap_or(v)
-                            .to_ascii_lowercase()
-                    )
-                })
+                g.child(n)
+                    .and_then(|c| c.attr("rgb"))
+                    .and_then(plain::argb)
             };
             let mut items = Vec::new();
             g.find_all("sparkline", &mut items);
@@ -1824,13 +1891,13 @@ fn xdr_pos(e: &Element) -> (u32, f64, u32, f64) {
     let num = |n: &str| {
         e.child(n)
             .map(|v| v.text())
-            .and_then(|v| v.trim().parse::<f64>().ok())
+            .and_then(|v| plain::measure(v.trim()))
             .unwrap_or(0.0)
     };
     (
-        num("xdr:col") as u32,
+        (num("xdr:col") as u32).min(MAX_COLS - 1),
         num("xdr:colOff") / EMU_PER_PX,
-        num("xdr:row") as u32,
+        (num("xdr:row") as u32).min(MAX_ROWS - 1),
         num("xdr:rowOff") / EMU_PER_PX,
     )
 }
@@ -1897,7 +1964,10 @@ fn read_review(pkg: &Package, target: &str, ws: &Element, sheet: &mut Sheet) -> 
                         .next()
                         .unwrap_or("")
                         .contains("visibility:hidden");
-                if let (Some(r), Some(c), true) = (row, col, visible) {
+                if let (Some(r), Some(c), true) = (row, col, visible)
+                    && r < MAX_ROWS
+                    && c < MAX_COLS
+                {
                     let key = cell_ref(r, c);
                     if let Some(n) = sheet.notes.iter_mut().find(|n| n.cell == key) {
                         n.visible = true;
@@ -1971,7 +2041,7 @@ fn read_review(pkg: &Package, target: &str, ws: &Element, sheet: &mut Sheet) -> 
             }
             let min: u32 = c.attr("min").and_then(|v| v.parse().ok()).unwrap_or(1);
             let max: u32 = c.attr("max").and_then(|v| v.parse().ok()).unwrap_or(min);
-            for i in min..=max.min(min + 1000).min(16384) {
+            for i in min.max(1)..=max.min(min.saturating_add(1000)).min(MAX_COLS) {
                 sheet.col_levels.insert(i - 1, l.min(7));
             }
         }
@@ -2172,7 +2242,7 @@ fn read_drawing(
                 let ext = a.child("xdr:ext");
                 let v = |n: &str| {
                     ext.and_then(|e| e.attr(n))
-                        .and_then(|v| v.parse::<f64>().ok())
+                        .and_then(plain::measure)
                         .unwrap_or(0.0)
                         / EMU_PER_PX
                 };
@@ -2282,7 +2352,7 @@ fn read_drawing(
                 e.child("a:solidFill")
                     .and_then(|f| f.child("a:srgbClr"))
                     .and_then(|c| c.attr("val"))
-                    .map(|v| format!("#{}", v.to_lowercase()))
+                    .and_then(plain::color)
             };
             let ln = pr.and_then(|p| p.child("a:ln"));
             let explicit = |e: Option<&Element>| {
@@ -2314,7 +2384,7 @@ fn read_drawing(
                 let st = ShapeTextStyle {
                     size: rpr
                         .and_then(|r| r.attr("sz"))
-                        .and_then(|v| v.parse::<f64>().ok())
+                        .and_then(plain::measure)
                         .map(|v| v / 100.0)
                         .filter(|v| (*v - 11.0).abs() > 0.01),
                     bold: rpr.and_then(|r| r.attr("b")) == Some("1"),
@@ -2322,11 +2392,11 @@ fn read_drawing(
                     color: rpr
                         .and_then(|r| r.find("a:srgbClr"))
                         .and_then(|c| c.attr("val"))
-                        .map(|v| format!("#{}", v.to_ascii_lowercase())),
+                        .and_then(plain::color),
                     font: rpr
                         .and_then(|r| r.child("a:latin"))
                         .and_then(|l| l.attr("typeface"))
-                        .map(str::to_string),
+                        .and_then(plain::font),
                     align: match algn {
                         Some("ctr") => Some("center".into()),
                         Some("r") => Some("right".into()),
@@ -2647,13 +2717,13 @@ fn split_ref<'a>(wb: &Workbook, default: usize, r: &'a str) -> Option<(usize, &'
 /// Current cell values of a reference, row by row, as displayed text.
 fn ref_values(wb: &Workbook, default: usize, r: &str) -> Option<Vec<String>> {
     let (si, range) = split_ref(wb, default, r)?;
-    let (a, b) = range.split_once(':').unwrap_or((range, range));
-    let (r1, c1) = parse_ref(a)?;
-    let (r2, c2) = parse_ref(b)?;
+    let (r1, c1, r2, c2) = parse_range(range)?;
     let sheet = &wb.sheets[si];
     let mut out = Vec::new();
-    for r in r1.min(r2)..=r1.max(r2).min(r1.min(r2) + 10000) {
-        for c in c1.min(c2)..=c1.max(c2) {
+    // Whole rows, up to 10,001 of them and about a hundred thousand values.
+    let rows = (100_000 / (c2 - c1 + 1)).clamp(1, 10_001);
+    for r in r1..=r2.min(r1 + rows - 1) {
+        for c in c1..=c2 {
             out.push(
                 match sheet.cells.get(&cell_ref(r, c)).and_then(|c| c.v.as_ref()) {
                     Some(Value::Number(n)) => number(*n),
@@ -2763,11 +2833,7 @@ fn ref_width(wb: &Workbook, default: usize, r: &str) -> usize {
     let Some((_, range)) = split_ref(wb, default, r) else {
         return 1;
     };
-    let (a, b) = range.split_once(':').unwrap_or((range, range));
-    match (parse_ref(a), parse_ref(b)) {
-        (Some((_, c1)), Some((_, c2))) => (c1.max(c2) - c1.min(c2) + 1) as usize,
-        _ => 1,
-    }
+    parse_range(range).map_or(1, |(_, c1, _, c2)| (c2 - c1 + 1) as usize)
 }
 
 /// Chart with its caches refreshed from the workbook.
@@ -3312,28 +3378,13 @@ pub fn write(wb: &Workbook) -> Result<Vec<u8>> {
         x.push_str(&page.xlsx_print());
         x.push_str(&page.xlsx_breaks());
         let quoted = format!("'{}'", esc(&name.replace('\'', "''")));
-        let abs_range = |r: &str| {
-            r.split(':')
-                .map(|p| {
-                    let letters: String =
-                        p.chars().take_while(|c| c.is_ascii_alphabetic()).collect();
-                    let digits = &p[letters.len()..];
-                    match (letters.is_empty(), digits.is_empty()) {
-                        (true, _) => format!("${digits}"),
-                        (_, true) => format!("${letters}"),
-                        _ => format!("${letters}${digits}"),
-                    }
-                })
-                .collect::<Vec<_>>()
-                .join(":")
-        };
-        if let Some(a) = &page.print_area {
-            defined.push(format!(r#"<definedName name="_xlnm.Print_Area" localSheetId="{n}">{quoted}!{}</definedName>"#, abs_range(a)));
+        if let Some(a) = page.print_area.as_deref().and_then(print_range) {
+            defined.push(format!(r#"<definedName name="_xlnm.Print_Area" localSheetId="{n}">{quoted}!{a}</definedName>"#));
         }
         let titles: Vec<String> = [&page.title_cols, &page.title_rows]
             .into_iter()
             .flatten()
-            .map(|t| format!("{quoted}!{}", abs_range(t)))
+            .filter_map(|t| Some(format!("{quoted}!{}", print_range(t)?)))
             .collect();
         if !titles.is_empty() {
             defined.push(format!(

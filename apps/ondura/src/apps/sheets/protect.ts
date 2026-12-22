@@ -41,6 +41,9 @@ const concat = (a: Uint8Array, b: Uint8Array) => {
   return out;
 };
 
+/** Most rounds Excel itself allows; the number stands in the file. */
+const MAX_SPIN = 10_000_000;
+
 /** Excel 2013+ hash: SHA-x over salt + UTF-16LE password, iterated `spin` times. */
 async function modernHash(password: string, algorithm: string, salt: Uint8Array, spin: number): Promise<string> {
   const alg = algorithm.toUpperCase().replace(/^SHA-?/, "SHA-");
@@ -68,6 +71,7 @@ export async function checkPassword(p: Protection, password: string): Promise<bo
   const hashed = !!(p.password || p.hash || p.odfKey);
   if (!hashed) return true;
   if (p.hash && p.salt && p.algorithm) {
+    if ((p.spinCount ?? 0) > MAX_SPIN) return false;
     try {
       return (await modernHash(password, p.algorithm, unb64(p.salt), p.spinCount ?? 100000)) === p.hash;
     } catch {

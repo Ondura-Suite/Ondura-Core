@@ -7,11 +7,12 @@
 
 use std::collections::{BTreeSet, HashMap};
 
-use crate::Result;
+use crate::{MAX_SPAN, Result};
 use crate::odf::{self, AutoStyles, Extra, OdfDoc, Styles, cm_px, esc_attr, px, text_xml};
+use crate::plain;
 use crate::pptx::{
     Animation, Loaded, Para, Presentation, Run, Shape, Slide, SmartArt, SmartArtMeta, Table,
-    TableCell, TableRow, Transition, table_cell_fill,
+    TableCell, TableRow, Transition, slide_side, table_cell_fill,
 };
 use crate::xml::{Element, Node};
 
@@ -68,21 +69,21 @@ fn dir_name(d: Option<&str>) -> &'static str {
     }
 }
 
-/// `0.5s`, `500ms`, `00:00:01.5` → milliseconds.
+/// `0.5s`, `500ms`, `00:00:01.5` → milliseconds, a day at most.
 fn ms(s: &str) -> Option<u32> {
     let s = s.trim();
-    if let Some(v) = s.strip_suffix("ms") {
-        return v.parse::<f64>().ok().map(|v| v.round() as u32);
-    }
-    if let Some(v) = s.strip_suffix('s') {
-        return v.parse::<f64>().ok().map(|v| (v * 1000.0).round() as u32);
-    }
-    if s.contains(':') {
-        let parts: Vec<f64> = s.split(':').filter_map(|p| p.parse().ok()).collect();
-        let secs = parts.iter().fold(0.0, |acc, v| acc * 60.0 + v);
-        return Some((secs * 1000.0).round() as u32);
-    }
-    s.parse::<f64>().ok().map(|v| (v * 1000.0).round() as u32)
+    let ms = if let Some(v) = s.strip_suffix("ms") {
+        plain::measure(v)?
+    } else if let Some(v) = s.strip_suffix('s') {
+        plain::measure(v)? * 1000.0
+    } else {
+        let secs = s
+            .split(':')
+            .filter_map(plain::measure)
+            .fold(None, |acc, v| Some(acc.unwrap_or(0.0) * 60.0 + v));
+        secs? * 1000.0
+    };
+    Some(ms.round().clamp(0.0, 86_400_000.0) as u32)
 }
 
 // --------------------------------------------------------------- reading --
@@ -137,8 +138,8 @@ pub fn read(bytes: &[u8]) -> Result<Loaded> {
                 layout.get("fo:page-height").and_then(|v| px(v)),
             )
         {
-            p.width = (w * 10.0).round() / 10.0;
-            p.height = (h * 10.0).round() / 10.0;
+            p.width = (slide_side(w) * 10.0).round() / 10.0;
+            p.height = (slide_side(h) * 10.0).round() / 10.0;
         }
     }
     for page in pages {
@@ -579,6 +580,7 @@ impl<'a> Reader<'a> {
                     c.attr(a)
                         .and_then(|v| v.parse::<u32>().ok())
                         .filter(|&v| v > 1)
+                        .map(|v| v.min(MAX_SPAN))
                 };
                 cells.push(TableCell {
                     paragraphs: if merged {
@@ -649,6 +651,7 @@ impl<'a> Reader<'a> {
                 "sub" => Some(-33),
                 p => p.trim_end_matches('%').parse::<i32>().ok(),
             }
+            .map(|b| b.clamp(-100, 100))
             .filter(|b| *b != 0);
         }
         if let Some(v) = g("fo:letter-spacing")
@@ -730,7 +733,7 @@ impl<'a> Reader<'a> {
                             .st
                             .get("paragraph", ps, "fo:line-height")
                             .and_then(|v| v.strip_suffix('%'))
-                            .and_then(|v| v.parse::<f64>().ok())
+                            .and_then(plain::measure)
                             .map(|v| v / 100.0)
                             .filter(|v| (*v - 1.0).abs() > 0.001),
                     };
@@ -915,7 +918,7 @@ impl<'a> Reader<'a> {
                 };
                 let rep = c
                     .attr("smil:repeatCount")
-                    .and_then(|v| v.parse::<f64>().ok())
+                    .and_then(plain::measure)
                     .unwrap_or(1.0);
                 Some((d as f64 * rev as f64 * rep) as u32)
             });
@@ -989,14 +992,14 @@ fn apply_transform(s: &mut Shape, t: &str) {
         let open = rest.find('(')?;
         let close = rest.find(')')?;
         Some(
-            rest[open + 1..close]
+            rest.get(open + 1..close)?
                 .split_whitespace()
                 .map(String::from)
                 .collect(),
         )
     };
     let a = num("rotate")
-        .and_then(|v| v.first().and_then(|x| x.parse::<f64>().ok()))
+        .and_then(|v| plain::measure(v.first()?))
         .unwrap_or(0.0);
     let Some(tr) = num("translate") else { return };
     let (Some(tx), Some(ty)) = (
@@ -1665,7 +1668,7 @@ fn animations_xml(s: &Slide, page_id: &str, slide_no: usize) -> String {
                 } else {
                     a.duration.max(2)
                 };
-                longest = longest.max(a.delay + dur);
+                longest = longest.max(a.delay.saturating_add(dur));
                 let tgt = format!("s{slide_no}-{}", a.shape);
                 let pclass = match class {
                     "emph" => "emphasis",
@@ -1741,7 +1744,7 @@ fn animations_xml(s: &Slide, page_id: &str, slide_no: usize) -> String {
                 seq.push_str("</anim:par>");
             }
             seq.push_str("</anim:par>");
-            start += longest;
+            start = start.saturating_add(longest);
         }
         seq.push_str("</anim:par>");
     }

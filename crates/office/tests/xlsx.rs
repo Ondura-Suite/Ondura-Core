@@ -955,7 +955,7 @@ fn text_rotation_and_tab_color() {
     wb.sheets[0].cells.get_mut(&first).unwrap().s = idx;
     let bytes = xlsx::write(&wb).expect("write");
     let again = xlsx::read(&bytes).expect("re-read").workbook;
-    assert_eq!(again.sheets[0].tab_color.as_deref(), Some("#C00000"));
+    assert_eq!(again.sheets[0].tab_color.as_deref(), Some("#c00000"));
     assert!(again.manual_calc);
     assert_eq!(
         again.styles[again.sheets[0].cells[&first].s].rotation,

@@ -8,17 +8,20 @@ use std::collections::{BTreeMap, BTreeSet, HashMap};
 
 use crate::Result;
 use crate::odf::{self, AutoStyles, Extra, OdfDoc, Styles, esc_attr};
+use crate::plain;
 use crate::structured;
 use crate::xlsx::{
     Anchor, AutoFilter, Cell, CellStyle, CondFormat, CondRule, DefinedName, FilterColumn, Loaded,
-    ShapeTextStyle, Sheet, SheetChart, SheetImage, SheetShape, SheetTable, Sparkline, TableColumn,
-    Validation, Value, Workbook, cell_ref, parse_ref, table_at,
+    MAX_COLS, MAX_ROWS, MAX_STEPS, ShapeTextStyle, Sheet, SheetChart, SheetImage, SheetShape,
+    SheetTable, Sparkline, TableColumn, Validation, Value, Workbook, cell_ref, cells_of,
+    parse_range, parse_ref, side_px, table_at,
 };
 use crate::xml::{Element, esc};
 
-/// Cells beyond these are not materialised from repeated rows/columns.
-const MAX_ROWS: u32 = 1_048_576;
-const MAX_COLS: u32 = 16_384;
+/// Most filled cells of a file, and most cells looked at: a few bytes can
+/// repeat a long row a million times.
+const MAX_CELLS: usize = 5_000_000;
+const MAX_LOOKED_AT: usize = 50_000_000;
 
 // ------------------------------------------------------------- formulas --
 
@@ -765,9 +768,9 @@ fn duration_to_serial(s: &str) -> Option<f64> {
     let mut num = String::new();
     for c in s.chars() {
         match c {
-            'H' => total += num.parse::<f64>().ok()? * 3600.0,
-            'M' => total += num.parse::<f64>().ok()? * 60.0,
-            'S' => total += num.parse::<f64>().ok()?,
+            'H' => total += plain::measure(&num)? * 3600.0,
+            'M' => total += plain::measure(&num)? * 60.0,
+            'S' => total += plain::measure(&num)?,
             _ => {
                 num.push(c);
                 continue;
@@ -854,7 +857,7 @@ fn cell_style(st: &Styles, name: Option<&str>) -> CellStyle {
             Some(255)
         } else {
             g("style:rotation-angle")
-                .and_then(|v| v.trim_end_matches("deg").parse::<f64>().ok())
+                .and_then(|v| plain::measure(v.trim_end_matches("deg")))
                 .map(|a| a.rem_euclid(360.0).round() as u32)
                 .and_then(|a| match a {
                     1..=90 => Some(a),
@@ -1038,6 +1041,8 @@ pub fn read(bytes: &[u8]) -> Result<Loaded> {
     };
     (wb.title, wb.author) = doc.meta();
     wb.manual_calc = manual_calc(&doc);
+    let (mut filled_cells, mut looked_at) = (0usize, 0usize);
+    let too_large = || crate::Error::Format(ondura_i18n::tr!("Ein Teil der Datei ist zu groß."));
     let mut style_index: HashMap<CellStyle, usize> = HashMap::from([(CellStyle::default(), 0)]);
     let mut by_name: HashMap<String, usize> = HashMap::new();
     let mut intern = |name: Option<&str>, wb: &mut Workbook| -> usize {
@@ -1130,10 +1135,10 @@ pub fn read(bytes: &[u8]) -> Result<Loaded> {
                     col.attr("table:style-name"),
                     "style:column-width",
                 )
-                .and_then(odf::px);
+                .and_then(odf::px)
+                .map(side_px);
             let hidden = col.attr("table:visibility") == Some("collapse");
-            for k in 0..n.min(1024) {
-                let ci = c + k;
+            for ci in c..c.saturating_add(n.min(1024)).min(MAX_COLS) {
                 if let Some(w) = w.filter(|w| (w - 64.0).abs() > 1.0) {
                     sheet.cols.insert(ci, (w * 10.0).round() / 10.0);
                 }
@@ -1172,6 +1177,7 @@ pub fn read(bytes: &[u8]) -> Result<Loaded> {
             let height = st
                 .get("table-row", rs, "style:row-height")
                 .and_then(odf::px)
+                .map(side_px)
                 .filter(|_| {
                     st.get("table-row", rs, "style:use-optimal-row-height") == Some("false")
                 });
@@ -1192,6 +1198,10 @@ pub fn read(bytes: &[u8]) -> Result<Loaded> {
                 0
             };
             for k in 0..reps {
+                looked_at += cells.len() + 1;
+                if looked_at > MAX_LOOKED_AT {
+                    return Err(too_large());
+                }
                 let ri = r + k;
                 if let Some(h) = height {
                     sheet.rows.insert(ri, (h * 10.0).round() / 10.0);
@@ -1249,25 +1259,34 @@ pub fn read(bytes: &[u8]) -> Result<Loaded> {
                     }
                     let f = cell.attr("table:formula").map(from_openformula);
                     // Array (matrix) formulas: the covered results are recalculated.
-                    let mrows = cell
-                        .attr("table:number-matrix-rows-spanned")
-                        .and_then(|v| v.parse::<u32>().ok())
-                        .unwrap_or(1);
-                    let mcols = cell
-                        .attr("table:number-matrix-columns-spanned")
-                        .and_then(|v| v.parse::<u32>().ok())
-                        .unwrap_or(1);
-                    let spill = (f.is_some() && (mrows > 1 || mcols > 1)).then(|| {
-                        matrix_ranges.push((ri, c, ri + mrows - 1, c + mcols - 1));
-                        format!(
-                            "{}:{}",
-                            cell_ref(ri, c),
-                            cell_ref(ri + mrows - 1, c + mcols - 1)
+                    let last = |rows: &str, cols: &str| {
+                        let span = |a: &str| {
+                            cell.attr(a)
+                                .and_then(|v| v.parse::<u32>().ok())
+                                .unwrap_or(1)
+                                .max(1)
+                        };
+                        (
+                            ri.saturating_add(span(rows) - 1).min(MAX_ROWS - 1),
+                            c.saturating_add(span(cols) - 1).min(MAX_COLS - 1),
                         )
+                    };
+                    let (mr, mc) = last(
+                        "table:number-matrix-rows-spanned",
+                        "table:number-matrix-columns-spanned",
+                    );
+                    let spill = (f.is_some() && (mr > ri || mc > c)).then(|| {
+                        matrix_ranges.push((ri, c, mr, mc));
+                        format!("{}:{}", cell_ref(ri, c), cell_ref(mr, mc))
                     });
                     let filled = value.is_some() || f.is_some();
                     if filled || (s != 0 && cn <= 256) {
-                        for j in 0..cn.min(MAX_COLS - c.min(MAX_COLS)) {
+                        let across = cn.min(MAX_COLS - c.min(MAX_COLS));
+                        filled_cells += across as usize;
+                        if filled_cells > MAX_CELLS {
+                            return Err(too_large());
+                        }
+                        for j in 0..across {
                             let (v, e) = match &value {
                                 Some(Value::Text(t))
                                     if f.is_some()
@@ -1295,21 +1314,14 @@ pub fn read(bytes: &[u8]) -> Result<Loaded> {
                             max_used = max_used.max(ri);
                         }
                     }
-                    let span = |a: &str| {
-                        cell.attr(a)
-                            .and_then(|v| v.parse::<u32>().ok())
-                            .unwrap_or(1)
-                    };
-                    let (cs, rs) = (
-                        span("table:number-columns-spanned"),
-                        span("table:number-rows-spanned"),
+                    let (lr, lc) = last(
+                        "table:number-rows-spanned",
+                        "table:number-columns-spanned",
                     );
-                    if cs > 1 || rs > 1 {
-                        sheet.merges.push(format!(
-                            "{}:{}",
-                            cell_ref(ri, c),
-                            cell_ref(ri + rs - 1, c + cs - 1)
-                        ));
+                    if lr > ri || lc > c {
+                        sheet
+                            .merges
+                            .push(format!("{}:{}", cell_ref(ri, c), cell_ref(lr, lc)));
                     }
                     if cell.child("office:annotation").is_some() {
                         warnings
@@ -1522,23 +1534,7 @@ pub fn read(bytes: &[u8]) -> Result<Loaded> {
                 sheet.show_grid = g;
             }
         }
-        for (r1, c1, r2, c2) in matrix_ranges {
-            for rr in r1..=r2 {
-                for cc in c1..=c2 {
-                    let k = cell_ref(rr, cc);
-                    if (rr, cc) != (r1, c1)
-                        && let Some(cell) = sheet.cells.get_mut(&k)
-                        && cell.f.is_none()
-                    {
-                        cell.v = None;
-                        cell.e = None;
-                        if cell.s == 0 {
-                            sheet.cells.remove(&k);
-                        }
-                    }
-                }
-            }
-        }
+        sheet.clear_spilled(&matrix_ranges);
         wb.sheets.push(sheet);
     }
     if wb.sheets.is_empty() {
@@ -1590,9 +1586,7 @@ pub fn read(bytes: &[u8]) -> Result<Loaded> {
         let buttons = d.attr("table:display-filter-buttons") == Some("true");
         if !name.is_empty() && !name.starts_with("__Anonymous") && header && range.contains(':') {
             // A named range with column headers: an Excel table.
-            if let Some((a, b)) = range.split_once(':')
-                && let (Some((r1, c1)), Some((_, c2))) = (parse_ref(a), parse_ref(b))
-            {
+            if let Some((r1, c1, _, c2)) = parse_range(&range) {
                 let columns = (c1..=c2)
                     .map(|c| TableColumn {
                         name: match sheet.cells.get(&cell_ref(r1, c)).and_then(|x| x.v.clone()) {
@@ -1675,7 +1669,7 @@ fn collect_named<'e>(
 }
 
 fn cell_value(c: &Element) -> Option<Value> {
-    let num = |a: &str| c.attr(a).and_then(|v| v.parse::<f64>().ok());
+    let num = |a: &str| c.attr(a).and_then(plain::number);
     match c.attr("office:value-type") {
         Some("float" | "percentage" | "currency") => num("office:value").map(Value::Number),
         Some("date") => c
@@ -1984,14 +1978,18 @@ pub fn write(wb: &Workbook) -> Result<Vec<u8>> {
         // Merges: top-left → spans; covered cells.
         let mut spans: HashMap<(u32, u32), (u32, u32)> = HashMap::new();
         let mut covered: BTreeSet<(u32, u32)> = BTreeSet::new();
-        for m in &sheet.merges {
-            let Some((a, b)) = m.split_once(':') else {
-                continue;
-            };
-            let (Some((r1, c1)), Some((r2, c2))) = (parse_ref(a), parse_ref(b)) else {
+        let mut steps = MAX_STEPS;
+        for m in sheet.merges.iter().filter(|m| m.contains(':')) {
+            let Some((r1, c1, r2, c2)) = parse_range(m) else {
                 continue;
             };
             spans.insert((r1, c1), (c2 - c1 + 1, r2 - r1 + 1));
+            // A merge over the whole sheet is its span; the cells under it are
+            // not written one by one.
+            let Some(left) = steps.checked_sub(cells_of((r1, c1, r2, c2))) else {
+                continue;
+            };
+            steps = left;
             for r in r1..=r2 {
                 for c in c1..=c2 {
                     if (r, c) != (r1, c1) {
@@ -2302,9 +2300,7 @@ pub fn write(wb: &Workbook) -> Result<Vec<u8>> {
                         r#" table:formula="{}""#,
                         esc_attr(&to_openformula(&f))
                     ));
-                    if let Some((a1, b1)) = cell.spill.as_deref().and_then(|x| x.split_once(':'))
-                        && let (Some((r1, c1)), Some((r2, c2))) = (parse_ref(a1), parse_ref(b1))
-                    {
+                    if let Some((r1, c1, r2, c2)) = cell.spill.as_deref().and_then(parse_range) {
                         a.push_str(&format!(
                             r#" table:number-matrix-columns-spanned="{}" table:number-matrix-rows-spanned="{}""#,
                             c2 - c1 + 1,
@@ -2696,12 +2692,11 @@ fn range_cells(r: &str, limit: usize) -> Vec<(u32, u32)> {
     let mut out = Vec::new();
     for part in r.split_whitespace() {
         let part = part.rsplit('!').next().unwrap_or(part).replace('$', "");
-        let (a, b) = part.split_once(':').unwrap_or((&part, &part));
-        let (Some((r1, c1)), Some((r2, c2))) = (parse_ref(a), parse_ref(b)) else {
+        let Some((r1, c1, r2, c2)) = parse_range(&part) else {
             continue;
         };
-        for r in r1.min(r2)..=r1.max(r2) {
-            for c in c1.min(c2)..=c1.max(c2) {
+        for r in r1..=r2 {
+            for c in c1..=c2 {
                 if out.len() >= limit {
                     return out;
                 }

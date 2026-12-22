@@ -24,6 +24,9 @@ const BLOCK_HMAC_KEY: [u8; 8] = [0x5f, 0xb2, 0xad, 0x01, 0x0c, 0xb9, 0xe1, 0xf6]
 const BLOCK_HMAC_VALUE: [u8; 8] = [0xa0, 0x67, 0x7f, 0x02, 0xb2, 0x2c, 0x84, 0x33];
 const SEGMENT: usize = 4096;
 const SPIN_COUNT: u32 = 100_000;
+/// Most rounds Office itself allows for a password. The number stands in the
+/// file, and four billion would be hours of work.
+pub(crate) const MAX_SPIN: u32 = 10_000_000;
 
 type Enc = cbc::Encryptor<Aes256>;
 type Dec = cbc::Decryptor<Aes256>;
@@ -72,17 +75,18 @@ fn aes(key: &[u8], iv: &[u8], data: &[u8], encrypt: bool) -> Result<Vec<u8>> {
         buf.resize(buf.len() + 16 - rem, 0);
     }
     let n = buf.len();
-    let bad = |_| Error::Format("AES".into());
+    let bad = || Error::Format("AES".into());
+    let iv = iv.get(..16).ok_or_else(bad)?;
     if encrypt {
-        Enc::new_from_slices(key, &iv[..16])
-            .map_err(bad)?
+        Enc::new_from_slices(key, iv)
+            .map_err(|_| bad())?
             .encrypt_padded_mut::<NoPadding>(&mut buf, n)
-            .map_err(|_| Error::Format("AES".into()))?;
+            .map_err(|_| bad())?;
     } else {
-        Dec::new_from_slices(key, &iv[..16])
-            .map_err(bad)?
+        Dec::new_from_slices(key, iv)
+            .map_err(|_| bad())?
             .decrypt_padded_mut::<NoPadding>(&mut buf)
-            .map_err(|_| Error::Format("AES".into()))?;
+            .map_err(|_| bad())?;
     }
     Ok(buf)
 }
@@ -166,7 +170,12 @@ fn parse_info(info: &[u8]) -> Result<Params> {
         }
         buf.clear();
     }
-    if p.key_salt.is_empty() || p.pw_salt.is_empty() || p.key_value.is_empty() {
+    if p.key_salt.is_empty()
+        || p.pw_salt.is_empty()
+        || p.key_value.is_empty()
+        || p.spin > MAX_SPIN
+        || p.key_bits.max(p.pw_key_bits) > 512
+    {
         return Err(Error::Format("EncryptionInfo".into()));
     }
     Ok(p)
@@ -220,20 +229,21 @@ pub fn decrypt(bytes: &[u8], password: Option<&str>) -> Result<Vec<u8>> {
         &p.key_value,
         false,
     )?;
-    let key = &key[..p.key_bits / 8];
-    if package.len() < 8 {
+    let key = key
+        .get(..p.key_bits / 8)
+        .ok_or_else(|| Error::Format("AES".into()))?;
+    let Some((size, package)) = package.split_first_chunk::<8>() else {
         return Err(Error::Format("EncryptedPackage".into()));
-    }
-    let size = u64::from_le_bytes(package[..8].try_into().expect("8 bytes")) as usize;
-    let mut out = Vec::with_capacity(size);
-    for (i, chunk) in package[8..].chunks(SEGMENT).enumerate() {
+    };
+    let mut out = Vec::with_capacity(package.len() + 16);
+    for (i, chunk) in package.chunks(SEGMENT).enumerate() {
         let iv = sha512(&[&p.key_salt, &(i as u32).to_le_bytes()]);
         out.extend(aes(key, &iv, chunk, false)?);
     }
-    if out.len() < size {
-        return Err(Error::Format("EncryptedPackage".into()));
+    match usize::try_from(u64::from_le_bytes(*size)) {
+        Ok(size) if size <= out.len() => out.truncate(size),
+        _ => return Err(Error::Format("EncryptedPackage".into())),
     }
-    out.truncate(size);
     Ok(out)
 }
 

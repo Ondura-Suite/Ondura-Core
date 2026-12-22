@@ -24,11 +24,16 @@ pub mod odp;
 pub mod ods;
 pub mod odt;
 pub mod package;
+mod plain;
 pub mod pptx;
 pub mod xlsx;
 mod structured;
 mod xlfn;
 pub mod xml;
+
+/// Widest span of a table cell in a text or a presentation. Browsers draw no
+/// more either, and Word ends at 63 columns.
+pub(crate) const MAX_SPAN: u32 = 1000;
 
 #[derive(Debug, thiserror::Error)]
 pub enum Error {

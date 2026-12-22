@@ -1,7 +1,8 @@
 //! Excel 2016 chart types stored as "chartex" parts (`cx:chartSpace`):
 //! waterfall, histogram, funnel, treemap, sunburst and box & whisker.
 
-use crate::chart::{Chart, Series};
+use crate::chart::{Chart, MAX_POINTS, Series};
+use crate::plain;
 use crate::xml::{Element, esc};
 
 pub(crate) const REL: &str = "http://schemas.microsoft.com/office/2014/relationships/chartEx";
@@ -23,9 +24,12 @@ fn points(lvl: &Element) -> Vec<String> {
         .attr("ptCount")
         .and_then(|v| v.parse().ok())
         .unwrap_or(0);
-    let mut out = vec![String::new(); n.min(100_000)];
+    let mut out = vec![String::new(); n.min(MAX_POINTS)];
     for p in lvl.children_named("pt") {
         let i: usize = p.attr("idx").and_then(|v| v.parse().ok()).unwrap_or(0);
+        if i >= MAX_POINTS {
+            continue;
+        }
         if i >= out.len() {
             out.resize(i + 1, String::new());
         }
@@ -111,11 +115,13 @@ pub(crate) fn read(root: &Element) -> Option<Chart> {
     let bin_count = binning
         .and_then(|b| b.child("binCount"))
         .and_then(|c| c.attr("val"))
-        .and_then(|v| v.parse().ok());
+        .and_then(|v| v.parse::<u32>().ok())
+        .map(|n| n.clamp(1, 1000));
     let bin_width = binning
         .and_then(|b| b.child("binSize"))
         .and_then(|c| c.attr("val"))
-        .and_then(|v| v.parse().ok());
+        .and_then(plain::number)
+        .filter(|w| *w > 0.0);
     let title = chart.child("title").map(text_of).filter(|t| !t.is_empty());
     let legend = chart
         .child("legend")

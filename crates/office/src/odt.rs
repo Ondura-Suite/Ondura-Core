@@ -5,12 +5,13 @@
 
 use std::collections::{BTreeSet, HashMap};
 
-use crate::Result;
+use crate::{MAX_SPAN, Result};
 use crate::docx::{
     Block, Cell, Comment, Document, IndexEntry, Inline, ListRef, Loaded, Marks, PageSetup,
     Paragraph, Revision, Row, StyleDef, Table, TocEntry,
 };
 use crate::odf::{self, AutoStyles, Extra, OdfDoc, Styles, cm, mm, pt, px, text_xml};
+use crate::plain;
 use crate::xml::{Element, Node, esc};
 
 // --------------------------------------------------------------- reading --
@@ -312,7 +313,7 @@ impl<'a> Reader<'a> {
             p.footer_mm = p.margin_bottom_mm;
             p.margin_bottom_mm += h + g("footer:fo:margin-top").unwrap_or(0.0);
         }
-        p
+        p.bounded()
     }
 
     fn read_changes(&mut self, tc: &Element) {
@@ -569,15 +570,9 @@ impl<'a> Reader<'a> {
             m.highlight = Some(c);
         }
         if let Some(f) = get("style:font-name") {
-            m.font = Some(
-                self.st
-                    .fonts
-                    .get(f)
-                    .cloned()
-                    .unwrap_or_else(|| f.to_string()),
-            );
+            m.font = self.st.declared_font(f);
         } else if let Some(f) = get("fo:font-family") {
-            m.font = Some(f.trim_matches('\'').to_string());
+            m.font = odf::font_name(f);
         }
         m
     }
@@ -683,7 +678,7 @@ impl<'a> Reader<'a> {
             line_height: own
                 .get("fo:line-height")
                 .and_then(|v| v.strip_suffix('%'))
-                .and_then(|v| v.parse::<f64>().ok())
+                .and_then(plain::measure)
                 .map(|v| (v / 100.0 * 100.0).round() / 100.0),
             content: Vec::new(),
         };
@@ -1068,10 +1063,14 @@ impl<'a> Reader<'a> {
                 cells: Vec::new(),
                 height_mm: None,
             };
+            let mut across = 0;
             for c in r.children_named("table:table-cell") {
+                // Cells with a table of their own are not repeated: nested a few
+                // times, that would fill the memory.
                 let repeat = c
                     .attr("table:number-columns-repeated")
                     .and_then(|v| v.parse::<usize>().ok())
+                    .filter(|_| c.find("table:table").is_none())
                     .unwrap_or(1)
                     .min(64);
                 let mut blocks = Vec::new();
@@ -1094,8 +1093,12 @@ impl<'a> Reader<'a> {
                         .max(1)
                 };
                 for _ in 0..repeat {
+                    let wide = span("table:number-columns-spanned")
+                        .min(MAX_SPAN.saturating_sub(across))
+                        .max(1);
+                    across += wide;
                     row.cells.push(Cell {
-                        col_span: span("table:number-columns-spanned"),
+                        col_span: wide,
                         row_span: span("table:number-rows-spanned"),
                         background: background.clone(),
                         blocks: blocks.clone(),
@@ -1629,7 +1632,7 @@ fn style_defs(st: &Styles, font: &str, size: f64) -> Vec<StyleDef> {
                 let f = own(st, name, "fo:font-family")
                     .or_else(|| st.font("paragraph", Some(name)))
                     .or(f)
-                    .map(|f| f.trim_matches('\'').to_string());
+                    .and_then(|f| odf::font_name(&f));
                 if f.as_deref() != Some(font) {
                     d.font = f;
                 }
@@ -1646,7 +1649,8 @@ fn style_defs(st: &Styles, font: &str, size: f64) -> Vec<StyleDef> {
         }
         if let Some((b, f)) = get("fo:color") {
             let norm = |c: Option<String>| {
-                c.map(|c| c.to_ascii_lowercase())
+                c.as_deref()
+                    .and_then(odf::color)
                     .unwrap_or_else(|| "#000000".into())
             };
             if norm(b.clone()) != norm(f.clone()) {

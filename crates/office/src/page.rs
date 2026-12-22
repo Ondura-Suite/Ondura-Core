@@ -4,6 +4,7 @@
 
 use serde::{Deserialize, Serialize};
 
+use crate::plain;
 use crate::xml::{Element, esc};
 
 #[derive(Debug, Clone, Serialize, Deserialize, PartialEq)]
@@ -81,6 +82,9 @@ impl Default for PageSetup {
 }
 
 /// Paper sizes: name, Excel paperSize code, width and height in mm.
+/// Most pages Excel fits a sheet to.
+const MAX_PAGES: u32 = 32_767;
+
 const PAPERS: [(&str, u32, f64, f64); 5] = [
     ("A4", 9, 210.0, 297.0),
     ("A3", 8, 297.0, 420.0),
@@ -90,6 +94,26 @@ const PAPERS: [(&str, u32, f64, f64); 5] = [
 ];
 
 impl PageSetup {
+    /// What a file says, within the limits of Excel; `None` if that is how
+    /// every sheet starts.
+    fn bounded(mut self) -> Option<Self> {
+        for m in [
+            &mut self.margin_top,
+            &mut self.margin_bottom,
+            &mut self.margin_left,
+            &mut self.margin_right,
+            &mut self.margin_header,
+            &mut self.margin_footer,
+        ] {
+            *m = m.clamp(0.0, 125.0);
+        }
+        self.scale = self.scale.clamp(10, 400);
+        for n in [&mut self.fit_width, &mut self.fit_height] {
+            *n = n.map(|n| n.min(MAX_PAGES));
+        }
+        (self != PageSetup::default()).then_some(self)
+    }
+
     /// Paper width and height in mm (portrait).
     pub fn paper_mm(&self) -> (f64, f64) {
         PAPERS
@@ -119,7 +143,7 @@ impl PageSetup {
         if let Some(m) = ws.child("x:pageMargins") {
             let cm = |a: &str, d: f64| {
                 m.attr(a)
-                    .and_then(|v| v.parse::<f64>().ok())
+                    .and_then(plain::measure)
                     .map(|inch| (inch * 2.54 * 100.0).round() / 100.0)
                     .unwrap_or(d)
             };
@@ -169,7 +193,7 @@ impl PageSetup {
         };
         p.row_breaks = breaks("x:rowBreaks");
         p.col_breaks = breaks("x:colBreaks");
-        (p != PageSetup::default()).then_some(p)
+        p.bounded()
     }
 
     /// `<sheetPr>` content (goes first in the worksheet).
@@ -404,7 +428,7 @@ impl PageSetup {
             }
             if let Some(s) = pp
                 .attr("style:scale-to")
-                .and_then(|v| v.trim_end_matches('%').parse::<f64>().ok())
+                .and_then(|v| plain::measure(v.trim_end_matches('%')))
             {
                 p.scale = s.round() as u32;
             }
@@ -483,7 +507,7 @@ impl PageSetup {
                 *out = code;
             }
         }
-        (p != PageSetup::default()).then_some(p)
+        p.bounded()
     }
 }
 

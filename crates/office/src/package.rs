@@ -8,6 +8,11 @@ use zip::write::SimpleFileOptions;
 use crate::xml::{self, Element};
 use crate::{Error, Result};
 
+/// Largest part of a file, unpacked: Office parts are rarely above 200 MB.
+const MAX_PART: u64 = 512 * 1024 * 1024;
+/// All parts together.
+const MAX_ALL: u64 = 1536 * 1024 * 1024;
+
 /// A read-only view on an OPC package.
 pub struct Package {
     parts: BTreeMap<String, Vec<u8>>,
@@ -29,21 +34,28 @@ impl Package {
             ))
         })?;
         let mut parts = BTreeMap::new();
+        let mut left = MAX_ALL;
         for i in 0..zip.len() {
-            let mut f = zip.by_index(i).map_err(|e| Error::Format(e.to_string()))?;
+            let f = zip.by_index(i).map_err(|e| Error::Format(e.to_string()))?;
             if f.is_dir() {
                 continue;
             }
-            // Guard against zip bombs: Office parts are rarely above 200 MB.
-            if f.size() > 512 * 1024 * 1024 {
+            // Guard against zip bombs. The size a file states for its parts is
+            // not to be relied on: it is neither reserved in advance nor
+            // taken for the size of what comes out.
+            let name = f.name().trim_start_matches('/').to_string();
+            let most = MAX_PART.min(left);
+            let mut data = Vec::new();
+            f.take(most + 1)
+                .read_to_end(&mut data)
+                .map_err(|e| Error::Format(e.to_string()))?;
+            if data.len() as u64 > most {
                 return Err(Error::Format(ondura_i18n::tr!(
                     "Ein Teil der Datei ist zu groß."
                 )));
             }
-            let mut data = Vec::with_capacity(f.size() as usize);
-            f.read_to_end(&mut data)
-                .map_err(|e| Error::Format(e.to_string()))?;
-            parts.insert(f.name().trim_start_matches('/').to_string(), data);
+            left -= data.len() as u64;
+            parts.insert(name, data);
         }
         Ok(Self { parts })
     }
