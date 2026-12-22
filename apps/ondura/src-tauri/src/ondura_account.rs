@@ -153,9 +153,13 @@ pub fn device_name() -> String {
     crate::drive_sync::computer_name()
 }
 
-/// A path below `/api/v1`: starts with `/`, no `..`, no scheme.
+/// A path below `/api/v1`, as it goes out: starts with `/`, no way up (the
+/// URL parser reads `%2e%2e` and `\` like `..` and `/`, and drops tabs and
+/// line ends), no scheme.
 fn api_path(path: &str) -> CmdResult<&str> {
-    if !path.starts_with('/') || path.contains("..") || path.contains("://") || path.contains('#') {
+    let up = |part: &str| matches!(part.to_ascii_lowercase().replace("%2e", ".").as_str(), "." | "..");
+    let plain = path.split('?').next().unwrap_or_default();
+    if !path.starts_with('/') || plain.split(['/', '\\']).any(up) || path.contains("://") || path.contains('#') || path.chars().any(char::is_control) {
         return Err(format!("invalid path: {path}"));
     }
     Ok(path)
@@ -359,7 +363,7 @@ async fn discover(domain: &str) -> CmdResult<String> {
     let found = tokio::time::timeout(DISCOVERY_LIMIT, search).await.ok().and_then(Result::ok).flatten();
     tracing::info!(domain, ms = started.elapsed().as_millis() as u64, found = ?found.as_ref().map(|f| &f.ews_url), "sign-in: server discovery");
     let found = found.ok_or_else(|| ondura_i18n::tr!("Für {0} wurde kein Ondura Server gefunden. Bitte die Adresse des Servers eingeben.", domain))?;
-    crate::ondura_server::origin(&found.ews_url).ok_or_else(|| "server".to_string())
+    crate::ondura_server::sign_in_origin(&found.ews_url).ok_or_else(|| "server".to_string())
 }
 
 /// Longest wait for the server discovery of a sign-in.
@@ -387,7 +391,7 @@ async fn sign_in(state: &AppState, server: String, email: String, password: Stri
         let domain = email.rsplit('@').next().unwrap_or_default().to_string();
         discover(&domain).await?
     } else {
-        crate::ondura_server::origin(&server).ok_or_else(|| ondura_i18n::tr!("Bitte den Namen des Servers eingeben, z. B. mail.example.com."))?
+        crate::ondura_server::sign_in_origin(&server).ok_or_else(|| ondura_i18n::tr!("Bitte den Namen des Servers eingeben, z. B. mail.example.com."))?
     };
     // The address the server knows the account by may differ in case.
     let mut acc = OnduraAccount { key: String::new(), server: origin.clone(), email: email.clone(), name: String::new(), user_id: 0, mail: false, cloud: false, collab: false };
@@ -475,7 +479,7 @@ pub async fn ondura_sign_in_browser(app: tauri::AppHandle, state: State<'_, AppS
     use tauri_plugin_opener::OpenerExt;
     let email = email.trim().to_string();
     let origin = if !server.trim().is_empty() {
-        crate::ondura_server::origin(&server).ok_or_else(|| ondura_i18n::tr!("Bitte den Namen des Servers eingeben, z. B. mail.example.com."))?
+        crate::ondura_server::sign_in_origin(&server).ok_or_else(|| ondura_i18n::tr!("Bitte den Namen des Servers eingeben, z. B. mail.example.com."))?
     } else if email.contains('@') {
         let domain = email.rsplit('@').next().unwrap_or_default().to_string();
         discover(&domain).await?
@@ -748,7 +752,9 @@ pub async fn ondura_download(key: String, path: String, query: Option<String>) -
 pub async fn ondura_download_to(key: String, path: String, target: String, query: Option<String>) -> CmdResult<()> {
     let (a, pw) = request(&key)?;
     let (_, data) = Request { account: &a, password: pw }.bytes(&path, query.as_deref().unwrap_or("")).await?;
-    std::fs::write(&target, data).map_err(|e| e.to_string())
+    std::fs::write(&target, data).map_err(|e| e.to_string())?;
+    crate::names::mark_downloaded(std::path::Path::new(&target));
+    Ok(())
 }
 
 /// A binary upload: the request body is the file; the account, path, query
@@ -851,8 +857,15 @@ mod tests {
         assert!(api_path("/chats").is_ok());
         assert!(api_path("/cloud/download/5").is_ok());
         assert!(api_path("chats").is_err());
-        assert!(api_path("/../admin").is_err());
-        assert!(api_path("/x#y").is_err());
+        assert!(api_path("/files/Bericht..docx").is_ok() && api_path("/search?q=..").is_ok());
+        for p in ["/../admin", "/x#y", "/%2e%2E/admin", "/x/.%2e/%2e./admin", "/..\\admin", "/x\\..\\y", "/.\t./admin", "/.\n./admin", "/x/.."] {
+            assert!(api_path(p).is_err(), "{p:?}");
+        }
+        // What is let through stays below the API.
+        for p in ["/chats/5", "/files/a..b/...", "/x%2f..%2fy", "/%252e%252e/x"] {
+            let url = reqwest::Url::parse(&format!("https://mail.example.com/api/v1{}", api_path(p).unwrap())).unwrap();
+            assert!(url.path().starts_with("/api/v1/"), "{url}");
+        }
     }
 
     #[test]

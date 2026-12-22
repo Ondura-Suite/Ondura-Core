@@ -75,6 +75,31 @@ pub fn origin(server: &str) -> Option<String> {
     })
 }
 
+/// The address to sign in at. The password goes along with every request,
+/// so `http://` counts only on this computer and in the own network;
+/// everywhere else it means `https://`.
+pub fn sign_in_origin(server: &str) -> Option<String> {
+    let origin = origin(server)?;
+    match origin.split_once("://") {
+        Some(("http", host)) if in_own_network(host) => Some(origin),
+        Some((_, host)) => Some(format!("https://{host}")),
+        None => None,
+    }
+}
+
+/// An address or name (`host[:port]`) that only exists in the own network.
+fn in_own_network(host: &str) -> bool {
+    match reqwest::Url::parse(&format!("http://{host}")).ok().and_then(|u| u.host().map(|h| h.to_owned())) {
+        Some(url::Host::Ipv4(ip)) => ip.is_loopback() || ip.is_private() || ip.is_link_local(),
+        Some(url::Host::Ipv6(ip)) => ip.is_loopback() || ip.is_unique_local() || ip.is_unicast_link_local(),
+        Some(url::Host::Domain(name)) => {
+            let last = name.trim_end_matches('.').rsplit('.').next().unwrap_or_default().to_ascii_lowercase();
+            !name.trim_end_matches('.').contains('.') || matches!(last.as_str(), "local" | "localhost" | "lan" | "home" | "internal" | "intranet" | "corp") || name.ends_with(".home.arpa")
+        }
+        None => false,
+    }
+}
+
 /// Parses the discovery document; `None` if it is not an Ondura Server's.
 fn parse_identity(body: &str, origin: &str) -> Option<OnduraServer> {
     let id: Identity = serde_json::from_str(body).ok()?;
@@ -246,6 +271,20 @@ mod tests {
         assert_eq!(origin("http://10.0.0.5:8080/").as_deref(), Some("http://10.0.0.5:8080"));
         assert_eq!(origin(""), None);
         assert_eq!(origin("mail example"), None);
+    }
+
+    #[test]
+    fn passwords_go_out_encrypted() {
+        let to = |s: &str| sign_in_origin(s).unwrap();
+        assert_eq!(to("mail.example.com"), "https://mail.example.com");
+        assert_eq!(to("http://mail.example.com"), "https://mail.example.com");
+        assert_eq!(to("HTTP://mail.example.com:8443/EWS"), "https://mail.example.com:8443");
+        assert_eq!(to("http://8.8.8.8"), "https://8.8.8.8");
+        assert_eq!(to("ftp://mail.example.com"), "https://mail.example.com");
+        assert_eq!(to("http://lan.example.com"), "https://lan.example.com");
+        for own in ["http://10.0.0.5:8080", "http://127.0.0.1:8090", "http://[::1]:8080", "http://[fd00::1]", "http://nas", "http://ondura.fritz.lan:8080", "http://localhost:8080", "http://mail.home.arpa"] {
+            assert_eq!(to(own), own);
+        }
     }
 
     #[test]
