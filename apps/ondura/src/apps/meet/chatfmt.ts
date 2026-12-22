@@ -17,8 +17,12 @@ export function chatMdEscape(s: string): string { return s.split(/(https?:\/\/[^
 function chatMdInline(s: string, me: MdReader): string {
   const mine = me ? [me.email.toLowerCase()] : [];
   let out = "", i = 0;
-  const closing = (mark: string, from: number) => { for (let k = from; k <= s.length - mark.length; k++) { if (s[k] === "\\") { k++; continue; } if (s.startsWith(mark, k) && k > from) return k; } return -1; };
-  const target = (from: number) => { if (s[from] !== "(") return -1; for (let k = from + 1; k < s.length; k++) { if (s[k] === ")") return k; if (s[k] === " ") return -1; } return -1; };
+  // What was found last is remembered for every mark: text full of opening
+  // marks is then read once, not once per mark.
+  const found: Record<string, { from: number; at: number }> = {};
+  const next = (mark: string, from: number, find: () => number) => { const l = found[mark]; if (l && from >= l.from && (l.at < 0 || from < l.at)) return l.at; const at = find(); found[mark] = { from, at }; return at; };
+  const closing = (mark: string, from: number) => next(mark, from, () => { for (let k = from; k <= s.length - mark.length; k++) { if (s[k] === "\\") { k++; continue; } if (s.startsWith(mark, k) && k > from) return k; } return -1; });
+  const target = (from: number) => { if (s[from] !== "(") return -1; const k = next("(", from, () => { for (let k = from + 1; k < s.length; k++) if (s[k] === ")" || s[k] === " ") return k; return -1; }); return s[k] === ")" ? k : -1; };
   while (i < s.length) {
     const c = s[i];
     if (c === "\\" && i + 1 < s.length) { out += esc(s[i + 1]); i += 2; continue; }
@@ -51,8 +55,12 @@ function chatMdInline(s: string, me: MdReader): string {
   }
   return out;
 }
+// Quotes in quotes end at a depth nobody writes: every level is made inside
+// the one before, and a line of thousands of ">" ended the chat for everyone
+// in it.
+const CHAT_QUOTES = 8;
 // A whole formatted message to HTML.
-export function chatMdHtml(md: string, me: MdReader): string {
+export function chatMdHtml(md: string, me: MdReader, depth = 1): string {
   const lines = String(md || "").split("\n");
   let out = "";
   let para: string[] = [];
@@ -69,8 +77,9 @@ export function chatMdHtml(md: string, me: MdReader): string {
     if (h) { flush(); out += `<h${h[1].length + 2}>${chatMdInline(h[2], me)}</h${h[1].length + 2}>`; continue; }
     if (/^> ?/.test(l)) {
       flush(); const q: string[] = [];
-      for (; i < lines.length && /^> ?/.test(lines[i]); i++) q.push(lines[i].replace(/^> ?/, ""));
-      i--; out += `<blockquote>${chatMdHtml(q.join("\n"), me)}</blockquote>`; continue;
+      const marks = depth < CHAT_QUOTES ? /^> ?/ : /^(> ?)+/;
+      for (; i < lines.length && /^> ?/.test(lines[i]); i++) q.push(lines[i].replace(marks, ""));
+      i--; out += `<blockquote>${chatMdHtml(q.join("\n"), me, depth + 1)}</blockquote>`; continue;
     }
     if (/^- /.test(l) || /^\d{1,3}\. /.test(l)) {
       flush(); const ol = /^\d/.test(l);
