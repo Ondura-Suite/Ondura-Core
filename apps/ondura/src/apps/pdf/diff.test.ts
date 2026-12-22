@@ -1,4 +1,5 @@
 import { describe, expect, it } from "vitest";
+import { diffWords, type Change, type Word } from "./compare";
 import { hunks, myers } from "./diff";
 import { fontFacts, groupLines, type TextRun } from "./textModel";
 
@@ -32,6 +33,42 @@ describe("myers", () => {
     const b = Array.from({ length: 50 }, (_, i) => `b${i}`);
     expect(myers(a, b, undefined, 10)).toBeNull();
     expect(myers(a, b)).not.toBeNull();
+  });
+});
+
+describe("two texts", () => {
+  // Ten words in a line, ten lines on a page.
+  const words = (text: string[]): Word[] => text.map((t, i) => ({ text: t, page: Math.floor(i / 100) + 1, x: (i % 10) * 50, top: (Math.floor(i / 10) % 10) * 20, width: 40, height: 12 }));
+  const many = (n: number, start: string) => words(Array.from({ length: n }, (_, i) => `${start}${i}`));
+  const short = (c: Change) => [c.kind, c.oldPage, c.newPage, c.oldText.length > 40 ? c.oldWords.length : c.oldText, c.newText.length > 40 ? c.newWords.length : c.newText];
+
+  it("finds changed words and where they are in the other text", () => {
+    const old = many(500, "w");
+    const now = words([...old.map((w) => w.text).filter((_, i) => i !== 250), "dazu"]);
+    now[10].text = "anders";
+    expect(diffWords(old, now).map(short)).toEqual([
+      ["replace", 1, 1, "w10", "anders"],
+      ["delete", 3, 3, "w250", ""],
+      ["insert", 5, 5, "", "dazu"],
+    ]);
+  });
+  it("compares lines when many words differ", () => {
+    // Three new words in every other of the first 2,000 lines.
+    const old = many(50_000, "wort");
+    const now = old.map((w, i) => (i < 20_000 && i % 20 < 3 ? { ...w, text: `neu${i}` } : w));
+    const found = diffWords(old, now);
+    expect(found.length).toBe(1000);
+    expect(short(found[999])).toEqual(["replace", 200, 200, 1, 1]);
+    // One box around the line.
+    expect(found[999].oldWords[0]).toMatchObject({ page: 200, x: 0, top: 160, width: 490, height: 12 });
+  });
+  it("never calls texts equal that have nothing in common", () => {
+    const start = Date.now();
+    const found = diffWords(many(120_000, "a"), many(80_000, "b"));
+    expect(found.length).toBe(1200);
+    expect(found.slice(0, 1).map(short)).toEqual([["replace", 1, 1, 1, 1]]);
+    expect(found.slice(-1).map(short)).toEqual([["delete", 1200, 800, 1, ""]]);
+    expect(Date.now() - start).toBeLessThan(4000);
   });
 });
 

@@ -22,10 +22,11 @@ export function myers<T>(a: T[], b: T[], eq: (x: T, y: T) => boolean = (x, y) =>
   const max = Math.min(n + m, maxD);
   const offset = max + 1;
   const v = new Int32Array(2 * max + 3);
+  // Of each step only the diagonals it can have reached: from -d-1 to d+1.
   const trace: Int32Array[] = [];
   let found = n === 0 && m === 0;
   for (let d = 0; d <= max && !found; d++) {
-    trace.push(v.slice());
+    trace.push(v.slice(offset - d - 1, offset + d + 2));
     for (let k = -d; k <= d; k += 2) {
       let x = k === -d || (k !== d && v[offset + k - 1] < v[offset + k + 1]) ? v[offset + k + 1] : v[offset + k - 1] + 1;
       let y = x - k;
@@ -44,9 +45,10 @@ export function myers<T>(a: T[], b: T[], eq: (x: T, y: T) => boolean = (x, y) =>
   let y = m;
   for (let d = trace.length - 1; d >= 0 && (x > 0 || y > 0); d--) {
     const vd = trace[d];
+    const at = d + 1;
     const k = x - y;
-    const prevK = k === -d || (k !== d && vd[offset + k - 1] < vd[offset + k + 1]) ? k + 1 : k - 1;
-    const prevX = vd[offset + prevK];
+    const prevK = k === -d || (k !== d && vd[at + k - 1] < vd[at + k + 1]) ? k + 1 : k - 1;
+    const prevX = vd[at + prevK];
     const prevY = prevX - prevK;
     while (x > prevX && y > prevY) middle.push({ kind: "equal", a: start + --x, b: start + --y });
     if (d === 0) break;

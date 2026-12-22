@@ -60,63 +60,65 @@ export async function documentWords(doc: PDFDocumentProxy, onProgress?: (page: n
 
 const norm = (w: Word) => w.text.normalize("NFC").replace(/[­​]/g, "");
 
-/** Groups the words of one side into lines (for coarse comparison). */
-function lineTokens(words: Word[]): Word[][] {
-  const lines: Word[][] = [];
+/** The words of one side in larger pieces (for coarse comparison), each with one box around it. */
+function pieces(words: Word[], together: (first: Word, w: Word) => boolean): Word[] {
+  const groups: Word[][] = [];
   for (const w of words) {
-    const last = lines[lines.length - 1];
-    if (last && last[0].page === w.page && Math.abs(last[0].top - w.top) < w.height * 0.5) last.push(w);
-    else lines.push([w]);
+    const last = groups[groups.length - 1];
+    if (last && last[0].page === w.page && together(last[0], w)) last.push(w);
+    else groups.push([w]);
   }
-  return lines;
+  return groups.map((g) => {
+    let [x, top, right, bottom] = [Infinity, Infinity, -Infinity, -Infinity];
+    for (const w of g) {
+      x = Math.min(x, w.x);
+      top = Math.min(top, w.top);
+      right = Math.max(right, w.x + w.width);
+      bottom = Math.max(bottom, w.top + w.height);
+    }
+    return { text: g.map((w) => w.text).join(" "), page: g[0].page, x, top, width: right - x, height: bottom - top };
+  });
 }
+const sameLine = (first: Word, w: Word) => Math.abs(first.top - w.top) < w.height * 0.5;
 
 export function diffWords(a: Word[], b: Word[]): Change[] {
-  const make = (del: Word[], ins: Word[]): Change => ({
-    kind: del.length && ins.length ? "replace" : del.length ? "delete" : "insert",
-    oldText: del.map((w) => w.text).join(" "),
-    newText: ins.map((w) => w.text).join(" "),
-    oldWords: del,
-    newWords: ins,
-    oldPage: del[0]?.page ?? 0,
-    newPage: ins[0]?.page ?? 0,
-  });
-  const ta = a.map(norm);
-  const tb = b.map(norm);
-  const ops = myers(ta, tb);
-  let changes: Change[];
-  if (ops) {
-    changes = hunks(ops).map((h) => make(h.deleted.map((i) => a[i]), h.inserted.map((i) => b[i])));
-  } else {
-    // Too different for a word diff in reasonable time: compare whole lines.
-    const la = lineTokens(a);
-    const lb = lineTokens(b);
-    const key = (l: Word[]) => l.map(norm).join(" ");
-    const lops = myers(la.map(key), lb.map(key), undefined, 20000) ?? [];
-    changes = hunks(lops).map((h) => make(h.deleted.flatMap((i) => la[i]), h.inserted.flatMap((i) => lb[i])));
-  }
-  // Pages for changes on one side only: where the other side's neighbour is.
-  for (const c of changes) {
-    if (!c.oldPage) c.oldPage = nearestPage(a, b, c.newWords[0], "old");
-    if (!c.newPage) c.newPage = nearestPage(a, b, c.oldWords[0], "new");
-  }
-  return changes;
+  // `x` and `y` are what is compared: words, or larger pieces of the text.
+  const change = (x: Word[], y: Word[], deleted: number[], inserted: number[]): Change => {
+    const del = deleted.map((i) => x[i]);
+    const ins = inserted.map((i) => y[i]);
+    return {
+      kind: del.length && ins.length ? "replace" : del.length ? "delete" : "insert",
+      oldText: del.map((w) => w.text).join(" "),
+      newText: ins.map((w) => w.text).join(" "),
+      oldWords: del,
+      newWords: ins,
+      // For changes on one side only: about where it is in the other one.
+      oldPage: del[0]?.page ?? pageAt(x, inserted[0] / y.length),
+      newPage: ins[0]?.page ?? pageAt(y, deleted[0] / x.length),
+    };
+  };
+  const compare = (x: Word[], y: Word[]) => {
+    const ops = myers(x.map(norm), y.map(norm));
+    return ops && hunks(ops).map((h) => change(x, y, h.deleted, h.inserted));
+  };
+  // Too different for the single words in reasonable time: whole lines, and
+  // when these have hardly anything in common either, page against page.
+  const found = compare(a, b) ?? compare(pieces(a, sameLine), pieces(b, sameLine));
+  if (found) return found;
+  const [pa, pb] = [a, b].map((words) => pieces(words, () => true));
+  const only = (list: Word[], i: number) => (i < list.length ? [i] : []);
+  return Array.from({ length: Math.max(pa.length, pb.length) }, (_, i) => change(pa, pb, only(pa, i), only(pb, i)));
 }
 
-function nearestPage(a: Word[], b: Word[], w: Word | undefined, side: "old" | "new"): number {
-  if (!w) return 1;
-  const src = side === "old" ? b : a;
-  const dst = side === "old" ? a : b;
-  const i = src.indexOf(w);
-  const ratio = src.length ? i / src.length : 0;
-  return dst[Math.min(dst.length - 1, Math.max(0, Math.round(ratio * dst.length)))]?.page ?? 1;
-}
+/** The page `part` (0 to 1) of the way through the words. */
+const pageAt = (words: Word[], part: number) => words[Math.min(words.length - 1, Math.round(part * words.length))]?.page ?? 1;
 
 /** Bounding box (top-left origin, points) of pixels that differ between two renderings, or null. */
 export async function graphicChange(oldDoc: PDFDocumentProxy, newDoc: PDFDocumentProxy, page: number): Promise<{ x: number; top: number; width: number; height: number } | null> {
+  let scale = 0.5;
   const render = async (doc: PDFDocumentProxy) => {
     const pg = await doc.getPage(page);
-    const vp = pg.getViewport({ scale: 0.5 });
+    const vp = pg.getViewport({ scale });
     const c = document.createElement("canvas");
     c.width = Math.ceil(vp.width);
     c.height = Math.ceil(vp.height);
@@ -124,8 +126,13 @@ export async function graphicChange(oldDoc: PDFDocumentProxy, newDoc: PDFDocumen
     await pg.render({ canvas: c, canvasContext: ctx, viewport: vp }).promise;
     return { data: ctx.getImageData(0, 0, c.width, c.height).data, w: c.width, h: c.height };
   };
+  // Very large pages in less detail.
+  for (const doc of [oldDoc, newDoc]) {
+    const { width, height } = (await doc.getPage(page)).getViewport({ scale: 1 });
+    scale = Math.min(scale, 4000 / Math.max(width, height));
+  }
   const [p, q] = await Promise.all([render(oldDoc), render(newDoc)]);
-  if (p.w !== q.w || p.h !== q.h) return { x: 0, top: 0, width: p.w * 2, height: p.h * 2 };
+  if (p.w !== q.w || p.h !== q.h) return { x: 0, top: 0, width: p.w / scale, height: p.h / scale };
   let minX = Infinity;
   let minY = Infinity;
   let maxX = -1;
@@ -146,7 +153,7 @@ export async function graphicChange(oldDoc: PDFDocumentProxy, newDoc: PDFDocumen
   }
   // A handful of anti-aliasing pixels is no change.
   if (count < 25) return null;
-  return { x: minX * 2, top: minY * 2, width: (maxX - minX + 1) * 2, height: (maxY - minY + 1) * 2 };
+  return { x: minX / scale, top: minY / scale, width: (maxX - minX + 1) / scale, height: (maxY - minY + 1) / scale };
 }
 
 /** Compares two PDF files. */

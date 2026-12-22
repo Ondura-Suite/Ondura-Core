@@ -4,6 +4,7 @@
 // searched, selected and copied while it looks exactly as before.
 
 import { PDFDocument, StandardFonts, degrees, type PDFFont } from "@cantoo/pdf-lib";
+import { save } from "./ops";
 import { openDocument } from "./pdfjs";
 import { pageRuns } from "./textModel";
 import { tl } from "../../lib/i18n";
@@ -132,5 +133,5 @@ export async function ocrPdf(bytes: Uint8Array, opts: OcrOptions): Promise<OcrRe
     await src.loadingTask.destroy();
   }
   report(tl("Wird gespeichert …"), 1);
-  return { bytes: await out.save({ useObjectStreams: false }), pages: pagesDone, words };
+  return { bytes: await save(out), pages: pagesDone, words };
 }

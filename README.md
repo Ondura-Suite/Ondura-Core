@@ -158,7 +158,7 @@ The user interface is available in German, English, French, Spanish, Italian, Du
 - **View** with page thumbnails, search, zoom, single or two-page layout and printing; links and form fields work.
 - **Comment and edit**: highlight text, text boxes, freehand drawing, images; fill in **forms** and flatten them. Everything is saved as real PDF annotations, readable in any PDF reader.
 - **Organise pages**: rotate, delete, duplicate, reorder by drag and drop, insert blank pages or other PDFs and images, extract pages, split a PDF into parts, merge PDFs, make a PDF from images.
-- **Page numbers and watermarks**, white-out areas, and real **redaction**: redacted pages are rebuilt as images, so the text underneath is gone, not just hidden.
+- **Page numbers and watermarks**, white-out areas, and real **redaction**: redacted pages are rebuilt as images, so the text underneath is gone from the file, not just hidden, and so are its form values and what the page repeats for screen readers. Bookmarks, attachments and the document properties stay as they are. Deleted pages leave nothing behind either.
 - **Sign**: a handwritten signature (drawn, typed or remembered on the device), and **digital signatures** with a certificate (.p12/.pfx, the same as for signed e-mail) – visible or invisible, added as an incremental update so earlier signatures stay valid. Signatures in opened files are checked and listed with their signer and status.
 - **Password protection** (AES-256) with permissions for printing, copying and editing; protected PDFs open after asking for the password.
 - **Edit text** in place: click a line, type the new text; it is written in the closest standard font and colour.

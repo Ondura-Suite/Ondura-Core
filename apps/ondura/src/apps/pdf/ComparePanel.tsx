@@ -122,6 +122,22 @@ export function ComparePanel({ current, currentName, other, otherName, onClose }
   const newPages = usePageImages(state?.newDoc ?? null, colWidth);
   const changes = useMemo(() => (state?.result.changes ?? []).filter((c) => filter === "all" || (filter === "graphic" ? c.kind === "graphic" : c.kind !== "graphic")), [state, filter]);
 
+  /** The places to mark on each page, with the number of their change. */
+  const marks = useMemo(() => {
+    const places = (of: (c: Change) => Word[]) => {
+      const byPage = new Map<number, { change: number; w: Word }[]>();
+      changes.forEach((c, change) => {
+        for (const w of of(c)) {
+          const list = byPage.get(w.page);
+          if (list) list.push({ change, w });
+          else byPage.set(w.page, [{ change, w }]);
+        }
+      });
+      return byPage;
+    };
+    return { old: places((c) => c.oldWords), new: places((c) => c.newWords) };
+  }, [changes]);
+
   const markClass = (c: Change, side: "old" | "new") => (c.kind === "graphic" ? s.gfx : c.kind === "replace" ? s.rep : side === "old" ? s.del : s.ins);
 
   const go = (i: number) => {
@@ -143,19 +159,18 @@ export function ComparePanel({ current, currentName, other, otherName, onClose }
     pages.map((p, i) => (
       <div key={i} data-page={i + 1} className={s.page} style={{ width: p.w, height: p.h }}>
         <img src={p.src} alt="" width={p.w} height={p.h} style={{ display: "block" }} />
-        {changes.map((c, ci) =>
-          (side === "old" ? c.oldWords : c.newWords)
-            .filter((w) => w.page === i + 1)
-            .map((w, wi) => (
-              <div
-                key={`${ci}-${wi}`}
-                className={mergeClasses(s.mark, markClass(c, side), active === ci && s.active)}
-                style={{ left: w.x * p.scale - 1, top: w.top * p.scale - 1, width: w.width * p.scale + 2, height: w.height * p.scale + 2 }}
-                onClick={() => go(ci)}
-                title={c.kind === "graphic" ? tl("Grafik geändert") : side === "old" ? c.oldText : c.newText}
-              />
-            )),
-        )}
+        {marks[side].get(i + 1)?.map(({ change, w }, wi) => {
+          const c = changes[change];
+          return (
+            <div
+              key={wi}
+              className={mergeClasses(s.mark, markClass(c, side), active === change && s.active)}
+              style={{ left: w.x * p.scale - 1, top: w.top * p.scale - 1, width: w.width * p.scale + 2, height: w.height * p.scale + 2 }}
+              onClick={() => go(change)}
+              title={c.kind === "graphic" ? tl("Grafik geändert") : (side === "old" ? c.oldText : c.newText).slice(0, 1000)}
+            />
+          );
+        })}
       </div>
     ));
 

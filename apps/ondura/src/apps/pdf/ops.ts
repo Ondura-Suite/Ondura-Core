@@ -4,7 +4,8 @@
 // bytes and returns new ones; the viewer then shows the result.
 
 import { tl } from "../../lib/i18n";
-import { PDFDict, PDFDocument, PDFName, PDFRawStream, StandardFonts, degrees, rgb, type PDFPage } from "@cantoo/pdf-lib";
+import { PDFDocument, PDFName, PDFNumber, PDFPageLeaf, PDFRef, StandardFonts, degrees, rgb, type PDFPage } from "@cantoo/pdf-lib";
+import { detach, dropBookmarks, noPdfA, standAlone, sweep, syncXmp } from "./clean";
 
 /** A rectangle on a page in PDF units (origin bottom left). */
 export interface PageRect {
@@ -16,23 +17,27 @@ export interface PageRect {
 }
 
 const load = (bytes: Uint8Array) => PDFDocument.load(bytes, { updateMetadata: false, ignoreEncryption: true });
-const save = (doc: PDFDocument) => doc.save({ useObjectStreams: false });
+/** Writes the document without anything it no longer uses (see clean.ts). */
+export async function save(doc: PDFDocument): Promise<Uint8Array> {
+  await doc.flush();
+  sweep(doc);
+  return doc.save({ useObjectStreams: false });
+}
+
+/** Copies pages of a document (also of the same one) without what belongs to its other pages. */
+async function copyPages(doc: PDFDocument, src: PDFDocument, pages: number[]): Promise<PDFPage[]> {
+  const copies = await doc.copyPages(src, pages);
+  standAlone(doc, copies);
+  return copies;
+}
 
 /**
  * Decrypts a password-protected PDF into a plain working copy (Ondura works
- * on plain bytes and encrypts again when saving). Leftover cross-reference
- * streams and the encryption dictionary of the old file are dropped, or the
- * copy would still claim to be encrypted.
+ * on plain bytes and encrypts again when saving). The encryption dictionary
+ * of the old file is dropped, or the copy would still claim to be encrypted.
  */
 export async function decrypt(bytes: Uint8Array, password: string): Promise<Uint8Array> {
   const doc = await PDFDocument.load(bytes, { password, updateMetadata: false });
-  for (const [ref, obj] of doc.context.enumerateIndirectObjects()) {
-    const dict = obj instanceof PDFDict ? obj : obj instanceof PDFRawStream ? obj.dict : null;
-    if (!dict) continue;
-    const isXref = dict.get(PDFName.of("Type")) === PDFName.of("XRef");
-    const isEncrypt = dict.get(PDFName.of("Filter")) === PDFName.of("Standard") && dict.has(PDFName.of("O")) && dict.has(PDFName.of("U"));
-    if (isXref || isEncrypt) doc.context.delete(ref);
-  }
   delete (doc.context.trailerInfo as { Encrypt?: unknown }).Encrypt;
   return save(doc);
 }
@@ -50,6 +55,8 @@ export interface Protection {
 /** Encrypts with AES-256. */
 export async function encrypt(bytes: Uint8Array, p: Protection): Promise<Uint8Array> {
   const doc = await load(bytes);
+  sweep(doc);
+  noPdfA(doc);
   doc.encrypt({
     userPassword: p.openPassword,
     ownerPassword: p.ownerPassword || p.openPassword || crypto.randomUUID(),
@@ -81,18 +88,30 @@ export async function rotatePages(bytes: Uint8Array, pages: number[], by: number
 export async function deletePages(bytes: Uint8Array, pages: number[]): Promise<Uint8Array> {
   const doc = await load(bytes);
   if (pages.length >= doc.getPageCount()) throw new Error(tl("Ein PDF braucht mindestens eine Seite."));
+  const gone = pages.map((i) => doc.getPage(i));
+  detach(doc, gone);
+  dropBookmarks(doc, gone);
   for (const i of [...pages].sort((a, b) => b - a)) doc.removePage(i);
   return save(doc);
 }
 
 /** New page order: `order[k]` is the old index of the page at position k. */
 export async function reorderPages(bytes: Uint8Array, order: number[]): Promise<Uint8Array> {
-  const src = await load(bytes);
   const doc = await load(bytes);
-  const count = doc.getPageCount();
-  const copies = await doc.copyPages(src, order);
-  for (let i = count - 1; i >= 0; i--) doc.removePage(i);
-  for (const p of copies) doc.addPage(p);
+  const pages = order.map((i) => doc.getPage(i));
+  // All pages come under the root of the page tree. What a page had from the
+  // group it stood in goes with it.
+  for (const p of pages) {
+    for (const key of PDFPageLeaf.InheritableEntries.map((k) => PDFName.of(k))) {
+      const value = p.node.getInheritableAttribute(key);
+      if (value) p.node.set(key, value);
+    }
+  }
+  const root = doc.catalog.get(PDFName.of("Pages")) as PDFRef;
+  const tree = doc.catalog.Pages();
+  tree.set(PDFName.of("Kids"), doc.context.obj(pages.map((p) => p.ref)));
+  tree.set(PDFName.of("Count"), PDFNumber.of(pages.length));
+  for (const p of pages) p.node.setParent(root);
   return save(doc);
 }
 
@@ -108,7 +127,7 @@ export async function duplicatePages(bytes: Uint8Array, pages: number[]): Promis
   const doc = await load(bytes);
   const sorted = [...pages].sort((a, b) => b - a);
   for (const i of sorted) {
-    const [copy] = await doc.copyPages(doc, [i]);
+    const [copy] = await copyPages(doc, doc, [i]);
     doc.insertPage(i + 1, copy);
   }
   return save(doc);
@@ -129,7 +148,7 @@ export async function insertDocuments(bytes: Uint8Array, others: Uint8Array[], a
   let pos = at;
   for (const other of others) {
     const src = await load(other);
-    const pages = await doc.copyPages(src, src.getPageIndices());
+    const pages = await copyPages(doc, src, src.getPageIndices());
     for (const p of pages) doc.insertPage(pos++, p);
   }
   return save(doc);
@@ -139,7 +158,7 @@ export async function insertDocuments(bytes: Uint8Array, others: Uint8Array[], a
 export async function extractPages(bytes: Uint8Array, pages: number[]): Promise<Uint8Array> {
   const src = await load(bytes);
   const doc = await PDFDocument.create();
-  for (const p of await doc.copyPages(src, [...pages].sort((a, b) => a - b))) doc.addPage(p);
+  for (const p of await copyPages(doc, src, [...pages].sort((a, b) => a - b))) doc.addPage(p);
   return save(doc);
 }
 
@@ -273,23 +292,26 @@ export async function coverAreas(bytes: Uint8Array, rects: PageRect[], color = "
 }
 
 /**
- * Redaction: the given pages are replaced by images of themselves with the
- * areas painted black, so the text, images and annotations underneath are
- * really gone (the page is no longer searchable). `images` are PNGs of the
- * pages already blacked out, rendered by the viewer.
+ * Redaction: the given pages become images of themselves with the areas
+ * painted black, so the text, images, annotations and form values underneath
+ * are really gone (the page is no longer searchable). `images` are PNGs of
+ * the pages already blacked out, rendered by the viewer.
  */
 export async function replaceWithImages(bytes: Uint8Array, images: Map<number, Uint8Array>): Promise<Uint8Array> {
   const doc = await load(bytes);
+  detach(doc, [...images.keys()].map((i) => doc.getPage(i)));
   for (const [i, png] of images) {
-    const old = doc.getPage(i);
-    const b = box(old);
-    const rotation = old.getRotation().angle;
-    const img = await doc.embedPng(png);
+    const page = doc.getPage(i);
+    const b = box(page);
     // The rendered image is upright; keep the page upright, too.
-    const [w, h] = rotation % 180 ? [b.height, b.width] : [b.width, b.height];
-    const page = doc.insertPage(i, [w, h]);
-    page.drawImage(img, { x: 0, y: 0, width: w, height: h });
-    doc.removePage(i + 1);
+    const [w, h] = page.getRotation().angle % 180 ? [b.height, b.width] : [b.width, b.height];
+    // Nothing of the page stays but its place in the document.
+    const { node } = page;
+    for (const key of node.keys()) if (!["Type", "Parent", "UserUnit"].includes(key.decodeText())) node.delete(key);
+    for (const key of ["MediaBox", "CropBox"]) node.set(PDFName.of(key), doc.context.obj([0, 0, w, h]));
+    node.set(PDFName.of("Rotate"), PDFNumber.of(0));
+    node.set(PDFName.of("Resources"), doc.context.obj({}));
+    page.drawImage(await doc.embedPng(png), { x: 0, y: 0, width: w, height: h });
   }
   return save(doc);
 }
@@ -318,7 +340,9 @@ export async function writeMetadata(bytes: Uint8Array, m: Metadata): Promise<Uin
   doc.setTitle(m.title);
   doc.setAuthor(m.author);
   doc.setSubject(m.subject);
-  doc.setKeywords(m.keywords.split(/[,;]/).map((k) => k.trim()).filter(Boolean));
+  const keywords = m.keywords.split(/[,;]/).map((k) => k.trim()).filter(Boolean);
+  doc.setKeywords(keywords);
+  syncXmp(doc, { ...m, keywords });
   doc.setModificationDate(new Date());
   return save(doc);
 }

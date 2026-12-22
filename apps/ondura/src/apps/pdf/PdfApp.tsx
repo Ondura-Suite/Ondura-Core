@@ -247,6 +247,8 @@ interface SignatureState {
 
 interface Mark extends ops.PageRect {
   kind: "cover" | "redact";
+  /** The page's object in the file: it stays the same when pages are moved, added or removed. */
+  ref: { num: number; gen: number } | null;
 }
 
 /** Templates of the start page: empty PDF, from images, merge. */
@@ -317,6 +319,8 @@ export function PdfApp() {
   bytesRef.current = bytes;
   const dirtyRef = useRef(false);
   dirtyRef.current = dirty;
+  const marksRef = useRef<Mark[]>([]);
+  marksRef.current = marks;
   const templates = useMemo(pdfTemplates, []);
 
   // ------------------------------------------------------------- viewer --
@@ -366,6 +370,10 @@ export function PdfApp() {
       const v = await ensureViewer();
       const at = keepPage ? v.currentPageNumber : 1;
       const doc = await openDocument(data);
+      // Marked areas stay on their page, wherever it is now.
+      const places = new Map<number, number>();
+      for (const { ref } of marksRef.current) if (ref) places.set(ref.num, await doc.getPageIndex(ref).catch(() => -1));
+      setMarks((now) => now.map((m) => ({ ...m, page: (m.ref && places.get(m.ref.num)) ?? m.page })).filter((m) => m.page >= 0));
       const old = pdf.current;
       pdf.current = doc;
       (doc.annotationStorage as unknown as { onSetModified: () => void }).onSetModified = () => setDirty(true);
@@ -746,7 +754,10 @@ export function PdfApp() {
       setTool("select");
       void signDigitally(pendingSign, r);
       setPendingSign(null);
-    } else if (tool === "cover" || tool === "redact") setMarks((m) => [...m, { ...r, kind: tool }]);
+    } else if (tool === "cover" || tool === "redact") {
+      const ref = viewer.current?.getPageView(r.page)?.pdfPage?.ref ?? null;
+      setMarks((m) => [...m, { ...r, kind: tool, ref }]);
+    }
   };
 
   /** Screen boxes of marks (and the rectangle being drawn). */
@@ -782,7 +793,9 @@ export function PdfApp() {
         const images = new Map<number, Uint8Array>();
         for (const n of [...new Set(redacts.map((m) => m.page))]) {
           const pg = await doc.getPage(n + 1);
-          const vp = pg.getViewport({ scale: 2.5 });
+          // Very large pages in less detail: a browser only draws so much.
+          const { width, height } = pg.getViewport({ scale: 1 });
+          const vp = pg.getViewport({ scale: Math.min(2.5, Math.sqrt(1e8 / (width * height))) });
           const canvas = document.createElement("canvas");
           canvas.width = Math.ceil(vp.width);
           canvas.height = Math.ceil(vp.height);
@@ -790,8 +803,11 @@ export function PdfApp() {
           await pg.render({ canvas, canvasContext: ctx, viewport: vp, annotationMode: pdfjsLib.AnnotationMode.ENABLE }).promise;
           ctx.fillStyle = "#000";
           for (const m of redacts.filter((r) => r.page === n)) {
+            // Whole pixels: a half covered one would show what is under it.
             const [a, b, c, d] = toViewport(vp, [m.x, m.y, m.x + m.width, m.y + m.height]);
-            ctx.fillRect(Math.min(a, c), Math.min(b, d), Math.abs(c - a), Math.abs(d - b));
+            const left = Math.floor(Math.min(a, c));
+            const top = Math.floor(Math.min(b, d));
+            ctx.fillRect(left, top, Math.ceil(Math.max(a, c)) - left, Math.ceil(Math.max(b, d)) - top);
           }
           const blob = await new Promise<Blob>((res) => canvas.toBlob((bl) => res(bl!), "image/png"));
           images.set(n, new Uint8Array(await blob.arrayBuffer()));
