@@ -78,12 +78,15 @@ fn replace_file(path: &std::path::Path, bytes: &[u8]) -> CmdResult<()> {
     Ok(())
 }
 
-/// Decrypt a password-protected Office file (other files pass through).
-async fn unlock(bytes: Vec<u8>, password: Option<String>) -> CmdResult<Vec<u8>> {
+/// Decrypt a password-protected Office file (other files pass through). With
+/// it comes what the user should know about it.
+async fn unlock(bytes: Vec<u8>, password: Option<String>) -> CmdResult<(Vec<u8>, Option<String>)> {
     if !crypto::is_encrypted(&bytes) {
-        return Ok(bytes);
+        return Ok((bytes, None));
     }
-    blocking(move || crypto::decrypt(&bytes, password.as_deref())).await
+    let open = blocking(move || crypto::decrypt(&bytes, password.as_deref())).await?;
+    let changed = || ondura_i18n::tr!("Die Datei passt nicht zu ihrer Prüfsumme: Jemand ohne das Kennwort kann sie verändert haben. Fragen Sie im Zweifel den Absender.");
+    Ok((open.package, (!open.intact).then(changed)))
 }
 
 /// Encrypt the saved package when the document has a password.
@@ -150,8 +153,10 @@ fn decode_text(bytes: &[u8]) -> String {
 
 #[tauri::command]
 pub async fn text_open(path: String, password: Option<String>) -> CmdResult<docx::Loaded> {
-    let bytes = unlock(read_file(&path).await?, password).await?;
-    if is_odf(&path, "odt") { blocking(move || odt::read(&bytes)).await } else { blocking(move || docx::read(&bytes)).await }
+    let (bytes, warning) = unlock(read_file(&path).await?, password).await?;
+    let mut loaded = if is_odf(&path, "odt") { blocking(move || odt::read(&bytes)).await } else { blocking(move || docx::read(&bytes)).await }?;
+    loaded.warnings.splice(0..0, warning);
+    Ok(loaded)
 }
 
 /// Saves as .docx or .odt; returns what the format could not keep.
@@ -173,8 +178,10 @@ pub async fn text_check_protection(protection: docx::Protection, password: Strin
 
 #[tauri::command]
 pub async fn sheets_open(path: String, password: Option<String>) -> CmdResult<xlsx::Loaded> {
-    let bytes = unlock(read_file(&path).await?, password).await?;
-    if is_odf(&path, "ods") { blocking(move || ods::read(&bytes)).await } else { blocking(move || xlsx::read(&bytes)).await }
+    let (bytes, warning) = unlock(read_file(&path).await?, password).await?;
+    let mut loaded = if is_odf(&path, "ods") { blocking(move || ods::read(&bytes)).await } else { blocking(move || xlsx::read(&bytes)).await }?;
+    loaded.warnings.splice(0..0, warning);
+    Ok(loaded)
 }
 
 /// Saves as .xlsx or .ods; returns what the format could not keep.
@@ -193,8 +200,10 @@ pub async fn sheets_save(path: String, workbook: xlsx::Workbook, password: Optio
 
 #[tauri::command]
 pub async fn slides_open(path: String, password: Option<String>) -> CmdResult<pptx::Loaded> {
-    let bytes = unlock(read_file(&path).await?, password).await?;
-    if is_odf(&path, "odp") { blocking(move || odp::read(&bytes)).await } else { blocking(move || pptx::read(&bytes)).await }
+    let (bytes, warning) = unlock(read_file(&path).await?, password).await?;
+    let mut loaded = if is_odf(&path, "odp") { blocking(move || odp::read(&bytes)).await } else { blocking(move || pptx::read(&bytes)).await }?;
+    loaded.warnings.splice(0..0, warning);
+    Ok(loaded)
 }
 
 /// Saves as .pptx or .odp; returns what the format could not keep.

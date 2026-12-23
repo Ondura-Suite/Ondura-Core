@@ -87,6 +87,7 @@
  "Die Datei konnte nicht gespeichert werden (ist sie in einem anderen Programm geöffnet?): {0}": "Soubor nelze uložit (je otevřený v jiném programu?): {0}",
  "Die Datei konnte nicht gespeichert werden: {0}": "Soubor nelze uložit: {0}",
  "Die Datei liegt nicht im Ondura-Ordner.": "Soubor není ve složce Ondura.",
+ "Die Datei passt nicht zu ihrer Prüfsumme: Jemand ohne das Kennwort kann sie verändert haben. Fragen Sie im Zweifel den Absender.": "Soubor neodpovídá svému kontrolnímu součtu: mohl ho změnit někdo bez hesla. V případě pochybností se zeptejte odesílatele.",
  "Die Datei wurde auf dem Ondura Server nicht gefunden (gelöscht oder verschoben?).": "Soubor nebyl na Ondura Server nalezen (odstraněn nebo přesunut?).",
  "Die Datei wurde in OneDrive nicht gefunden (gelöscht oder verschoben?).": "Soubor nebyl ve OneDrivu nalezen (odstraněn nebo přesunut?).",
  "Die Daten sind zu groß (über 20 MB).": "Data jsou příliš velká (přes 20 MB).",

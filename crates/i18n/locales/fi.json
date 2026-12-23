@@ -87,6 +87,7 @@
  "Die Datei konnte nicht gespeichert werden (ist sie in einem anderen Programm geöffnet?): {0}": "Tiedostoa ei voitu tallentaa (onko se auki toisessa ohjelmassa?): {0}",
  "Die Datei konnte nicht gespeichert werden: {0}": "Tiedostoa ei voitu tallentaa: {0}",
  "Die Datei liegt nicht im Ondura-Ordner.": "Tiedosto ei ole Ondura-kansiossa.",
+ "Die Datei passt nicht zu ihrer Prüfsumme: Jemand ohne das Kennwort kann sie verändert haben. Fragen Sie im Zweifel den Absender.": "Tiedosto ei vastaa tarkistussummaansa: joku ilman salasanaa on voinut muuttaa sitä. Kysy tarvittaessa lähettäjältä.",
  "Die Datei wurde auf dem Ondura Server nicht gefunden (gelöscht oder verschoben?).": "Tiedostoa ei löytynyt Ondura Serveriltä (poistettu tai siirretty?).",
  "Die Datei wurde in OneDrive nicht gefunden (gelöscht oder verschoben?).": "Tiedostoa ei löytynyt OneDrivesta (poistettu tai siirretty?).",
  "Die Daten sind zu groß (über 20 MB).": "Tiedot ovat liian suuria (yli 20 Mt).",

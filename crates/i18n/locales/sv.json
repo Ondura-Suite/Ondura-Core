@@ -87,6 +87,7 @@
  "Die Datei konnte nicht gespeichert werden (ist sie in einem anderen Programm geöffnet?): {0}": "Det gick inte att spara filen (är den öppen i ett annat program?): {0}",
  "Die Datei konnte nicht gespeichert werden: {0}": "Det gick inte att spara filen: {0}",
  "Die Datei liegt nicht im Ondura-Ordner.": "Filen ligger inte i Ondura-mappen.",
+ "Die Datei passt nicht zu ihrer Prüfsumme: Jemand ohne das Kennwort kann sie verändert haben. Fragen Sie im Zweifel den Absender.": "Filen stämmer inte med sin kontrollsumma: någon utan lösenordet kan ha ändrat den. Fråga avsändaren om du är osäker.",
  "Die Datei wurde auf dem Ondura Server nicht gefunden (gelöscht oder verschoben?).": "Filen hittades inte på Ondura Server (borttagen eller flyttad?).",
  "Die Datei wurde in OneDrive nicht gefunden (gelöscht oder verschoben?).": "Filen hittades inte i OneDrive (borttagen eller flyttad?).",
  "Die Daten sind zu groß (über 20 MB).": "Data är för stora (över 20 MB).",

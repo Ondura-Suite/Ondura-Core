@@ -87,6 +87,7 @@
  "Die Datei konnte nicht gespeichert werden (ist sie in einem anderen Programm geöffnet?): {0}": "Dosya kaydedilemedi (başka bir programda açık mı?): {0}",
  "Die Datei konnte nicht gespeichert werden: {0}": "Dosya kaydedilemedi: {0}",
  "Die Datei liegt nicht im Ondura-Ordner.": "Dosya Ondura klasöründe değil.",
+ "Die Datei passt nicht zu ihrer Prüfsumme: Jemand ohne das Kennwort kann sie verändert haben. Fragen Sie im Zweifel den Absender.": "Dosya sağlama toplamıyla eşleşmiyor: Parolayı bilmeyen biri dosyayı değiştirmiş olabilir. Şüphe duyarsanız gönderene sorun.",
  "Die Datei wurde auf dem Ondura Server nicht gefunden (gelöscht oder verschoben?).": "Dosya Ondura Server'da bulunamadı (silindi mi, taşındı mı?).",
  "Die Datei wurde in OneDrive nicht gefunden (gelöscht oder verschoben?).": "Dosya OneDrive'da bulunamadı (silindi mi, taşındı mı?).",
  "Die Daten sind zu groß (über 20 MB).": "Veriler çok büyük (20 MB'tan fazla).",

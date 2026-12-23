@@ -87,6 +87,7 @@
  "Die Datei konnte nicht gespeichert werden (ist sie in einem anderen Programm geöffnet?): {0}": "Filen kunne ikke gemmes (er den åben i et andet program?): {0}",
  "Die Datei konnte nicht gespeichert werden: {0}": "Filen kunne ikke gemmes: {0}",
  "Die Datei liegt nicht im Ondura-Ordner.": "Filen ligger ikke i Ondura-mappen.",
+ "Die Datei passt nicht zu ihrer Prüfsumme: Jemand ohne das Kennwort kann sie verändert haben. Fragen Sie im Zweifel den Absender.": "Filen passer ikke til sin kontrolsum: Nogen uden adgangskoden kan have ændret den. Spørg afsenderen, hvis du er i tvivl.",
  "Die Datei wurde auf dem Ondura Server nicht gefunden (gelöscht oder verschoben?).": "Filen blev ikke fundet på Ondura Server (slettet eller flyttet?).",
  "Die Datei wurde in OneDrive nicht gefunden (gelöscht oder verschoben?).": "Filen blev ikke fundet i OneDrive (slettet eller flyttet?).",
  "Die Daten sind zu groß (über 20 MB).": "Dataene er for store (over 20 MB).",

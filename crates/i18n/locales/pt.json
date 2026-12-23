@@ -87,6 +87,7 @@
  "Die Datei konnte nicht gespeichert werden (ist sie in einem anderen Programm geöffnet?): {0}": "Não foi possível guardar o ficheiro (está aberto noutro programa?): {0}",
  "Die Datei konnte nicht gespeichert werden: {0}": "Não foi possível guardar o ficheiro: {0}",
  "Die Datei liegt nicht im Ondura-Ordner.": "O ficheiro não está na pasta Ondura.",
+ "Die Datei passt nicht zu ihrer Prüfsumme: Jemand ohne das Kennwort kann sie verändert haben. Fragen Sie im Zweifel den Absender.": "O ficheiro não corresponde à sua soma de verificação: alguém sem a palavra-passe pode tê-lo alterado. Em caso de dúvida, pergunte ao remetente.",
  "Die Datei wurde auf dem Ondura Server nicht gefunden (gelöscht oder verschoben?).": "O ficheiro não foi encontrado no Ondura Server (eliminado ou movido?).",
  "Die Datei wurde in OneDrive nicht gefunden (gelöscht oder verschoben?).": "O ficheiro não foi encontrado no OneDrive (eliminado ou movido?).",
  "Die Daten sind zu groß (über 20 MB).": "Os dados são demasiado grandes (mais de 20 MB).",

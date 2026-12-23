@@ -87,6 +87,7 @@
  "Die Datei konnte nicht gespeichert werden (ist sie in einem anderen Programm geöffnet?): {0}": "Nie można zapisać pliku (czy jest otwarty w innym programie?): {0}",
  "Die Datei konnte nicht gespeichert werden: {0}": "Nie można zapisać pliku: {0}",
  "Die Datei liegt nicht im Ondura-Ordner.": "Plik nie znajduje się w folderze Ondura.",
+ "Die Datei passt nicht zu ihrer Prüfsumme: Jemand ohne das Kennwort kann sie verändert haben. Fragen Sie im Zweifel den Absender.": "Plik nie zgadza się ze swoją sumą kontrolną: ktoś bez hasła mógł go zmienić. W razie wątpliwości zapytaj nadawcę.",
  "Die Datei wurde auf dem Ondura Server nicht gefunden (gelöscht oder verschoben?).": "Nie znaleziono pliku na Ondura Server (usunięty lub przeniesiony?).",
  "Die Datei wurde in OneDrive nicht gefunden (gelöscht oder verschoben?).": "Nie znaleziono pliku w OneDrive (usunięty lub przeniesiony?).",
  "Die Daten sind zu groß (über 20 MB).": "Dane są za duże (ponad 20 MB).",

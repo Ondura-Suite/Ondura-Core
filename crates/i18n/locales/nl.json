@@ -87,6 +87,7 @@
  "Die Datei konnte nicht gespeichert werden (ist sie in einem anderen Programm geöffnet?): {0}": "Kan het bestand niet opslaan (is het geopend in een ander programma?): {0}",
  "Die Datei konnte nicht gespeichert werden: {0}": "Kan het bestand niet opslaan: {0}",
  "Die Datei liegt nicht im Ondura-Ordner.": "Het bestand staat niet in de Ondura-map.",
+ "Die Datei passt nicht zu ihrer Prüfsumme: Jemand ohne das Kennwort kann sie verändert haben. Fragen Sie im Zweifel den Absender.": "Het bestand komt niet overeen met zijn controlesom: iemand zonder het wachtwoord kan het hebben gewijzigd. Vraag het bij twijfel aan de afzender.",
  "Die Datei wurde auf dem Ondura Server nicht gefunden (gelöscht oder verschoben?).": "Het bestand is niet gevonden op de Ondura Server (verwijderd of verplaatst?).",
  "Die Datei wurde in OneDrive nicht gefunden (gelöscht oder verschoben?).": "Het bestand is niet gevonden in OneDrive (verwijderd of verplaatst?).",
  "Die Daten sind zu groß (über 20 MB).": "De gegevens zijn te groot (meer dan 20 MB).",

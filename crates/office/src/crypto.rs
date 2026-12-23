@@ -102,6 +102,8 @@ struct Params {
     verifier_value: Vec<u8>,
     key_value: Vec<u8>,
     pw_key_bits: usize,
+    hmac_key: Vec<u8>,
+    hmac_value: Vec<u8>,
 }
 
 fn parse_info(info: &[u8]) -> Result<Params> {
@@ -152,6 +154,10 @@ fn parse_info(info: &[u8]) -> Result<Params> {
                             )));
                         }
                     }
+                    b"dataIntegrity" => {
+                        p.hmac_key = b64("encryptedHmacKey");
+                        p.hmac_value = b64("encryptedHmacValue");
+                    }
                     b"encryptedKey" => {
                         p.pw_salt = b64("saltValue");
                         p.spin = attr("spinCount")
@@ -192,8 +198,28 @@ fn read_stream(cf: &mut cfb::CompoundFile<Cursor<&[u8]>>, name: &str) -> Result<
     Ok(out)
 }
 
-/// Decrypt an encrypted Office file; the result is the plain OOXML package.
-pub fn decrypt(bytes: &[u8], password: Option<&str>) -> Result<Vec<u8>> {
+/// An encrypted file, opened.
+#[derive(Debug)]
+pub struct Decrypted {
+    /// The plain OOXML package.
+    pub package: Vec<u8>,
+    /// The checksum made with the password fits. If it doesn't, somebody
+    /// without the password can have changed what is in the file: the
+    /// encryption alone doesn't show that.
+    pub intact: bool,
+}
+
+/// Whether the encrypted stream is the one its writer made a checksum of.
+fn is_intact(p: &Params, key: &[u8], stream: &[u8]) -> bool {
+    let open = |block: &[u8], value: &[u8]| aes(key, &sha512(&[&p.key_salt, block]), value, false).ok().filter(|v| v.len() >= 64);
+    let (Some(hmac_key), Some(value)) = (open(&BLOCK_HMAC_KEY, &p.hmac_key), open(&BLOCK_HMAC_VALUE, &p.hmac_value)) else { return false };
+    let Ok(mut mac) = <Hmac<Sha512> as Mac>::new_from_slice(&hmac_key[..64]) else { return false };
+    mac.update(stream);
+    mac.verify_slice(&value[..64]).is_ok()
+}
+
+/// Decrypt an encrypted Office file.
+pub fn decrypt(bytes: &[u8], password: Option<&str>) -> Result<Decrypted> {
     let mut cf =
         cfb::CompoundFile::open(Cursor::new(bytes)).map_err(|e| Error::Format(e.to_string()))?;
     let info = read_stream(&mut cf, "/EncryptionInfo").map_err(|_| {
@@ -233,6 +259,7 @@ pub fn decrypt(bytes: &[u8], password: Option<&str>) -> Result<Vec<u8>> {
     let key = key
         .get(..p.key_bits / 8)
         .ok_or_else(|| Error::Format("AES".into()))?;
+    let intact = is_intact(&p, key, &package);
     let Some((size, package)) = package.split_first_chunk::<8>() else {
         return Err(Error::Format("EncryptedPackage".into()));
     };
@@ -245,7 +272,7 @@ pub fn decrypt(bytes: &[u8], password: Option<&str>) -> Result<Vec<u8>> {
         Ok(size) if size <= out.len() => out.truncate(size),
         _ => return Err(Error::Format("EncryptedPackage".into())),
     }
-    Ok(out)
+    Ok(Decrypted { package: out, intact })
 }
 
 fn random(n: usize) -> Vec<u8> {
@@ -423,7 +450,17 @@ mod tests {
         let plain: Vec<u8> = (0..10_000u32).map(|i| (i % 251) as u8).collect();
         let enc = encrypt(&plain, "Geheim123").unwrap();
         assert!(is_encrypted(&enc));
-        assert_eq!(decrypt(&enc, Some("Geheim123")).unwrap(), plain);
+        let open = decrypt(&enc, Some("Geheim123")).unwrap();
+        assert!(open.package == plain && open.intact);
+        // Changed by somebody who doesn't know the password.
+        let mut cf = cfb::CompoundFile::open(Cursor::new(enc.clone())).unwrap();
+        let mut stream = Vec::new();
+        cf.open_stream("/EncryptedPackage").unwrap().read_to_end(&mut stream).unwrap();
+        stream[5000] ^= 1;
+        cf.open_stream("/EncryptedPackage").unwrap().write_all(&stream).unwrap();
+        cf.flush().unwrap();
+        let open = decrypt(cf.into_inner().get_ref(), Some("Geheim123")).unwrap();
+        assert!(open.package != plain && !open.intact);
         assert!(
             matches!(decrypt(&enc, Some("falsch")), Err(Error::Format(m)) if m == PASSWORD_WRONG)
         );

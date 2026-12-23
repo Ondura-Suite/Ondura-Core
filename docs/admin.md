@@ -254,4 +254,5 @@ The Windows Credential Manager takes no more than 1,280 characters. Longer value
 
 - HTML mail is shown in a sandbox: scripts never run, and remote content is blocked until the user allows it. The quote in a reply or forward leaves out the same pictures; the message that is sent has them.
 - Ondura macros are JavaScript scripts that users write or record themselves. They are stored in the user's profile, never in documents, so opening a file can't run code.
+- Password-protected Office files carry a checksum made with the password. If it doesn't fit, somebody without the password can have changed the file: Ondura opens it and says so under *Datei › Informationen*.
 - VBA macros in `.xlsm`, `.docm` or `.pptm` files are never run. Ondura warns when opening such a file; saving it with Ondura doesn't keep the VBA project.

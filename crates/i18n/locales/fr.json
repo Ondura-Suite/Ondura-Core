@@ -87,6 +87,7 @@
  "Die Datei konnte nicht gespeichert werden (ist sie in einem anderen Programm geöffnet?): {0}": "Impossible d'enregistrer le fichier (est-il ouvert dans un autre programme ?) : {0}",
  "Die Datei konnte nicht gespeichert werden: {0}": "Impossible d'enregistrer le fichier : {0}",
  "Die Datei liegt nicht im Ondura-Ordner.": "Le fichier n’est pas dans le dossier Ondura.",
+ "Die Datei passt nicht zu ihrer Prüfsumme: Jemand ohne das Kennwort kann sie verändert haben. Fragen Sie im Zweifel den Absender.": "Le fichier ne correspond pas à sa somme de contrôle : quelqu'un ne connaissant pas le mot de passe a pu le modifier. En cas de doute, demandez à l'expéditeur.",
  "Die Datei wurde auf dem Ondura Server nicht gefunden (gelöscht oder verschoben?).": "Le fichier est introuvable sur l'Ondura Server (supprimé ou déplacé ?).",
  "Die Datei wurde in OneDrive nicht gefunden (gelöscht oder verschoben?).": "Le fichier est introuvable dans OneDrive (supprimé ou déplacé ?).",
  "Die Daten sind zu groß (über 20 MB).": "Les données sont trop volumineuses (plus de 20 Mo).",

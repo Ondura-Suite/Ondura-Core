@@ -87,6 +87,7 @@
  "Die Datei konnte nicht gespeichert werden (ist sie in einem anderen Programm geöffnet?): {0}": "Impossibile salvare il file (è aperto in un altro programma?): {0}",
  "Die Datei konnte nicht gespeichert werden: {0}": "Impossibile salvare il file: {0}",
  "Die Datei liegt nicht im Ondura-Ordner.": "Il file non si trova nella cartella Ondura.",
+ "Die Datei passt nicht zu ihrer Prüfsumme: Jemand ohne das Kennwort kann sie verändert haben. Fragen Sie im Zweifel den Absender.": "Il file non corrisponde alla sua somma di controllo: qualcuno senza la password potrebbe averlo modificato. In caso di dubbio, chieda al mittente.",
  "Die Datei wurde auf dem Ondura Server nicht gefunden (gelöscht oder verschoben?).": "Il file non è stato trovato sull'Ondura Server (eliminato o spostato?).",
  "Die Datei wurde in OneDrive nicht gefunden (gelöscht oder verschoben?).": "Il file non è stato trovato in OneDrive (eliminato o spostato?).",
  "Die Daten sind zu groß (über 20 MB).": "I dati sono troppo grandi (oltre 20 MB).",

@@ -594,7 +594,11 @@ fn a_text_on_many_slides() {
 #[test]
 fn encrypted() {
     let file = crypto::encrypt(&fixture("sample.xlsx"), "geheim").unwrap();
-    assert!(crypto::decrypt(&file, Some("geheim")).is_ok());
+    assert!(crypto::decrypt(&file, Some("geheim")).unwrap().intact);
+    // Encrypted by another program (msoffcrypto-tool): the same checksum.
+    let other = concat!(env!("CARGO_MANIFEST_DIR"), "/tests/fixtures/encrypted.xlsx");
+    let other = crypto::decrypt(&std::fs::read(other).unwrap(), Some("geheim")).unwrap();
+    assert!(other.intact && xlsx::read(&other.package).is_ok());
     let with = |from: &str, to: &str| {
         let mut changed = file.clone();
         let at: Vec<usize> = (0..file.len() - from.len())

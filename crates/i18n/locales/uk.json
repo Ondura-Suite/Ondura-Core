@@ -87,6 +87,7 @@
  "Die Datei konnte nicht gespeichert werden (ist sie in einem anderen Programm geöffnet?): {0}": "Не вдалося зберегти файл (можливо, його відкрито в іншій програмі?): {0}",
  "Die Datei konnte nicht gespeichert werden: {0}": "Не вдалося зберегти файл: {0}",
  "Die Datei liegt nicht im Ondura-Ordner.": "Файл розташований не в папці Ondura.",
+ "Die Datei passt nicht zu ihrer Prüfsumme: Jemand ohne das Kennwort kann sie verändert haben. Fragen Sie im Zweifel den Absender.": "Файл не відповідає своїй контрольній сумі: його міг змінити хтось, хто не знає пароля. Якщо маєте сумніви, запитайте відправника.",
  "Die Datei wurde auf dem Ondura Server nicht gefunden (gelöscht oder verschoben?).": "Файл не знайдено на Ondura Server (видалено або переміщено?).",
  "Die Datei wurde in OneDrive nicht gefunden (gelöscht oder verschoben?).": "Файл не знайдено в OneDrive (видалено або переміщено?).",
  "Die Daten sind zu groß (über 20 MB).": "Дані завеликі (понад 20 МБ).",
