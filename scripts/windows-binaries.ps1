@@ -11,7 +11,7 @@ $ErrorActionPreference = "Stop"
 $root = Split-Path -Parent $PSScriptRoot
 Push-Location $root
 try {
-  cargo build --release -p ondura-core-dll -p ondura-launcher --features ondura-core-dll/custom-protocol
+  cargo build --release --locked -p ondura-core-dll -p ondura-launcher --features ondura-core-dll/custom-protocol
   if ($LASTEXITCODE -ne 0) { throw "cargo build failed ($LASTEXITCODE)" }
 
   $apps = "mail", "text", "sheets", "slides", "pdf", "notes", "planner", "diagram", "forms", "meet", "drive", "sites", "archive"

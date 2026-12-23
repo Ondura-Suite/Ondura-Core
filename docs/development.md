@@ -121,6 +121,14 @@ cargo test -p ondura-pim-dav --test radicale -- --ignored --test-threads=1
 
 Ondura is built only by **GitHub Actions** (`.github/workflows/build.yml`): every push runs the tests and builds Ondura Setup and the NSIS installer for Windows, `.deb`/`.rpm`/`.AppImage` for Linux and a universal `.dmg` (plus `Ondura_<version>_universal.app.tar.gz` for the updater) for macOS. A tag `vX.Y.Z` publishes a GitHub release.
 
+Whoever gets hold of the update key can hand every installed Ondura a program of their own, and a build runs code of a few hundred packages (build scripts, macros, npm). So the two never meet:
+
+- `test` and `bundle` build and get no secrets. A certificate for the installers, where one is set up, is only given to steps of its own, which run `tauri bundle` on what is already built.
+- `sign` is the only job with the update key. It runs on a fresh machine, takes the finished files of `bundle` and starts nothing but Tauri's signer; the signatures are the artifact `ondura-signatures`. A new package type with updates has to be added to its list (it expects five).
+- `release` and `apt` publish what the others made.
+
+Actions that aren't GitHub's own are pinned to a commit, builds use the versions of the lock files (`--locked`, `npm ci`), and `apps/ondura/.npmrc` keeps npm packages from running anything while they are installed. None of ours needs that; one that does has to be built explicitly (`npm rebuild <name> --ignore-scripts=false`).
+
 Repository settings used by the workflow:
 
 | Name | Kind | Content |
@@ -157,7 +165,7 @@ scripts/release.sh 0.2.0          # sets the version everywhere, commits and tag
 git push origin main v0.2.0       # CI builds, signs and publishes the release
 ```
 
-Both end in the *Build* workflow for the tag, which signs the installers (secrets `TAURI_SIGNING_PRIVATE_KEY`, `TAURI_SIGNING_PRIVATE_KEY_PASSWORD`) and attaches them to the GitHub release. Builds of other commits only keep the installers as workflow artifacts (zipped by GitHub).
+Both end in the *Build* workflow for the tag, whose job `sign` signs the installers (secrets `TAURI_SIGNING_PRIVATE_KEY`, `TAURI_SIGNING_PRIVATE_KEY_PASSWORD`) and whose job `release` attaches them to the GitHub release. Builds of other commits only keep the installers as workflow artifacts (zipped by GitHub).
 
 ## Windows code signing
 
@@ -166,7 +174,7 @@ Unsigned Windows builds get SmartScreen warnings and are sometimes reported by D
 - **Azure Artifact Signing** (formerly Trusted Signing; for organisations in the EU, individual developers only in the USA and Canada): secrets `AZURE_TENANT_ID`, `AZURE_CLIENT_ID`, `AZURE_CLIENT_SECRET` (app registration with the *Artifact Signing Certificate Profile Signer* role), `ARTIFACT_SIGNING_ENDPOINT` (e.g. `https://weu.codesigning.azure.net`), `ARTIFACT_SIGNING_ACCOUNT`, `ARTIFACT_SIGNING_PROFILE`.
 - **A code signing certificate as `.pfx`**: secrets `WINDOWS_CERTIFICATE` (base64 of the file) and `WINDOWS_CERTIFICATE_PASSWORD`.
 
-Without them the build stays unsigned. Until then, a false positive can be reported at <https://www.microsoft.com/wdsi/filesubmission> (*Software developer*, select *Incorrectly detected as malware*).
+Without them the build stays unsigned. With them the workflow bundles a second time after the build (steps *Sign with the certificate*), so the build itself never sees the certificate. Until then, a false positive can be reported at <https://www.microsoft.com/wdsi/filesubmission> (*Software developer*, select *Incorrectly detected as malware*).
 
 ## Microsoft Store (MSIX)
 

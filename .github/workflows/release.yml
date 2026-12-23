@@ -30,9 +30,11 @@ jobs:
           node-version: 22
       - name: Choose version
         id: version
+        env:
+          WANTED: ${{ inputs.version }}
         run: |
           current=$(jq -r .version apps/ondura/src-tauri/tauri.conf.json)
-          version="${{ inputs.version }}"
+          version="$WANTED"
           if [ -z "$version" ]; then
             if git rev-parse -q --verify "refs/tags/v$current" >/dev/null; then
               IFS=. read -r major minor patch <<<"$current"
@@ -64,7 +66,8 @@ jobs:
         # build is started explicitly for the tag.
         env:
           GH_TOKEN: ${{ github.token }}
+          VERSION: ${{ steps.version.outputs.version }}
         run: |
-          gh workflow run build.yml --ref "v${{ steps.version.outputs.version }}"
-          echo "### Ondura ${{ steps.version.outputs.version }}" >> "$GITHUB_STEP_SUMMARY"
-          echo "Tagged v${{ steps.version.outputs.version }}; the *Build* workflow builds, signs and publishes the release." >> "$GITHUB_STEP_SUMMARY"
+          gh workflow run build.yml --ref "v$VERSION"
+          echo "### Ondura $VERSION" >> "$GITHUB_STEP_SUMMARY"
+          echo "Tagged v$VERSION; the *Build* workflow builds, signs and publishes the release." >> "$GITHUB_STEP_SUMMARY"
