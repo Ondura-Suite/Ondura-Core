@@ -183,22 +183,34 @@ Exchange Online can't be used via EWS: Microsoft is disabling it from 1 October 
 
 - **Automatic setup:** when a user enters an address, Ondura looks for the settings in this order: `https://autoconfig.<domain>/mail/config-v1.1.xml`, `https://<domain>/.well-known/autoconfig/mail/config-v1.1.xml`, the Thunderbird ISP database (`autoconfig.thunderbird.net`, also for the domain of the MX host), DNS SRV records (RFC 6186: `_imaps._tcp`, `_imap._tcp`, `_submissions._tcp`, `_submission._tcp`) and finally `imap.`/`smtp.`/`mail.<domain>`, the domain and the MX host on the ports above. Every server is checked with a TLS handshake before it is suggested; plain-text servers are never suggested. To give your users the right settings, publish an autoconfig file or SRV records. Domains whose MX points to Microsoft 365 are offered the Microsoft 365 sign-in; a domain whose Autodiscover asks for NTLM/Negotiate is offered Exchange (EWS).
 - New mail arrives via IMAP IDLE.
-- **Automatic replies** need ManageSieve (RFC 5804) with the Sieve `vacation` extension, e.g. Dovecot with Pigeonhole (`protocols = … sieve`, `managesieved`). Ondura uploads a script named `ondura` and activates it. If the user already has an active Sieve script, Ondura's script includes it (needs the `include` extension) and activates it again when the reply is switched off. ManageSieve connects to the IMAP server name on port 4190 with STARTTLS and the account's credentials.
+- **Automatic replies** need ManageSieve (RFC 5804) with the Sieve `vacation` extension, e.g. Dovecot with Pigeonhole (`protocols = … sieve`, `managesieved`). Ondura uploads a script named `ondura` and activates it. If the user already has an active Sieve script, Ondura's script includes it (needs the `include` extension) and activates it again when the reply is switched off. ManageSieve connects to the IMAP server name on port 4190 with STARTTLS and the account's credentials. A server that doesn't offer STARTTLS there never gets the password: automatic replies aren't available for its accounts then.
 - Self-signed certificates can be trusted per server after confirming the SHA-256 fingerprint. The trust is kept for that server name: the same certificate shown by another server is refused again.
 
 ## CalDAV / CardDAV
 
 Calendars, address books and task lists of any CalDAV/CardDAV server (Nextcloud, Radicale, SOGo, mailbox.org, iCloud, …). The server address is enough; collections are discovered via `.well-known`, the principal and the home sets. For Nextcloud, users should use an app password.
 
+The password only goes to the server the user entered. Addresses in its answers, or in an invitation that is added to a calendar, are used only if they are on that server. A redirect to an unencrypted address isn't followed: if the server behind a proxy redirects to `http://`, enter the final address or correct the proxy's settings.
+
+An entry that can't be read is left out, and the rest of the calendar is synced. Series are worked out up to 100,000 dates from their start.
+
 ## S/MIME
 
 - Users import their own certificate with private key as PKCS#12 (`.p12`/`.pfx`) under *Einstellungen › S/MIME*. Exports from Windows, macOS, Firefox and OpenSSL work (PBES2/AES, 3DES and legacy RC2). Only **RSA** keys are supported.
 - The private key is stored in the OS credential store; certificates in the local profile.
-- Signatures are checked against the Mozilla root store. Certificates from an internal CA show "Aussteller unbekannt" until the user chooses *Vertrauen* on a signed message (trusting the sender's certificate for that address). Revocation lists aren't checked. Central distribution of trusted CAs isn't available yet.
+- Signatures are checked against the Mozilla root store. Certificates from an internal CA show "Aussteller unbekannt" until the user chooses *Vertrauen* on a signed message (trusting the sender's certificate for that address). A signer's certificate needs the key usage *digital signature* or *non-repudiation*; one that is only made for encryption doesn't count as a signature. Certificates limited to certain names (name constraints) count as unknown. Revocation lists aren't checked. Central distribution of trusted CAs isn't available yet.
 - Ondura signs with SHA-256 and encrypts with AES-256-CBC (RSA key transport), which current Outlook, Thunderbird and Apple Mail read. Certificates of recipients are learned from signed messages the user opens: at once if a known authority issued them, otherwise with *Vertrauen*. The global address list isn't searched for certificates yet.
+- **Hidden recipients (Bcc)**: an encrypted message lists the certificates it is encrypted for, so everybody who gets it could tell who else does. Each Bcc recipient therefore gets a copy of their own, and the message for the others doesn't contain them. With Microsoft 365 these copies also appear in *Sent Items*. An encrypted message with Bcc recipients that is to be sent later waits in the outbox of the computer.
+- **Drafts** of messages that are to be encrypted are saved on the server encrypted for the author only. Other mail programs need the author's certificate to open them. Without a certificate of one's own, drafts are saved as they are. Microsoft 365 takes such drafts up to 4 MB.
 - Encrypted messages are stored encrypted on disk and only decrypted for display. Pictures from the web are loaded in them only on request, also with the setting to always load pictures.
 
 ## Network requirements
+
+Ondura follows a redirect only to another encrypted address: a server that is reached with `https://` can't send the program to an `http://` address. If your autoconfig file, mail or calendar server redirects, let it point to `https://`.
+
+`http://` addresses of Exchange, Ondura, CalDAV/CardDAV, LanguageTool and LibreTranslate servers are used only for servers in your own network (private addresses, names without a dot, `.local`, `.lan`, `.internal` and similar, Tailscale). For servers on the internet Ondura uses `https://` instead.
+
+A sync loads new messages up to 40 MB each and 100 MB in one go. Larger ones are downloaded when they are opened.
 
 | Destination | Purpose |
 | --- | --- |
