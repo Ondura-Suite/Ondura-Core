@@ -63,7 +63,10 @@ pub fn sign(content: &[u8], key: &RsaPrivateKey, chain: &[Certificate], now: Dat
     ];
     let signed_attrs = der::set_of(&attrs);
     let (attr_hash, _) = cert::digest(SHA256, &signed_attrs)?;
-    let signature = key.sign(scheme, &attr_hash).map_err(|e| Error::Crypto(e.to_string()))?;
+    // Blinded here and in `decrypt`: `rsa` 0.9 doesn't calculate in constant
+    // time (RUSTSEC-2023-0071). With random numbers mixed in, the time taken
+    // says far less about the key.
+    let signature = key.sign_with_rng(&mut OsRng, scheme, &attr_hash).map_err(|e| Error::Crypto(e.to_string()))?;
     // Stored as [0] IMPLICIT: same content, other tag.
     let mut implicit = signed_attrs.clone();
     implicit[0] = 0xa0;
@@ -293,9 +296,9 @@ pub fn decrypt(data: &[u8], identities: &[(&RsaPrivateKey, &Certificate)]) -> Re
         let result = if alg_oid == RSAES_OAEP {
             // Parameters name the hash; SHA-1 is the default.
             let sha256 = alg.child(1).ok().is_some_and(|p| oid_in(&p, SHA256));
-            if sha256 { key.decrypt(Oaep::new::<sha2::Sha256>(), &encrypted) } else { key.decrypt(Oaep::new::<sha1::Sha1>(), &encrypted) }
+            if sha256 { key.decrypt_blinded(&mut OsRng, Oaep::new::<sha2::Sha256>(), &encrypted) } else { key.decrypt_blinded(&mut OsRng, Oaep::new::<sha1::Sha1>(), &encrypted) }
         } else {
-            key.decrypt(Pkcs1v15Encrypt, &encrypted)
+            key.decrypt_blinded(&mut OsRng, Pkcs1v15Encrypt, &encrypted)
         };
         cek = Some(result.map_err(|_| Error::Crypto(ondura_i18n::tr!("Der Schlüssel passt nicht zur Nachricht")))?);
         break;
