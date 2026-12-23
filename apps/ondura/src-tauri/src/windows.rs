@@ -828,6 +828,15 @@ fn chrome<'a>(builder: WebviewWindowBuilder<'a, tauri::Wry, AppHandle>) -> Webvi
     // files into the window); Tauri's own handler would swallow it on
     // Windows.
     let builder = builder.disable_drag_drop_handler();
+    // A page never opens a window itself. A link that asks for one (in a
+    // message, on systems with WebKit) goes to the browser.
+    let builder = builder.on_new_window(|url, _| {
+        // Windows of the app itself are opened by commands only.
+        if crate::commands::opens_outside(url.as_str()) && !crate::stays_in_app(&url) {
+            let _ = tauri_plugin_opener::open_url(url.as_str(), None::<&str>);
+        }
+        tauri::webview::NewWindowResponse::Deny
+    });
     // Windows: WebView2 hands Ctrl + mouse wheel to the page only while its
     // own zoom is switched on. The page stops that zoom and zooms the
     // document of the editor instead (src/shell/wheelZoom.ts); what gets

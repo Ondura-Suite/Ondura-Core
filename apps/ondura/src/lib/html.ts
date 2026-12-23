@@ -148,6 +148,28 @@ export function hasRemoteContent(html: string): boolean {
   return /url\([\s"']*https?:/i.test(html);
 }
 
+/** Where a link of a message leads, or null if it leads nowhere outside it. */
+export function mailTarget(href: string | null): string | null {
+  // Browsers drop line breaks and tabs from addresses, newsletters have them.
+  const url = (href ?? "").replace(/[\t\r\n]/g, "").trim();
+  if (/^(?:https?:\/\/|mailto:)/i.test(url)) return url;
+  if (url.startsWith("//")) return `https:${url}`;
+  return /^www\./i.test(url) ? `https://${url}` : null;
+}
+
+/** The message with links that all ask for a new window (the host opens those in the browser). */
+function mailLinks(html: string): string {
+  const doc = parseHtml(html);
+  doc.querySelectorAll("a[href], area[href]").forEach((a) => {
+    const url = mailTarget(a.getAttribute("href"));
+    if (!url) return a.removeAttribute("href");
+    a.setAttribute("href", url);
+    a.setAttribute("target", "_blank");
+    a.setAttribute("rel", "noopener noreferrer");
+  });
+  return doc.documentElement.outerHTML;
+}
+
 /**
  * Builds the `srcdoc` for the sandboxed reading-pane iframe. A strict CSP
  * blocks scripts and (unless allowed) remote images, which are commonly used
@@ -156,7 +178,7 @@ export function hasRemoteContent(html: string): boolean {
 export function buildMailDocument(body: { html: string | null; text: string | null }, allowRemote: boolean): string {
   const img = allowRemote ? "data: cid: https: http:" : "data: cid:";
   const csp = `default-src 'none'; style-src 'unsafe-inline'; img-src ${img}; font-src data:${allowRemote ? " https:" : ""}; media-src 'none'`;
-  const content = body.html ?? `<pre class="ondura-plain">${linkify(escapeHtml(body.text ?? ""))}</pre>`;
+  const content = body.html !== null ? mailLinks(body.html) : `<pre class="ondura-plain">${linkify(escapeHtml(body.text ?? ""))}</pre>`;
   return `<!doctype html><html><head><meta charset="utf-8">
 <meta http-equiv="Content-Security-Policy" content="${csp}">
 <base target="_blank">

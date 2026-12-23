@@ -1,6 +1,6 @@
 // @vitest-environment happy-dom
 import { describe, expect, it } from "vitest";
-import { allowRemoteFor, buildMailDocument, draftHtml, htmlToSend, loadsRemote, quotedHtml, sanitizeHtml } from "./html";
+import { allowRemoteFor, buildMailDocument, draftHtml, htmlToSend, loadsRemote, mailTarget, quotedHtml, sanitizeHtml } from "./html";
 import type { MessageDetail } from "./types";
 
 describe("sanitizeHtml", () => {
@@ -32,6 +32,21 @@ describe("pictures from the web", () => {
     expect(loadsRemote(mail("m3", true), true)).toBe(false);
     allowRemoteFor("m3");
     expect(loadsRemote(mail("m3", true), false)).toBe(true);
+  });
+});
+
+describe("links of a message", () => {
+  it("ask for a new window, whatever the message says", () => {
+    const html = '<a href="\n https://a.example/1" target="_self" rel="opener"><img alt="x"></a><map><area href="//a.example/2"></map><a href="www.a.example">w</a><a href="javascript:x()">j</a><a href="page.html">p</a>';
+    const doc = new DOMParser().parseFromString(buildMailDocument({ html, text: null }, false), "text/html");
+    const links = [...doc.querySelectorAll("a, area")].map((a) => ["href", "target", "rel"].map((n) => a.getAttribute(n)));
+    const out = (url: string) => [url, "_blank", "noopener noreferrer"];
+    expect(links.slice(0, 3)).toEqual([out("https://a.example/1"), out("https://a.example/2"), out("https://www.a.example")]);
+    expect(links.slice(3).map((l) => l[0])).toEqual([null, null]);
+  });
+
+  it("lead to the web or to an address only", () => {
+    expect(["HTTPS://a.example", "mailto:a@a.example", "file:///etc/passwd", "ms-word:x", "data:text/html,x", "#top", "", null].map(mailTarget)).toEqual(["HTTPS://a.example", "mailto:a@a.example", null, null, null, null, null, null]);
   });
 });
 

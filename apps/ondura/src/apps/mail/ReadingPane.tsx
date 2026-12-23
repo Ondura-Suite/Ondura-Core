@@ -26,7 +26,7 @@ import {
 } from "@fluentui/react-icons";
 import type { MessageDetail, MessageSummary } from "../../lib/types";
 import { displayName, formatSize, longDate } from "../../lib/format";
-import { allowRemoteFor, buildMailDocument, hasRemoteContent, loadsRemote, mailBackdrop } from "../../lib/html";
+import { allowRemoteFor, buildMailDocument, hasRemoteContent, loadsRemote, mailBackdrop, mailTarget } from "../../lib/html";
 import { api, isTauri } from "../../lib/api";
 import { dragOutProps } from "../../shell/fileDrop";
 import { CategoryChips } from "./Categories";
@@ -142,11 +142,11 @@ function MailFrame({ detail, allowRemote }: { detail: MessageDetail; allowRemote
     setBackdrop(bg);
     doc.querySelectorAll("img").forEach((img) => img.addEventListener("load", measure));
     doc.addEventListener("click", (e) => {
-      const a = (e.target as HTMLElement).closest("a");
+      const a = (e.target as Element).closest("a, area");
       if (!a) return;
       e.preventDefault();
-      const href = a.getAttribute("href") ?? "";
-      if (/^(https?:|mailto:)/i.test(href)) api.openExternal(href);
+      const url = mailTarget(a.getAttribute("href"));
+      if (url) void api.openExternal(url);
     });
   };
   return (
@@ -156,8 +156,11 @@ function MailFrame({ detail, allowRemote }: { detail: MessageDetail; allowRemote
         className={s.frame}
         title={tl("Nachrichtentext")}
         // No scripts. allow-same-origin only lets the parent read the
-        // (script-free) document for sizing and link handling.
-        sandbox="allow-same-origin"
+        // (script-free) document for sizing and link handling. WebKit (Linux,
+        // macOS) calls no click handlers in a frame without scripts: there a
+        // link asks for a new window, which the host turns into a page in the
+        // browser (`chrome` in windows.rs). No window of ours ever opens.
+        sandbox="allow-same-origin allow-popups"
         srcDoc={buildMailDocument(detail.body, allowRemote)}
         style={{ height }}
         onLoad={onLoad}

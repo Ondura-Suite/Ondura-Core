@@ -918,11 +918,16 @@ pub fn sync_folder(state: State<'_, AppState>, folder_id: String) {
 
 // ------------------------------------------------------------------ shell
 
+/// Addresses the browser or the mail program may be started with.
+pub fn opens_outside(url: &str) -> bool {
+    let lower = url.to_ascii_lowercase();
+    ["https://", "http://", "mailto:"].iter().any(|s| lower.starts_with(s))
+}
+
 #[tauri::command]
 pub fn open_external(app: AppHandle, url: String) -> CmdResult<()> {
-    let lower = url.to_ascii_lowercase();
     // ms-windows-store: the Store's update page (MSIX installations).
-    if !(lower.starts_with("https://") || lower.starts_with("http://") || lower.starts_with("mailto:") || lower == "ms-windows-store://downloadsandupdates") {
+    if !(opens_outside(&url) || url.eq_ignore_ascii_case("ms-windows-store://downloadsandupdates")) {
         return Err("Nur http(s)- und mailto-Links werden geöffnet".into());
     }
     app.opener().open_url(url, None::<&str>).map_err(err)
