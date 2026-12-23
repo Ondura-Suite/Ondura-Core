@@ -11,7 +11,8 @@ use ondura_mail_core::provider::{FetchedBody, FolderChanges, MailProvider, Remot
 use ondura_mail_core::smime::{Identity, set_identities};
 use ondura_mail_core::{Error, Result};
 use ondura_mail_ondura::OnduraProvider;
-use wiremock::matchers::{method, path};
+use serde_json::json;
+use wiremock::matchers::{method, path, query_param};
 use wiremock::{Mock, MockServer, ResponseTemplate};
 
 #[derive(Default)]
@@ -163,4 +164,60 @@ async fn emptying_a_folder_ends() {
     Mock::given(path("/api/v1/bulk")).respond_with(ResponseTemplate::new(200).set_body_json(serde_json::json!({}))).mount(&server).await;
     tokio::time::timeout(std::time::Duration::from_secs(20), p.empty_folder("5", Some("6"))).await.expect("it ends").unwrap();
     assert_eq!(posted(&server, "/api/v1/bulk").await.len(), 1);
+}
+
+/// A server that answers `/sync` with the given pieces, each for the place it
+/// goes on from, and has one message.
+async fn feeding(pieces: &[(i64, serde_json::Value)]) -> (MockServer, Arc<OnduraProvider>) {
+    let server = MockServer::start().await;
+    let get = |to: &str| Mock::given(method("GET")).and(path(to));
+    let json = |v: serde_json::Value| ResponseTemplate::new(200).set_body_json(v);
+    get("/api/v1/identity").respond_with(json(json!({ "api": "ondura-client", "features": [] }))).mount(&server).await;
+    for (since, piece) in pieces {
+        get("/api/v1/sync").and(query_param("since", since.to_string())).respond_with(json(piece.clone())).mount(&server).await;
+    }
+    let list = json!({ "messages": [{ "id": 31, "folder": 3, "kind": "mail", "subject": "Noch da", "date": 1_764_000_000 }] });
+    get("/api/v1/messages").respond_with(json(list)).mount(&server).await;
+    let p = OnduraProvider::new(&server.uri(), "u", "p", Address::new(None, "u@x"), Arc::new(Fallback::default()));
+    (server, p)
+}
+
+fn folder(id: i64) -> RemoteFolder {
+    RemoteFolder { remote_id: id.to_string(), name: "Projekt".into(), parent_remote_id: None, role: FolderRole::Other, unread_count: 0, total_count: 0, selectable: true }
+}
+
+fn ids(c: &FolderChanges) -> Vec<String> {
+    let mut ids: Vec<_> = c.upserted.iter().map(|m| m.remote_id.clone()).collect();
+    ids.sort();
+    ids
+}
+
+#[tokio::test]
+async fn pieces_of_a_feed_are_put_together() {
+    let add = |id: i64, folder: i64| json!({ "type": "add", "folder": folder, "item": { "id": id, "folderId": folder, "kind": "mail", "received": 1_764_000_000 } });
+    let (_server, p) = feeding(&[
+        (5, json!({ "modseq": 8, "more": true, "reset": false, "changes": [add(1, 3), { "type": "delete", "id": 2, "modseq": 8 }] })),
+        // Moved from folder 4 to folder 3.
+        (8, json!({ "modseq": 11, "more": true, "reset": false, "changes": [{ "type": "delete", "id": 7, "modseq": 11 }, add(7, 3)] })),
+        (11, json!({ "modseq": 12, "more": false, "reset": false, "changes": [add(9, 4)] })),
+    ])
+    .await;
+    let c = p.sync_folder(&folder(3), Some("modseq:5")).await.unwrap();
+    assert_eq!((ids(&c), c.removed.clone(), c.reset), (vec!["1".to_string(), "7".into()], vec!["2".to_string(), "9".into()], false));
+    assert_eq!(c.new_state.as_deref(), Some("modseq:12"));
+    assert_eq!(ids(&p.sync_folder(&folder(4), Some("modseq:5")).await.unwrap()), ["9"]);
+}
+
+/// A server that goes round in circles is asked once more, and that's it.
+#[tokio::test]
+async fn a_feed_goes_forward() {
+    let (_server, p) = feeding(&[(5, json!({ "modseq": 8, "more": true, "changes": [] })), (8, json!({ "modseq": 8, "more": true, "changes": [] }))]).await;
+    assert_eq!(p.sync_folder(&folder(3), Some("modseq:5")).await.unwrap().new_state.as_deref(), Some("modseq:8"));
+}
+
+#[tokio::test]
+async fn a_folder_starts_over_when_the_server_says_so() {
+    let (_server, p) = feeding(&[(5, json!({ "modseq": 90, "more": true, "reset": true, "changes": [] })), (i64::MAX, json!({ "modseq": 100, "more": false, "reset": false, "changes": [] }))]).await;
+    let c = p.sync_folder(&folder(3), Some("modseq:5")).await.unwrap();
+    assert_eq!((ids(&c), c.reset, c.new_state.as_deref()), (vec!["31".to_string()], true, Some("modseq:100")));
 }

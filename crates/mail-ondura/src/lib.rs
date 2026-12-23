@@ -45,6 +45,8 @@ const WINDOW: usize = 500;
 const PAGE: usize = 200;
 /// One change feed answers the syncs of all folders of one round.
 const FEED_REUSE: Duration = Duration::from_secs(5);
+/// The most changes taken at once; for the others the next sync asks.
+const MOST_CHANGES: usize = 100_000;
 /// A modseq larger than any real one: `/sync` then only reports the current modseq.
 const NOW_MODSEQ: i64 = i64::MAX;
 
@@ -121,10 +123,18 @@ fn net_err(e: reqwest::Error) -> Error {
     if e.is_decode() { Error::Protocol(e.to_string()) } else { Error::Network(e.to_string()) }
 }
 
-/// One answer of `/sync`.
+/// One answer of `/sync`, or several put together.
 #[derive(Debug, Deserialize)]
 struct Feed {
+    /// How far it goes.
     modseq: i64,
+    /// There are changes after that.
+    #[serde(default)]
+    more: bool,
+    /// The changes don't lead to what there is now: the server has forgotten
+    /// some of the deletions since then, or was set back to a backup.
+    #[serde(default)]
+    reset: bool,
     #[serde(default)]
     changes: Vec<FeedChange>,
 }
@@ -535,7 +545,17 @@ impl OnduraProvider {
         {
             return Ok(Arc::clone(feed));
         }
-        let feed: Arc<Feed> = Arc::new(self.get_json(&format!("/sync?since={since}")).await?);
+        let mut feed: Feed = self.get_json(&format!("/sync?since={since}")).await?;
+        // A long list comes piece by piece.
+        while feed.more && !feed.reset && feed.changes.len() < MOST_CHANGES {
+            let next: Feed = self.get_json(&format!("/sync?since={}", feed.modseq)).await?;
+            if next.modseq <= feed.modseq {
+                break;
+            }
+            feed.changes.extend(next.changes);
+            (feed.modseq, feed.more, feed.reset) = (next.modseq, next.more, next.reset);
+        }
+        let feed = Arc::new(feed);
         *self.feed.lock().unwrap() = Some((since, Instant::now(), Arc::clone(&feed)));
         Ok(feed)
     }
@@ -619,10 +639,14 @@ impl MailProvider for OnduraProvider {
         }
         let fid = id_of(&folder.remote_id)?;
         if let Some(since) = parse_state(state) {
-            return Ok(folder_changes(fid, &*self.feed(since).await?));
+            let feed = self.feed(since).await?;
+            if !feed.reset {
+                return Ok(folder_changes(fid, &feed));
+            }
         }
-        // First sync: the newest messages of the folder; the modseq is taken
-        // before listing, so nothing that changes meanwhile is missed.
+        // First sync, or a new start: the newest messages of the folder; the
+        // modseq is taken before listing, so nothing that changes meanwhile
+        // is missed.
         let modseq = self.feed(NOW_MODSEQ).await?.modseq;
         let mut upserted = Vec::new();
         for offset in (0..WINDOW).step_by(PAGE) {
