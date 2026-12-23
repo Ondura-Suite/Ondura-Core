@@ -9,6 +9,7 @@ import { tl } from "../../lib/i18n";
 import * as ond from "./ondplanner";
 import { today } from "./model";
 import { builtinTemplates } from "./planTemplates";
+import { askUser } from "../../shell/confirm";
 
 export function NewOnduraPlanDialog({ account, library, onClose }: { account: string; library: string | null; onClose: (created: ond.PlanRef | null) => void }) {
   const [libs, setLibs] = useState<{ id: number; name: string }[] | null>(null);
@@ -44,7 +45,7 @@ export function NewOnduraPlanDialog({ account, library, onClose }: { account: st
     }
   };
   const remove = async (t: ond.PlanTemplate) => {
-    if (!confirm(tl("Vorlage „{0}“ löschen?", t.name))) return;
+    if (!(await askUser(tl("Vorlage „{0}“ löschen?", t.name)))) return;
     try {
       await ond.deleteTemplate(account, t.id);
       setTemplates((l) => l.filter((x) => x.id !== t.id));

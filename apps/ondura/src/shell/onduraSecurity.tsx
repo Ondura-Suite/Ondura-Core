@@ -1,7 +1,9 @@
 // Security of the Ondura account, as in the server's web app: the
 // password, two-step sign-in with an authenticator app, app passwords for
-// mail apps and the passkeys of the account. New passkeys are added in the
-// browser, where the server's own address is (passkeys belong to it).
+// mail apps and the passkeys of the account. Passkeys are added and removed
+// in the browser, where the server's own address is (they belong to it).
+// The app is signed in with an app password, which does without the second
+// step: switching that off takes a code as well as the account password.
 
 import { useCallback, useEffect, useState } from "react";
 import {
@@ -28,6 +30,7 @@ import { Copy16Regular, Delete16Regular, Edit16Regular, Open16Regular } from "@f
 import { api, errorMessage } from "../lib/api";
 import { LOCALE, tl } from "../lib/i18n";
 import { onduraApi, onduraChanged, onduraSignIn, type OnduraAccount } from "../lib/ondura";
+import { askUser } from "./confirm";
 
 const useStyles = makeStyles({
   content: { display: "flex", flexDirection: "column", gap: "12px", minHeight: "320px", maxHeight: "65vh", overflowY: "auto" },
@@ -167,15 +170,21 @@ function TwoStep({ call, run, onInfo }: { call: Call; run: Run; onInfo: (t: stri
       <Field label={tl("Ihr Passwort zur Bestätigung")}>
         <Input type="password" value={password} onChange={(_, d) => setPassword(d.value)} />
       </Field>
+      {status.enabled && (
+        <Field label={tl("Code aus der App oder ein Wiederherstellungscode")}>
+          <Input value={code} autoComplete="one-time-code" maxLength={40} onChange={(_, d) => setCode(d.value)} />
+        </Field>
+      )}
       {status.enabled ? (
         <Button
-          disabled={!password}
+          disabled={!password || code.trim().length < 6}
           style={{ alignSelf: "flex-start" }}
           onClick={() =>
             void run(async () => {
-              if (!confirm(tl("Zwei-Schritt-Anmeldung wirklich ausschalten?"))) return;
-              await call("POST", "/security/2fa/disable", { password });
+              if (!(await askUser(tl("Zwei-Schritt-Anmeldung wirklich ausschalten?"), tl("Ausschalten")))) return;
+              await call("POST", "/security/2fa/disable", { password, code: code.trim() });
               setPassword("");
+              setCode("");
               onInfo(tl("Zwei-Schritt-Anmeldung ist ausgeschaltet."));
               await load();
             })
@@ -260,7 +269,7 @@ function AppPasswords({ call, run }: { call: Call; run: Run }) {
               {tl("Erstellt: {0} · zuletzt benutzt: {1}", date(p.created), date(p.lastUsed))}
             </Text>
           </div>
-          <Button size="small" appearance="subtle" icon={<Delete16Regular />} aria-label={tl("Widerrufen")} onClick={() => void run(async () => (confirm(tl("Das App-Passwort „{0}“ widerrufen? Programme damit können sich nicht mehr anmelden.", p.name)) ? (await call("POST", "/security/app-password/delete", { id: p.id }), await load()) : undefined))} />
+          <Button size="small" appearance="subtle" icon={<Delete16Regular />} aria-label={tl("Widerrufen")} onClick={() => void run(async () => ((await askUser(tl("Das App-Passwort „{0}“ widerrufen? Programme damit können sich nicht mehr anmelden.", p.name), tl("Widerrufen"))) ? (await call("POST", "/security/app-password/delete", { id: p.id }), await load()) : undefined))} />
         </div>
       ))}
       <Switch checked={data.appPasswordsOnly} disabled={!!data.required} label={tl("Mail-Programme (IMAP, SMTP, Exchange) nur mit App-Passwörtern")} onChange={(_, d) => void run(async () => (await call("POST", "/security/app-passwords-only", { on: d.checked }), await load()))} />
@@ -276,9 +285,9 @@ function Passkeys({ account, call, run }: { account: OnduraAccount; call: Call; 
   if (!list) return <Spinner />;
   return (
     <>
-      <Text className={s.muted}>{tl("Mit einem Passkey melden Sie sich im Browser per Fingerabdruck, Gesicht oder Geräte-PIN an, ohne Passwort. Passkeys gehören zur Adresse Ihres Servers; neue fügen Sie deshalb im Browser hinzu.")}</Text>
+      <Text className={s.muted}>{tl("Mit einem Passkey melden Sie sich im Browser per Fingerabdruck, Gesicht oder Geräte-PIN an, ohne Passwort. Passkeys gehören zur Adresse Ihres Servers; hinzufügen und entfernen lassen sie sich deshalb im Browser.")}</Text>
       <Button icon={<Open16Regular />} style={{ alignSelf: "flex-start" }} onClick={() => void api.openExternal(`${account.server}/mail`)}>
-        {tl("Passkey im Browser hinzufügen")}
+        {tl("Passkeys im Browser verwalten")}
       </Button>
       {!list.length && <Text className={s.muted}>{tl("Noch keine Passkeys.")}</Text>}
       {list.map((p) => (
@@ -299,7 +308,6 @@ function Passkeys({ account, call, run }: { account: OnduraAccount; call: Call; 
               if (name) void run(async () => (await call("POST", "/passkeys/rename", { id: p.id, name }), await load()));
             }}
           />
-          <Button size="small" appearance="subtle" icon={<Delete16Regular />} aria-label={tl("Entfernen")} onClick={() => void run(async () => (confirm(tl("Den Passkey „{0}“ entfernen?", p.name)) ? (await call("POST", "/passkeys/delete", { id: p.id }), await load()) : undefined))} />
         </div>
       ))}
     </>

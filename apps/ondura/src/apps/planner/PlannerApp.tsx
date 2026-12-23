@@ -48,6 +48,7 @@ import { PlannerTimeline } from "./PlannerTimeline";
 import { NewOnduraPlanDialog, SaveTemplateDialog } from "./OnduraPlanDialogs";
 import { PlannerCharts } from "./PlannerCharts";
 import { MyTasks } from "./MyTasks";
+import { askUser } from "../../shell/confirm";
 
 const COLOR = "#0b7a75";
 const LAST = "ondura.planner.last";
@@ -381,7 +382,7 @@ export function PlannerApp() {
 
   const deleteBucket = async (b: Bucket) => {
     const n = plan?.tasks.filter((t) => t.bucketId === b.id).length ?? 0;
-    if (!confirm(n ? tl("Bucket „{0}“ mit {1} Aufgaben löschen?", b.name, n) : tl("Bucket „{0}“ löschen?", b.name))) return;
+    if (!(await askUser(n ? tl("Bucket „{0}“ mit {1} Aufgaben löschen?", b.name, n) : tl("Bucket „{0}“ löschen?", b.name)))) return;
     if (isMs) {
       try {
         await backend(ref!.source).deleteBucket(ref!.source, b);
@@ -447,7 +448,7 @@ export function PlannerApp() {
 
   const deletePlan = async () => {
     if (!ref || isMs || !plan) return;
-    if (!confirm(tl("Plan „{0}“ von diesem Computer löschen?", plan.name))) return;
+    if (!(await askUser(tl("Plan „{0}“ von diesem Computer löschen?", plan.name)))) return;
     await storeDelete("planner", ref.id);
     const list = await refreshLocal();
     await openPlan({ source: "local", id: list[0].id, name: list[0].name });
@@ -467,7 +468,7 @@ export function PlannerApp() {
   };
 
   const deleteOndPlan = async (source: string, p: { id: string; name: string }) => {
-    if (!confirm(tl("Plan „{0}“ mit allen Aufgaben auf dem Ondura Server löschen? Das kann nicht rückgängig gemacht werden.", p.name))) return;
+    if (!(await askUser(tl("Plan „{0}“ mit allen Aufgaben auf dem Ondura Server löschen? Das kann nicht rückgängig gemacht werden.", p.name)))) return;
     try {
       await ond.deletePlan(source, p.id);
       await loadMsPlans(source);
@@ -620,7 +621,7 @@ export function PlannerApp() {
             { label: tl("Fortschritt"), items: PROGRESS.map((p) => ({ label: p.label(), onClick: () => void changeTask(t, { ...t, progress: p.value }) })) },
             { label: tl("Priorität"), items: PRIORITIES.map((p) => ({ label: p.label(), onClick: () => void changeTask(t, { ...t, priority: p.value }) })) },
             "divider",
-            { label: tl("Löschen"), icon: <Delete20Regular />, onClick: () => confirm(tl("Aufgabe „{0}“ löschen?", t.title)) && void deleteTask(t) },
+            { label: tl("Löschen"), icon: <Delete20Regular />, onClick: () => void askUser(tl("Aufgabe „{0}“ löschen?", t.title)).then((yes) => (yes ? deleteTask(t) : undefined)) },
           ])
         }
       >

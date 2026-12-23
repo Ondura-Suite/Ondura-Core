@@ -41,6 +41,7 @@ import { useNotify } from "../../shell/notify";
 import { LABEL_COLORS, LABEL_IDS, PRIORITIES, PROGRESS, byOrder, type Plan, type Priority, type Progress, type Task } from "./model";
 import * as ms from "./msplanner";
 import { backend } from "./backend";
+import { askUser } from "../../shell/confirm";
 
 const useStyles = makeStyles({
   surface: { maxWidth: "760px", width: "92vw" },
@@ -379,7 +380,7 @@ export function TaskDialog(p: {
                 {tl("Erstellt am {0}", new Date(t.created).toLocaleDateString(LOCALE))}
                 {t.completed ? ` · ${tl("Erledigt am {0}", new Date(t.completed).toLocaleDateString(LOCALE))}` : ""}
               </Text>
-              <Button appearance="subtle" icon={<Delete20Regular />} onClick={() => confirm(tl("Aufgabe „{0}“ löschen?", t.title)) && p.onDelete()}>
+              <Button appearance="subtle" icon={<Delete20Regular />} onClick={() => void askUser(tl("Aufgabe „{0}“ löschen?", t.title)).then((yes) => yes && p.onDelete())}>
                 {tl("Aufgabe löschen")}
               </Button>
             </div>

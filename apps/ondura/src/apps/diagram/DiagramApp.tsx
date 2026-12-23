@@ -62,6 +62,7 @@ import { stepZoom, useWheelZoom } from "../../shell/wheelZoom";
 import { ZoomResetButton } from "../../shell/zoomReset";
 import { useUpdateBusy } from "../../lib/updateBusy";
 import { least, most } from "../../lib/extremes";
+import { askUser } from "../../shell/confirm";
 
 const COLOR = "#4f52b2";
 const GRID = 10;
@@ -853,8 +854,8 @@ export function DiagramApp() {
     const n = prompt(tl("Seite umbenennen"), doc.pages[i].name);
     if (n?.trim()) commitDoc((d) => ({ ...d, pages: d.pages.map((p, j) => (j === i ? { ...p, name: n.trim() } : p)) }));
   };
-  const deletePage = (i: number) => {
-    if (doc.pages.length < 2 || !confirm(tl("Seite „{0}“ löschen?", doc.pages[i].name))) return;
+  const deletePage = async (i: number) => {
+    if (doc.pages.length < 2 || !(await askUser(tl("Seite „{0}“ löschen?", doc.pages[i].name)))) return;
     commitDoc((d) => ({ ...d, pages: d.pages.filter((_, j) => j !== i) }));
     setPageIdx((x) => Math.max(0, Math.min(x, doc.pages.length - 2)));
     setSel([]);

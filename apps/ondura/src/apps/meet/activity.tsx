@@ -39,6 +39,7 @@ import { PersonHover, presenceBadge } from "./presence";
 import { chatMsgText } from "./chatfmt";
 import type { ActivityItem, CallEntry, MeetApi, SpeedDial } from "./api";
 import { table } from "../../lib/table";
+import { askUser } from "../../shell/confirm";
 
 const useStyles = makeStyles({
   pane: { flex: 1, minWidth: 0, overflow: "auto", padding: "18px 24px", boxSizing: "border-box" },
@@ -686,8 +687,8 @@ export function MeetCalls({
                 appearance="subtle"
                 icon={<Delete20Regular />}
                 disabled={!calls?.length}
-                onClick={() => {
-                  if (!window.confirm(tl("Alle Anrufe aus Ihrem Verlauf entfernen? Die anderen behalten ihren."))) return;
+                onClick={async () => {
+                  if (!(await askUser(tl("Alle Anrufe aus Ihrem Verlauf entfernen? Die anderen behalten ihren."), tl("Entfernen")))) return;
                   void api.forgetCalls().then(load, report);
                 }}
               />

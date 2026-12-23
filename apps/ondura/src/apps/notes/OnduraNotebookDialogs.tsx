@@ -9,6 +9,7 @@ import { errorMessage } from "../../lib/api";
 import { tl } from "../../lib/i18n";
 import * as ond from "./ondnotes";
 import { RecipientInput } from "../mail/RecipientInput";
+import { askUser } from "../../shell/confirm";
 
 const useStyles = makeStyles({
   col: { display: "flex", flexDirection: "column", gap: "10px" },
@@ -129,7 +130,7 @@ export function PageTemplatesDialog({ account, notebook, onPick, onClose }: { ac
   const load = useCallback(() => ond.pageTemplates(account, notebook).then(setList, (e) => setError(errorMessage(e))), [account, notebook]);
   useEffect(() => void load(), [load]);
   const remove = async (t: ond.PageTemplate) => {
-    if (!confirm(tl("Vorlage „{0}“ löschen?", t.name))) return;
+    if (!(await askUser(tl("Vorlage „{0}“ löschen?", t.name)))) return;
     try {
       await ond.deletePageTemplate(account, t.id);
       await load();

@@ -29,6 +29,7 @@ import { Add20Regular, ArrowLeft20Regular, CalendarClock20Regular, Copy20Regular
 import { api, errorMessage, isTauri } from "../../lib/api";
 import { LOCALE, tl } from "../../lib/i18n";
 import { onduraAccounts, onduraApi, type OnduraAccount } from "../../lib/ondura";
+import { askUser } from "../../shell/confirm";
 
 export interface Service {
   id?: string;
@@ -68,6 +69,9 @@ export interface Booking {
   service?: string;
 }
 
+/** Where somebody stands who is named in a page's team: only who agreed takes its bookings. */
+export type Consent = "asked" | "yes" | "no" | "gone";
+
 export interface BookingPage {
   id: number;
   title: string;
@@ -75,6 +79,18 @@ export interface BookingPage {
   token: string;
   url: string;
   created: number;
+  bookings: Booking[];
+  team?: { email: string; name: string | null; state: Consent }[];
+}
+
+/** A colleague's page that names this account in its team, with its own bookings there. */
+export interface BookingTeam {
+  id: number;
+  title: string;
+  owner: string;
+  ownerEmail: string;
+  state: Consent;
+  url: string;
   bookings: Booking[];
 }
 
@@ -101,6 +117,15 @@ const when = (b: Booking) => {
   const e = new Date(b.end * 1000);
   return `${s.toLocaleDateString(LOCALE, { weekday: "short", day: "numeric", month: "short" })}, ${s.toLocaleTimeString(LOCALE, { hour: "2-digit", minute: "2-digit" })}–${e.toLocaleTimeString(LOCALE, { hour: "2-digit", minute: "2-digit" })}`;
 };
+
+const standing = (c: Consent) => (c === "yes" ? tl("nimmt Buchungen an") : c === "no" ? tl("nimmt keine Buchungen an") : c === "gone" ? tl("hat hier keinen Kalender") : tl("gefragt, noch keine Antwort"));
+
+/** Colleagues who were asked and haven't answered. */
+export const waitingFor = (p: BookingPage) =>
+  (p.team ?? [])
+    .filter((x) => x.state === "asked")
+    .map((x) => x.name || x.email)
+    .join(", ");
 
 const useStyles = makeStyles({
   surface: { maxWidth: "760px", width: "95vw" },
@@ -135,16 +160,18 @@ export function BookingsButton() {
 export function BookingsDialog({ account, onClose }: { account: OnduraAccount; onClose: () => void }) {
   const s = useStyles();
   const [pages, setPages] = useState<BookingPage[] | null>(null);
+  const [teams, setTeams] = useState<BookingTeam[]>([]);
   const [timeZone, setTimeZone] = useState("");
   const [error, setError] = useState<string | null>(null);
   const [info, setInfo] = useState<string | null>(null);
-  const [editing, setEditing] = useState<{ id?: number; title: string; spec: BookingSpec } | null>(null);
+  const [editing, setEditing] = useState<Editing | null>(null);
   const [saving, setSaving] = useState(false);
 
   const load = useCallback(async () => {
     try {
-      const r = await onduraApi<{ pages: BookingPage[]; timeZone: string }>(account.key, "GET", "/bookings");
+      const r = await onduraApi<{ pages: BookingPage[]; teams?: BookingTeam[]; timeZone: string }>(account.key, "GET", "/bookings");
       setPages(r.pages);
+      setTeams(r.teams ?? []);
       setTimeZone(r.timeZone);
       setError(null);
     } catch (e) {
@@ -179,7 +206,7 @@ export function BookingsDialog({ account, onClose }: { account: OnduraAccount; o
     }
   };
   const remove = async (p: BookingPage) => {
-    if (!confirm(tl("Die Buchungsseite „{0}“ löschen? Schon gebuchte Termine bleiben im Kalender.", p.title))) return;
+    if (!(await askUser(tl("Die Buchungsseite „{0}“ löschen? Schon gebuchte Termine bleiben im Kalender.", p.title)))) return;
     try {
       await onduraApi(account.key, "POST", "/bookings/delete", {}, { id: p.id });
       await load();
@@ -188,10 +215,18 @@ export function BookingsDialog({ account, onClose }: { account: OnduraAccount; o
     }
   };
   const cancel = async (b: Booking) => {
-    if (!confirm(tl("Den Termin mit {0} absagen? Die Person bekommt eine Absage per E-Mail.", b.name))) return;
+    if (!(await askUser(tl("Den Termin mit {0} absagen? Die Person bekommt eine Absage per E-Mail.", b.name), tl("Termin absagen")))) return;
     try {
       await onduraApi(account.key, "POST", "/bookings/cancel", {}, { id: b.id });
       setInfo(tl("Der Termin wurde abgesagt."));
+      await load();
+    } catch (e) {
+      setError(errorMessage(e));
+    }
+  };
+  const answer = async (p: BookingTeam, join: boolean) => {
+    try {
+      await onduraApi(account.key, "POST", "/bookings/team", {}, { id: p.id, join });
       await load();
     } catch (e) {
       setError(errorMessage(e));
@@ -231,6 +266,11 @@ export function BookingsDialog({ account, onClose }: { account: OnduraAccount; o
             ) : (
               <>
                 <Text className={s.muted}>{tl("Über den Link einer Buchungsseite wählen andere eine freie Zeit in Ihrem Kalender und buchen sie. Der Termin landet als Besprechung in Ihrem Kalender, die Person bekommt eine Einladung per E-Mail.")}</Text>
+                {teams
+                  .filter((p) => p.state === "asked")
+                  .map((p) => (
+                    <TeamCard key={p.id} page={p} onAnswer={answer} onCancel={cancel} />
+                  ))}
                 {!pages.length && <Text>{tl("Noch keine Buchungsseiten.")}</Text>}
                 {pages.map((p) => (
                   <div key={p.id} className={s.card}>
@@ -243,6 +283,11 @@ export function BookingsDialog({ account, onClose }: { account: OnduraAccount; o
                           {tl("{0} Minuten", p.spec.duration)} · {p.bookings.length === 1 ? tl("1 anstehender Termin") : tl("{0} anstehende Termine", p.bookings.length)}
                           {p.spec.enabled === false ? ` · ${tl("nimmt keine Buchungen an")}` : ""}
                         </Text>
+                        {waitingFor(p) && (
+                          <Text size={200} className={s.muted} block>
+                            {tl("Noch keine Antwort: {0}", waitingFor(p))}
+                          </Text>
+                        )}
                       </div>
                       <div className={s.row}>
                         <Tooltip content={tl("Link kopieren")} relationship="label">
@@ -251,7 +296,7 @@ export function BookingsDialog({ account, onClose }: { account: OnduraAccount; o
                         <Tooltip content={tl("Im Browser öffnen")} relationship="label">
                           <Button size="small" appearance="subtle" icon={<Globe20Regular />} onClick={() => void api.openExternal(p.url)} />
                         </Tooltip>
-                        <Button size="small" onClick={() => (setEditing({ id: p.id, title: p.title, spec: JSON.parse(JSON.stringify(p.spec)) as BookingSpec }), setInfo(null))}>
+                        <Button size="small" onClick={() => (setEditing({ id: p.id, title: p.title, spec: JSON.parse(JSON.stringify(p.spec)) as BookingSpec, team: p.team }), setInfo(null))}>
                           {tl("Bearbeiten")}
                         </Button>
                         <Tooltip content={tl("Löschen")} relationship="label">
@@ -259,31 +304,15 @@ export function BookingsDialog({ account, onClose }: { account: OnduraAccount; o
                         </Tooltip>
                       </div>
                     </div>
-                    {p.bookings.map((b) => (
-                      <div key={b.id} className={s.booking}>
-                        <Text size={300}>{when(b)}</Text>
-                        <div>
-                          {(b.service || b.staff) && (
-                            <Text weight="semibold" size={200} block>
-                              {[b.service, b.staff].filter(Boolean).join(" · ")}
-                            </Text>
-                          )}
-                          <Text size={300} block>
-                            {b.name} &lt;{b.email}&gt;
-                          </Text>
-                          {b.note && (
-                            <Text size={200} className={s.muted} block>
-                              {b.note}
-                            </Text>
-                          )}
-                        </div>
-                        <Button size="small" onClick={() => void cancel(b)}>
-                          {tl("Termin absagen")}
-                        </Button>
-                      </div>
-                    ))}
+                    <BookingRows bookings={p.bookings} onCancel={cancel} />
                   </div>
                 ))}
+                {teams.some((p) => p.state !== "asked") && <Text weight="semibold">{tl("Seiten von Kollegen")}</Text>}
+                {teams
+                  .filter((p) => p.state !== "asked")
+                  .map((p) => (
+                    <TeamCard key={p.id} page={p} onAnswer={answer} onCancel={cancel} />
+                  ))}
               </>
             )}
           </DialogContent>
@@ -312,6 +341,68 @@ export function BookingsDialog({ account, onClose }: { account: OnduraAccount; o
   );
 }
 
+function BookingRows({ bookings, onCancel }: { bookings: Booking[]; onCancel: (b: Booking) => Promise<void> }) {
+  const s = useStyles();
+  return bookings.map((b) => (
+    <div key={b.id} className={s.booking}>
+      <Text size={300}>{when(b)}</Text>
+      <div>
+        {(b.service || b.staff) && (
+          <Text weight="semibold" size={200} block>
+            {[b.service, b.staff].filter(Boolean).join(" · ")}
+          </Text>
+        )}
+        <Text size={300} block>
+          {b.name} &lt;{b.email}&gt;
+        </Text>
+        {b.note && (
+          <Text size={200} className={s.muted} block>
+            {b.note}
+          </Text>
+        )}
+      </div>
+      <Button size="small" onClick={() => void onCancel(b)}>
+        {tl("Termin absagen")}
+      </Button>
+    </div>
+  ));
+}
+
+/** A colleague's page: the question whether to take its bookings, and the way out again. */
+function TeamCard({ page, onAnswer, onCancel }: { page: BookingTeam; onAnswer: (p: BookingTeam, join: boolean) => Promise<void>; onCancel: (b: Booking) => Promise<void> }) {
+  const s = useStyles();
+  const who = page.owner || page.ownerEmail;
+  return (
+    <div className={s.card} style={page.state === "asked" ? { borderColor: tokens.colorBrandStroke1 } : undefined}>
+      <div>
+        <Text weight="semibold" size={400} block>
+          {page.title}
+        </Text>
+        <Text size={200} className={s.muted} block>
+          {page.state === "yes" ? tl("Sie nehmen über diese Seite von {0} Buchungen an.", who) : page.state === "no" ? tl("Sie nehmen über diese Seite von {0} keine Buchungen an.", who) : tl("{0} möchte, dass Sie über diese Seite Buchungen annehmen.", who)}
+          {page.state !== "yes" && ` ${tl("Wenn Sie zustimmen, sieht jeder mit dem Link, wann Sie frei sind, und kann Sie buchen. Einladungen gehen in Ihrem Namen hinaus.")}`}
+        </Text>
+      </div>
+      <div className={s.row}>
+        {page.state !== "yes" && (
+          <Button size="small" appearance={page.state === "asked" ? "primary" : "secondary"} onClick={() => void onAnswer(page, true)}>
+            {tl("Zustimmen")}
+          </Button>
+        )}
+        {page.state !== "no" && (
+          <Button size="small" onClick={() => void onAnswer(page, false)}>
+            {page.state === "yes" ? tl("Nicht mehr annehmen") : tl("Ablehnen")}
+          </Button>
+        )}
+        <Button size="small" appearance="subtle" icon={<Globe20Regular />} onClick={() => void api.openExternal(page.url)}>
+          {tl("Im Browser öffnen")}
+        </Button>
+      </div>
+      <BookingRows bookings={page.bookings} onCancel={onCancel} />
+    </div>
+  );
+}
+
 function Num({ label, value, min, max, onChange }: { label: string; value: number; min: number; max: number; onChange: (v: number) => void }) {
   return (
     <Field label={label}>
@@ -320,7 +411,15 @@ function Num({ label, value, min, max, onChange }: { label: string; value: numbe
   );
 }
 
-function PageEditor({ value, timeZone, onChange }: { value: { id?: number; title: string; spec: BookingSpec }; timeZone: string; onChange: (v: { id?: number; title: string; spec: BookingSpec }) => void }) {
+interface Editing {
+  id?: number;
+  title: string;
+  spec: BookingSpec;
+  /** The team as last saved, with everyone's answer. */
+  team?: BookingPage["team"];
+}
+
+function PageEditor({ value, timeZone, onChange }: { value: Editing; timeZone: string; onChange: (v: Editing) => void }) {
   const s = useStyles();
   const spec = value.spec;
   const set = (patch: Partial<BookingSpec>) => onChange({ ...value, spec: { ...spec, ...patch } });
@@ -396,6 +495,14 @@ function PageEditor({ value, timeZone, onChange }: { value: { id?: number; title
             }
           />
         </Field>
+        {(value.team ?? []).map((x) => (
+          <Text key={x.email} size={200} block>
+            {x.name || x.email} <span className={s.muted}>· {standing(x.state)}</span>
+          </Text>
+        ))}
+        <Text size={200} className={s.muted}>
+          {tl("Kollegen werden zuerst gefragt und nehmen Buchungen an, sobald sie zustimmen.")}
+        </Text>
         {staff.filter(Boolean).length > 1 && <Checkbox checked={!!spec.pickStaff} label={tl("Man wählt, bei wem man bucht")} onChange={(_, d) => set({ pickStaff: !!d.checked })} />}
         <Text size={200} className={s.muted}>
           {tl("Leistungen (leer: eine Terminart wie oben)")}

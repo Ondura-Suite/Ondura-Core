@@ -72,6 +72,7 @@ import { EventList, PageBody, PageEditor, PageView } from "./Pages";
 import { Confirm, fmtDate, fmtTime, openExternal, Person, SiteLogo, useSiteStyles } from "./ui";
 import { RecipientInput } from "../mail/RecipientInput";
 import { FileIcon } from "../../shell/fileIcon";
+import { askUser } from "../../shell/confirm";
 
 type View =
   | { kind: "home" }
@@ -1115,7 +1116,7 @@ function SiteDialog({ api, site, onClose }: { api: SitesApi; site: SiteDetails["
     if (!site) void api.siteTemplates().then(setSaved, () => {});
   }, [api, site]);
   const removeTemplate = async (t: SavedSiteTemplate) => {
-    if (!confirm(tl("Vorlage „{0}“ löschen?", t.name))) return;
+    if (!(await askUser(tl("Vorlage „{0}“ löschen?", t.name)))) return;
     try {
       await api.deleteSiteTemplate(t.id);
       setSaved((l) => l.filter((x) => x.id !== t.id));

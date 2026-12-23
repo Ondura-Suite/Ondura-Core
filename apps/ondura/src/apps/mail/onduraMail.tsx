@@ -38,6 +38,7 @@ import { onduraApi, onduraFor, type OnduraAccount } from "../../lib/ondura";
 import type { Account, Folder, MessageDetail, MessageSummary } from "../../lib/types";
 import type { QuickAction, QuickStep } from "./MailExtras";
 import { RecipientInput } from "./RecipientInput";
+import { askUser } from "../../shell/confirm";
 
 // ------------------------------------------------------------- labels --
 
@@ -611,7 +612,7 @@ export function QuarantineDialog({ account, onClose, onChanged }: { account: Acc
   }, [account.email, load]);
   const act = async (e: QuarantineEntry, release: boolean) => {
     if (!ondura) return;
-    if (!release && !confirm(tl("Die Nachricht „{0}“ endgültig löschen?", e.subject || tl("(Kein Betreff)")))) return;
+    if (!release && !(await askUser(tl("Die Nachricht „{0}“ endgültig löschen?", e.subject || tl("(Kein Betreff)"))))) return;
     try {
       await onduraApi(ondura.key, "POST", release ? "/quarantine/release" : "/quarantine/delete", {}, { id: e.id });
       setOpen(null);

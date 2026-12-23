@@ -77,6 +77,7 @@ const isShared = (nb: { source: string; id: string } | null | undefined) => !!nb
 import { HIGHLIGHTER_COLORS, PEN_COLORS, PEN_WIDTHS, drawState, hasDrawing, insertDrawing, isDrawing, onDrawState, setDrawState, type DrawTool } from "./drawing";
 import { SpellCheck, spell } from "../text/spell/spell";
 import { useSpellMenu } from "../text/spell/SpellMenu";
+import { askUser } from "../../shell/confirm";
 import "./notes.css";
 
 const COLOR = "#7719aa";
@@ -735,7 +736,7 @@ export function NotesApp() {
   const deletePage = async (id: string) => {
     if (!nb || !sectionId) return;
     const pg = pages.find((p) => p.id === id);
-    if (!confirm(tl("Seite „{0}“ löschen?", pg?.title || tl("Unbenannte Seite")))) return;
+    if (!(await askUser(tl("Seite „{0}“ löschen?", pg?.title || tl("Unbenannte Seite"))))) return;
     if (id === pageId) {
       if (saveTimer.current) window.clearTimeout(saveTimer.current);
       savePending.current = null;
@@ -908,7 +909,7 @@ export function NotesApp() {
 
   const deleteRemoteNotebook = async () => {
     if (!nb || !isShared(nb)) return;
-    if (!confirm(tl("Notizbuch „{0}“ mit allen Seiten für alle Mitglieder löschen? Das kann nicht rückgängig gemacht werden.", nb.name))) return;
+    if (!(await askUser(tl("Notizbuch „{0}“ mit allen Seiten für alle Mitglieder löschen? Das kann nicht rückgängig gemacht werden.", nb.name)))) return;
     try {
       await ond.deleteNotebook(nb.source, nb.id);
       await loadOneBooks(nb.source);
@@ -921,7 +922,7 @@ export function NotesApp() {
 
   const deleteSection = async (id: string) => {
     const sec = localNb?.sections.find((x) => x.id === id);
-    if (!sec || !confirm(tl("Abschnitt „{0}“ mit {1} Seiten löschen?", sec.name, sec.pages.length))) return;
+    if (!sec || !(await askUser(tl("Abschnitt „{0}“ mit {1} Seiten löschen?", sec.name, sec.pages.length)))) return;
     await updateLocal((doc) => ({ ...doc, sections: doc.sections.filter((x) => x.id !== id) }));
     if (sectionId === id) {
       const rest = localNb!.sections.filter((x) => x.id !== id);
@@ -959,7 +960,7 @@ export function NotesApp() {
 
   const deleteNotebook = async () => {
     if (!nb || !isLocal(nb)) return;
-    if (!confirm(tl("Notizbuch „{0}“ von diesem Computer löschen? Das kann nicht rückgängig gemacht werden.", nb.name))) return;
+    if (!(await askUser(tl("Notizbuch „{0}“ von diesem Computer löschen? Das kann nicht rückgängig gemacht werden.", nb.name)))) return;
     await storeDelete("notes", nb.id);
     const list = await refreshLocal();
     await openNotebook({ source: "local", id: list[0].id, name: list[0].name });

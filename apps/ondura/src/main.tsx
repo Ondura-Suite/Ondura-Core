@@ -12,6 +12,7 @@ import { TOASTER_ID } from "./shell/notify";
 import { ContextMenuHost } from "./shell/contextMenu";
 import { PasswordPromptHost } from "./shell/password";
 import { CropPictureHost } from "./shell/cropPicture";
+import { ConfirmHost } from "./shell/confirm";
 import { DropReporter, guardFileDrops } from "./shell/fileDrop";
 import { guardWheelZoom } from "./shell/wheelZoom";
 import "./styles.css";
@@ -296,6 +297,7 @@ function Root() {
         <DropReporter />
         <PasswordPromptHost />
         <CropPictureHost />
+        <ConfirmHost />
       </FluentProvider>
     </ThemeModeContext.Provider>
   );

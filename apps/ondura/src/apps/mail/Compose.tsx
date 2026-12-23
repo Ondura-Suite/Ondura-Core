@@ -258,11 +258,11 @@ export function Compose({ state, accounts, loadRemote, onSend, onSaveDraft, onCl
   const [cloudPick, setCloudPick] = useState(false);
   // Where a shared link goes: the caret in the message when the picker opened.
   const caret = useRef<Range | null>(null);
-  // S/MIME: signing is on by default once a certificate exists; replies to
-  // encrypted messages are encrypted again.
+  // S/MIME: signing is on by default once a certificate exists; what quotes
+  // an encrypted message (replies, forwards) is encrypted again.
   const [canSign, setCanSign] = useState(false);
   const [sign, setSign] = useState(false);
-  const [encrypt, setEncrypt] = useState(!!state.original?.body.security?.encrypted && state.mode !== "forward");
+  const [encrypt, setEncrypt] = useState(!!state.original?.body.security?.encrypted);
   const [missingCerts, setMissingCerts] = useState<string[]>([]);
   const editor = useRef<HTMLDivElement>(null);
   const savedRange = useRef<Range | null>(null);

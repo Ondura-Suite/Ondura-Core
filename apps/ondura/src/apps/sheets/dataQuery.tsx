@@ -25,6 +25,7 @@ import {
 } from "@fluentui/react-components";
 import { Delete16Regular } from "@fluentui/react-icons";
 import type { DataQuery, QueryStep, RustWorkbook } from "./model";
+import { allowSources, knownSource } from "./querySources";
 import { errorMessage, isTauri } from "../../lib/api";
 import { officeInvoke, openProtected } from "../../lib/office";
 import { tl, LOCALE } from "../../lib/i18n";
@@ -336,8 +337,10 @@ export function QueryDialog({
     setError(null);
   }, [open, initial]);
 
+  /** Loads what the user entered or picked. */
   const load = async (next = q) => {
     if (!next.source) return;
+    allowSources([next]);
     setBusy(true);
     setError(null);
     try {
@@ -349,8 +352,10 @@ export function QueryDialog({
       setBusy(false);
     }
   };
+  // A source that only the workbook names waits for "Daten laden".
+  const foreign = !!q.source && !raw && !busy && !error && q.source === initial?.source && !knownSource(q);
   useEffect(() => {
-    if (open && initial) void load(initial);
+    if (open && initial && knownSource(initial)) void load(initial);
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [open, initial]);
 
@@ -461,6 +466,11 @@ export function QueryDialog({
               </div>
             </div>
             <div className={s.col}>
+              {foreign && (
+                <MessageBar intent="warning" layout="multiline">
+                  <MessageBarBody>{tl("Diese Quelle steht in der Arbeitsmappe. Laden Sie die Daten nur, wenn Sie ihr vertrauen.")}</MessageBarBody>
+                </MessageBar>
+              )}
               {(error ?? failed) && (
                 <MessageBar intent="error">
                   <MessageBarBody>{error ?? failed}</MessageBarBody>

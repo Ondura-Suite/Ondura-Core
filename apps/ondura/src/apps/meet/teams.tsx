@@ -63,7 +63,7 @@ import { MembersView } from "../sites/SitesApp";
 import { sitesApi, type DriveEntry, type SiteDetails } from "../sites/api";
 import { SiteLogo } from "../sites/ui";
 import type { ChannelFiles, Chat, MeetApi, Team, TeamChannel } from "./api";
-import { askConfirm } from "./confirm";
+import { askConfirm } from "../../shell/confirm";
 
 const lang = () => (LOCALE.toLowerCase().startsWith("de") ? "de" : "en");
 

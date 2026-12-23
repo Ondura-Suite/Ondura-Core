@@ -78,6 +78,7 @@ import { suggestOnduraPeople } from "../../lib/onduraPeople";
 import { archiveApi, type Algorithm, type Archive, type ArchiveApi, type Auto, type Bulk, type Doc, type Kind, type Label, type Learning, type Share } from "./api";
 import { installArchiveDemo } from "./demo";
 import { useUpdateBusy } from "../../lib/updateBusy";
+import { askUser } from "../../shell/confirm";
 
 const COLOR = "#8b5e34";
 const PAGE = 60;
@@ -385,8 +386,8 @@ function ArchiveMain({ account }: { account: OnduraAccount }) {
 
   /** One change for all selected documents; `keep` leaves them selected for the next one. */
   const bulk = async (b: Omit<Bulk, "ids">, keep = false) => {
-    if (b.delete && !confirm(tl("{0} Dokumente in den Papierkorb verschieben?", sel.size))) return;
-    if (b.purge && !confirm(tl("{0} Dokumente endgültig löschen? Das kann nicht rückgängig gemacht werden.", sel.size))) return;
+    if (b.delete && !(await askUser(tl("{0} Dokumente in den Papierkorb verschieben?", sel.size)))) return;
+    if (b.purge && !(await askUser(tl("{0} Dokumente endgültig löschen? Das kann nicht rückgängig gemacht werden.", sel.size)))) return;
     try {
       const r = await api.bulk({ ids: [...sel], ...b });
       if (!keep) setSel(new Set());
@@ -426,7 +427,7 @@ function ArchiveMain({ account }: { account: OnduraAccount }) {
   const filtered = filter.correspondent !== undefined || filter.type !== undefined || filter.tags.length > 0;
 
   const leave = async () => {
-    if (!confirm(tl("Dieses Archiv verlassen? Sie können seine Dokumente dann nicht mehr öffnen."))) return;
+    if (!(await askUser(tl("Dieses Archiv verlassen? Sie können seine Dokumente dann nicht mehr öffnen."), tl("Verlassen")))) return;
     try {
       await api.unshare(0, account.userId, owner);
       setOwner(account.userId);
@@ -494,7 +495,7 @@ function ArchiveMain({ account }: { account: OnduraAccount }) {
   );
 
   const removeLabel = async (l: Label) => {
-    if (!confirm(tl("„{0}“ löschen? Die Dokumente bleiben, nur ohne diese Zuordnung.", l.name))) return;
+    if (!(await askUser(tl("„{0}“ löschen? Die Dokumente bleiben, nur ohne diese Zuordnung.", l.name)))) return;
     try {
       await api.removeLabel(l.id);
       setFilter((f) => ({ correspondent: f.correspondent === l.id ? undefined : f.correspondent, type: f.type === l.id ? undefined : f.type, tags: f.tags.filter((t) => t !== l.id) }));
@@ -622,7 +623,7 @@ function ArchiveMain({ account }: { account: OnduraAccount }) {
               <Button
                 icon={<Delete20Regular />}
                 onClick={async () => {
-                  if (!confirm(tl("{0} Duplikate in den Papierkorb verschieben? Die älteste Kopie jeder Datei bleibt.", total))) return;
+                  if (!(await askUser(tl("{0} Duplikate in den Papierkorb verschieben? Die älteste Kopie jeder Datei bleibt.", total)))) return;
                   try {
                     const r = await api.deleteDuplicates(owner);
                     notify(tl("{0} in den Papierkorb verschoben", r.removed), undefined, "success");
@@ -640,7 +641,7 @@ function ArchiveMain({ account }: { account: OnduraAccount }) {
               <Button
                 icon={<Delete20Regular />}
                 onClick={async () => {
-                  if (!confirm(tl("Den Papierkorb des Archivs endgültig leeren?"))) return;
+                  if (!(await askUser(tl("Den Papierkorb des Archivs endgültig leeren?"), tl("Papierkorb leeren")))) return;
                   await api.emptyTrash(owner).catch((e) => notify(tl("Das hat nicht geklappt"), errorMessage(e), "error"));
                   refresh();
                 }}
@@ -1030,7 +1031,7 @@ function DocPane({ id, api, labels, onOpen, onClose, onChanged, onNewLabel, onSh
               <Button appearance="subtle" icon={<ArrowUndo20Regular />} onClick={() => void act(() => api.restore(doc.id), true)} />
             </Tooltip>
             <Tooltip content={tl("Endgültig löschen")} relationship="label">
-              <Button appearance="subtle" icon={<Delete20Regular />} onClick={() => confirm(tl("Endgültig löschen?")) && void act(() => api.purge(doc.id), true)} />
+              <Button appearance="subtle" icon={<Delete20Regular />} onClick={() => void askUser(tl("Endgültig löschen?")).then((yes) => (yes ? act(() => api.purge(doc.id), true) : undefined))} />
             </Tooltip>
           </>
         ) : (

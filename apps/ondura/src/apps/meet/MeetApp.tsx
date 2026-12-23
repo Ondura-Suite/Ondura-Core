@@ -121,7 +121,7 @@ import { chatMdEscape, chatMdHtml, chatMdPlain, chatMsgText } from "./chatfmt";
 import { FormatBar, RichComposer, type RichHandle } from "./RichComposer";
 import { pim, newTask } from "../../lib/pim";
 import { PollCard, PollDialog } from "./polls";
-import { askConfirm, ConfirmHost } from "./confirm";
+import { askConfirm } from "../../shell/confirm";
 import { WebinarsDialog } from "./webinar";
 import { CallSession } from "./call";
 import { callSound } from "./sounds";
@@ -1448,7 +1448,6 @@ function Meet({ account, notify, only }: { account: OnduraAccount; notify: Retur
           onCall={(e, video) => (setProfile(null), void callPerson(e, video))}
         />
       )}
-      <ConfirmHost />
       <JoinMeetingDialog open={joinMeeting} onClose={() => setJoinMeeting(false)} onJoin={joinRoom} />
       {webinars && <WebinarsDialog api={api} onClose={() => setWebinars(false)} />}
       <Dialog open={!!viewer} onOpenChange={(_, d) => !d.open && setViewer(null)}>

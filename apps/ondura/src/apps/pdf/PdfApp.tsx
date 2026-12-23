@@ -76,6 +76,7 @@ import "./pdf.css";
 import { stepZoom, useWheelZoom } from "../../shell/wheelZoom";
 import { ZoomResetButton } from "../../shell/zoomReset";
 import { useUpdateBusy } from "../../lib/updateBusy";
+import { askChoice, askUser } from "../../shell/confirm";
 
 const COLOR = "#c4314b";
 const { AnnotationEditorType: ED, AnnotationEditorParamsType: PARAM } = pdfjsLib;
@@ -99,6 +100,40 @@ interface LineEdit {
 const AREA_TOOLS: Tool[] = ["cover", "redact", "signarea"];
 
 const EDITOR_MODE: Partial<Record<Tool, number>> = { select: ED.NONE, highlight: ED.HIGHLIGHT, freetext: ED.FREETEXT, ink: ED.INK, image: ED.STAMP };
+
+/** The document with the drawn areas covered and redacted. */
+async function withMarks(data: Uint8Array, marks: Mark[]): Promise<Uint8Array> {
+  const covers = marks.filter((m) => m.kind === "cover");
+  const redacts = marks.filter((m) => m.kind === "redact");
+  const out = covers.length ? await ops.coverAreas(data, covers) : data;
+  if (!redacts.length) return out;
+  // Render each page with black boxes and replace it by that image.
+  const doc = await openDocument(out);
+  const images = new Map<number, Uint8Array>();
+  for (const n of [...new Set(redacts.map((m) => m.page))]) {
+    const pg = await doc.getPage(n + 1);
+    // Very large pages in less detail: a browser only draws so much.
+    const { width, height } = pg.getViewport({ scale: 1 });
+    const vp = pg.getViewport({ scale: Math.min(2.5, Math.sqrt(1e8 / (width * height))) });
+    const canvas = document.createElement("canvas");
+    canvas.width = Math.ceil(vp.width);
+    canvas.height = Math.ceil(vp.height);
+    const ctx = canvas.getContext("2d")!;
+    await pg.render({ canvas, canvasContext: ctx, viewport: vp, annotationMode: pdfjsLib.AnnotationMode.ENABLE }).promise;
+    ctx.fillStyle = "#000";
+    for (const m of redacts.filter((r) => r.page === n)) {
+      // Whole pixels: a half covered one would show what is under it.
+      const [a, b, c, d] = toViewport(vp, [m.x, m.y, m.x + m.width, m.y + m.height]);
+      const left = Math.floor(Math.min(a, c));
+      const top = Math.floor(Math.min(b, d));
+      ctx.fillRect(left, top, Math.ceil(Math.max(a, c)) - left, Math.ceil(Math.max(b, d)) - top);
+    }
+    const blob = await new Promise<Blob>((res) => canvas.toBlob((bl) => res(bl!), "image/png"));
+    images.set(n, new Uint8Array(await blob.arrayBuffer()));
+  }
+  await doc.loadingTask.destroy();
+  return ops.replaceWithImages(out, images);
+}
 
 const useStyles = makeStyles({
   root: { height: "100%", display: "flex", flexDirection: "column", backgroundColor: tokens.colorNeutralBackground3 },
@@ -174,7 +209,7 @@ const useStyles = makeStyles({
     pointerEvents: "auto",
   },
   empty: { position: "absolute", inset: 0, display: "flex", flexDirection: "column", alignItems: "center", justifyContent: "center", gap: "12px", color: tokens.colorNeutralForeground3 },
-  hint: { position: "absolute", top: "10px", left: "50%", transform: "translateX(-50%)", zIndex: 6, minWidth: "420px" },
+  hint: { position: "absolute", top: "10px", left: "50%", transform: "translateX(-50%)", zIndex: 6, width: "max-content", minWidth: "min(420px, calc(100% - 32px))", maxWidth: "calc(100% - 32px)", backgroundColor: "var(--nx-solid-bg)", boxShadow: tokens.shadow16 },
   find: {
     position: "absolute",
     top: "10px",
@@ -316,6 +351,8 @@ export function PdfApp() {
   const findController = useRef<InstanceType<ViewerModule["PDFFindController"]> | null>(null);
   const uiManager = useRef<{ undo(): void; redo(): void; delete(): void } | null>(null);
   const pdf = useRef<PDFDocumentProxy | null>(null);
+  /** The bytes `pdf` was made from; behind `bytes` for the moment it takes to open them. */
+  const shown = useRef<Uint8Array | null>(null);
   const bytesRef = useRef<Uint8Array | null>(null);
   bytesRef.current = bytes;
   const dirtyRef = useRef(false);
@@ -377,6 +414,7 @@ export function PdfApp() {
       setMarks((now) => now.map((m) => ({ ...m, page: (m.ref && places.get(m.ref.num)) ?? m.page })).filter((m) => m.page >= 0));
       const old = pdf.current;
       pdf.current = doc;
+      shown.current = data;
       (doc.annotationStorage as unknown as { onSetModified: () => void }).onSetModified = () => setDirty(true);
       v.setDocument(doc);
       linkService.current!.setDocument(doc, null);
@@ -513,6 +551,9 @@ export function PdfApp() {
     const doc = pdf.current;
     const data = bytesRef.current;
     if (!doc || !data) throw new Error(tl("Kein Dokument geöffnet"));
+    // Still showing the state before the last change: what was written there is
+    // in `data` already, and the redacted text would come back from it.
+    if (shown.current !== data) return data;
     // Leaving the editor mode commits a text box that is still being typed.
     const v = viewer.current;
     const mode = v?.annotationEditorMode as unknown as number | undefined;
@@ -524,11 +565,11 @@ export function PdfApp() {
     return doc.annotationStorage.size > 0 ? new Uint8Array(await doc.saveDocument()) : data;
   }, []);
 
-  /** Runs a document operation; the result becomes the new state. */
+  /** Runs a document operation; the result becomes the new state. Null: stopped or failed. */
   const apply = useCallback(
-    async (label: string, fn: (data: Uint8Array) => Promise<Uint8Array>) => {
-      if (!bytesRef.current) return;
-      if (signatures.length && !confirm(tl("Das PDF ist digital signiert. Diese Änderung macht die Signaturen ungültig. Trotzdem fortfahren?"))) return;
+    async (label: string, fn: (data: Uint8Array) => Promise<Uint8Array>): Promise<Uint8Array | null> => {
+      if (!bytesRef.current) return null;
+      if (signatures.length && !(await askUser(tl("Das PDF ist digital signiert. Diese Änderung macht die Signaturen ungültig. Trotzdem fortfahren?"), tl("Fortfahren")))) return null;
       setBusy(label);
       try {
         const data = await current();
@@ -539,8 +580,10 @@ export function PdfApp() {
         setBytes(out);
         setDirty(true);
         if (signatures.length) setSignatures([]);
+        return out;
       } catch (e) {
         notify(tl("Das hat nicht geklappt"), errorMessage(e), "error");
+        return null;
       } finally {
         setBusy(null);
       }
@@ -548,9 +591,49 @@ export function PdfApp() {
     [current, notify, signatures.length],
   );
 
+  /**
+   * Applies the drawn cover and redaction areas. They stay on the page when
+   * that was stopped or failed (null): gone, they would look applied.
+   */
+  const applyMarks = useCallback(async (): Promise<Uint8Array | null> => {
+    const drawn = marksRef.current;
+    const out = await apply(tl("Wird angewendet …"), (data) => withMarks(data, drawn));
+    if (out) {
+      setMarks((now) => now.filter((m) => !drawn.some((d) => d.ref === m.ref && d.kind === m.kind && d.x === m.x && d.y === m.y && d.width === m.width && d.height === m.height)));
+      setToolState("select");
+    }
+    return out;
+  }, [apply]);
+
+  /**
+   * The content for everything that leaves the window: the file, paper,
+   * single pages, Word, a signature. Areas that are marked but not applied
+   * look finished on the screen, so they are asked about first. Null: stopped.
+   */
+  const outgoing = useCallback(async (): Promise<Uint8Array | null> => {
+    const drawn = marksRef.current;
+    if (!drawn.length) return current();
+    const redact = drawn.some((m) => m.kind === "redact");
+    const choice = await askChoice(
+      redact ? tl("Die Schwärzungen sind noch nicht angewendet") : tl("Die markierten Bereiche sind noch nicht abgedeckt"),
+      tl("Was unter den markierten Bereichen steht, ist in der Datei noch sichtbar."),
+      [redact ? tl("Schwärzungen anwenden") : tl("Abdecken"), tl("Ohne Anwenden fortfahren")],
+    );
+    if (choice === 0) return applyMarks();
+    return choice === 1 ? current() : null;
+  }, [applyMarks, current]);
+
   const save = useCallback(
     async (as = false): Promise<boolean> => {
       if (!bytesRef.current) return false;
+      let data: Uint8Array | null;
+      try {
+        data = await outgoing();
+      } catch (e) {
+        notify(tl("Speichern fehlgeschlagen"), errorMessage(e), "error");
+        return false;
+      }
+      if (!data) return false;
       let target = path;
       if (as || !target) {
         if (!isTauri) {
@@ -562,7 +645,6 @@ export function PdfApp() {
       }
       setBusy(tl("Wird gespeichert …"));
       try {
-        const data = await current();
         const file = protection ? await ops.encrypt(data, protection) : data;
         await writeFile(target, file);
         setPath(target);
@@ -579,10 +661,10 @@ export function PdfApp() {
         setBusy(null);
       }
     },
-    [current, name, notify, path, protection],
+    [name, notify, outgoing, path, protection],
   );
 
-  useEffect(() => guardClose(() => dirtyRef.current, () => unsaved.ask(withoutExt(name)), () => save()), [name, save, unsaved]);
+  useEffect(() => guardClose(() => dirtyRef.current || marksRef.current.length > 0, () => unsaved.ask(withoutExt(name)), () => save()), [name, save, unsaved]);
 
   /** "Speichern unter" for a new file made from parts (extract, split). */
   const saveCopy = async (data: Uint8Array, suggested: string) => {
@@ -782,46 +864,6 @@ export function PdfApp() {
     return list;
   }, [marks, drag, overlayTick, tool]);
 
-  /** Applies the drawn cover and redaction areas. */
-  const applyMarks = async () => {
-    const covers = marks.filter((m) => m.kind === "cover");
-    const redacts = marks.filter((m) => m.kind === "redact");
-    await apply(tl("Wird angewendet …"), async (data) => {
-      let out = covers.length ? await ops.coverAreas(data, covers) : data;
-      if (redacts.length) {
-        // Render each page with black boxes and replace it by that image.
-        const doc = await openDocument(out);
-        const images = new Map<number, Uint8Array>();
-        for (const n of [...new Set(redacts.map((m) => m.page))]) {
-          const pg = await doc.getPage(n + 1);
-          // Very large pages in less detail: a browser only draws so much.
-          const { width, height } = pg.getViewport({ scale: 1 });
-          const vp = pg.getViewport({ scale: Math.min(2.5, Math.sqrt(1e8 / (width * height))) });
-          const canvas = document.createElement("canvas");
-          canvas.width = Math.ceil(vp.width);
-          canvas.height = Math.ceil(vp.height);
-          const ctx = canvas.getContext("2d")!;
-          await pg.render({ canvas, canvasContext: ctx, viewport: vp, annotationMode: pdfjsLib.AnnotationMode.ENABLE }).promise;
-          ctx.fillStyle = "#000";
-          for (const m of redacts.filter((r) => r.page === n)) {
-            // Whole pixels: a half covered one would show what is under it.
-            const [a, b, c, d] = toViewport(vp, [m.x, m.y, m.x + m.width, m.y + m.height]);
-            const left = Math.floor(Math.min(a, c));
-            const top = Math.floor(Math.min(b, d));
-            ctx.fillRect(left, top, Math.ceil(Math.max(a, c)) - left, Math.ceil(Math.max(b, d)) - top);
-          }
-          const blob = await new Promise<Blob>((res) => canvas.toBlob((bl) => res(bl!), "image/png"));
-          images.set(n, new Uint8Array(await blob.arrayBuffer()));
-        }
-        await doc.loadingTask.destroy();
-        out = await ops.replaceWithImages(out, images);
-      }
-      return out;
-    });
-    setMarks([]);
-    setTool("select");
-  };
-
   // ------------------------------------------- compare, OCR, convert --
 
   useEffect(() => {
@@ -868,10 +910,12 @@ export function PdfApp() {
 
   /** "In Word umwandeln": an editable document for Ondura Text (.docx). */
   const convertToWord = async () => {
-    setBusy(tl("Wird umgewandelt …"));
     try {
+      const data = await outgoing();
+      if (!data) return;
+      setBusy(tl("Wird umgewandelt …"));
       const { pdfToDocument } = await import("./toWord");
-      const { doc, scanned } = await pdfToDocument(await current(), (p, n) => setBusy(tl("Seite {0} von {1} wird umgewandelt …", p, n)));
+      const { doc, scanned } = await pdfToDocument(data, (p, n) => setBusy(tl("Seite {0} von {1} wird umgewandelt …", p, n)));
       if (scanned) notify(tl("Kaum Text gefunden"), tl("Das PDF scheint gescannt zu sein. Führen Sie zuerst „Text erkennen“ aus, dann wird der Text übernommen."), "warning");
       doc.title = withoutExt(name);
       if (isTauri) {
@@ -990,13 +1034,14 @@ export function PdfApp() {
     if (protection) return notify(tl("Signieren nicht möglich"), tl("Entfernen Sie zuerst den Kennwortschutz – ein verschlüsseltes PDF kann hier nicht signiert werden."), "warning");
     if (!isTauri) return notify(tl("Digitale Signaturen sind in der Desktop-App verfügbar."), undefined, "info");
     let target = path;
-    if (!target) {
-      target = await pickSavePath("pdf", withoutExt(name));
-      if (!target) return;
-    }
-    setBusy(tl("Wird signiert …"));
     try {
-      const data = await current();
+      const data = await outgoing();
+      if (!data) return;
+      if (!target) {
+        target = await pickSavePath("pdf", withoutExt(name));
+        if (!target) return;
+      }
+      setBusy(tl("Wird signiert …"));
       const sigName = certName(req.cert);
       const now = new Date();
       const prepared = await prepareSignature(data, {
@@ -1052,8 +1097,9 @@ export function PdfApp() {
 
   /** Print job of the print view: the PDF itself is the preview; Linux/macOS print the file with CUPS. */
   const runPrint = async (job: PrintJob) => {
-    const data = await current();
-    if (job.kind === "pdf") return writeFile(job.path, data);
+    if (job.kind === "pdf") return writeFile(job.path, await current());
+    const data = await outgoing();
+    if (!data) return false;
     if (job.kind === "printer" && isTauri && !/Windows/i.test(navigator.userAgent)) {
       const { invoke } = await import("@tauri-apps/api/core");
       const file = await tempFile("pdf");
@@ -1148,7 +1194,8 @@ export function PdfApp() {
   const extract = async () => {
     const sel = pageSel();
     try {
-      await saveCopy(await ops.extractPages(await current(), sel), `${withoutExt(name)} – ${tl("Seiten")} ${sel.map((i) => i + 1).join(", ")}`);
+      const data = await outgoing();
+      if (data) await saveCopy(await ops.extractPages(data, sel), `${withoutExt(name)} – ${tl("Seiten")} ${sel.map((i) => i + 1).join(", ")}`);
     } catch (e) {
       notify(tl("Das hat nicht geklappt"), errorMessage(e), "error");
     }
@@ -1156,7 +1203,9 @@ export function PdfApp() {
   const split = async (every: number) => {
     setDialog(null);
     try {
-      const parts = await ops.splitEvery(await current(), every);
+      const data = await outgoing();
+      if (!data) return;
+      const parts = await ops.splitEvery(data, every);
       if (!isTauri) return notify(tl("Speichern ist in der Desktop-App verfügbar."), undefined, "info");
       const first = await pickSavePath("pdf", `${withoutExt(name)} – 1`);
       if (!first) return;
@@ -1593,12 +1642,12 @@ export function PdfApp() {
                         ? tl("Wird geprüft …")
                         : !check.valid
                           ? tl("Ungültig: {0}", check.problem ?? tl("Die Signatur passt nicht zum Inhalt."))
-                          : !sig.coversAll
-                            ? tl("Gültig für die signierte Fassung – das Dokument wurde danach noch geändert (z. B. Kommentare oder eine weitere Signatur).")
-                            : check.trusted
-                              ? tl("Gültig. Das Dokument wurde seit der Signatur nicht verändert.")
-                              : tl("Gültig, aber das Zertifikat ist nicht vertrauenswürdig (es stammt von keiner bekannten Stelle).")}
+                          : sig.coversAll
+                            ? tl("Gültig. Das Dokument wurde seit der Signatur nicht verändert.")
+                            : tl("Gültig für die signierte Fassung – das Dokument wurde danach noch geändert (z. B. Kommentare oder eine weitere Signatur).")}
                     </Text>
+                    {/* Valid only means that the file is what was signed: anybody can make a certificate with this name. */}
+                    {check?.valid && !check.trusted && <Text size={200}>{tl("Wer unterschrieben hat, ist nicht bestätigt: Das Zertifikat stammt von keiner bekannten Stelle.")}</Text>}
                     {when && (
                       <Text size={200} className={s.muted}>
                         {tl("Signiert am {0}", when.toLocaleString(LOCALE, { dateStyle: "medium", timeStyle: "short" }))}
@@ -1633,7 +1682,7 @@ export function PdfApp() {
         )}
         {signatures.length > 0 && (
           <span style={{ display: "inline-flex", alignItems: "center", gap: 4 }}>
-            <ShieldCheckmark24Regular style={{ width: 14, height: 14 }} /> {tl("{0} Signatur(en)", signatures.length)}
+            {signatures.every(({ sig, check }) => check?.valid && check.trusted && sig.coversAll) ? <ShieldCheckmark24Regular style={{ width: 14, height: 14 }} /> : <Certificate24Regular style={{ width: 14, height: 14 }} />} {tl("{0} Signatur(en)", signatures.length)}
           </span>
         )}
         {bytes && (

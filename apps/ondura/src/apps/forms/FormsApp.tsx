@@ -86,6 +86,7 @@ import {
   type Response,
   type Spec,
 } from "./model";
+import { askUser } from "../../shell/confirm";
 
 const COLOR = "#c27c0e";
 const LEGACY: FileFilter = { name: tl("Ondura-Formular"), extensions: ["ondform"] };
@@ -235,7 +236,7 @@ function Forms({ account }: { account: OnduraAccount }) {
   };
 
   const remove = async (f: Form) => {
-    if (!confirm(tl("Das Formular „{0}“ mit allen Antworten löschen?", f.title))) return;
+    if (!(await askUser(tl("Das Formular „{0}“ mit allen Antworten löschen?", f.title)))) return;
     try {
       await fapi.remove(f.id);
       setForms((l) => (l ?? []).filter((x) => x.id !== f.id));
@@ -432,7 +433,7 @@ function Editor({ fapi, initial, onBack }: { fapi: FormsApi; initial: Form; onBa
   }, [flush]);
 
   const back = async () => {
-    if (!(await flush()) && !confirm(tl("Die letzten Änderungen konnten nicht gespeichert werden. Trotzdem zurück?"))) return;
+    if (!(await flush()) && !(await askUser(tl("Die letzten Änderungen konnten nicht gespeichert werden. Trotzdem zurück?"), tl("Zurück")))) return;
     onBack(formRef.current);
   };
 
@@ -1058,7 +1059,7 @@ function ResponsesView({ form, fapi, responses, loading, reload }: { form: Form;
   };
 
   const removeOne = async (r: Response) => {
-    if (!confirm(tl("Diese Antwort löschen?"))) return;
+    if (!(await askUser(tl("Diese Antwort löschen?")))) return;
     try {
       await fapi.removeResponses(form.id, r.id);
       setOne((o) => (o === null ? null : Math.max(0, o - 1)));
@@ -1068,7 +1069,7 @@ function ResponsesView({ form, fapi, responses, loading, reload }: { form: Form;
     }
   };
   const removeAll = async () => {
-    if (!confirm(tl("Alle Antworten zu diesem Formular löschen?"))) return;
+    if (!(await askUser(tl("Alle Antworten zu diesem Formular löschen?")))) return;
     try {
       await fapi.removeResponses(form.id);
       setOne(null);

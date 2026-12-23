@@ -14,6 +14,7 @@ import { Confirm, fmtDateTime, useSiteStyles } from "./ui";
 import { RecipientInput } from "../mail/RecipientInput";
 import { FileIcon } from "../../shell/fileIcon";
 import { table } from "../../lib/table";
+import { askUser } from "../../shell/confirm";
 
 function Shell({ title, onClose, children, actions, wide }: { title: string; onClose: () => void; children: React.ReactNode; actions?: React.ReactNode; wide?: boolean }) {
   return (
@@ -507,7 +508,7 @@ export function LibrarySettingsDialog({ api, drive, columns, requireApproval, on
                 <Text style={{ flex: 1 }}>
                   {c.name} <span className={s.muted}>· {KIND_NAMES[c.kind]?.() ?? c.kind}</span>
                 </Text>
-                <Button size="small" appearance="subtle" icon={<Delete16Regular />} aria-label={tl("Spalte löschen")} disabled={busy} onClick={() => window.confirm(tl("Die Spalte „{0}“ mit allen ihren Werten löschen?", c.name)) && void run(() => api.deleteColumn(drive, c.id))} />
+                <Button size="small" appearance="subtle" icon={<Delete16Regular />} aria-label={tl("Spalte löschen")} disabled={busy} onClick={() => void askUser(tl("Die Spalte „{0}“ mit allen ihren Werten löschen?", c.name)).then((yes) => (yes ? run(() => api.deleteColumn(drive, c.id)) : undefined))} />
               </div>
             ))}
             <div className={s.row} style={{ alignItems: "flex-end" }}>

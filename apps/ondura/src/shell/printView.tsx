@@ -19,8 +19,8 @@ import { ZoomResetButton } from "./zoomReset";
 
 /** What an app offers to the print view. */
 export interface PrintSupport {
-  /** Lay out the print view and run the job (PDF for the preview, printer or system dialog). */
-  run: (job: PrintJob) => Promise<void>;
+  /** Lay out the print view and run the job (PDF for the preview, printer or system dialog); false: the user stopped it. */
+  run: (job: PrintJob) => Promise<void | false>;
   /** App-specific settings (e.g. slides or handouts), shown below the common ones. */
   options?: ReactNode;
   /** Changes when `options` change the layout, so the preview is redrawn. */
@@ -201,8 +201,8 @@ export function PrintView({ support, documentName }: { support: PrintSupport; do
     // as a notification. Further jobs wait in the queue.
     const release = setTimeout(() => setBusy(null), RELEASE_MS);
     run(job)
-      .then(() => {
-        if (isTauri) notify(tl("An den Drucker gesendet"), `${documentName} → ${settings.printer || tl("Standarddrucker")}`);
+      .then((done) => {
+        if (isTauri && done !== false) notify(tl("An den Drucker gesendet"), `${documentName} → ${settings.printer || tl("Standarddrucker")}`);
       })
       .catch((e) => notify(tl("Drucken fehlgeschlagen"), errorMessage(e), "error"))
       .finally(() => {

@@ -6,6 +6,7 @@
 import { useState } from "react";
 import { Button, Checkbox, Dialog, DialogActions, DialogBody, DialogContent, DialogSurface, DialogTitle, Field, Input, Text, Textarea, Tooltip, makeStyles, mergeClasses, tokens } from "@fluentui/react-components";
 import { tl } from "../../lib/i18n";
+import { askUser } from "../../shell/confirm";
 
 export interface PollView {
   question: string;
@@ -100,7 +101,7 @@ export function PollCard({ poll, names, canEnd, onVote, onEnd }: { poll: PollVie
           {poll.voters === 1 ? tl("1 Stimme") : tl("{0} Stimmen", poll.voters)}
         </Text>
         {canEnd && !poll.closed && (
-          <Button size="small" onClick={() => confirm(tl("Die Umfrage beenden? Danach kann niemand mehr abstimmen.")) && onEnd()}>
+          <Button size="small" onClick={() => void askUser(tl("Die Umfrage beenden? Danach kann niemand mehr abstimmen."), tl("Umfrage beenden")).then((yes) => yes && onEnd())}>
             {tl("Umfrage beenden")}
           </Button>
         )}

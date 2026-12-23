@@ -94,6 +94,8 @@ import type { DataQuery, SheetView } from "./model";
 import type { SheetExtra } from "./SheetsRibbon";
 import { CommentsPane, ConsolidateDialog, FindReplaceDialog, type FindOptions, NumberFormatDialog, ShapeBody, SheetViewsDialog, SlicerBody, SlicerDialog, consolidate, findCells, isCheckbox, replaceIn } from "./sheetExtras";
 import { QueryDialog, type Table as QueryTable, runQuery } from "./dataQuery";
+import { allowSources, knownSource } from "./querySources";
+import { askConfirm } from "../../shell/confirm";
 import { ShapeDialog } from "../text/textExtras";
 import type { ShapeAttrs } from "../text/layout";
 import { stepZoom, useWheelZoom } from "../../shell/wheelZoom";
@@ -1505,8 +1507,26 @@ export function SheetsApp() {
     });
   };
   const refreshAll = async () => {
+    let queries = book.queries ?? [];
+    const unknown = queries.filter((q) => !knownSource(q));
+    if (unknown.length) {
+      const sources = [...new Set(unknown.map((q) => q.source))];
+      const list = (
+        <>
+          {tl("Diese Arbeitsmappe holt Daten von den folgenden Stellen. Laden Sie sie nur, wenn Sie der Arbeitsmappe vertrauen.")}
+          <ul style={{ margin: "12px 0 0", paddingLeft: 20, maxHeight: 200, overflowY: "auto", overflowWrap: "anywhere" }}>
+            {sources.slice(0, 50).map((x) => (
+              <li key={x}>{x.slice(0, 300)}</li>
+            ))}
+            {sources.length > 50 && <li>+{sources.length - 50}</li>}
+          </ul>
+        </>
+      );
+      if (await askConfirm(tl("Daten aus anderen Quellen laden?"), list, tl("Daten laden"))) allowSources(unknown);
+      else queries = queries.filter((q) => !unknown.includes(q));
+    }
     let ok = 0;
-    for (const q of book.queries ?? []) {
+    for (const q of queries) {
       try {
         loadQuery(q, await runQuery(q));
         ok++;

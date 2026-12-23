@@ -55,7 +55,7 @@ import { PersonAvatar } from "../mail/personPhoto";
 import { LOCALE, tl } from "../../lib/i18n";
 import { cropPicture } from "../../shell/cropPicture";
 import { saveFile } from "../../lib/files";
-import { askConfirm } from "./confirm";
+import { askConfirm } from "../../shell/confirm";
 
 const useStyles = makeStyles({
   panel: { display: "flex", flexDirection: "column", minHeight: 0, flex: 1 },
