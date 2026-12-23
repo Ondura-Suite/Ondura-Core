@@ -253,7 +253,7 @@ fn contact_from_graph(v: &Value) -> Option<Contact> {
             .unwrap_or_default(),
         phones,
         addresses,
-        birthday: v["birthday"].as_str().and_then(|b| NaiveDate::parse_from_str(&b[..10.min(b.len())], "%Y-%m-%d").ok()),
+        birthday: v["birthday"].as_str().and_then(|b| NaiveDate::parse_from_str(b.get(..10)?, "%Y-%m-%d").ok()),
         notes: s(&v["personalNotes"]),
         groups: v["categories"].as_array().map(|a| a.iter().filter_map(|c| c.as_str().map(str::to_string)).collect()).unwrap_or_default(),
         ..Default::default()

@@ -34,7 +34,7 @@ impl Node {
             match reader.read_event().map_err(|e| e.to_string())? {
                 Event::Start(e) => {
                     let mut n = Node { name: local(e.name().as_ref()), ..Default::default() };
-                    for a in e.attributes().flatten() {
+                    for a in e.attributes().with_checks(false).flatten() {
                         let v = a.normalized_value(quick_xml::XmlVersion::Implicit1_0).map(|v| v.into_owned()).unwrap_or_default();
                         n.attrs.push((local(a.key.as_ref()), v));
                     }
@@ -45,7 +45,7 @@ impl Node {
                 }
                 Event::Empty(e) => {
                     let mut n = Node { name: local(e.name().as_ref()), ..Default::default() };
-                    for a in e.attributes().flatten() {
+                    for a in e.attributes().with_checks(false).flatten() {
                         let v = a.normalized_value(quick_xml::XmlVersion::Implicit1_0).map(|v| v.into_owned()).unwrap_or_default();
                         n.attrs.push((local(a.key.as_ref()), v));
                     }

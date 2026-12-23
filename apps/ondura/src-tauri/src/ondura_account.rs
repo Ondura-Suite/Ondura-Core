@@ -96,6 +96,7 @@ fn http() -> &'static reqwest::Client {
     CLIENT.get_or_init(|| {
         reqwest::Client::builder()
             .tls_backend_preconfigured((*ondura_mail_core::net::tls_client_config()).clone())
+            .redirect(ondura_mail_core::net::redirects())
             .connect_timeout(Duration::from_secs(15))
             .timeout(Duration::from_secs(120))
             .user_agent(concat!("Ondura/", env!("CARGO_PKG_VERSION")))
@@ -273,7 +274,7 @@ pub fn account_of_mailbox(account: &Account) -> Option<OnduraAccount> {
         return None;
     }
     let login = if cfg.username.is_empty() { account.email.as_str() } else { cfg.username.as_str() };
-    let origin = crate::ondura_server::origin(&cfg.url)?;
+    let origin = crate::ondura_server::sign_in_origin(&cfg.url)?;
     accounts().into_iter().find(|a| a.email.eq_ignore_ascii_case(login) && a.server == origin)
 }
 

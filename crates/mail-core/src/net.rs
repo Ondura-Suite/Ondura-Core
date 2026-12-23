@@ -144,6 +144,70 @@ impl ServerCertVerifier for PinningVerifier {
     }
 }
 
+/// The address to sign in at. The password goes along with every request,
+/// so `http://` counts only on this computer and in the own network;
+/// everywhere else it means `https://`.
+pub fn sign_in_url(url: &str) -> String {
+    let url = url.trim();
+    if let Ok(mut u) = reqwest::Url::parse(url)
+        && u.scheme() == "http"
+        && !in_own_network(&u)
+        && u.set_scheme("https").is_ok()
+    {
+        return u.to_string();
+    }
+    url.to_string()
+}
+
+/// An address or name that only exists in the own network (or in the
+/// encrypted one of a VPN: 100.64.0.0/10 and `ts.net`).
+fn in_own_network(url: &reqwest::Url) -> bool {
+    let Some(host) = url.host_str() else { return false };
+    let host = host.trim_start_matches('[').trim_end_matches([']', '.']).to_ascii_lowercase();
+    match host.parse::<std::net::IpAddr>() {
+        Ok(std::net::IpAddr::V4(ip)) => ip.is_loopback() || ip.is_private() || ip.is_link_local() || (ip.octets()[0] == 100 && ip.octets()[1] & 0xc0 == 64),
+        Ok(std::net::IpAddr::V6(ip)) => ip.is_loopback() || ip.is_unique_local() || ip.is_unicast_link_local(),
+        Err(_) => {
+            let last = host.rsplit('.').next().unwrap_or_default();
+            !host.contains('.') || matches!(last, "local" | "localhost" | "lan" | "home" | "internal" | "intranet" | "corp") || host.ends_with(".home.arpa") || host.ends_with(".ts.net")
+        }
+    }
+}
+
+/// The body of an answer, `None` if it is longer than `max` bytes.
+pub async fn read_up_to(mut resp: reqwest::Response, max: usize) -> Result<Option<Vec<u8>>> {
+    if resp.content_length().is_some_and(|n| n > max as u64) {
+        return Ok(None);
+    }
+    let mut bytes = Vec::new();
+    while let Some(part) = resp.chunk().await.map_err(Error::network)? {
+        if bytes.len() + part.len() > max {
+            return Ok(None);
+        }
+        bytes.extend_from_slice(&part);
+    }
+    Ok(Some(bytes))
+}
+
+/// Redirects for every web request: followed like a browser does, but never
+/// from an encrypted address to an unencrypted one, where anybody on the way
+/// could read the request or write the answer.
+pub fn redirects() -> reqwest::redirect::Policy {
+    reqwest::redirect::Policy::custom(|next| {
+        if !stays_encrypted(next.previous(), next.url()) {
+            next.error("redirected to an address without encryption")
+        } else if next.previous().len() > 10 {
+            next.error("too many redirects")
+        } else {
+            next.follow()
+        }
+    })
+}
+
+fn stays_encrypted(previous: &[reqwest::Url], next: &reqwest::Url) -> bool {
+    next.scheme() == "https" || !previous.iter().any(|u| u.scheme() == "https")
+}
+
 /// A rustls client configuration using the `ring` provider and the Mozilla
 /// root store (`webpki-roots`), so behaviour is identical on Windows and Linux.
 pub fn tls_client_config() -> Arc<ClientConfig> {
@@ -287,6 +351,47 @@ pub fn is_certificate_error(message: &str) -> bool {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn redirects_do_not_leave_encryption() {
+        let url = |u: &str| reqwest::Url::parse(u).unwrap();
+        let ok = |previous: &[&str], next: &str| stays_encrypted(&previous.iter().map(|u| url(u)).collect::<Vec<_>>(), &url(next));
+        assert!(ok(&["https://a.example/"], "https://b.example/"));
+        assert!(ok(&["http://a.example/"], "https://a.example/"));
+        assert!(ok(&["http://192.168.1.2/"], "http://192.168.1.2/dav/"));
+        assert!(!ok(&["https://a.example/"], "http://a.example/"));
+        assert!(!ok(&["http://a.example/", "https://a.example/"], "http://a.example/x"));
+    }
+
+    #[test]
+    fn passwords_go_out_encrypted() {
+        for (typed, used) in [
+            ("http://cloud.example.com/remote.php/dav", "https://cloud.example.com/remote.php/dav"),
+            (" http://cloud.example.com:80/ ", "https://cloud.example.com/"),
+            ("HTTP://mail.example.com:8080/EWS/Exchange.asmx", "https://mail.example.com:8080/EWS/Exchange.asmx"),
+            ("http://lan.example.com/", "https://lan.example.com/"),
+            ("http://100.128.0.1/", "https://100.128.0.1/"),
+            ("http://[2001:db8::1]:5232/", "https://[2001:db8::1]:5232/"),
+        ] {
+            assert_eq!(sign_in_url(typed), used);
+        }
+        for own in [
+            "https://cloud.example.com/dav",
+            "http://192.168.1.2/dav",
+            "http://10.0.0.5:5232/",
+            "http://127.0.0.1:8080",
+            "http://[::1]:8080/",
+            "http://[fe80::1]/",
+            "http://nas:5232",
+            "http://cloud.fritz.box.lan/",
+            "http://radicale.local./",
+            "http://100.101.102.103:5232/",
+            "http://nas.tail1234.ts.net/",
+            "not an address",
+        ] {
+            assert_eq!(sign_in_url(own), own);
+        }
+    }
 
     #[test]
     fn computer_names_fit_in_a_header() {

@@ -8,7 +8,7 @@ pub mod auth;
 pub mod drive;
 pub mod pim;
 
-use std::collections::HashSet;
+use std::collections::{HashMap, HashSet};
 use std::sync::Arc;
 use std::time::Duration;
 
@@ -17,9 +17,9 @@ use chrono::{DateTime, Utc};
 use base64::Engine;
 use base64::engine::general_purpose::STANDARD as B64;
 use ondura_mail_core::model::{Address, AttachmentInfo, AutoReply, CategoryDef, DirectoryEntry, OrgInfo, Quota, ExternalAudience, FolderRole, FollowUp, Importance, MessageBody, OutgoingMessage, ResolvedAttachment};
-use ondura_mail_core::preview::{MAX_INLINE_IMAGE, data_uri};
-use ondura_mail_core::provider::{FetchedBody, FolderChanges, MailProvider, RemoteFlags, RemoteFolder, RemoteMessage};
-use ondura_mail_core::{Error, Result, SecretStore};
+use ondura_mail_core::preview::{MAX_EMBEDDED, MAX_INLINE_IMAGE, embed_images};
+use ondura_mail_core::provider::{Ahead, FetchedBody, FolderChanges, MailProvider, RemoteFlags, RemoteFolder, RemoteMessage, add_body};
+use ondura_mail_core::{Error, Result, SecretStore, smime};
 use reqwest::{Method, StatusCode};
 use serde::Deserialize;
 use serde_json::{Value, json};
@@ -45,6 +45,26 @@ const BODY_URL_SUFFIX: &str = "?$select=body,hasAttachments&$expand=attachments(
 const MESSAGE_SELECT: &str =
     "subject,from,toRecipients,ccRecipients,receivedDateTime,bodyPreview,isRead,flag,hasAttachments,importance,internetMessageId,categories,parentFolderId,inferenceClassification";
 
+/// The size of a message (PidTagMessageSize) as an extended property.
+const MESSAGE_SIZE: &str = "?$select=id&$expand=singleValueExtendedProperties($filter=id%20eq%20'Integer%200x0E08')";
+/// Requests in one `$batch`; bodies are asked for in smaller ones.
+const BATCH: usize = 20;
+
+/// The address of a request: a path below `base`, or the address of the next
+/// page as an earlier answer gave it. The token goes along with the request,
+/// so only the server of `base` is asked.
+pub(crate) fn address(base: &str, url: &str) -> Result<String> {
+    if url.starts_with('/') {
+        return Ok(format!("{base}{url}"));
+    }
+    let origin = |u: &str| reqwest::Url::parse(u).ok().map(|u| u.origin()).filter(|o| o.is_tuple());
+    match origin(url) {
+        Some(o) if Some(&o) == origin(base).as_ref() => Ok(url.to_string()),
+        // "gone": a stored address like that is dropped, the sync starts over.
+        _ => Err(Error::Protocol(format!("gone: {url} is not an address of {base}"))),
+    }
+}
+
 /// Percent-encoding for a query parameter value.
 pub(crate) fn percent_encode(s: &str) -> String {
     s.bytes()
@@ -61,6 +81,7 @@ pub fn http_client() -> reqwest::Client {
     tls.alpn_protocols = vec![b"h2".to_vec(), b"http/1.1".to_vec()];
     reqwest::Client::builder()
         .tls_backend_preconfigured(tls)
+        .redirect(ondura_mail_core::net::redirects())
         .user_agent(concat!("Ondura/", env!("CARGO_PKG_VERSION")))
         .timeout(Duration::from_secs(60))
         .build()
@@ -370,7 +391,7 @@ impl GraphProvider {
 
     /// [`Self::request`] with a token for `scope` (`None` = default scopes).
     async fn send(&self, method: Method, url: &str, body: Option<&Value>, prefer: Option<&str>, scope: Option<&'static str>) -> Result<reqwest::Response> {
-        let url = if url.starts_with("https://") || url.starts_with("http://") { url.to_string() } else { format!("{}{}", self.base, self.path(url)) };
+        let url = address(&self.base, &self.path(url))?;
         let mut attempts = 0;
         loop {
             attempts += 1;
@@ -431,6 +452,11 @@ impl GraphProvider {
         self.get_json("/me?$select=displayName,mail,userPrincipalName", None).await
     }
 
+    async fn own_address(&self) -> Result<Address> {
+        let me = self.me().await?;
+        Ok(Address::new(me.display_name.clone(), me.email()))
+    }
+
     /// Turn a Graph message (body + attachment list) into a [`MessageBody`],
     /// embedding inline images referenced as `cid:`.
     async fn to_body(&self, message_id: &str, m: GFullMessage) -> Result<MessageBody> {
@@ -452,16 +478,25 @@ impl GraphProvider {
             })
             .collect();
         if let Some(h) = html.as_mut().filter(|h| h.contains("cid:")) {
-            for a in attachments.iter_mut().filter(|a| a.is_inline && (a.size as usize) <= MAX_INLINE_IMAGE) {
+            let mut pictures: Vec<(usize, String, String, Vec<u8>)> = Vec::new();
+            let mut room = MAX_EMBEDDED;
+            for (i, a) in attachments.iter_mut().enumerate().filter(|(_, a)| a.is_inline && (a.size as usize) <= MAX_INLINE_IMAGE) {
                 let Ok(full) = self.get_json::<GFileAttachment>(&format!("/me/messages/{message_id}/attachments/{}", a.id), None).await else {
                     continue;
                 };
                 let (Some(cid), Some(bytes)) = (full.content_id, full.content_bytes) else { continue };
                 let Ok(data) = B64.decode(bytes) else { continue };
                 let ct = full.content_type.unwrap_or_else(|| a.content_type.clone());
-                *h = h.replace(&format!("cid:{}", cid.trim_start_matches('<').trim_end_matches('>')), &data_uri(&ct, &data));
-                a.content_id = Some(cid);
+                a.content_id = Some(cid.clone());
+                if !ct.starts_with("image/") {
+                    continue;
+                }
+                let Some(left) = room.checked_sub(data.len()) else { break };
+                room = left;
+                pictures.push((i, cid.trim_start_matches('<').trim_end_matches('>').to_string(), ct, data));
             }
+            let images = pictures.iter().map(|(i, cid, ct, data)| (cid.clone(), (*i, ct.as_str(), &data[..]))).collect();
+            *h = embed_images(h, &images).0;
         }
         Ok(MessageBody { html, text, attachments, security: None })
     }
@@ -480,10 +515,41 @@ impl GraphProvider {
         Ok(FetchedBody { body: self.to_body(message_id, m).await?, raw: None, recipients: None })
     }
 
+    /// One `$batch` asking for messages; those the server answers with 200.
+    async fn get_batch(&self, ids: &[String], query: &str, prefer: Option<&str>) -> Result<Vec<(String, Value)>> {
+        let request = |id: &String| {
+            let mut r = json!({ "id": id, "method": "GET", "url": self.path(&format!("/me/messages/{id}{query}")) });
+            if let Some(p) = prefer {
+                r["headers"] = json!({ "Prefer": p });
+            }
+            r
+        };
+        let requests: Vec<Value> = ids.iter().map(request).collect();
+        let mut resp: Value = self.request(Method::POST, "/$batch", Some(&json!({ "requests": requests })), None).await?.json().await.map_err(Error::network)?;
+        let answers = resp["responses"].as_array_mut().map(std::mem::take).unwrap_or_default();
+        Ok(answers.into_iter().filter(|r| r["status"].as_u64() == Some(200)).filter_map(|mut r| Some((r["id"].as_str()?.to_string(), r["body"].take()))).collect())
+    }
+
+    /// The size of messages, as far as the server tells.
+    async fn sizes(&self, ids: &[String]) -> HashMap<String, u64> {
+        let mut out = HashMap::new();
+        for ids in ids.chunks(BATCH) {
+            match self.get_batch(ids, MESSAGE_SIZE, None).await {
+                Ok(answers) => out.extend(answers.into_iter().filter_map(|(id, m)| Some((id, m["singleValueExtendedProperties"][0]["value"].as_str()?.parse().ok()?)))),
+                Err(e) => debug!(error = %e, "message sizes not known"),
+            }
+        }
+        out
+    }
+
     /// Send a complete MIME message (used for S/MIME, which Graph's JSON
     /// messages cannot express).
     async fn send_mime(&self, raw: &[u8]) -> Result<()> {
-        let url = format!("{}{}", self.base, self.path("/me/sendMail"));
+        self.post_mime("/me/sendMail", raw).await.map(|_| ())
+    }
+
+    async fn post_mime(&self, path: &str, raw: &[u8]) -> Result<reqwest::Response> {
+        let url = address(&self.base, &self.path(path))?;
         let body = B64.encode(raw);
         for attempt in 0..2 {
             let token = match self.scope {
@@ -493,7 +559,7 @@ impl GraphProvider {
             let resp = self.http.post(&url).bearer_auth(token).header("Content-Type", "text/plain").body(body.clone()).send().await.map_err(Error::network)?;
             match resp.status() {
                 StatusCode::UNAUTHORIZED if attempt == 0 => self.tokens.invalidate().await,
-                s if s.is_success() => return Ok(()),
+                s if s.is_success() => return Ok(resp),
                 s => {
                     let text = resp.text().await.unwrap_or_default();
                     return Err(Error::Protocol(format!("{s}: {text}")));
@@ -896,25 +962,9 @@ impl MailProvider for GraphProvider {
 
     async fn fetch_messages(&self, _folder: &RemoteFolder, message_remote_ids: &[String]) -> Result<Vec<RemoteMessage>> {
         let mut out = Vec::with_capacity(message_remote_ids.len());
-        for chunk in message_remote_ids.chunks(20) {
-            let requests: Vec<Value> = chunk
-                .iter()
-                .map(|id| json!({ "id": id, "method": "GET", "url": self.path(&format!("/me/messages/{id}?$select={MESSAGE_SELECT}")) }))
-                .collect();
-            let resp: Value = self
-                .request(Method::POST, "/$batch", Some(&json!({ "requests": requests })), None)
-                .await?
-                .json()
-                .await
-                .map_err(Error::network)?;
-            for r in resp["responses"].as_array().into_iter().flatten() {
-                if r["status"].as_u64() != Some(200) {
-                    continue;
-                }
-                if let Ok(m) = serde_json::from_value::<GMessage>(r["body"].clone()) {
-                    out.push(m.into_remote());
-                }
-            }
+        for ids in message_remote_ids.chunks(BATCH) {
+            let answers = self.get_batch(ids, &format!("?$select={MESSAGE_SELECT}"), None).await?;
+            out.extend(answers.into_iter().filter_map(|(_, body)| serde_json::from_value::<GMessage>(body).ok()).map(GMessage::into_remote));
         }
         Ok(out)
     }
@@ -924,24 +974,24 @@ impl MailProvider for GraphProvider {
         self.fetched(message_remote_id, m).await
     }
 
-    /// Bodies in batches of 20 via `$batch`.
+    /// Bodies via `$batch`, as many at once as their sizes allow.
     async fn fetch_bodies(&self, _folder: &str, message_remote_ids: &[String]) -> Result<Vec<(String, FetchedBody)>> {
+        let sizes = self.sizes(message_remote_ids).await;
         let mut out = Vec::with_capacity(message_remote_ids.len());
-        for chunk in message_remote_ids.chunks(20) {
-            let requests: Vec<Value> = chunk
-                .iter()
-                .map(|id| json!({ "id": id, "method": "GET", "url": self.path(&format!("/me/messages/{id}{BODY_URL_SUFFIX}")), "headers": { "Prefer": PREFER_HTML } }))
-                .collect();
-            let resp: Value = self
-                .request(Method::POST, "/$batch", Some(&json!({ "requests": requests })), None)
-                .await?
-                .json()
-                .await
-                .map_err(Error::network)?;
-            for r in resp["responses"].as_array().into_iter().flatten() {
-                let (Some(id), Some(200)) = (r["id"].as_str(), r["status"].as_u64()) else { continue };
-                let Ok(m) = serde_json::from_value::<GFullMessage>(r["body"].clone()) else { continue };
-                out.push((id.to_string(), self.fetched(id, m).await?));
+        for ids in Ahead::requests(message_remote_ids, BATCH, |id| sizes.get(id).copied().unwrap_or_default()) {
+            let answers = match self.get_batch(&ids, BODY_URL_SUFFIX, Some(PREFER_HTML)).await {
+                Err(e) if out.is_empty() => return Err(e),
+                Err(e) => {
+                    debug!(error = %e, "the rest follows with the next sync");
+                    break;
+                }
+                Ok(answers) => answers,
+            };
+            for (id, body) in answers {
+                let Ok(m) = serde_json::from_value::<GFullMessage>(body) else { continue };
+                if !add_body(&mut out, &id, self.fetched(&id, m).await)? {
+                    return Ok(out);
+                }
             }
         }
         Ok(out)
@@ -1074,11 +1124,17 @@ impl MailProvider for GraphProvider {
 
     async fn send(&self, m: &OutgoingMessage, attachments: &[ResolvedAttachment]) -> Result<()> {
         if m.sign || m.encrypt {
-            let me = self.me().await?;
-            let from = Address::new(me.display_name.clone(), me.email());
+            let from = self.own_address().await?;
             let raw = ondura_mail_imap::build_message(&from, m, attachments)?.formatted();
-            let raw = ondura_mail_core::smime::protect_outgoing(raw, &from.email, m)?;
-            return self.send_mime(&raw).await;
+            let out = smime::protect_outgoing(raw, &from.email, m)?;
+            // Graph sends to everybody in the header, also in `Bcc`, which it
+            // doesn't pass on: a copy names nobody else.
+            for copy in out.copies() {
+                let (to, raw) = copy?;
+                self.send_mime(&smime::readdressed(&raw, false, &[to])).await?;
+            }
+            let hidden: Vec<&str> = out.hidden.iter().map(String::as_str).collect();
+            return self.send_mime(&smime::readdressed(&out.raw, true, &hidden)).await;
         }
         let (m, attachments) = self.share_large(m, attachments).await?;
         let (m, attachments) = (&m, attachments.as_slice());
@@ -1156,6 +1212,15 @@ impl MailProvider for GraphProvider {
     }
 
     async fn save_draft(&self, m: &OutgoingMessage, attachments: &[ResolvedAttachment]) -> Result<Option<String>> {
+        if m.encrypt {
+            let from = self.own_address().await?;
+            if smime::certificate_for(&from.email).is_some() {
+                let raw = ondura_mail_imap::build_draft(&from, m, attachments)?.formatted();
+                let raw = smime::protect_draft(raw, &from.email, m)?;
+                let created: Value = self.post_mime("/me/messages", &raw).await?.json().await.map_err(Error::network)?;
+                return Ok(created["id"].as_str().map(str::to_string));
+            }
+        }
         let (m, attachments) = self.share_large(m, attachments).await?;
         self.create_draft(&m, &attachments).await.map(Some)
     }

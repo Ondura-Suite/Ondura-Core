@@ -26,6 +26,8 @@ use super::{CLIENT_HEADER, CLIENT_NAME};
 const IDLE_CLOSE: Duration = Duration::from_secs(15 * 60);
 /// No frame at all for this long: the connection is considered dead.
 const SILENCE: Duration = Duration::from_secs(120);
+/// How long a server may take to answer while the connection is set up.
+const HANDSHAKE: Duration = Duration::from_secs(30);
 const PING_EVERY: Duration = Duration::from_secs(45);
 
 struct Shared {
@@ -154,13 +156,15 @@ async fn connection(s: &Arc<Shared>, weak: &Weak<Shared>) -> Result<()> {
         tokio_tungstenite::tungstenite::Error::Http(r) if r.status().is_client_error() => Error::Unsupported(format!("HTTP {}", r.status())),
         other => Error::Network(other.to_string()),
     };
+    let silent = |_| Error::Network("no answer".into());
     if url.scheme() == "wss" {
         let name = rustls::pki_types::ServerName::try_from(host.clone()).map_err(|e| Error::Network(e.to_string()))?;
-        let tls = tokio_rustls::TlsConnector::from(ondura_mail_core::net::tls_client_config()).connect(name, tcp).await?;
-        let (ws, _) = tokio_tungstenite::client_async(req, tls).await.map_err(refused)?;
+        let tls = tokio_rustls::TlsConnector::from(ondura_mail_core::net::tls_client_config()).connect(name, tcp);
+        let tls = tokio::time::timeout(HANDSHAKE, tls).await.map_err(silent)??;
+        let (ws, _) = tokio::time::timeout(HANDSHAKE, tokio_tungstenite::client_async(req, tls)).await.map_err(silent)?.map_err(refused)?;
         pump(ws, s, weak).await
     } else {
-        let (ws, _) = tokio_tungstenite::client_async(req, tcp).await.map_err(refused)?;
+        let (ws, _) = tokio::time::timeout(HANDSHAKE, tokio_tungstenite::client_async(req, tcp)).await.map_err(silent)?.map_err(refused)?;
         pump(ws, s, weak).await
     }
 }

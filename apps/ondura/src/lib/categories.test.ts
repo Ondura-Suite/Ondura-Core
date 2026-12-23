@@ -11,6 +11,10 @@ describe("category colours", () => {
     expect(defaultCategoryColor("Projekt X")).toBe("#3b82c4");
   });
 
+  it("are there for any name", () => {
+    for (const name of ["constructor", "__proto__", "toString", "valueOf", ""]) expect(categoryColor(name), name).toMatch(/^#[0-9a-f]{6}$/);
+  });
+
   it("prefer the category list's colour", () => {
     setCategoryColors([{ name: "Projekt X", color: "#17a2a2" }]);
     expect(categoryColor("projekt x")).toBe("#17a2a2");

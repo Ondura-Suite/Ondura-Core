@@ -17,6 +17,7 @@
 
 use std::time::Duration;
 
+use ondura_mail_core::net::sign_in_url;
 use serde::{Deserialize, Serialize};
 
 /// What an Ondura Server says about itself.
@@ -54,6 +55,7 @@ const HEADER: &str = "x-ondura-server";
 fn client() -> reqwest::Client {
     reqwest::Client::builder()
         .tls_backend_preconfigured((*ondura_mail_core::net::tls_client_config()).clone())
+        .redirect(ondura_mail_core::net::redirects())
         .timeout(Duration::from_secs(5))
         .user_agent(concat!("Ondura/", env!("CARGO_PKG_VERSION")))
         .build()
@@ -75,29 +77,12 @@ pub fn origin(server: &str) -> Option<String> {
     })
 }
 
-/// The address to sign in at. The password goes along with every request,
-/// so `http://` counts only on this computer and in the own network;
-/// everywhere else it means `https://`.
+/// The address to sign in at: encrypted, except in the own network
+/// ([`sign_in_url`]).
 pub fn sign_in_origin(server: &str) -> Option<String> {
-    let origin = origin(server)?;
-    match origin.split_once("://") {
-        Some(("http", host)) if in_own_network(host) => Some(origin),
-        Some((_, host)) => Some(format!("https://{host}")),
-        None => None,
-    }
-}
-
-/// An address or name (`host[:port]`) that only exists in the own network.
-fn in_own_network(host: &str) -> bool {
-    match reqwest::Url::parse(&format!("http://{host}")).ok().and_then(|u| u.host().map(|h| h.to_owned())) {
-        Some(url::Host::Ipv4(ip)) => ip.is_loopback() || ip.is_private() || ip.is_link_local(),
-        Some(url::Host::Ipv6(ip)) => ip.is_loopback() || ip.is_unique_local() || ip.is_unicast_link_local(),
-        Some(url::Host::Domain(name)) => {
-            let last = name.trim_end_matches('.').rsplit('.').next().unwrap_or_default().to_ascii_lowercase();
-            !name.trim_end_matches('.').contains('.') || matches!(last.as_str(), "local" | "localhost" | "lan" | "home" | "internal" | "intranet" | "corp") || name.ends_with(".home.arpa")
-        }
-        None => false,
-    }
+    let origin = origin(&sign_in_url(&origin(server)?))?;
+    let (scheme, host) = origin.split_once("://")?;
+    Some(if scheme == "http" { origin } else { format!("https://{host}") })
 }
 
 /// Parses the discovery document; `None` if it is not an Ondura Server's.
@@ -108,8 +93,8 @@ fn parse_identity(body: &str, origin: &str) -> Option<OnduraServer> {
     }
     let hostname = if id.hostname.is_empty() { origin.split("://").nth(1).unwrap_or(origin).to_string() } else { id.hostname };
     Some(OnduraServer {
-        ews_url: id.endpoints.ews.unwrap_or_else(|| format!("{origin}/EWS/Exchange.asmx")),
-        webmail_url: id.endpoints.webmail,
+        ews_url: id.endpoints.ews.map_or_else(|| format!("{origin}/EWS/Exchange.asmx"), |u| sign_in_url(&u)),
+        webmail_url: id.endpoints.webmail.map(|u| sign_in_url(&u)),
         version: id.version,
         hostname,
     })
@@ -117,12 +102,12 @@ fn parse_identity(body: &str, origin: &str) -> Option<OnduraServer> {
 
 /// The Ondura Server at `server` (a name like `mail.example.com` or a URL).
 pub async fn identify(server: &str) -> Option<OnduraServer> {
-    let origin = origin(server)?;
+    let origin = sign_in_origin(server)?;
     let http = client();
     let resp = http.get(format!("{origin}/.well-known/ondura-server")).send().await.ok()?;
     let header = resp.headers().get(HEADER).and_then(|v| v.to_str().ok()).map(str::to_string);
     if resp.status().is_success()
-        && let Ok(body) = resp.text().await
+        && let Ok(Some(body)) = crate::update::read_text(resp, 1 << 20).await
         && let Some(found) = parse_identity(&body, &origin)
     {
         return Some(found);
@@ -296,6 +281,8 @@ mod tests {
         assert_eq!(s.hostname, "mail.example.com");
         assert_eq!(s.ews_url, "https://mail.example.com/EWS/Exchange.asmx");
         assert_eq!(s.webmail_url, None);
+        let plain = parse_identity(&body.replace("https://mail", "http://mail"), "https://example.com").unwrap();
+        assert_eq!(plain.ews_url, "https://mail.example.com/EWS/Exchange.asmx", "the password goes there");
         assert!(parse_identity(r#"{"identifier":"something-else"}"#, "https://x").is_none());
         assert!(parse_identity("<html></html>", "https://x").is_none());
         let minimal = parse_identity(r#"{"identifier":"ondura-server"}"#, "https://mail.example.org").unwrap();

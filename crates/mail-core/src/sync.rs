@@ -10,11 +10,13 @@
 //!   inbox every minute. All folders are synced every few minutes.
 
 use std::collections::{HashMap, HashSet};
+use std::panic::AssertUnwindSafe;
 use std::path::Path;
 use std::sync::{Arc, Mutex, RwLock};
 use std::time::Duration;
 
 use chrono::Utc;
+use futures::FutureExt;
 use serde::{Deserialize, Serialize};
 use tokio::sync::{Notify, broadcast};
 use tokio::task::JoinHandle;
@@ -139,6 +141,7 @@ pub struct SyncEngine {
 
 /// How long a looked-up profile picture (or its absence) is kept.
 const PHOTO_TTL: Duration = Duration::from_secs(30 * 60);
+const MAX_PHOTOS: usize = 2_000;
 
 fn to_remote(folder: &Folder) -> RemoteFolder {
     RemoteFolder {
@@ -154,6 +157,14 @@ fn to_remote(folder: &Folder) -> RemoteFolder {
 
 fn now() -> i64 {
     Utc::now().timestamp()
+}
+
+/// One piece of background work. A panic in it (a mail or an entry nobody
+/// thought of) fails this piece, not the loop that keeps every account up to
+/// date: that would only start again with the program, and stop at the same
+/// mail again.
+pub async fn apart<T>(work: impl Future<Output = Result<T>>) -> Result<T> {
+    AssertUnwindSafe(work).catch_unwind().await.unwrap_or_else(|_| Err(Error::Other(ondura_i18n::tr!("Interner Fehler in Ondura"))))
 }
 
 /// Retry delay for queued actions: 15 s, 30 s, 1 min, … up to 15 min.
@@ -339,8 +350,8 @@ impl SyncEngine {
         };
         self.emit(SyncEvent::SyncStarted { account_id: account_id.into() });
         self.update_status(account_id, |s| s.syncing = true);
-        let _ = self.flush_account(account_id).await;
-        let result = self.sync_account_inner(account_id).await;
+        let _ = apart(self.flush_account(account_id)).await;
+        let result = apart(self.sync_account_inner(account_id)).await;
         match &result {
             Ok(()) => self.update_status(account_id, |s| {
                 s.syncing = false;
@@ -372,7 +383,7 @@ impl SyncEngine {
         let mut first_error = None;
         for rf in &remote {
             let folder = self.store.get_folder(&folder_id(account_id, &rf.remote_id))?;
-            if let Err(e) = self.sync_one(&*provider, &folder, rf, true).await {
+            if let Err(e) = apart(self.sync_one(&*provider, &folder, rf, true)).await {
                 warn!(account_id, folder = %folder.name, error = %e, "folder sync failed");
                 // A broken connection fails every following folder as well.
                 if matches!(e, Error::Network(_) | Error::Auth(_)) {
@@ -504,10 +515,14 @@ impl SyncEngine {
                     _ = engine.flush.notified() => {}
                     _ = tokio::time::sleep(Duration::from_secs(15)) => {}
                 }
-                engine.wake_snoozed().await;
+                let _ = apart(async {
+                    engine.wake_snoozed().await;
+                    Ok(())
+                })
+                .await;
                 let accounts = engine.store.accounts_with_ops().unwrap_or_default();
                 for account_id in accounts {
-                    let _ = engine.flush_account(&account_id).await;
+                    let _ = apart(engine.flush_account(&account_id)).await;
                 }
             }
         });
@@ -543,23 +558,23 @@ impl SyncEngine {
                     continue;
                 }
             };
-            match provider.wait_for_change(&inbox.remote_id, IDLE_TIMEOUT).await {
+            match apart(provider.wait_for_change(&inbox.remote_id, IDLE_TIMEOUT)).await {
                 Ok(changed) => {
                     failures = 0;
                     if changed {
                         debug!(account_id, "IDLE: inbox changed");
-                        let _ = self.sync_folder(&inbox.id).await;
+                        let _ = apart(self.sync_folder(&inbox.id)).await;
                     }
                 }
                 Err(Error::Unsupported(_)) => {
                     tokio::time::sleep(POLL_INTERVAL).await;
-                    let _ = self.sync_folder(&inbox.id).await;
+                    let _ = apart(self.sync_folder(&inbox.id)).await;
                 }
                 Err(e) => {
                     failures += 1;
                     debug!(account_id, error = %e, "inbox watch failed");
                     tokio::time::sleep(Duration::from_secs((30 * failures as u64).min(300))).await;
-                    let _ = self.sync_folder(&inbox.id).await;
+                    let _ = apart(self.sync_folder(&inbox.id)).await;
                 }
             }
         }
@@ -1063,7 +1078,9 @@ impl SyncEngine {
     /// already received go there now.
     pub async fn block_sender(&self, message_id: &str) -> Result<()> {
         let summary = self.store.get_message(message_id)?;
-        let email = summary.from.as_ref().map(|a| a.email.clone()).ok_or_else(|| Error::NotFound("sender".into()))?;
+        // Not a sender without a real address: a rule for "e" would move
+        // almost all mail.
+        let email = summary.from.as_ref().map(|a| a.email.trim().to_string()).filter(|e| is_address(e)).ok_or_else(|| Error::NotFound("sender".into()))?;
         let junk = self
             .store
             .folder_by_role(&summary.account_id, FolderRole::Junk)?
@@ -1136,6 +1153,18 @@ impl SyncEngine {
         self.store.flagged(limit)
     }
 
+    fn remember_photo(&self, key: String, photo: Option<crate::model::Photo>) {
+        let mut photos = self.photos.lock().unwrap();
+        // One entry per sender ever seen: drop what is outdated anyway.
+        if photos.len() >= MAX_PHOTOS {
+            photos.retain(|_, (at, _)| at.elapsed() < PHOTO_TTL);
+            if photos.len() >= MAX_PHOTOS {
+                photos.clear();
+            }
+        }
+        photos.insert(key, (std::time::Instant::now(), photo));
+    }
+
     /// Profile picture of `email` from any account's server that has one
     /// (Ondura Server); cached for a while, also when there is none.
     pub async fn person_photo(&self, email: &str) -> Option<crate::model::Photo> {
@@ -1165,7 +1194,7 @@ impl SyncEngine {
         }
         // Only remember an answer: a server that could not be asked is asked again.
         if answered {
-            self.photos.lock().unwrap().insert(key, (std::time::Instant::now(), found.clone()));
+            self.remember_photo(key, found.clone());
         }
         found
     }
@@ -1200,7 +1229,7 @@ impl SyncEngine {
             }
         }
         if answered {
-            self.photos.lock().unwrap().insert(key, (std::time::Instant::now(), found.clone()));
+            self.remember_photo(key, found.clone());
         }
         found
     }
@@ -1209,7 +1238,7 @@ impl SyncEngine {
     pub async fn set_photo(&self, account_id: &str, photo: Option<&crate::model::Photo>) -> Result<()> {
         self.provider(account_id)?.set_photo(photo).await?;
         if let Ok(account) = self.store.get_account(account_id) {
-            self.photos.lock().unwrap().insert(account.email.to_ascii_lowercase(), (std::time::Instant::now(), photo.cloned()));
+            self.remember_photo(account.email.to_ascii_lowercase(), photo.cloned());
         }
         Ok(())
     }
@@ -1817,7 +1846,7 @@ impl SyncEngine {
         let mut resync = Vec::new();
         let mut targets: Vec<String> = Vec::new();
         for (id, attempts, op) in ops {
-            match self.execute(account_id, &*provider, &op).await {
+            match apart(self.execute(account_id, &*provider, &op)).await {
                 Ok(()) => {
                     self.store.complete_op(id)?;
                     self.mark_reachable(account_id);
@@ -2018,6 +2047,91 @@ mod tests {
         engine.flush_account("a").await.unwrap();
         assert_eq!(store.op_counts("a").unwrap().pending, 0);
         assert_eq!(provider.calls.load(Ordering::SeqCst), 2);
+    }
+
+    /// A server with one folder whose mail makes the program stumble.
+    struct Stumbling;
+
+    #[async_trait]
+    impl MailProvider for Stumbling {
+        async fn list_folders(&self) -> Result<Vec<RemoteFolder>> {
+            let folder = |id: &str, role| RemoteFolder { remote_id: id.into(), name: id.into(), parent_remote_id: None, role, unread_count: 0, total_count: 1, selectable: true };
+            Ok(vec![folder("INBOX", FolderRole::Inbox), folder("Archiv", FolderRole::Archive)])
+        }
+        async fn sync_folder(&self, f: &RemoteFolder, _s: Option<&str>) -> Result<FolderChanges> {
+            assert!(f.remote_id != "INBOX", "a mail nobody thought of");
+            Ok(FolderChanges { upserted: vec![remote("1", "Hallo")], new_state: Some("s".into()), ..Default::default() })
+        }
+        async fn fetch_body(&self, _f: &str, _m: &str) -> Result<FetchedBody> {
+            Err(Error::NotFound("body".into()))
+        }
+        async fn fetch_older(&self, _f: &RemoteFolder, _k: &HashSet<String>, _d: Option<DateTime<Utc>>, _l: usize) -> Result<Vec<RemoteMessage>> {
+            Ok(vec![])
+        }
+        async fn fetch_attachment(&self, _f: &str, _m: &str, _a: &str) -> Result<Vec<u8>> {
+            Err(Error::NotFound("attachment".into()))
+        }
+        async fn set_flags(&self, _f: &str, m: &str, _r: Option<bool>, _fl: Option<bool>) -> Result<()> {
+            panic!("{m}")
+        }
+        async fn mark_folder_read(&self, _f: &str) -> Result<()> {
+            Ok(())
+        }
+        async fn empty_folder(&self, _f: &str, _t: Option<&str>) -> Result<()> {
+            Ok(())
+        }
+        async fn move_message(&self, _f: &str, _m: &str, _t: &str) -> Result<Option<String>> {
+            Ok(None)
+        }
+        async fn delete_message(&self, _f: &str, _m: &str) -> Result<()> {
+            Ok(())
+        }
+        async fn send(&self, _m: &OutgoingMessage, _a: &[ResolvedAttachment]) -> Result<()> {
+            Ok(())
+        }
+        async fn save_draft(&self, _m: &OutgoingMessage, _a: &[ResolvedAttachment]) -> Result<Option<String>> {
+            Ok(None)
+        }
+    }
+
+    #[tokio::test]
+    async fn one_mail_does_not_stop_the_sync() {
+        let store = Arc::new(Store::open_in_memory().unwrap());
+        let kind = AccountKind::Ews(EwsConfig { url: "x".into(), username: "u".into(), mailbox: None, product: None });
+        store.upsert_account(&Account { id: "a".into(), display_name: "A".into(), email: "a@b.c".into(), kind, color: None, signature: None, dav: None }).unwrap();
+        let engine = SyncEngine::new(store.clone());
+        engine.register("a", Arc::new(Stumbling), false);
+        assert!(engine.sync_account("a").await.is_err(), "the inbox failed");
+        let archive = store.folder_by_role("a", FolderRole::Archive).unwrap().unwrap();
+        let id = message_id(&archive.id, "1");
+        assert!(store.message_exists(&id).unwrap(), "the other folders are synced");
+        assert!(!engine.statuses()[0].syncing);
+        // Nor does an action the server's adapter can't carry out.
+        engine.set_flagged(&id, true).await.unwrap();
+        engine.set_read(&id, false).await.unwrap();
+        engine.flush_account("a").await.unwrap();
+        assert_eq!(store.op_counts("a").unwrap().pending, 0);
+    }
+
+    #[tokio::test]
+    async fn blocks_only_real_addresses() {
+        let provider = Arc::new(Flaky { failures: AtomicU32::new(0), calls: AtomicU32::new(0), reject_send: false });
+        let (engine, store, _) = setup(provider).await;
+        let mut folders = provider_folders();
+        folders.push(RemoteFolder { remote_id: "Junk".into(), name: "Junk".into(), parent_remote_id: None, role: FolderRole::Junk, unread_count: 0, total_count: 0, selectable: true });
+        store.sync_folders("a", &folders).unwrap();
+        let inbox = store.folder_by_role("a", FolderRole::Inbox).unwrap().unwrap();
+        let from = |id: &str, email: &str| RemoteMessage { from: Some(Address::new(None, email)), ..remote(id, "x") };
+        store.insert_messages(&inbox, &[from("10", "e"), from("11", ""), from("12", "spam@example.com")]).unwrap();
+        assert!(engine.block_sender(&message_id(&inbox.id, "10")).await.is_err());
+        assert!(engine.block_sender(&message_id(&inbox.id, "11")).await.is_err());
+        assert!(engine.rules().unwrap().is_empty());
+        engine.block_sender(&message_id(&inbox.id, "12")).await.unwrap();
+        assert_eq!(engine.rules().unwrap().len(), 1);
+    }
+
+    fn provider_folders() -> Vec<RemoteFolder> {
+        vec![RemoteFolder { remote_id: "INBOX".into(), name: "Posteingang".into(), parent_remote_id: None, role: FolderRole::Inbox, unread_count: 1, total_count: 1, selectable: true }]
     }
 
     #[tokio::test]

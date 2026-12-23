@@ -128,7 +128,7 @@ impl DriveClient {
     }
 
     async fn send(&self, method: Method, url: &str, body: Option<Body>) -> Result<reqwest::Response> {
-        let url = if url.starts_with("http") { url.to_string() } else { format!("{}{url}", self.base) };
+        let url = crate::address(&self.base, url)?;
         for attempt in 0..4 {
             let token = self.tokens.scoped_token(self.scope).await.map_err(|e| {
                 if crate::auth::is_consent_error(&e) {

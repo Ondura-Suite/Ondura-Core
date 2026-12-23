@@ -338,12 +338,12 @@ export function ReadingPane({ detail, alwaysLoadRemote, loading, onReply, onDele
             </span>
             {m.to.length > 0 && (
               <span className={s.muted}>
-                {tl("An:")} <PeopleNames people={m.to} />
+                {tl("An:")} <PeopleNames key={m.id} people={m.to} />
               </span>
             )}
             {m.cc.length > 0 && (
               <span className={s.muted}>
-                {tl("Cc:")} <PeopleNames people={m.cc} />
+                {tl("Cc:")} <PeopleNames key={m.id} people={m.cc} />
               </span>
             )}
             <span className={s.muted}>{longDate(m.date)}</span>

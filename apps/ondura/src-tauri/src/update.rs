@@ -118,11 +118,18 @@ pub(crate) fn newer(candidate: &str, current: &str) -> bool {
 pub(crate) fn client(timeout: Option<Duration>) -> reqwest::Client {
     let mut tls = (*ondura_mail_core::net::tls_client_config()).clone();
     tls.alpn_protocols = vec![b"h2".to_vec(), b"http/1.1".to_vec()];
-    let mut b = reqwest::Client::builder().tls_backend_preconfigured(tls).user_agent(concat!("Ondura/", env!("CARGO_PKG_VERSION"))).connect_timeout(Duration::from_secs(20));
+    let mut b = reqwest::Client::builder().tls_backend_preconfigured(tls).redirect(ondura_mail_core::net::redirects()).user_agent(concat!("Ondura/", env!("CARGO_PKG_VERSION"))).connect_timeout(Duration::from_secs(20));
     if let Some(t) = timeout {
         b = b.timeout(t);
     }
     b.build().expect("reqwest client")
+}
+
+/// The text of an answer from a server nobody has vouched for; `None` when
+/// it is longer than `max` bytes.
+pub(crate) async fn read_text(resp: reqwest::Response, max: usize) -> Result<Option<String>, String> {
+    let bytes = ondura_mail_core::net::read_up_to(resp, max).await.map_err(|e| e.to_string())?;
+    Ok(bytes.map(|b| String::from_utf8_lossy(&b).into_owned()))
 }
 
 #[derive(serde::Deserialize)]

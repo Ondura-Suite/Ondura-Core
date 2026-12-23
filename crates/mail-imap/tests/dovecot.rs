@@ -369,3 +369,23 @@ async fn burst_of_new_mail_while_reading() {
         provider.delete_message("INBOX", &uid).await.unwrap();
     }
 }
+
+/// Names with spaces and quotes reach the server as one name.
+#[tokio::test]
+#[ignore]
+async fn folder_names_are_quoted() {
+    let (imap, _) = provider();
+    let parent = format!("Projekt \"A\" {}", std::process::id());
+    imap.create_folder(None, &parent).await.unwrap();
+    imap.create_folder(Some(&parent), "Unter ordner").await.unwrap();
+    let find = |list: Vec<ondura_mail_core::provider::RemoteFolder>, name: &str| list.into_iter().find(|f| f.name == name);
+    let child = find(imap.list_folders().await.unwrap(), "Unter ordner").expect("created below its parent");
+    assert_eq!(child.parent_remote_id.as_deref(), Some(parent.as_str()));
+    imap.rename_folder(&child.remote_id, "Neuer name").await.unwrap();
+    let child = find(imap.list_folders().await.unwrap(), "Neuer name").expect("renamed");
+    assert_eq!(child.parent_remote_id.as_deref(), Some(parent.as_str()), "it stays where it is");
+    imap.import_message(&child.remote_id, b"From: a@localhost\r\nSubject: \"Suche\" nach\r\n\r\nx\r\n", false).await.unwrap();
+    assert_eq!(imap.search("\"Suche\" nach", 10).await.unwrap().len(), 1);
+    imap.delete_folder(&child.remote_id).await.unwrap();
+    imap.delete_folder(&parent).await.unwrap();
+}

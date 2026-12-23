@@ -18,7 +18,7 @@ pub mod sieve;
 mod utf7;
 mod watchdog;
 
-use std::collections::HashSet;
+use std::collections::{HashMap, HashSet};
 use std::sync::Arc;
 use std::time::{Duration, Instant};
 
@@ -35,7 +35,7 @@ use lettre::transport::smtp::authentication::Credentials;
 use lettre::{AsyncSmtpTransport, AsyncTransport, Tokio1Executor};
 use ondura_mail_core::model::{Address, AutoReply, FolderRole, ImapConfig, Importance, OutgoingMessage, Quota, ResolvedAttachment, Security};
 use ondura_mail_core::preview::{html_to_text, parse_body, parse_headers};
-use ondura_mail_core::provider::{FetchedBody, FolderChanges, MailProvider, RemoteFlags, RemoteFolder, RemoteMessage};
+use ondura_mail_core::provider::{Ahead, FetchedBody, FolderChanges, MailProvider, RemoteFlags, RemoteFolder, RemoteMessage};
 use ondura_mail_core::{Error, Result};
 use tokio::net::TcpStream;
 use tokio::sync::Mutex;
@@ -91,10 +91,36 @@ pub struct ImapProvider {
     drafts_folder: std::sync::Mutex<Option<String>>,
 }
 
+/// Text as an IMAP quoted string, for the places where async-imap takes what
+/// it gets as it is: neither a quote nor a line break may end it.
+fn quoted(text: &str) -> String {
+    let clean: String = text.chars().map(|c| if c.is_control() { ' ' } else { c }).collect();
+    format!("\"{}\"", clean.replace('\\', "\\\\").replace('"', "\\\""))
+}
+
+/// A name or delimiter as the server means it. The library leaves the
+/// backslashes of a quoted string in place; what came as a literal has none
+/// and stays as it is.
+fn unquoted(text: &str) -> String {
+    let mut out = String::with_capacity(text.len());
+    let mut chars = text.chars();
+    while let Some(c) = chars.next() {
+        match c {
+            '\\' => match chars.next() {
+                Some(c @ ('"' | '\\')) => out.push(c),
+                _ => return text.to_string(),
+            },
+            '"' => return text.to_string(),
+            c => out.push(c),
+        }
+    }
+    out
+}
+
 /// Hierarchy delimiter of a mailbox (`/` when the server reports none).
 async fn folder_delimiter(s: &mut ImapSession, mailbox: &str) -> Result<String> {
-    let names: Vec<_> = s.list(Some(""), Some(mailbox)).await.map_err(imap_err)?.try_collect().await.map_err(imap_err)?;
-    Ok(names.first().and_then(|n| n.delimiter()).unwrap_or("/").to_string())
+    let names: Vec<_> = s.list(Some(""), Some(&quoted(mailbox))).await.map_err(imap_err)?.try_collect().await.map_err(imap_err)?;
+    Ok(unquoted(names.first().and_then(|n| n.delimiter()).unwrap_or("/")))
 }
 
 /// Map an IMAP error. Only a tagged NO/BAD leaves the connection in a known
@@ -450,6 +476,12 @@ fn mailbox(a: &Address) -> Result<Mailbox> {
     Ok(Mailbox::new(a.name.clone().filter(|n| !n.is_empty()), email))
 }
 
+/// The envelope of `msg` for some of its recipients.
+fn envelope<'a>(msg: &lettre::Message, recipients: impl IntoIterator<Item = &'a str>) -> Result<lettre::address::Envelope> {
+    let to = recipients.into_iter().map(|a| a.parse().map_err(|e| Error::Other(format!("invalid address {a}: {e}")))).collect::<Result<Vec<lettre::Address>>>()?;
+    lettre::address::Envelope::new(msg.envelope().from().cloned(), to).map_err(|e| Error::Other(e.to_string()))
+}
+
 /// Build the RFC 5322 message for sending or saving as a draft.
 pub fn build_message(from: &Address, m: &OutgoingMessage, attachments: &[ResolvedAttachment]) -> Result<lettre::Message> {
     build(from, m, attachments, false)
@@ -566,10 +598,10 @@ impl MailProvider for ImapProvider {
                     let names: Vec<_> = s.list(Some(""), Some("*")).await.map_err(imap_err)?.try_collect().await.map_err(imap_err)?;
                     let mut out = Vec::with_capacity(names.len());
                     for n in &names {
-                        let raw = n.name().to_string();
+                        let raw = unquoted(n.name());
                         let selectable = !n.attributes().contains(&NameAttribute::NoSelect);
-                        let delim = n.delimiter().unwrap_or("/");
-                        let (parent, leaf) = match raw.rsplit_once(delim) {
+                        let delim = unquoted(n.delimiter().unwrap_or("/"));
+                        let (parent, leaf) = match raw.rsplit_once(&delim) {
                             Some((p, l)) if !delim.is_empty() => (Some(p.to_string()), l.to_string()),
                             _ => (None, raw.clone()),
                         };
@@ -708,8 +740,17 @@ impl MailProvider for ImapProvider {
             let (folder, uids) = (folder.clone(), uids.clone());
             Box::pin(async move {
                 s.select(&folder).await.map_err(imap_err)?;
+                // Sizes first: everybody can send mails, and large ones.
+                let sizes: Vec<Fetch> = s
+                    .uid_fetch(uid_set(&uids), "(UID RFC822.SIZE)")
+                    .await
+                    .map_err(imap_err)?
+                    .try_collect()
+                    .await
+                    .map_err(imap_err)?;
+                let sizes: HashMap<u32, u64> = sizes.iter().filter_map(|f| Some((f.uid?, u64::from(f.size?)))).collect();
                 let mut out = Vec::with_capacity(uids.len());
-                for chunk in uids.chunks(BODY_CHUNK) {
+                for chunk in &Ahead::requests(&uids, BODY_CHUNK, |u| sizes.get(u).copied().unwrap_or_default()) {
                     let fetches: Vec<Fetch> = s
                         .uid_fetch(uid_set(chunk), "(UID BODY.PEEK[])")
                         .await
@@ -930,8 +971,14 @@ impl MailProvider for ImapProvider {
 
     async fn send(&self, message: &OutgoingMessage, attachments: &[ResolvedAttachment]) -> Result<()> {
         let msg = build_message(&self.from, message, attachments)?;
-        let raw = ondura_mail_core::smime::protect_outgoing(msg.formatted(), &self.from.email, message)?;
-        self.smtp_send(msg.envelope(), &raw).await?;
+        let out = ondura_mail_core::smime::protect_outgoing(msg.formatted(), &self.from.email, message)?;
+        for copy in out.copies() {
+            let (to, raw) = copy?;
+            self.smtp_send(&envelope(&msg, [to])?, &raw).await?;
+        }
+        let recipients = out.recipients(message);
+        self.smtp_send(&envelope(&msg, recipients.iter().map(String::as_str))?, &out.raw).await?;
+        let raw = out.raw;
 
         // Gmail stores sent mail itself; everyone else needs an APPEND.
         let sent = self.sent_folder.lock().unwrap().clone();
@@ -957,6 +1004,7 @@ impl MailProvider for ImapProvider {
             .clone()
             .ok_or_else(|| Error::NotFound("Entwürfe-Ordner".into()))?;
         let raw = build_draft(&self.from, message, attachments)?.formatted();
+        let raw = ondura_mail_core::smime::protect_draft(raw, &self.from.email, message)?;
         // APPEND does not tell the UID; the draft is found by its Message-ID.
         let message_id = parse_headers(&raw).message_id.map(|m| m.trim_matches(['<', '>']).replace(['"', '\\'], ""));
         self.with_session(Lane::Interactive, move |s| {
@@ -1026,7 +1074,8 @@ impl MailProvider for ImapProvider {
             .filter(|f| f.selectable && !matches!(f.role, FolderRole::Trash | FolderRole::Junk))
             .map(|f| f.remote_id)
             .collect();
-        let q = format!("\"{}\"", query.replace(['\\', '"'], " ").trim());
+        // Quotes around the words only group them, as in other search fields.
+        let q = quoted(query.trim().trim_matches('"').trim());
         self.with_session_retry(Lane::Interactive, move |s| {
             let (folders, q) = (folders.clone(), q.clone());
             Box::pin(async move {
@@ -1093,6 +1142,46 @@ mod tests {
     fn uid_sets_are_compressed() {
         assert_eq!(uid_set(&[5, 1, 2, 3, 7, 9, 10]), "1:3,5,7,9:10");
         assert_eq!(uid_set(&[42]), "42");
+    }
+
+    /// Names and texts of others end up in replies and forwarded mails.
+    #[test]
+    fn foreign_text_adds_no_headers() {
+        let evil = "x\"\r\nBcc: evil@example.net\r\n\r\n<b>";
+        let from = Address::new(Some(evil.into()), "niklas@mirranet.de");
+        let msg = OutgoingMessage {
+            to: vec![Address::new(Some(evil.into()), "alice@example.com")],
+            cc: vec![Address::new(Some("=?utf-8?q?a?=\r\nBcc: evil@example.net".into()), "bob@example.com")],
+            subject: format!("AW: {evil}"),
+            body_html: "<p>Hallo</p>".into(),
+            in_reply_to: Some(format!("<{evil}@example.com>")),
+            read_receipt: true,
+            delivery_receipt: true,
+            label: Some(evil.into()),
+            ..Default::default()
+        };
+        let att = |name: &str, content_type: &str| ResolvedAttachment { name: name.into(), content_type: content_type.into(), data: b"x".to_vec() };
+        let files = [att(evil, "text/plain; name=\"a\"\r\nBcc: evil@example.net"), att("ä\r\nBcc: evil@example.net", evil)];
+        let raw = build_message(&from, &msg, &files).unwrap().formatted();
+        let text = String::from_utf8_lossy(&raw).into_owned();
+        assert!(!text.to_ascii_lowercase().contains("\nbcc:"), "{text}");
+        let head = parse_headers(&raw);
+        assert_eq!((head.to.len(), head.cc.len(), head.bcc.len()), (1, 1, 0));
+        // An address with a line break is none.
+        let bad = OutgoingMessage { to: vec![Address::new(None, "alice@example.com\r\nBcc: evil@example.net")], ..msg };
+        assert!(build_message(&from, &bad, &[]).is_err());
+    }
+
+    #[test]
+    fn quoted_text_stays_one_string() {
+        assert_eq!(quoted("Projekte 2026"), "\"Projekte 2026\"");
+        assert_eq!(quoted("a\"b\\c\r\nA1 DELETE x"), "\"a\\\"b\\\\c  A1 DELETE x\"");
+        // What the server listed comes back without the marks of the quoting.
+        assert_eq!(unquoted("Projekt \\\"A\\\" \\\\ 1"), "Projekt \"A\" \\ 1");
+        assert_eq!(unquoted("\\\\"), "\\");
+        for literal in ["Projekt \"A\"", "a\\b", "a\\", "Ablage"] {
+            assert_eq!(unquoted(literal), literal);
+        }
     }
 
     #[test]

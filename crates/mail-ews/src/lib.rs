@@ -24,8 +24,8 @@ use base64::engine::general_purpose::STANDARD as B64;
 use chrono::{DateTime, Utc};
 use ondura_mail_core::model::{Address, AutoReply, DirectoryEntry, EwsConfig, ExternalAudience, FolderRole, FollowUp, Importance, OutgoingMessage, Quota, ResolvedAttachment};
 use ondura_mail_core::preview::{parse_body, parse_headers};
-use ondura_mail_core::provider::{FetchedBody, FolderChanges, MailProvider, Recipients, RemoteFlags, RemoteFolder, RemoteMessage};
-use ondura_mail_core::{Error, Result};
+use ondura_mail_core::provider::{Ahead, FetchedBody, FolderChanges, MailProvider, Recipients, RemoteFlags, RemoteFolder, RemoteMessage};
+use ondura_mail_core::{Error, Result, smime};
 use reqwest::StatusCode;
 use tokio::sync::Mutex;
 use tracing::debug;
@@ -275,6 +275,7 @@ fn http_client() -> reqwest::Client {
     tls.alpn_protocols = vec![b"http/1.1".to_vec()];
     reqwest::Client::builder()
         .tls_backend_preconfigured(tls)
+        .redirect(ondura_mail_core::net::redirects())
         // NTLM authenticates a TCP connection: HTTP/1.1, one connection.
         .http1_only()
         .pool_max_idle_per_host(1)
@@ -289,6 +290,7 @@ fn stream_client() -> reqwest::Client {
     tls.alpn_protocols = vec![b"http/1.1".to_vec()];
     reqwest::Client::builder()
         .tls_backend_preconfigured(tls)
+        .redirect(ondura_mail_core::net::redirects())
         .http1_only()
         .pool_max_idle_per_host(1)
         .connect_timeout(Duration::from_secs(20))
@@ -305,7 +307,7 @@ impl EwsProvider {
         let ondura = config.is_ondura_server();
         Arc::new(Self {
             ondura,
-            url: config.url,
+            url: ondura_mail_core::net::sign_in_url(&config.url),
             username: config.username,
             password,
             from,
@@ -469,7 +471,7 @@ impl EwsProvider {
                 }
                 // Keep only the tail; events are short.
                 if seen.len() > 64 * 1024 {
-                    seen.drain(..seen.len() - 8 * 1024);
+                    seen = tail(&seen, 8 * 1024).to_string();
                 }
             }
             Ok(false)
@@ -491,6 +493,20 @@ impl EwsProvider {
         self.well_known.lock().unwrap().get(key).cloned()
     }
 
+    /// The size of messages, as far as the server tells.
+    async fn sizes(&self, ids: &[String]) -> Result<HashMap<String, u64>> {
+        let doc = self
+            .call_lenient(&format!(
+                r#"<m:GetItem><m:ItemShape><t:BaseShape>IdOnly</t:BaseShape><t:AdditionalProperties><t:FieldURI FieldURI="item:Size"/></t:AdditionalProperties></m:ItemShape><m:ItemIds>{}</m:ItemIds></m:GetItem>"#,
+                item_ids(ids)
+            ))
+            .await?;
+        let mut items = Vec::new();
+        doc.find_all("Items", &mut items);
+        let size = |item: &Node| Some((item.child("ItemId")?.attr("Id")?.to_string(), item.text_of("Size")?.trim().parse().ok()?));
+        Ok(items.iter().flat_map(|i| &i.children).filter_map(size).collect())
+    }
+
     async fn get_mime(&self, ids: &[String]) -> Result<Vec<(String, Vec<u8>)>> {
         let doc = self
             .call_lenient(&format!(
@@ -506,8 +522,10 @@ impl EwsProvider {
                 let (Some(id), Some(mime)) = (item.child("ItemId").and_then(|i| i.attr("Id")), item.text_of("MimeContent")) else {
                     continue;
                 };
-                let raw = B64.decode(mime.trim()).map_err(Error::protocol)?;
-                out.push((id.to_string(), raw));
+                match B64.decode(mime.trim()) {
+                    Ok(raw) => out.push((id.to_string(), raw)),
+                    Err(e) => debug!(id, error = %e, "message not readable"),
+                }
             }
         }
         Ok(out)
@@ -522,30 +540,29 @@ impl EwsProvider {
         }
     }
 
-    fn mime_item(&self, m: &OutgoingMessage, attachments: &[ResolvedAttachment], draft: bool) -> Result<String> {
-        let raw = if draft { ondura_mail_imap::build_draft(&self.from, m, attachments)? } else { ondura_mail_imap::build_message(&self.from, m, attachments)? }.formatted();
-        let raw = if draft { raw } else { ondura_mail_core::smime::protect_outgoing(raw, &self.from.email, m)? };
-        let bcc: String = if m.bcc.is_empty() {
-            String::new()
+    /// Sends a message to the recipients in its header and to `bcc`.
+    async fn send_mime(&self, raw: &[u8], bcc: &[&str], keep: bool) -> Result<()> {
+        let item = mime_item(raw, bcc, "");
+        let request = if keep {
+            format!(r#"<m:CreateItem MessageDisposition="SendAndSaveCopy"><m:SavedItemFolderId><t:DistinguishedFolderId Id="sentitems"/></m:SavedItemFolderId><m:Items>{item}</m:Items></m:CreateItem>"#)
         } else {
-            let list: String = m
-                .bcc
-                .iter()
-                .map(|a| format!("<t:Mailbox><t:EmailAddress>{}</t:EmailAddress></t:Mailbox>", escape(&a.email)))
-                .collect();
-            format!("<t:BccRecipients>{list}</t:BccRecipients>")
+            format!(r#"<m:CreateItem MessageDisposition="SendOnly"><m:Items>{item}</m:Items></m:CreateItem>"#)
         };
-        // PR_MESSAGE_FLAGS = MSGFLAG_UNSENT marks a draft as editable in Outlook.
-        let draft_flag = if draft {
-            r#"<t:ExtendedProperty><t:ExtendedFieldURI PropertyTag="3591" PropertyType="Integer"/><t:Value>8</t:Value></t:ExtendedProperty>"#
-        } else {
-            ""
-        };
-        Ok(format!(
-            r#"<t:Message><t:MimeContent CharacterSet="UTF-8">{}</t:MimeContent>{draft_flag}{bcc}</t:Message>"#,
-            B64.encode(raw)
-        ))
+        self.call(&request).await.map(|_| ())
     }
+}
+
+/// A message to create, with further `properties`.
+fn mime_item(raw: &[u8], bcc: &[&str], properties: &str) -> String {
+    let list: String = bcc.iter().map(|a| format!("<t:Mailbox><t:EmailAddress>{}</t:EmailAddress></t:Mailbox>", escape(a))).collect();
+    let bcc = if list.is_empty() { list } else { format!("<t:BccRecipients>{list}</t:BccRecipients>") };
+    format!(r#"<t:Message><t:MimeContent CharacterSet="UTF-8">{}</t:MimeContent>{properties}{bcc}</t:Message>"#, B64.encode(raw))
+}
+
+/// The last `max` bytes of `text`, or a few less: never part of a character.
+fn tail(text: &str, max: usize) -> &str {
+    let from = text.len().saturating_sub(max);
+    (from..text.len()).find_map(|i| text.get(i..)).unwrap_or_default()
 }
 
 #[async_trait]
@@ -686,8 +703,8 @@ impl MailProvider for EwsProvider {
                 escape(&folder.remote_id)
             );
             let doc = match self.call(&body).await {
-                Err(Error::Protocol(m)) if m.starts_with("syncstate") && sync_state.is_some() => {
-                    // Invalid sync state: start over.
+                Err(Error::Protocol(m)) if m.starts_with("syncstate") && state.is_some() => {
+                    // Invalid sync state: start over (once).
                     return self.sync_folder(folder, None).await;
                 }
                 other => other?,
@@ -737,10 +754,16 @@ impl MailProvider for EwsProvider {
     }
 
     async fn fetch_bodies(&self, _folder: &str, message_remote_ids: &[String]) -> Result<Vec<(String, FetchedBody)>> {
+        let sizes = self.sizes(message_remote_ids).await?;
         let mut out = Vec::new();
-        for chunk in message_remote_ids.chunks(BODY_BATCH) {
-            for (id, raw) in self.get_mime(chunk).await? {
-                out.push((id, Self::to_fetched(raw)));
+        for ids in Ahead::requests(message_remote_ids, BODY_BATCH, |id| sizes.get(id).copied().unwrap_or_default()) {
+            match self.get_mime(&ids).await {
+                Ok(items) => out.extend(items.into_iter().map(|(id, raw)| (id, Self::to_fetched(raw)))),
+                Err(e) if out.is_empty() => return Err(e),
+                Err(e) => {
+                    debug!(error = %e, "the rest follows with the next sync");
+                    break;
+                }
             }
         }
         Ok(out)
@@ -933,12 +956,15 @@ impl MailProvider for EwsProvider {
     }
 
     async fn send(&self, message: &OutgoingMessage, attachments: &[ResolvedAttachment]) -> Result<()> {
-        let item = self.mime_item(message, attachments, false)?;
-        self.call(&format!(
-            r#"<m:CreateItem MessageDisposition="SendAndSaveCopy"><m:SavedItemFolderId><t:DistinguishedFolderId Id="sentitems"/></m:SavedItemFolderId><m:Items>{item}</m:Items></m:CreateItem>"#
-        ))
-        .await
-        .map(|_| ())
+        let raw = ondura_mail_imap::build_message(&self.from, message, attachments)?.formatted();
+        let out = smime::protect_outgoing(raw, &self.from.email, message)?;
+        // Exchange delivers to everybody in the header: a copy names nobody.
+        for copy in out.copies() {
+            let (to, raw) = copy?;
+            self.send_mime(&smime::readdressed(&raw, false, &[]), &[to], false).await?;
+        }
+        let hidden: Vec<&str> = out.hidden.iter().map(String::as_str).collect();
+        self.send_mime(&out.raw, &hidden, true).await
     }
 
     async fn auto_reply(&self) -> Result<AutoReply> {
@@ -1013,7 +1039,12 @@ impl MailProvider for EwsProvider {
     }
 
     async fn save_draft(&self, message: &OutgoingMessage, attachments: &[ResolvedAttachment]) -> Result<Option<String>> {
-        let item = self.mime_item(message, attachments, true)?;
+        let raw = ondura_mail_imap::build_draft(&self.from, message, attachments)?.formatted();
+        let raw = smime::protect_draft(raw, &self.from.email, message)?;
+        let bcc: Vec<&str> = message.bcc.iter().map(|a| a.email.as_str()).collect();
+        // PR_MESSAGE_FLAGS = MSGFLAG_UNSENT marks a draft as editable in Outlook.
+        let unsent = r#"<t:ExtendedProperty><t:ExtendedFieldURI PropertyTag="3591" PropertyType="Integer"/><t:Value>8</t:Value></t:ExtendedProperty>"#;
+        let item = mime_item(&raw, &bcc, unsent);
         let folder = match self.known("drafts") {
             Some(id) => format!(r#"<t:FolderId Id="{}"/>"#, escape(&id)),
             None => r#"<t:DistinguishedFolderId Id="drafts"/>"#.to_string(),
@@ -1071,6 +1102,14 @@ impl MailProvider for EwsProvider {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn tail_keeps_characters_whole() {
+        assert_eq!(tail("abcdef", 3), "def");
+        assert_eq!(tail("aäö", 3), "ö");
+        assert_eq!(tail("€", 1), "");
+        assert_eq!(tail("ab", 8), "ab");
+    }
 
     #[test]
     fn follow_up_flags() {

@@ -85,6 +85,24 @@ fn remote_keys(m: &RemoteMessage) -> Vec<String> {
     keys
 }
 
+/// What an entry of an archive may always unpack to, and how many times its
+/// packed size beyond that. Mail hardly packs better than 20 to 1.
+const UNPACKED: u64 = 256 << 20;
+const PACKED: u64 = 50;
+
+/// One entry of an archive. What size it states isn't trusted, and what
+/// unpacks to far more than mail can is refused.
+fn unpack(zip: &mut zip::ZipArchive<std::fs::File>, i: usize) -> Result<Vec<u8>> {
+    let e = zip.by_index(i).map_err(io)?;
+    let most = e.compressed_size().saturating_mul(PACKED).max(UNPACKED);
+    let mut v = Vec::new();
+    e.take(most.saturating_add(1)).read_to_end(&mut v).map_err(io)?;
+    if v.len() as u64 > most {
+        return Err(Error::Other("an entry of the archive unpacks to too much".into()));
+    }
+    Ok(v)
+}
+
 /// Archive paths of the account's folders. Folders with a role go to the
 /// top level under the role's name (Gmail keeps them below "[Gmail]").
 fn folder_paths(folders: &[RemoteFolder]) -> Vec<(RemoteFolder, String)> {
@@ -349,17 +367,11 @@ impl SyncEngine {
 
     async fn import_zip(&self, account_id: &str, p: &dyn MailProvider, t: &mut Targets, s: &mut TransferSummary, file: &Path) -> Result<()> {
         let mut zip = zip::ZipArchive::new(std::fs::File::open(file).map_err(io)?).map_err(io)?;
-        let read = |zip: &mut zip::ZipArchive<std::fs::File>, i: usize| -> Result<Vec<u8>> {
-            let mut e = zip.by_index(i).map_err(io)?;
-            let mut v = Vec::with_capacity(e.size() as usize);
-            e.read_to_end(&mut v).map_err(io)?;
-            Ok(v)
-        };
         let names: Vec<String> = (0..zip.len()).map(|i| zip.name_for_index(i).unwrap_or_default().to_string()).collect();
         let mut manifest = Manifest::default();
         let mut prefix = String::new();
         if let Some(i) = names.iter().position(|n| n == MANIFEST || n.ends_with(&format!("/{MANIFEST}"))) {
-            manifest = serde_json::from_slice(&read(&mut zip, i)?).unwrap_or_default();
+            manifest = serde_json::from_slice(&unpack(&mut zip, i)?).unwrap_or_default();
             prefix = names[i][..names[i].len() - MANIFEST.len()].to_string();
         }
         let roles: HashMap<String, FolderRole> = manifest.folders.iter().filter_map(|f| Some((f.path.clone(), archive::role_of(f.role.as_deref()?)?))).collect();
@@ -387,7 +399,14 @@ impl SyncEngine {
             }
             let dir = rel.rfind('/').map(|k| &rel[..k]).unwrap_or("");
             if lower.ends_with(".eml") {
-                let raw = read(&mut zip, i)?;
+                let raw = match unpack(&mut zip, i) {
+                    Ok(raw) => raw,
+                    Err(e) => {
+                        warn!(error = %e, "import: message skipped");
+                        s.failed += 1;
+                        continue;
+                    }
+                };
                 let (path, r) = dest(dir);
                 let m = meta.get(rel);
                 let inc = Incoming {
@@ -401,7 +420,7 @@ impl SyncEngine {
                 self.put(account_id, p, t, s, dir, inc).await?;
             } else if lower.ends_with(".mbox") || lower.ends_with(".mbx") || (lower.ends_with("/mbox") && dir.to_lowercase().ends_with(".mbox")) {
                 let folder = if lower.ends_with("/mbox") { dir[..dir.len() - 5].to_string() } else { rel[..rel.rfind('.').unwrap_or(rel.len())].to_string() };
-                let data = read(&mut zip, i)?;
+                let data = unpack(&mut zip, i)?;
                 let (path, r) = dest(&folder);
                 for m in archive::MboxReader::new(std::io::Cursor::new(data)) {
                     check()?;
@@ -457,6 +476,34 @@ mod tests {
 
     fn rf(id: &str, name: &str, parent: Option<&str>, role: FolderRole) -> RemoteFolder {
         RemoteFolder { remote_id: id.into(), name: name.into(), parent_remote_id: parent.map(Into::into), role, unread_count: 0, total_count: 0, selectable: true }
+    }
+
+    #[test]
+    fn archives_dont_fill_the_memory() {
+        let dir = std::env::temp_dir().join(format!("ondura-unpack-{}", std::process::id()));
+        std::fs::create_dir_all(&dir).unwrap();
+        let path = dir.join("a.zip");
+        let mut w = zip::ZipWriter::new(std::fs::File::create(&path).unwrap());
+        let opts = zip::write::SimpleFileOptions::default().compression_method(zip::CompressionMethod::Deflated);
+        w.start_file("a.eml", opts).unwrap();
+        w.write_all(b"Subject: a\r\n\r\nHallo\r\n").unwrap();
+        w.start_file("b.eml", opts).unwrap();
+        let zeros = vec![0u8; 1 << 20];
+        for _ in 0..(UNPACKED >> 20) + 1 {
+            w.write_all(&zeros).unwrap();
+        }
+        w.finish().unwrap();
+        let mut z = zip::ZipArchive::new(std::fs::File::open(&path).unwrap()).unwrap();
+        assert_eq!(unpack(&mut z, 0).unwrap(), b"Subject: a\r\n\r\nHallo\r\n");
+        assert!(unpack(&mut z, 1).is_err());
+        // An entry that states an enormous size.
+        let mut raw = std::fs::read(&path).unwrap();
+        let at = raw.windows(4).position(|w| w == b"PK\x01\x02").unwrap();
+        raw[at + 24..at + 28].copy_from_slice(&0xffff_fffe_u32.to_le_bytes());
+        std::fs::write(&path, raw).unwrap();
+        let mut z = zip::ZipArchive::new(std::fs::File::open(&path).unwrap()).unwrap();
+        assert!(unpack(&mut z, 0).is_ok_and(|v| v.len() < 100));
+        std::fs::remove_dir_all(&dir).unwrap();
     }
 
     #[test]

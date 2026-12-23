@@ -142,8 +142,7 @@ async fn autoconfig_sources(http: &reqwest::Client, email: &str, domain: &str, m
 
 async fn fetch_config(http: &reqwest::Client, url: &str) -> Option<Config> {
     let resp = http.get(url).send().await.ok()?.error_for_status().ok()?;
-    let text = resp.text().await.ok()?;
-    let config = parse_config(&text);
+    let config = parse_config(&crate::update::read_text(resp, 1 << 20).await.ok()??);
     (!config.imap.is_empty() || !config.smtp.is_empty()).then_some(config)
 }
 

@@ -2,7 +2,7 @@
 
 use std::collections::HashMap;
 use std::path::Path;
-use std::sync::{Mutex, MutexGuard};
+use std::sync::{Mutex, MutexGuard, PoisonError};
 
 use chrono::{DateTime, TimeZone, Utc};
 use rusqlite::{Connection, OptionalExtension, Row, params};
@@ -14,6 +14,14 @@ use crate::provider::{FetchedBody, FolderChanges, RemoteFolder, RemoteMessage};
 
 /// Maximum number of body characters put into the full-text index.
 const FTS_BODY_LIMIT: usize = 20_000;
+
+/// A mail can name any number of people and have a subject of any length.
+/// More than this many in To or Cc aren't kept (no server takes a message to
+/// that many), and a row of a list only carries the first few.
+const MAX_PEOPLE: usize = 5_000;
+const PEOPLE_IN_LISTS: usize = 20;
+/// Characters kept of a subject, a name or a category.
+const MAX_TEXT: usize = 2_000;
 
 const SCHEMA_V1: &str = r#"
 CREATE TABLE IF NOT EXISTS accounts (
@@ -254,7 +262,9 @@ impl Store {
     }
 
     fn conn(&self) -> MutexGuard<'_, Connection> {
-        self.conn.lock().expect("store mutex poisoned")
+        // A panic elsewhere must not make the mailbox unusable: what was going
+        // on was rolled back.
+        self.conn.lock().unwrap_or_else(PoisonError::into_inner)
     }
 
     // ---------------------------------------------------------------- settings
@@ -651,6 +661,14 @@ impl Store {
         })
     }
 
+    /// A row of a list: [`Store::get_message`] has all the recipients.
+    fn list_row(r: &Row<'_>) -> rusqlite::Result<MessageSummary> {
+        let mut m = Self::summary_from_row(r)?;
+        m.to.truncate(PEOPLE_IN_LISTS);
+        m.cc.truncate(PEOPLE_IN_LISTS);
+        Ok(m)
+    }
+
     pub fn list_messages(&self, folder_id: &str, offset: u32, limit: u32) -> Result<Vec<MessageSummary>> {
         self.list_messages_filtered(folder_id, offset, limit, None)
     }
@@ -667,7 +685,7 @@ impl Store {
         );
         let mut stmt = conn.prepare(&sql)?;
         Ok(stmt
-            .query_map(params![folder_id, limit, offset, Utc::now().timestamp(), focused], Self::summary_from_row)?
+            .query_map(params![folder_id, limit, offset, Utc::now().timestamp(), focused], Self::list_row)?
             .collect::<Result<_, _>>()?)
     }
 
@@ -684,7 +702,7 @@ impl Store {
             "SELECT m.* FROM messages m JOIN folders f ON f.id = m.folder_id
               WHERE m.is_flagged = 1 AND f.role NOT IN ('trash', 'junk') ORDER BY m.date DESC LIMIT ?1",
         )?;
-        Ok(stmt.query_map([limit], Self::summary_from_row)?.collect::<Result<_, _>>()?)
+        Ok(stmt.query_map([limit], Self::list_row)?.collect::<Result<_, _>>()?)
     }
 
     pub fn set_pinned(&self, message_id: &str, pinned: bool) -> Result<()> {
@@ -709,7 +727,7 @@ impl Store {
     pub fn snoozed(&self) -> Result<Vec<MessageSummary>> {
         let conn = self.conn();
         let mut stmt = conn.prepare("SELECT * FROM messages WHERE snooze_until > ?1 ORDER BY snooze_until ASC")?;
-        Ok(stmt.query_map([Utc::now().timestamp()], Self::summary_from_row)?.collect::<Result<_, _>>()?)
+        Ok(stmt.query_map([Utc::now().timestamp()], Self::list_row)?.collect::<Result<_, _>>()?)
     }
 
     /// Put a message into "Focused" or "Other"; with `always` every future
@@ -816,7 +834,7 @@ impl Store {
               WHERE m.account_id = ?1 AND m.thread_key = ?2 AND f.role NOT IN ('trash', 'junk')
               ORDER BY m.date DESC LIMIT ?3",
         )?;
-        let mut list = stmt.query_map(params![account_id, thread_key, limit], Self::summary_from_row)?.collect::<rusqlite::Result<Vec<_>>>()?;
+        let mut list = stmt.query_map(params![account_id, thread_key, limit], Self::list_row)?.collect::<rusqlite::Result<Vec<_>>>()?;
         list.reverse();
         Ok(list)
     }
@@ -917,7 +935,7 @@ impl Store {
                  ORDER BY m.date DESC LIMIT ?3",
             )
             .and_then(|mut stmt| {
-                stmt.query_map(params![fts_query, account_id, limit], Self::summary_from_row)?
+                stmt.query_map(params![fts_query, account_id, limit], Self::list_row)?
                     .collect::<Result<Vec<_>, _>>()
             });
         match fts {
@@ -932,7 +950,7 @@ impl Store {
                      ORDER BY date DESC LIMIT ?3",
                 )?;
                 Ok(stmt
-                    .query_map(params![pattern, account_id, limit], Self::summary_from_row)?
+                    .query_map(params![pattern, account_id, limit], Self::list_row)?
                     .collect::<Result<_, _>>()?)
             }
         }
@@ -1006,15 +1024,16 @@ impl Store {
             params![message_id, preview],
         )?;
         if let Some(r) = &fetched.recipients {
+            let from = r.from.as_ref().filter(|a| a.email.len() <= MAX_TEXT);
             tx.execute(
                 "UPDATE messages SET to_json = ?2, cc_json = ?3,
                     from_name = COALESCE(?4, from_name), from_email = COALESCE(?5, from_email) WHERE id = ?1",
                 params![
                     message_id,
-                    serde_json::to_string(&r.to)?,
-                    serde_json::to_string(&r.cc)?,
-                    r.from.as_ref().and_then(|a| a.name.clone()),
-                    r.from.as_ref().map(|a| a.email.clone()),
+                    people(&r.to)?,
+                    people(&r.cc)?,
+                    from.and_then(|a| a.name.as_deref()).map(clip),
+                    from.map(|a| &a.email),
                 ],
             )?;
         }
@@ -1238,8 +1257,26 @@ fn ts(secs: i64) -> DateTime<Utc> {
     Utc.timestamp_opt(secs, 0).single().unwrap_or_default()
 }
 
+fn clip(text: &str) -> &str {
+    text.char_indices().nth(MAX_TEXT).map_or(text, |(end, _)| &text[..end])
+}
+
+/// Recipients as they are stored.
+fn people(list: &[Address]) -> Result<String> {
+    let kept: Vec<Address> = list
+        .iter()
+        // Longer than any address: cut off it would be another one.
+        .filter(|a| a.email.len() <= MAX_TEXT)
+        .take(MAX_PEOPLE)
+        .map(|a| Address { name: a.name.as_deref().map(|n| clip(n).to_string()), email: a.email.clone() })
+        .collect();
+    Ok(serde_json::to_string(&kept)?)
+}
+
 fn upsert_message(tx: &rusqlite::Transaction<'_>, folder: &Folder, m: &RemoteMessage, keep_flags: bool) -> Result<()> {
     let id = message_id(&folder.id, &m.remote_id);
+    let subject = clip(&m.subject);
+    let from = m.from.as_ref().filter(|a| a.email.len() <= MAX_TEXT);
     let importance = match m.importance {
         Importance::High => "high",
         Importance::Low => "low",
@@ -1271,21 +1308,21 @@ fn upsert_message(tx: &rusqlite::Transaction<'_>, folder: &Folder, m: &RemoteMes
             folder.account_id,
             folder.id,
             m.remote_id,
-            m.subject,
-            m.from.as_ref().and_then(|a| a.name.clone()),
-            m.from.as_ref().map(|a| a.email.clone()),
-            serde_json::to_string(&m.to)?,
-            serde_json::to_string(&m.cc)?,
+            subject,
+            from.and_then(|a| a.name.as_deref()).map(clip),
+            from.map(|a| &a.email),
+            people(&m.to)?,
+            people(&m.cc)?,
             m.date.timestamp(),
             m.preview,
             m.is_read,
             m.is_flagged,
             m.has_attachments,
             importance,
-            m.internet_message_id,
+            m.internet_message_id.as_deref().filter(|id| id.len() <= MAX_TEXT),
             keep_flags,
-            thread_key(&m.subject),
-            m.categories.as_ref().map(serde_json::to_string).transpose()?,
+            thread_key(subject),
+            m.categories.as_ref().map(|c| serde_json::to_string(&c.iter().map(|c| clip(c)).collect::<Vec<_>>())).transpose()?,
             m.focused,
             m.follow_up.is_some(),
             m.follow_up.as_ref().and_then(|f| f.start).map(|d| d.to_string()),
@@ -1401,6 +1438,25 @@ mod tests {
         store.reconcile_unread(&inbox.id, Some(&[]), None).unwrap();
         assert_eq!(unread(&store), 0);
         assert!(store.get_message(&message_id(&inbox.id, "9")).unwrap().is_read);
+    }
+
+    #[test]
+    fn a_mail_with_endless_headers_stays_small() {
+        let (store, inbox) = setup();
+        let mut m = msg("1", 100);
+        m.subject = "re:ä".repeat(300_000);
+        m.to = (0..20_000).map(|i| Address::new(Some("N".repeat(3_000)), format!("a{i}@example.com"))).collect();
+        m.cc = vec![Address::new(None, "x".repeat(100_000)), Address::new(None, "c@example.com")];
+        m.from = Some(Address::new(Some("ß".repeat(100_000)), "alice@example.com"));
+        m.categories = Some(vec!["k".repeat(100_000)]);
+        store.apply_changes(&inbox, &FolderChanges { upserted: vec![m], ..Default::default() }).unwrap();
+        let row = store.list_messages(&inbox.id, 0, 10).unwrap().remove(0);
+        assert_eq!((row.to.len(), row.cc.len()), (PEOPLE_IN_LISTS, 1));
+        assert!(serde_json::to_string(&row).unwrap().len() < 100_000);
+        let whole = store.get_message(&row.id).unwrap();
+        assert_eq!((whole.to.len(), whole.to[4_999].email.as_str()), (MAX_PEOPLE, "a4999@example.com"));
+        assert_eq!(whole.from.unwrap().email, "alice@example.com");
+        assert_eq!(whole.subject.chars().count(), MAX_TEXT);
     }
 
     #[test]

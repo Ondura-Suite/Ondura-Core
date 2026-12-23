@@ -553,7 +553,7 @@ impl MailRule {
     pub fn matches(&self, m: &MessageSummary) -> bool {
         let has = |hay: &str, needle: &Option<String>| match needle.as_deref().map(str::trim) {
             None | Some("") => true,
-            Some(n) => hay.to_lowercase().contains(&n.to_lowercase()),
+            Some(n) => contains(&hay.to_lowercase(), &n.to_lowercase()),
         };
         let from = m.from.as_ref().map(|a| format!("{} {}", a.name.clone().unwrap_or_default(), a.email)).unwrap_or_default();
         let to = m.to.iter().chain(&m.cc).map(|a| format!("{} {}", a.name.clone().unwrap_or_default(), a.email)).collect::<Vec<_>>().join(" ");
@@ -569,19 +569,34 @@ impl MailRule {
     }
 }
 
+/// `needle` somewhere in `hay` (both in lower case). A complete address only
+/// matches itself: a rule for a@example.com isn't one for eva@example.com.
+fn contains(hay: &str, needle: &str) -> bool {
+    let part = |c: char| c.is_alphanumeric() || "._%+-@".contains(c);
+    if !is_address(needle) || !needle.chars().all(part) {
+        return hay.contains(needle);
+    }
+    hay.match_indices(needle).any(|(at, n)| {
+        let after = hay[at + n.len()..].trim_start_matches('.');
+        !hay[..at].ends_with(part) && !after.starts_with(part)
+    })
+}
+
+/// `somebody@some.domain`; what mails give as sender can be any text.
+pub(crate) fn is_address(s: &str) -> bool {
+    s.split_once('@')
+        .is_some_and(|(name, domain)| !name.is_empty() && domain.contains('.') && !domain.starts_with('.') && !s.contains(char::is_whitespace))
+}
+
 /// Normalised subject used to group a conversation ("AW: WG: Hallo" → "hallo").
 pub fn thread_key(subject: &str) -> String {
     let mut s = subject.trim();
-    loop {
-        let lower = s.to_lowercase();
-        let stripped = ["re:", "aw:", "wg:", "fw:", "fwd:", "antw:", "sv:", "vs:", "tr:", "rif:"]
-            .iter()
-            .find(|p| lower.starts_with(*p))
-            .map(|p| s[p.len()..].trim_start());
-        match stripped {
-            Some(rest) => s = rest,
-            None => break,
-        }
+    // Looks at the start only: a mail can repeat the prefixes endlessly.
+    while let Some(rest) = ["re:", "aw:", "wg:", "fw:", "fwd:", "antw:", "sv:", "vs:", "tr:", "rif:"]
+        .iter()
+        .find_map(|p| s.split_at_checked(p.len()).filter(|(start, _)| start.eq_ignore_ascii_case(p)))
+    {
+        s = rest.1.trim_start();
     }
     s.to_lowercase()
 }
@@ -631,12 +646,56 @@ impl PendingOp {
 
 #[cfg(test)]
 mod tests {
-    use super::thread_key;
+    use super::*;
 
     #[test]
     fn normalises_subjects() {
         assert_eq!(thread_key("AW: WG: Re: Hallo Welt"), "hallo welt");
         assert_eq!(thread_key("Fwd:Angebot"), "angebot");
         assert_eq!(thread_key("Rechnung"), "rechnung");
+        assert_eq!(thread_key("Ä: Re"), "ä: re");
+        assert_eq!(thread_key("a\u{20ac}: x"), "a\u{20ac}: x");
+        // As long as a mail allows.
+        let start = std::time::Instant::now();
+        assert_eq!(thread_key(&"re:".repeat(500_000)), "");
+        assert!(start.elapsed().as_secs() < 5);
+    }
+
+    #[test]
+    fn a_rule_for_an_address_is_not_one_for_others() {
+        let from = |name: &str, email: &str| MessageSummary {
+            id: String::new(),
+            thread_key: String::new(),
+            account_id: "a".into(),
+            folder_id: String::new(),
+            remote_id: String::new(),
+            subject: "x".into(),
+            from: Some(Address::new(Some(name.into()), email)),
+            to: vec![],
+            cc: vec![],
+            date: Utc::now(),
+            preview: String::new(),
+            is_read: false,
+            is_flagged: false,
+            has_attachments: false,
+            importance: Importance::Normal,
+            internet_message_id: None,
+            categories: vec![],
+            pinned: false,
+            snoozed_until: None,
+            focused: None,
+            follow_up: FollowUp::default(),
+            sender_verified: false,
+        };
+        let rule = |c: &str| MailRule { enabled: true, from_contains: Some(c.into()), ..Default::default() };
+        assert!(rule("a@example.com").matches(&from("A", "A@example.com")));
+        assert!(!rule("a@example.com").matches(&from("Eva", "eva@example.com")));
+        assert!(!rule("a@example.com").matches(&from("A", "a@example.com.evil.net")));
+        assert!(rule("a@example.com").matches(&from("a@example.com (Eva)", "x@y.net")));
+        // Parts still match anywhere.
+        assert!(rule("@example.com").matches(&from("Eva", "eva@example.com")));
+        assert!(rule("eva").matches(&from("Eva", "x@y.net")));
+        assert!(rule("news@shop").matches(&from("", "mynews@shop.de")));
+        assert!(!is_address("e") && !is_address("@x.de") && !is_address("a@b") && !is_address("a b@c.de") && is_address("a@b.de"));
     }
 }

@@ -213,35 +213,148 @@ pub fn unprotect(raw: &[u8]) -> Option<ondura_smime::Unprotected> {
     ondura_smime::unprotect(raw, &k.identities, &pool, &k.trusted)
 }
 
+/// An outgoing message as [`protect_outgoing`] made it.
+///
+/// An encrypted message lists the certificates it can be opened with. A
+/// hidden (Bcc) recipient would be on that list for all others to see, so
+/// each of them gets a copy of their own (RFC 9787, 9.4.1).
+#[derive(Debug)]
+pub struct Outgoing {
+    /// For To, Cc and `hidden`; the one to keep in "Sent".
+    pub raw: Vec<u8>,
+    /// Bcc recipients of `raw`. Nothing in it tells about them.
+    pub hidden: Vec<String>,
+    copies: Option<Copies>,
+}
+
+#[derive(Debug)]
+struct Copies {
+    plain: Vec<u8>,
+    signer: Option<Identity>,
+    /// Who can open every copy: the named recipients and the sender.
+    named: Vec<Certificate>,
+    to: Vec<(String, Certificate)>,
+}
+
+impl Outgoing {
+    /// Everybody `raw` goes to.
+    pub fn recipients(&self, m: &OutgoingMessage) -> Vec<String> {
+        m.to.iter().chain(&m.cc).map(|a| a.email.clone()).chain(self.hidden.iter().cloned()).collect()
+    }
+
+    /// Whether further recipients get [`Self::copies`].
+    pub fn has_copies(&self) -> bool {
+        self.copies.is_some()
+    }
+
+    /// The other Bcc recipients and the copy for each, made one at a time.
+    /// They go out before `raw`: when that is sent, everything is.
+    pub fn copies(&self) -> impl Iterator<Item = Result<(&str, Vec<u8>)>> {
+        self.copies.iter().flat_map(|c| {
+            c.to.iter().map(|(address, own)| {
+                let mut readers = c.named.clone();
+                add_certificate(&mut readers, own.clone());
+                Ok((address.as_str(), protect(&c.plain, c.signer.as_ref(), &readers)?))
+            })
+        })
+    }
+}
+
+fn add_certificate(list: &mut Vec<Certificate>, cert: Certificate) {
+    if !list.iter().any(|c| c.der == cert.der) {
+        list.push(cert);
+    }
+}
+
+fn protect(raw: &[u8], signer: Option<&Identity>, readers: &[Certificate]) -> Result<Vec<u8>> {
+    ondura_smime::protect(raw, signer, readers, Utc::now()).map_err(|e| Error::Other(format!("S/MIME: {e}")))
+}
+
 /// Sign and/or encrypt an outgoing message as requested by its flags.
 /// Encrypted messages are also encrypted for the sender, so the copy in
 /// "Sent" stays readable.
-pub fn protect_outgoing(raw: Vec<u8>, from_email: &str, m: &OutgoingMessage) -> Result<Vec<u8>> {
+pub fn protect_outgoing(raw: Vec<u8>, from_email: &str, m: &OutgoingMessage) -> Result<Outgoing> {
+    let mut named: Vec<&str> = Vec::new();
+    let mut hidden: Vec<&str> = Vec::new();
+    for a in m.to.iter().chain(&m.cc) {
+        named.push(&a.email);
+    }
+    for a in &m.bcc {
+        if !named.iter().chain(&hidden).any(|n| n.eq_ignore_ascii_case(&a.email)) {
+            hidden.push(&a.email);
+        }
+    }
+    let owned = |list: &[&str]| list.iter().map(|a| a.to_string()).collect::<Vec<String>>();
     if !m.sign && !m.encrypt {
-        return Ok(raw);
+        return Ok(Outgoing { raw, hidden: owned(&hidden), copies: None });
     }
     let signer = if m.sign {
         Some(identity_for(from_email).ok_or_else(|| Error::Other(ondura_i18n::tr!("Für {0} ist kein S/MIME-Zertifikat eingerichtet", from_email)))?)
     } else {
         None
     };
-    let mut recipients = Vec::new();
-    if m.encrypt {
-        let mut addresses: Vec<String> = m.to.iter().chain(&m.cc).chain(&m.bcc).map(|a| a.email.clone()).collect();
-        addresses.push(from_email.to_string());
-        let missing = missing_certificates(&addresses);
-        if !missing.is_empty() {
-            return Err(Error::Other(ondura_i18n::tr!("Verschlüsseln nicht möglich – kein Zertifikat für: {0}. Öffnen Sie eine signierte Nachricht der Person; ist der Aussteller unbekannt, wählen Sie dort „Vertrauen“.", missing.join(", "))));
-        }
-        for a in &addresses {
-            if let Some(c) = certificate_for(a)
-                && !recipients.iter().any(|r: &Certificate| r.der == c.der)
-            {
-                recipients.push(c);
-            }
-        }
+    if !m.encrypt {
+        return Ok(Outgoing { raw: protect(&raw, signer.as_ref(), &[])?, hidden: owned(&hidden), copies: None });
     }
-    ondura_smime::protect(&raw, signer.as_ref(), &recipients, Utc::now()).map_err(|e| Error::Other(format!("S/MIME: {e}")))
+    let missing: Vec<String> = missing_certificates(&owned(&[&named[..], &hidden[..], &[from_email]].concat()));
+    let cannot = |missing: &[String]| {
+        Error::Other(ondura_i18n::tr!("Verschlüsseln nicht möglich – kein Zertifikat für: {0}. Öffnen Sie eine signierte Nachricht der Person; ist der Aussteller unbekannt, wählen Sie dort „Vertrauen“.", missing.join(", ")))
+    };
+    if !missing.is_empty() {
+        return Err(cannot(&missing));
+    }
+    let certificate = |a: &str| certificate_for(a).ok_or_else(|| cannot(&[a.to_string()]));
+    let mut readers = Vec::new();
+    for a in named.iter().copied().chain([from_email]) {
+        add_certificate(&mut readers, certificate(a)?);
+    }
+    // Only hidden recipients: the message itself is the first one's copy.
+    let first = if named.is_empty() && !hidden.is_empty() { vec![hidden.remove(0)] } else { Vec::new() };
+    let mut own = readers.clone();
+    for a in &first {
+        add_certificate(&mut own, certificate(a)?);
+    }
+    let sealed = protect(&raw, signer.as_ref(), &own)?;
+    let to = hidden.iter().map(|a| Ok((a.to_string(), certificate(a)?))).collect::<Result<Vec<_>>>()?;
+    let copies = (!to.is_empty()).then_some(Copies { plain: raw, signer, named: readers, to });
+    Ok(Outgoing { raw: sealed, hidden: owned(&first), copies })
+}
+
+/// A draft of a message to be encrypted, encrypted for its author: it is kept
+/// on the mail server (RFC 9787, 9.5). Never signed. Without a certificate of
+/// their own nobody can send encrypted mail, then it stays as it is.
+pub fn protect_draft(raw: Vec<u8>, from_email: &str, m: &OutgoingMessage) -> Result<Vec<u8>> {
+    match certificate_for(from_email) {
+        Some(own) if m.encrypt => protect(&raw, None, &[own]),
+        _ => Ok(raw),
+    }
+}
+
+/// `raw` for services that take the recipients from the header: with a `Bcc`
+/// line (which they don't pass on), and only for these if not `named`.
+pub fn readdressed(raw: &[u8], named: bool, bcc: &[&str]) -> Vec<u8> {
+    let mut out = Vec::with_capacity(raw.len() + 8 + bcc.iter().map(|a| a.len() + 4).sum::<usize>());
+    let mut rest = raw;
+    let mut drop = false;
+    while let Some(end) = rest.iter().position(|b| *b == b'\n') {
+        let line = &rest[..=end];
+        if line == b"\r\n" || line == b"\n" {
+            break;
+        }
+        if !line.starts_with(b" ") && !line.starts_with(b"\t") {
+            let name = line.split(|b| *b == b':').next().unwrap_or_default().trim_ascii_end();
+            drop = !named && (name.eq_ignore_ascii_case(b"to") || name.eq_ignore_ascii_case(b"cc"));
+        }
+        if !drop {
+            out.extend_from_slice(line);
+        }
+        rest = &rest[end + 1..];
+    }
+    if !bcc.is_empty() {
+        out.extend_from_slice(format!("Bcc: {}\r\n", bcc.join(",\r\n ")).as_bytes());
+    }
+    out.extend_from_slice(rest);
+    out
 }
 
 #[cfg(test)]
@@ -251,6 +364,62 @@ mod tests {
 
     fn fixture(name: &str) -> Vec<u8> {
         std::fs::read(format!("{}/../smime/tests/fixtures/{name}", env!("CARGO_MANIFEST_DIR"))).unwrap()
+    }
+
+    /// Nobody can tell from an encrypted message who else got it hidden.
+    fn hidden_recipients(me: &Identity) {
+        let person = |n: &str| Identity::from_pkcs12(&fixture(&format!("{n}.p12")), "geheim").unwrap();
+        let (anna, bert, clara) = (person("anna"), person("bert"), person("clara"));
+        let all = [me, &anna, &bert, &clara];
+        set_identities(all.map(Clone::clone).to_vec());
+        let opened_by = |raw: &[u8]| {
+            let ok = |i: &Identity| ondura_smime::unprotect(raw, std::slice::from_ref(i), &[], &[]).unwrap().info.decrypt_error.is_none();
+            all.map(ok)
+        };
+        let mail = |a: &str| Address::new(None, a);
+        let from = "niklas@example.com";
+        let raw = b"From: niklas@example.com\r\nTo: anna@example.com\r\nSubject: x\r\nContent-Type: text/plain\r\n\r\nx\r\n".to_vec();
+        let m = OutgoingMessage {
+            to: vec![mail("anna@example.com")],
+            // Anna is named, she gets no second copy.
+            bcc: vec![mail("Anna@example.com"), mail("bert@example.com"), mail("clara@example.com"), mail("bert@example.com")],
+            encrypt: true,
+            ..Default::default()
+        };
+        let out = protect_outgoing(raw.clone(), from, &m).unwrap();
+        assert_eq!(out.recipients(&m), ["anna@example.com"]);
+        assert_eq!(opened_by(&out.raw), [true, true, false, false]);
+        let copies: Vec<_> = out.copies().map(|c| c.unwrap()).map(|(a, raw)| (a, opened_by(&raw))).collect();
+        assert_eq!(copies, [("bert@example.com", [true, true, true, false]), ("clara@example.com", [true, true, false, true])]);
+
+        // Only hidden recipients: still one message each.
+        let only = OutgoingMessage { to: Vec::new(), ..m.clone() };
+        let out = protect_outgoing(raw.clone(), from, &OutgoingMessage { bcc: only.bcc[1..].to_vec(), ..only.clone() }).unwrap();
+        assert_eq!(out.recipients(&only), ["bert@example.com"]);
+        assert_eq!(opened_by(&out.raw), [true, false, true, false]);
+        let copies: Vec<_> = out.copies().map(|c| c.unwrap()).map(|(a, raw)| (a, opened_by(&raw))).collect();
+        assert_eq!(copies, [("clara@example.com", [true, false, false, true])]);
+
+        // A signature names nobody: one message for all.
+        let signed = OutgoingMessage { encrypt: false, sign: true, ..m.clone() };
+        let out = protect_outgoing(raw.clone(), from, &signed).unwrap();
+        assert!(!out.has_copies());
+        assert_eq!(out.recipients(&signed), ["anna@example.com", "bert@example.com", "clara@example.com"]);
+
+        // A draft lies on the server: only its author can read it.
+        let draft = protect_draft(raw.clone(), from, &m).unwrap();
+        assert_eq!(opened_by(&draft), [true, false, false, false]);
+        assert_eq!(protect_draft(raw.clone(), from, &signed).unwrap(), raw);
+        assert_eq!(protect_draft(raw.clone(), "nobody@example.com", &m).unwrap(), raw);
+    }
+
+    #[test]
+    fn recipients_go_into_the_header() {
+        let raw = b"From: a@x\r\nTo: b@x,\r\n c@x\r\ntopic: t\r\ncc: d@x\r\nSubject: s\r\n\r\nTo: e@x\r\n";
+        let text = |named, bcc: &[&str]| String::from_utf8(readdressed(raw, named, bcc)).unwrap();
+        assert_eq!(text(true, &[]).as_bytes(), raw);
+        assert_eq!(text(false, &["f@x"]), "From: a@x\r\ntopic: t\r\nSubject: s\r\nBcc: f@x\r\n\r\nTo: e@x\r\n");
+        assert_eq!(text(true, &["f@x", "g@x"]), "From: a@x\r\nTo: b@x,\r\n c@x\r\ntopic: t\r\ncc: d@x\r\nSubject: s\r\nBcc: f@x,\r\n g@x\r\n\r\nTo: e@x\r\n");
     }
 
     /// The keyring is global; everything runs in one test to avoid races.
@@ -275,9 +444,12 @@ mod tests {
         assert!(e.contains("anna@example.com"), "{e}");
         let to_self = OutgoingMessage { to: vec![Address::new(None, "niklas@example.com")], sign: true, ..m };
         let out = protect_outgoing(raw, "niklas@example.com", &to_self).unwrap();
-        let back = crate::preview::parse_body(&out);
+        assert!(!out.has_copies() && out.recipients(&to_self) == ["niklas@example.com"]);
+        let back = crate::preview::parse_body(&out.raw);
         let sec = back.security.unwrap();
         assert!(sec.encrypted && sec.signature.unwrap().valid);
+
+        hidden_recipients(&id);
         set_identities(Vec::new());
 
         // Somebody else's certificate from an unknown issuer: a valid

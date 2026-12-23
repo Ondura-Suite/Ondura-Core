@@ -21,7 +21,7 @@ fn rgb(hex: &str) -> Option<(i32, i32, i32)> {
     let h = hex.trim().trim_start_matches('#');
     let h = match h.len() {
         3 => h.chars().flat_map(|c| [c, c]).collect::<String>(),
-        6 | 8 => h[..6].to_string(),
+        6 | 8 => h.get(..6)?.to_string(),
         _ => return None,
     };
     let n = u32::from_str_radix(&h, 16).ok()?;

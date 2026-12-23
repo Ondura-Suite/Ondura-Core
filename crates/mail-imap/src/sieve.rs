@@ -7,6 +7,10 @@
 //! the user's filters keep working, and turning the reply off activates the
 //! previous script again. The settings are stored as JSON in a comment of
 //! the script, so they survive even while the reply is off.
+//!
+//! The app asks every IMAP account's server at each start whether a reply is
+//! on. The password only goes out on an encrypted connection: anyone between
+//! here and the server could leave STARTTLS out of its greeting.
 
 use std::sync::Arc;
 use std::time::Duration;
@@ -26,6 +30,8 @@ pub const PORT: u16 = 4190;
 pub const SCRIPT: &str = "ondura";
 const MARKER: &str = "# ondura:";
 const TIMEOUT: Duration = Duration::from_secs(20);
+/// Bytes of one answer: more than any script or list of scripts needs.
+const MAX_ANSWER: u64 = 8 << 20;
 
 /// What Ondura stores in its script besides the Sieve code.
 #[derive(Debug, Default, Serialize, Deserialize)]
@@ -78,18 +84,31 @@ fn strings(line: &str) -> Vec<String> {
 }
 
 impl Client {
+    fn new(io: Box<dyn Stream>) -> Client {
+        Client { io: BufReader::new(io), capabilities: Vec::new() }
+    }
+
     async fn read_response(&mut self) -> Result<Response> {
+        tokio::time::timeout(TIMEOUT, self.answer()).await.map_err(|_| Error::Network("ManageSieve: the server doesn't answer".into()))?
+    }
+
+    async fn answer(&mut self) -> Result<Response> {
         let mut r = Response::default();
+        let mut left = MAX_ANSWER;
         loop {
             let mut line = String::new();
-            if self.io.read_line(&mut line).await? == 0 {
-                return Err(Error::Network("ManageSieve connection closed".into()));
+            left -= (&mut self.io).take(left).read_line(&mut line).await? as u64;
+            if !line.ends_with('\n') {
+                return Err(Error::Network(if left == 0 { "ManageSieve: the answer is too long" } else { "ManageSieve connection closed" }.into()));
             }
             let line = line.trim_end_matches(['\r', '\n']).to_string();
             // A literal: {n} or {n+} at the end of the line.
-            if let Some(n) = line.strip_suffix('}').and_then(|l| l.rsplit_once('{')).and_then(|(_, n)| n.trim_end_matches('+').parse::<usize>().ok()) {
-                let mut buf = vec![0; n];
-                self.io.read_exact(&mut buf).await?;
+            if let Some(n) = line.strip_suffix('}').and_then(|l| l.rsplit_once('{')).and_then(|(_, n)| n.trim_end_matches('+').parse::<u64>().ok()) {
+                left = left.checked_sub(n).ok_or_else(|| Error::Network("ManageSieve: the answer is too long".into()))?;
+                let mut buf = Vec::new();
+                if (&mut self.io).take(n).read_to_end(&mut buf).await? as u64 != n {
+                    return Err(Error::Network("ManageSieve connection closed".into()));
+                }
                 r.literals.push(String::from_utf8_lossy(&buf).into_owned());
                 continue;
             }
@@ -130,25 +149,32 @@ impl Client {
             .await
             .map_err(|_| Error::Network("ManageSieve: connection timed out".into()))?
             .map_err(|e| Error::Network(format!("ManageSieve ({host}:{port}): {e}")))?;
-        let mut client = Client { io: BufReader::new(Box::new(tcp)), capabilities: Vec::new() };
-        let greeting = client.read_response().await?;
-        client.read_capabilities(&greeting);
-        if client.has("STARTTLS") {
-            client.command("STARTTLS").await?;
-            let plain = client.io.into_inner();
-            // Only a TcpStream is ever wrapped here; re-box after the handshake.
-            let name = rustls::pki_types::ServerName::try_from(host.to_string()).map_err(|e| Error::Network(format!("invalid host name: {e}")))?;
-            let tls = TlsConnector::from(tls).connect(name, plain).await?;
-            client = Client { io: BufReader::new(Box::new(tls)), capabilities: Vec::new() };
-            let caps = client.read_response().await?;
-            client.read_capabilities(&caps);
+        let mut plain = Client::new(Box::new(tcp));
+        let greeting = plain.read_response().await?;
+        plain.read_capabilities(&greeting);
+        if !plain.has("STARTTLS") {
+            return Err(Error::Unsupported(ondura_i18n::tr!("Der Mailserver bietet für Abwesenheitsnotizen keine verschlüsselte Verbindung an. Das Passwort wurde nicht gesendet.")));
         }
-        let token = B64.encode(format!("\0{user}\0{password}"));
-        client
-            .command(&format!("AUTHENTICATE \"PLAIN\" {}", quote(&token)))
+        plain.command("STARTTLS").await?;
+        // What came along in the clear behind the answer is dropped here.
+        let plain = plain.io.into_inner();
+        let name = rustls::pki_types::ServerName::try_from(host.to_string()).map_err(|e| Error::Network(format!("invalid host name: {e}")))?;
+        let tls = tokio::time::timeout(TIMEOUT, TlsConnector::from(tls).connect(name, plain))
             .await
-            .map_err(|e| Error::Auth(format!("ManageSieve-Anmeldung fehlgeschlagen: {e}")))?;
+            .map_err(|_| Error::Network("ManageSieve: connection timed out".into()))??;
+        let mut client = Client::new(Box::new(tls));
+        let caps = client.read_response().await?;
+        client.read_capabilities(&caps);
+        client.sign_in(user, password).await?;
         Ok(client)
+    }
+
+    async fn sign_in(&mut self, user: &str, password: &str) -> Result<()> {
+        let token = B64.encode(format!("\0{user}\0{password}"));
+        self.command(&format!("AUTHENTICATE \"PLAIN\" {}", quote(&token)))
+            .await
+            .map(|_| ())
+            .map_err(|e| Error::Auth(format!("ManageSieve-Anmeldung fehlgeschlagen: {e}")))
     }
 
     /// `(name, active)` of every script.
@@ -347,13 +373,29 @@ mod tests {
         assert_eq!(back.previous.as_deref(), Some("filters"));
     }
 
-    /// Against a real server: `ONDURA_SIEVE_TEST=host:user:password`.
+    /// Against a real server: `ONDURA_SIEVE_TEST=host:user:password`, with
+    /// `ONDURA_IMAP_TEST_CA` when its certificate comes from a CA of your own.
     #[tokio::test]
     async fn live_server() {
         let Ok(spec) = std::env::var("ONDURA_SIEVE_TEST") else { return };
         let mut parts = spec.splitn(3, ':');
         let (host, user, pw) = (parts.next().unwrap(), parts.next().unwrap(), parts.next().unwrap());
-        let tls = ondura_mail_core::net::tls_client_config();
+        let tls = match std::env::var("ONDURA_IMAP_TEST_CA") {
+            Ok(ca) => {
+                let mut roots = rustls::RootCertStore::empty();
+                for cert in rustls_pemfile::certs(&mut std::fs::read(ca).unwrap().as_slice()) {
+                    roots.add(cert.unwrap()).unwrap();
+                }
+                Arc::new(
+                    rustls::ClientConfig::builder_with_provider(Arc::new(rustls::crypto::ring::default_provider()))
+                        .with_safe_default_protocol_versions()
+                        .unwrap()
+                        .with_root_certificates(roots)
+                        .with_no_client_auth(),
+                )
+            }
+            Err(_) => ondura_mail_core::net::tls_client_config(),
+        };
         // Another active script that has to keep working.
         let mut c = Client::connect(host, PORT, tls.clone(), user, pw).await.unwrap();
         c.put("filters", "require [\"fileinto\"];\r\nif header :contains \"subject\" \"spam\" { fileinto \"Junk\"; }\r\n").await.unwrap();
@@ -376,6 +418,40 @@ mod tests {
         let scripts = c.list().await.unwrap();
         assert!(scripts.contains(&("filters".to_string(), true)), "{scripts:?}");
         c.logout().await;
+    }
+
+    /// What `connect` sends to somebody who answers with `greeting`.
+    async fn sent_to(greeting: &'static [u8]) -> (Result<()>, String) {
+        let listener = tokio::net::TcpListener::bind("127.0.0.1:0").await.unwrap();
+        let port = listener.local_addr().unwrap().port();
+        let server = tokio::spawn(async move {
+            let (mut sock, _) = listener.accept().await.unwrap();
+            let _ = sock.write_all(greeting).await;
+            let mut got = Vec::new();
+            let _ = tokio::time::timeout(Duration::from_secs(1), sock.read_to_end(&mut got)).await;
+            String::from_utf8_lossy(&got).into_owned()
+        });
+        let tls = ondura_mail_core::net::tls_client_config();
+        let result = Client::connect("127.0.0.1", port, tls, "niklas", "pw").await.map(|_| ());
+        (result, server.await.unwrap())
+    }
+
+    #[tokio::test]
+    async fn the_password_only_goes_out_encrypted() {
+        let (result, got) = sent_to(b"\"IMPLEMENTATION\" \"Test\"\r\n\"SIEVE\" \"vacation\"\r\n\"SASL\" \"PLAIN\"\r\nOK \"ready\"\r\n").await;
+        assert!(matches!(result, Err(Error::Unsupported(_))));
+        assert_eq!(got, "", "nothing is sent");
+        // Not even when it says it is encrypted from here on.
+        let (result, got) = sent_to(b"\"STARTTLS\"\r\nOK\r\nOK\r\nOK\r\nOK\r\n").await;
+        assert!(result.is_err());
+        assert!(got.starts_with("STARTTLS\r\n") && !got.contains("AUTHENTICATE"));
+    }
+
+    #[tokio::test]
+    async fn an_answer_can_not_fill_the_memory() {
+        for greeting in [&b"\"X\" {9223372036854775807}\r\n"[..], b"\"X\" {18446744073709551615+}\r\n", b"{99999999}\r\nabc"] {
+            assert!(sent_to(greeting).await.0.is_err());
+        }
     }
 
     /// Minimal ManageSieve server for the client round trip.
@@ -415,8 +491,11 @@ mod tests {
             }
             (stored, log)
         });
-        let tls = ondura_mail_core::net::tls_client_config();
-        let mut c = Client::connect("127.0.0.1", port, tls, "niklas", "pw").await.unwrap();
+        // `connect` insists on encryption; the test talks to it directly.
+        let mut c = Client::new(Box::new(TcpStream::connect(("127.0.0.1", port)).await.unwrap()));
+        let greeting = c.read_response().await.unwrap();
+        c.read_capabilities(&greeting);
+        c.sign_in("niklas", "pw").await.unwrap();
         assert!(c.sieve_extension("vacation") && c.sieve_extension("include"));
         assert_eq!(c.list().await.unwrap(), vec![("filters".to_string(), true)]);
         let reply = AutoReply { enabled: true, internal: "Bin weg".into(), ..Default::default() };

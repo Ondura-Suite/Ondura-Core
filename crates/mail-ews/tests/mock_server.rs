@@ -7,6 +7,7 @@ use base64::Engine;
 use base64::engine::general_purpose::STANDARD as B64;
 use ondura_mail_core::model::{Address, EwsConfig, FolderRole, OutgoingMessage};
 use ondura_mail_core::provider::MailProvider;
+use ondura_mail_core::smime::{Identity, set_identities};
 use ondura_mail_ews::EwsProvider;
 use wiremock::matchers::{body_string_contains, header_regex, method};
 use wiremock::{Mock, MockServer, Request, ResponseTemplate};
@@ -208,4 +209,99 @@ async fn rejects_bad_credentials() {
         .await;
     let err = provider(&server).test_login().await.unwrap_err();
     assert!(matches!(err, ondura_mail_core::Error::Auth(_)), "{err:?}");
+}
+
+/// The MIME text of every `CreateItem` request with the rest of the request.
+async fn created(server: &MockServer) -> Vec<(String, String)> {
+    let requests = server.received_requests().await.unwrap();
+    let bodies = requests.iter().filter(|r| r.headers.get("authorization").and_then(|a| a.to_str().ok()).is_some_and(|a| a.starts_with("NTLM TlRMTVNTUAAD")));
+    bodies
+        .map(|r| String::from_utf8_lossy(&r.body).into_owned())
+        .filter(|b| b.contains("<m:CreateItem "))
+        .map(|b| {
+            let (before, rest) = b.split_once("<t:MimeContent CharacterSet=\"UTF-8\">").unwrap();
+            let (mime, after) = rest.split_once('<').unwrap();
+            (String::from_utf8(B64.decode(mime).unwrap()).unwrap(), format!("{before}<{after}"))
+        })
+        .collect()
+}
+
+/// Everybody who gets an encrypted message sees whom it is encrypted for.
+#[tokio::test]
+async fn hidden_recipients_get_their_own_copy() {
+    let server = mock_exchange().await;
+    let ews = provider(&server);
+    let person = |n: &str| Identity::from_pkcs12(&std::fs::read(format!("{}/../smime/tests/fixtures/{n}.p12", env!("CARGO_MANIFEST_DIR"))).unwrap(), "geheim").unwrap();
+    let me = EwsProvider::new(
+        EwsConfig { url: format!("{}/EWS/Exchange.asmx", server.uri()), username: "CORP\\niklas".into(), mailbox: None, product: None },
+        Address::new(Some("Niklas".into()), "niklas@example.com"),
+        "geheim".into(),
+    );
+    set_identities(vec![person("user-aes"), person("anna"), person("bert"), person("clara")]);
+    let msg = OutgoingMessage {
+        to: vec![Address::new(None, "anna@example.com")],
+        bcc: vec![Address::new(None, "bert@example.com"), Address::new(None, "clara@example.com")],
+        subject: "Vertraulich".into(),
+        body_html: "<p>Streng geheim</p>".into(),
+        ..Default::default()
+    };
+    // Not encrypted: one message for all of them.
+    ews.send(&msg, &[]).await.unwrap();
+    me.send(&OutgoingMessage { encrypt: true, ..msg.clone() }, &[]).await.unwrap();
+    me.save_draft(&OutgoingMessage { encrypt: true, ..msg }, &[]).await.unwrap();
+    set_identities(Vec::new());
+
+    let sent = created(&server).await;
+    let [plain, bert, clara, main, draft] = &sent[..] else { panic!("{} requests", sent.len()) };
+    let address = |a: &str| format!("<t:EmailAddress>{a}@example.com</t:EmailAddress>");
+    assert!(plain.1.contains("SendAndSaveCopy") && plain.1.contains(&address("bert")) && plain.1.contains(&address("clara")));
+    assert!(plain.0.contains("Streng geheim"));
+    for (copy, own, other) in [(bert, "bert", "clara"), (clara, "clara", "bert")] {
+        assert!(copy.1.contains("SendOnly") && copy.1.contains(&address(own)) && !copy.1.contains(&address(other)));
+        assert!(!copy.0.contains("\r\nTo:"), "Exchange would send it to Anna too: {}", copy.0);
+        assert!(copy.0.contains("Subject: Vertraulich") && !copy.0.contains("geheim"));
+    }
+    assert!(main.1.contains("SendAndSaveCopy") && !main.1.contains("BccRecipients"));
+    assert!(main.0.contains("To: anna@example.com") && !main.0.contains("geheim"));
+    // The draft is encrypted as well, and keeps its recipients.
+    assert!(draft.1.contains("SaveOnly") && draft.1.contains(&address("clara")));
+    assert!(draft.0.contains("Subject: Vertraulich") && !draft.0.contains("geheim"));
+}
+
+/// Large mails wait until they are opened, unreadable ones don't stop the others.
+#[tokio::test]
+async fn bodies_ahead_have_limits() {
+    let server = MockServer::start().await;
+    let item = |id: &str, inner: &str| {
+        format!(r#"<m:GetItemResponseMessage ResponseClass="Success"><m:Items><t:Message>{inner}<t:ItemId Id="{id}"/></t:Message></m:Items></m:GetItemResponseMessage>"#)
+    };
+    let answer = |items: String| ResponseTemplate::new(200).set_body_string(soap(&format!("<m:GetItemResponse><m:ResponseMessages>{items}</m:ResponseMessages></m:GetItemResponse>")));
+    let size = |id: &str, n: u64| item(id, &format!("<t:Size>{n}</t:Size>"));
+    Mock::given(body_string_contains("item:Size")).respond_with(answer(size("A", 300) + &size("BIG", 41 << 20) + &size("B", 200))).mount(&server).await;
+    let mime = |id: &str, text: &str| item(id, &format!("<t:MimeContent>{text}</t:MimeContent>"));
+    Mock::given(body_string_contains("IncludeMimeContent")).respond_with(answer(mime("A", "no base64!") + &mime("B", &B64.encode(MIME)))).mount(&server).await;
+
+    let bodies = provider(&server).fetch_bodies("INBOX", &["A".into(), "BIG".into(), "B".into()]).await.unwrap();
+    assert_eq!(bodies.iter().map(|(id, _)| id.as_str()).collect::<Vec<_>>(), ["B"]);
+    let asked: Vec<String> = server.received_requests().await.unwrap().iter().map(|r| String::from_utf8_lossy(&r.body).into_owned()).filter(|b| b.contains("IncludeMimeContent")).collect();
+    assert!(asked.iter().all(|b| b.contains("Id=\"A\"") && !b.contains("Id=\"BIG\"")), "{asked:?}");
+}
+
+/// A server that never accepts a sync state is asked once more, not forever.
+#[tokio::test]
+async fn invalid_sync_states_end() {
+    let server = MockServer::start().await;
+    let ok = |body: &str| ResponseTemplate::new(200).set_body_string(soap(body));
+    Mock::given(body_string_contains("<m:SyncState>"))
+        .respond_with(ok(r#"<m:SyncFolderItemsResponse><m:ResponseMessages><m:SyncFolderItemsResponseMessage ResponseClass="Error"><m:MessageText>x</m:MessageText><m:ResponseCode>ErrorInvalidSyncStateData</m:ResponseCode></m:SyncFolderItemsResponseMessage></m:ResponseMessages></m:SyncFolderItemsResponse>"#))
+        .mount(&server)
+        .await;
+    Mock::given(body_string_contains("<m:SyncFolderItems>"))
+        .respond_with(ok(r#"<m:SyncFolderItemsResponse><m:ResponseMessages><m:SyncFolderItemsResponseMessage ResponseClass="Success"><m:SyncState>S</m:SyncState><m:IncludesLastItemInRange>false</m:IncludesLastItemInRange></m:SyncFolderItemsResponseMessage></m:ResponseMessages></m:SyncFolderItemsResponse>"#))
+        .mount(&server)
+        .await;
+    let inbox = ondura_mail_core::provider::RemoteFolder { remote_id: "INBOX".into(), name: "Inbox".into(), parent_remote_id: None, role: FolderRole::Inbox, unread_count: 0, total_count: 0, selectable: true };
+    let result = tokio::time::timeout(std::time::Duration::from_secs(20), provider(&server).sync_folder(&inbox, Some("OLD"))).await.expect("it ends");
+    assert!(result.is_err());
+    assert_eq!(server.received_requests().await.unwrap().len(), 3);
 }

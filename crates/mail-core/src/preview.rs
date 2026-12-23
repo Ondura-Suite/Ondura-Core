@@ -312,7 +312,7 @@ fn parse_plain(raw: &[u8]) -> MessageBody {
 /// HTML with the `cid:` addresses of `images` replaced by the images, and
 /// which of them were used. A picture shown a thousand times would be a
 /// thousand copies, so there is a limit for all of them together.
-fn embed_images(html: &str, images: &HashMap<String, (usize, &str, &[u8])>) -> (String, HashSet<usize>) {
+pub fn embed_images(html: &str, images: &HashMap<String, (usize, &str, &[u8])>) -> (String, HashSet<usize>) {
     let mut out = String::with_capacity(html.len());
     let mut used = HashSet::new();
     let mut room = MAX_EMBEDDED;
@@ -360,7 +360,7 @@ fn percent_decoded(s: &str) -> String {
 }
 
 /// All images put into the HTML of one message, as base64.
-const MAX_EMBEDDED: usize = 60 * 1024 * 1024;
+pub const MAX_EMBEDDED: usize = 60 * 1024 * 1024;
 
 /// Inline images larger than this stay attachments.
 pub const MAX_INLINE_IMAGE: usize = 5 * 1024 * 1024;

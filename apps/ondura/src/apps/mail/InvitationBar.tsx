@@ -1,4 +1,4 @@
-import { useEffect, useState } from "react";
+import { useEffect, useMemo, useState } from "react";
 import { Button, MessageBar, MessageBarActions, MessageBarBody, MessageBarTitle } from "@fluentui/react-components";
 import { CalendarAdd20Regular, CalendarLtr20Regular } from "@fluentui/react-icons";
 import type { Account, MessageDetail } from "../../lib/types";
@@ -23,7 +23,7 @@ function summarize(ics: string): { title: string; when: string; location: string
   const when = start
     ? start.date.toLocaleString(LOCALE, start.allDay ? { dateStyle: "full" } : { dateStyle: "full", timeStyle: "short" })
     : "";
-  return { title: get("SUMMARY") || tl("(Ohne Titel)"), when, location: get("LOCATION") };
+  return { title: get("SUMMARY").slice(0, 300) || tl("(Ohne Titel)"), when, location: get("LOCATION").slice(0, 300) };
 }
 
 /**
@@ -44,12 +44,14 @@ export function InvitationBar({ detail, accounts, onNotify }: { detail: MessageD
     setIcs(null);
     setDone(false);
     if (!att) return;
-    api.attachmentText(detail.summary.id, att.id).then(setIcs, () => setIcs(null));
+    // An answer for the message shown before doesn't count any more.
+    let live = true;
+    api.attachmentText(detail.summary.id, att.id).then((text) => live && setIcs(text), () => undefined);
+    return () => void (live = false);
   }, [detail.summary.id, att?.id]);
 
-  if (!att || !ics) return null;
-  const info = summarize(ics);
-  if (!info) return null;
+  const info = useMemo(() => (ics ? summarize(ics) : null), [ics]);
+  if (!att || !ics || !info) return null;
   const cancelled = /METHOD:CANCEL/i.test(ics);
 
   const add = async () => {

@@ -7,7 +7,7 @@ use std::sync::Mutex;
 
 use serde_json::Value;
 
-use crate::update::client;
+use crate::update::{client, read_text};
 
 type CmdResult<T> = Result<T, String>;
 
@@ -32,31 +32,31 @@ pub async fn fetch_text(url: String) -> CmdResult<String> {
     if !u.starts_with("https://") && !u.starts_with("http://") {
         return Err(ondura_i18n::tr!("Ungültige Serveradresse"));
     }
-    let mut resp = http().get(u).send().await.map_err(|e| e.to_string())?;
+    let resp = http().get(u).send().await.map_err(|e| e.to_string())?;
     if !resp.status().is_success() {
         return Err(ondura_i18n::tr!("Der Server antwortet mit {0}", resp.status()));
     }
-    let mut bytes = Vec::new();
-    while let Some(part) = resp.chunk().await.map_err(|e| e.to_string())? {
-        if bytes.len() + part.len() > FETCH_MAX {
-            return Err(ondura_i18n::tr!("Die Daten sind zu groß (über 20 MB)."));
-        }
-        bytes.extend_from_slice(&part);
-    }
-    Ok(String::from_utf8_lossy(&bytes).into_owned())
+    read_text(resp, FETCH_MAX).await?.ok_or_else(|| ondura_i18n::tr!("Die Daten sind zu groß (über 20 MB)."))
 }
 
 /// Most data `fetch_text` takes, whatever the server sends.
 const FETCH_MAX: usize = 20 * 1024 * 1024;
 
+/// The address of a text service, without the last slash. The user's text
+/// goes there: encrypted, except in the own network.
+fn service_address(server: &str) -> CmdResult<String> {
+    let base = ondura_mail_core::net::sign_in_url(server);
+    if !base.starts_with("https://") && !base.starts_with("http://") {
+        return Err(ondura_i18n::tr!("Ungültige Serveradresse"));
+    }
+    Ok(base.trim_end_matches('/').to_string())
+}
+
 /// Check text with a LanguageTool server (`https://api.languagetool.org`
 /// or an own one). Returns the server's `matches`.
 #[tauri::command]
 pub async fn grammar_check(server: String, text: String, language: String) -> CmdResult<Value> {
-    let base = server.trim().trim_end_matches('/');
-    if !base.starts_with("https://") && !base.starts_with("http://") {
-        return Err(ondura_i18n::tr!("Ungültige Serveradresse"));
-    }
+    let base = service_address(&server)?;
     let url = if base.ends_with("/v2") { format!("{base}/check") } else { format!("{base}/v2/check") };
     let body = format!("text={}&language={}&enabledOnly=false", encode(&text), encode(&language));
     let resp = http()
@@ -99,10 +99,7 @@ pub async fn translate_text(service: String, server: String, key: String, text: 
             Ok(v["translations"][0]["text"].as_str().unwrap_or_default().to_string())
         }
         _ => {
-            let base = server.trim().trim_end_matches('/');
-            if !base.starts_with("https://") && !base.starts_with("http://") {
-                return Err(ondura_i18n::tr!("Ungültige Serveradresse"));
-            }
+            let base = service_address(&server)?;
             let mut body = serde_json::json!({ "q": text, "source": if source.is_empty() { "auto" } else { &source }, "target": target, "format": "text" });
             if !key.trim().is_empty() {
                 body["api_key"] = key.trim().into();

@@ -28,8 +28,9 @@ use base64::engine::general_purpose::STANDARD as B64;
 use chrono::{DateTime, Utc};
 use ondura_mail_core::model::{Address, AutoReply, CategoryDef, DirectoryEntry, MailRule, FolderRole, Importance, OrgInfo, OutgoingMessage, Photo, Quota, ResolvedAttachment};
 use ondura_mail_core::preview::{attachment_bytes, parse_body, parse_headers};
-use ondura_mail_core::provider::{FetchedBody, FolderChanges, MailProvider, RemoteFolder, RemoteMessage, ServerScheduled};
-use ondura_mail_core::{Error, Result, categories};
+use ondura_mail_core::provider::{Ahead, FetchedBody, FolderChanges, MailProvider, RemoteFolder, RemoteMessage, ServerScheduled, add_body};
+use ondura_mail_core::smime::{self, Outgoing};
+use ondura_mail_core::{Error, Result, categories, net};
 use reqwest::{Method, StatusCode};
 use serde::Deserialize;
 use serde_json::{Value, json};
@@ -84,6 +85,7 @@ pub fn origin(url: &str) -> Option<String> {
 fn http_client() -> reqwest::Client {
     reqwest::Client::builder()
         .tls_backend_preconfigured((*ondura_mail_core::net::tls_client_config()).clone())
+        .redirect(ondura_mail_core::net::redirects())
         .connect_timeout(Duration::from_secs(20))
         .read_timeout(Duration::from_secs(90))
         .user_agent(concat!("Ondura/", env!("CARGO_PKG_VERSION")))
@@ -426,7 +428,7 @@ fn folder_changes(folder: i64, feed: &Feed) -> FolderChanges {
 impl OnduraProvider {
     /// `server_url` is any URL of the server (the account's EWS URL).
     pub fn new(server_url: &str, username: &str, password: &str, from: Address, fallback: Arc<dyn MailProvider>) -> Arc<Self> {
-        let origin = origin(server_url).unwrap_or_else(|| server_url.trim_end_matches('/').to_string());
+        let origin = origin(&net::sign_in_url(server_url)).unwrap_or_else(|| server_url.trim_end_matches('/').to_string());
         Arc::new(Self {
             push: push::Push::new(origin.clone(), username.to_string(), password.to_string()),
             origin,
@@ -461,12 +463,14 @@ impl OnduraProvider {
         Ok(self.api().await?.as_ref().is_some_and(|f| f.iter().any(|f| f == "sendAt")))
     }
 
-    async fn submit(&self, message: &OutgoingMessage, attachments: &[ResolvedAttachment], at: Option<i64>) -> Result<Value> {
-        let msg = ondura_mail_imap::build_message(&self.from, message, attachments)?;
-        let raw = ondura_mail_core::smime::protect_outgoing(msg.formatted(), &self.from.email, message)?;
-        // The envelope carries Bcc, which the message itself does not.
-        let recipients: Vec<String> = msg.envelope().to().iter().map(ToString::to_string).collect();
-        let mut body = json!({ "mime": B64.encode(&raw), "recipients": recipients, "saveCopy": true });
+    fn outgoing(&self, message: &OutgoingMessage, attachments: &[ResolvedAttachment]) -> Result<Outgoing> {
+        let raw = ondura_mail_imap::build_message(&self.from, message, attachments)?.formatted();
+        smime::protect_outgoing(raw, &self.from.email, message)
+    }
+
+    /// The recipients go along: the message itself says nothing about Bcc.
+    async fn submit(&self, raw: &[u8], recipients: &[String], save_copy: bool, at: Option<i64>) -> Result<Value> {
+        let mut body = json!({ "mime": B64.encode(raw), "recipients": recipients, "saveCopy": save_copy });
         if let Some(at) = at {
             body["sendAt"] = json!(at);
         }
@@ -577,6 +581,17 @@ impl OnduraProvider {
         Ok(self.send_req(self.request(Method::GET, &format!("/message/{id}/raw"))).await?.bytes().await.map_err(net_err)?.to_vec())
     }
 
+    /// A message to keep before it is opened; `None` if it is too large.
+    async fn raw_ahead(&self, id: &str, ahead: &mut Ahead) -> Result<Option<Vec<u8>>> {
+        let resp = self.send_req(self.request(Method::GET, &format!("/message/{}/raw", id_of(id)?))).await?;
+        let stated = resp.content_length();
+        if stated.is_some_and(|n| !ahead.takes(n)) {
+            return Ok(None);
+        }
+        let raw = net::read_up_to(resp, Ahead::MESSAGE as usize).await?;
+        Ok(raw.filter(|r| stated.is_some() || ahead.takes(r.len() as u64)))
+    }
+
     /// Files a message; returns its id.
     async fn import(&self, folder: &str, raw: &[u8], read: bool, draft: bool) -> Result<Option<String>> {
         let received = parse_headers(raw).date.map(|d| d.timestamp());
@@ -610,11 +625,10 @@ impl MailProvider for OnduraProvider {
         // before listing, so nothing that changes meanwhile is missed.
         let modseq = self.feed(NOW_MODSEQ).await?.modseq;
         let mut upserted = Vec::new();
-        while upserted.len() < WINDOW {
-            let page = self.list(&folder.remote_id, upserted.len(), PAGE.min(WINDOW - upserted.len())).await?;
-            let done = page.len() < PAGE.min(WINDOW - upserted.len());
+        for offset in (0..WINDOW).step_by(PAGE) {
+            let page = self.list(&folder.remote_id, offset, PAGE.min(WINDOW - offset)).await?;
             upserted.extend(page.iter().filter(|i| i.is_mail()).map(Item::remote));
-            if done || page.is_empty() {
+            if page.len() < PAGE {
                 break;
             }
         }
@@ -630,6 +644,25 @@ impl MailProvider for OnduraProvider {
             },
             self.fallback.fetch_body(folder_remote_id, message_remote_id).await
         )
+    }
+
+    async fn fetch_bodies(&self, folder_remote_id: &str, message_remote_ids: &[String]) -> Result<Vec<(String, FetchedBody)>> {
+        if !self.native().await? {
+            return self.fallback.fetch_bodies(folder_remote_id, message_remote_ids).await;
+        }
+        let mut ahead = Ahead::default();
+        let mut out = Vec::with_capacity(message_remote_ids.len());
+        for id in message_remote_ids {
+            let body = match self.raw_ahead(id, &mut ahead).await {
+                Ok(None) => continue,
+                Ok(Some(raw)) => Ok(FetchedBody { body: parse_body(&raw), raw: Some(raw), recipients: None }),
+                Err(e) => Err(e),
+            };
+            if !add_body(&mut out, id, body)? {
+                break;
+            }
+        }
+        Ok(out)
     }
 
     async fn fetch_older(&self, folder: &RemoteFolder, known: &HashSet<String>, oldest_date: Option<DateTime<Utc>>, limit: usize) -> Result<Vec<RemoteMessage>> {
@@ -699,13 +732,18 @@ impl MailProvider for OnduraProvider {
         }
         match trash_remote_id.filter(|t| *t != folder_remote_id) {
             // Into the trash: move every message (in pages, the list shrinks).
-            Some(trash) => loop {
-                let ids: Vec<i64> = self.list(folder_remote_id, 0, PAGE).await?.iter().map(|i| i.id).collect();
-                if ids.is_empty() {
-                    return Ok(());
+            Some(trash) => {
+                let mut moved = Vec::new();
+                loop {
+                    let ids: Vec<i64> = self.list(folder_remote_id, 0, PAGE).await?.iter().map(|i| i.id).collect();
+                    // The same again: the server keeps them where they are.
+                    if ids.is_empty() || ids == moved {
+                        return Ok(());
+                    }
+                    self.post("/bulk", json!({ "ids": ids, "action": "move", "folder": id_of(trash)? })).await?;
+                    moved = ids;
                 }
-                self.post("/bulk", json!({ "ids": ids, "action": "move", "folder": id_of(trash)? })).await?;
-            },
+            }
             None => self.post("/empty", json!({ "folder": id_of(folder_remote_id)? })).await.map(|_| ()),
         }
     }
@@ -738,15 +776,25 @@ impl MailProvider for OnduraProvider {
         if !self.native().await? {
             return self.fallback.send(message, attachments).await;
         }
-        self.submit(message, attachments, None).await?;
-        Ok(())
+        let out = self.outgoing(message, attachments)?;
+        for copy in out.copies() {
+            let (to, raw) = copy?;
+            self.submit(&raw, &[to.to_string()], false, None).await?;
+        }
+        self.submit(&out.raw, &out.recipients(message), true, None).await.map(|_| ())
     }
 
     async fn send_later(&self, message: &OutgoingMessage, attachments: &[ResolvedAttachment], at: i64) -> Result<bool> {
         if !self.sends_later().await? {
             return Ok(false);
         }
-        let v = self.submit(message, attachments, Some(at)).await?;
+        let out = self.outgoing(message, attachments)?;
+        if out.has_copies() {
+            // Several messages, which could only be taken back one by one:
+            // they wait here.
+            return Ok(false);
+        }
+        let v = self.submit(&out.raw, &out.recipients(message), true, Some(at)).await?;
         if v["scheduled"].is_null() {
             // Sent right away after all (the time had nearly come).
             debug!("send later: the server sent the message right away");
@@ -789,6 +837,7 @@ impl MailProvider for OnduraProvider {
         }
         let drafts = self.drafts_folder().await?;
         let raw = ondura_mail_imap::build_draft(&self.from, message, attachments)?.formatted();
+        let raw = smime::protect_draft(raw, &self.from.email, message)?;
         self.import(&drafts, &raw, true, true).await
     }
 

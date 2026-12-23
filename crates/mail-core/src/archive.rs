@@ -90,13 +90,42 @@ pub fn guess_role(name: &str) -> Option<FolderRole> {
     })
 }
 
-/// One folder name as a path segment: `/` and `%` escaped.
+/// One folder name as a path segment, written as Ondura Server does: `/`
+/// and `%` escaped, and what the program that unpacks the archive could take
+/// for another place than the folder it unpacks to (`..`, a backslash, a
+/// drive's colon).
 pub fn seg_encode(name: &str) -> String {
-    name.replace('%', "%25").replace('/', "%2F")
+    let dots = matches!(name, "." | "..");
+    let mut out = String::with_capacity(name.len());
+    for c in name.chars() {
+        if c.is_ascii_control() || "%/\\:".contains(c) || (dots && c == '.') {
+            out.push_str(&format!("%{:02X}", c as u32));
+        } else {
+            out.push(c);
+        }
+    }
+    out
 }
 
+/// The folder name of a path segment. Only the characters `seg_encode`
+/// escapes are read back; another program's `%41` stays as it is.
 pub fn seg_decode(seg: &str) -> String {
-    seg.replace("%2F", "/").replace("%2f", "/").replace("%25", "%")
+    let mut out = String::with_capacity(seg.len());
+    let mut rest = seg;
+    while let Some(at) = rest.find('%') {
+        out.push_str(&rest[..at]);
+        rest = &rest[at + 1..];
+        let c = rest.get(..2).filter(|h| h.bytes().all(|b| b.is_ascii_hexdigit())).and_then(|h| u8::from_str_radix(h, 16).ok()).map(char::from).filter(|c| c.is_ascii_control() || "%/\\:.".contains(*c));
+        match c {
+            Some(c) => {
+                out.push(c);
+                rest = &rest[2..];
+            }
+            None => out.push('%'),
+        }
+    }
+    out.push_str(rest);
+    out
 }
 
 /// A file name part made from a subject.
@@ -285,7 +314,16 @@ mod tests {
         assert_eq!(Flags::from_names(&f.names()), f);
         assert_eq!(flags_from_headers(b"X-Mozilla-Status: 0005\n\n"), Flags { read: true, flagged: true, ..Default::default() });
         assert_eq!(guess_role("Gesendete Elemente"), Some(FolderRole::Sent));
-        assert_eq!(seg_decode(&seg_encode("a/b%c")), "a/b%c");
+        for name in ["a/b%c", "50%2F", "..", ".", "C:\\Temp", "Tab\there", "100 %", "ä%", "%25", "a..b"] {
+            assert_eq!(seg_decode(&seg_encode(name)), name);
+        }
+        assert_eq!(seg_encode("a/b%c"), "a%2Fb%25c");
+        assert_eq!(seg_encode(".."), "%2E%2E");
+        assert_eq!(seg_encode("C:\\Temp"), "C%3A%5CTemp");
+        assert_eq!(seg_encode("a..b"), "a..b");
+        assert_eq!(seg_decode("a%2fb"), "a/b");
+        // Names another program wrote, and cut ones.
+        assert_eq!(seg_decode("%41 %zz %ä %2"), "%41 %zz %ä %2");
         assert_eq!(file_stem("Re: a/b?"), "Re a b");
     }
 }

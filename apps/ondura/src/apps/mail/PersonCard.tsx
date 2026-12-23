@@ -137,16 +137,30 @@ export function PersonName({ person, className }: { person: { name?: string | nu
   );
 }
 
+/** Names drawn at first: a mail can have thousands of recipients. */
+const SHOWN = 100;
+
 /** Several people, separated by semicolons, each opening their card. */
 export function PeopleNames({ people }: { people: { name?: string | null; email: string }[] }) {
+  const s = useStyles();
+  const [all, setAll] = useState(false);
+  const rest = all ? 0 : Math.max(0, people.length - SHOWN);
   return (
     <>
-      {people.map((p, i) => (
+      {people.slice(0, people.length - rest).map((p, i) => (
         <span key={p.email + i}>
           {i > 0 && "; "}
           <PersonName person={p} />
         </span>
       ))}
+      {rest > 0 && (
+        <>
+          {"; "}
+          <button type="button" className={s.name} onClick={() => setAll(true)}>
+            +{rest}
+          </button>
+        </>
+      )}
     </>
   );
 }

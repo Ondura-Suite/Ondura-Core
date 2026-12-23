@@ -124,6 +124,65 @@ pub struct Recipients {
     pub cc: Vec<Address>,
 }
 
+/// How much is downloaded ahead at a time. Everybody can send mails, and
+/// large ones: what doesn't fit follows with the next sync, a message over
+/// [`Ahead::MESSAGE`] only comes when it is opened.
+pub struct Ahead(u64);
+
+impl Default for Ahead {
+    fn default() -> Self {
+        Self(100 << 20)
+    }
+}
+
+impl Ahead {
+    pub const MESSAGE: u64 = 40 << 20;
+
+    /// Whether a message of `size` bytes still fits; it then counts.
+    pub fn takes(&mut self, size: u64) -> bool {
+        let fits = size <= Self::MESSAGE && size <= self.0;
+        self.0 -= if fits { size } else { 0 };
+        fits
+    }
+
+    /// What to download now, in requests for at most `most` messages and
+    /// [`Self::MESSAGE`] bytes each.
+    pub fn requests<T: Clone>(ids: &[T], most: usize, size: impl Fn(&T) -> u64) -> Vec<Vec<T>> {
+        let mut ahead = Self::default();
+        let mut out: Vec<Vec<T>> = Vec::new();
+        let mut room = 0;
+        for id in ids {
+            let size = size(id);
+            if !ahead.takes(size) {
+                continue;
+            }
+            match out.last_mut() {
+                Some(request) if request.len() < most && size <= room => {
+                    request.push(id.clone());
+                    room -= size;
+                }
+                _ => {
+                    out.push(vec![id.clone()]);
+                    room = Self::MESSAGE - size;
+                }
+            }
+        }
+        out
+    }
+}
+
+/// Adds a body of [`MailProvider::fetch_bodies`]; `false` when the rest has
+/// to wait because the server can't be reached. A single message that can't
+/// be read doesn't keep the others from coming.
+pub fn add_body(out: &mut Vec<(String, FetchedBody)>, id: &str, body: Result<FetchedBody>) -> Result<bool> {
+    match body {
+        Ok(b) => out.push((id.to_string(), b)),
+        Err(e @ (Error::Network(_) | Error::Auth(_))) => return if out.is_empty() { Err(e) } else { Ok(false) },
+        Err(e) => tracing::debug!(id, error = %e, "body not downloaded ahead"),
+    }
+    Ok(true)
+}
+
 #[async_trait]
 pub trait MailProvider: Send + Sync {
     /// List all folders of the account.
@@ -138,11 +197,14 @@ pub trait MailProvider: Send + Sync {
 
     /// Download several bodies at once (used for prefetching). The default
     /// implementation fetches them one by one; adapters override it with a
-    /// single round trip where the protocol allows.
+    /// single round trip where the protocol allows. Large ones may be left
+    /// out: those come with `fetch_body`.
     async fn fetch_bodies(&self, folder_remote_id: &str, message_remote_ids: &[String]) -> Result<Vec<(String, FetchedBody)>> {
         let mut out = Vec::with_capacity(message_remote_ids.len());
         for id in message_remote_ids {
-            out.push((id.clone(), self.fetch_body(folder_remote_id, id).await?));
+            if !add_body(&mut out, id, self.fetch_body(folder_remote_id, id).await)? {
+                break;
+            }
         }
         Ok(out)
     }
@@ -348,5 +410,34 @@ pub trait MailProvider: Send + Sync {
 
     async fn quota(&self) -> Result<Quota> {
         Err(Error::Unsupported("quota".into()))
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn large_mails_are_not_downloaded_ahead() {
+        const MB: u64 = 1 << 20;
+        let requests = |sizes: &[u64], most| {
+            let ids: Vec<usize> = (0..sizes.len()).collect();
+            Ahead::requests(&ids, most, |i| sizes[*i])
+        };
+        assert_eq!(requests(&[1, 1, 1, 1, 1], 2), [vec![0, 1], vec![2, 3], vec![4]]);
+        // One over the limit of a message, then requests of 40 MB, 100 MB in all.
+        assert_eq!(requests(&[45 * MB, 30 * MB, 10 * MB, MB, 40 * MB, 20 * MB, 19 * MB], 10), [vec![1, 2], vec![3], vec![4], vec![6]]);
+        assert!(requests(&[41 * MB], 10).is_empty());
+    }
+
+    #[test]
+    fn one_message_does_not_stop_the_others() {
+        let body = || Ok(FetchedBody { body: crate::preview::parse_body(b"\r\nx"), raw: None, recipients: None });
+        let mut out = Vec::new();
+        assert!(add_body(&mut out, "a", Err(Error::Protocol("x".into()))).unwrap());
+        assert!(add_body(&mut out, "b", Err(Error::Network("x".into()))).is_err(), "nothing yet: the sync tells");
+        assert!(add_body(&mut out, "c", body()).unwrap());
+        assert!(!add_body(&mut out, "d", Err(Error::Network("x".into()))).unwrap(), "keep what is there");
+        assert_eq!(out.len(), 1);
     }
 }
