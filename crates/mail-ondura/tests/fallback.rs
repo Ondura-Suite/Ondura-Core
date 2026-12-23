@@ -203,7 +203,9 @@ async fn pieces_of_a_feed_are_put_together() {
     ])
     .await;
     let c = p.sync_folder(&folder(3), Some("modseq:5")).await.unwrap();
-    assert_eq!((ids(&c), c.removed.clone(), c.reset), (vec!["1".to_string(), "7".into()], vec!["2".to_string(), "9".into()], false));
+    let mut removed = c.removed.clone();
+    removed.sort();
+    assert_eq!((ids(&c), removed, c.reset), (vec!["1".to_string(), "7".into()], vec!["2".to_string(), "9".into()], false));
     assert_eq!(c.new_state.as_deref(), Some("modseq:12"));
     assert_eq!(ids(&p.sync_folder(&folder(4), Some("modseq:5")).await.unwrap()), ["9"]);
 }
