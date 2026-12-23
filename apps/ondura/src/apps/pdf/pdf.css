@@ -12,37 +12,35 @@ html.dark .pdfViewer .page {
   box-shadow: 0 0 0 1px rgba(0, 0, 0, 0.5), 0 8px 24px -8px rgba(0, 0, 0, 0.7);
 }
 
-/* Printing: only the rendered pages, one per sheet. */
+/* Printing: only the rendered pages, one per sheet. They sit directly under
+   <body>: inside #root everything beyond the window's height is cut off. */
 .ondura-pdf-print {
   display: none;
 }
 @media print {
-  @page {
-    margin: 0;
-    @top-left { content: ""; }
-    @top-center { content: ""; }
-    @top-right { content: ""; }
-    @bottom-left { content: ""; }
-    @bottom-center { content: ""; }
-    @bottom-right { content: ""; }
+  html:has(> body > .ondura-pdf-print),
+  body:has(> .ondura-pdf-print) {
+    background: #fff !important;
+    height: auto !important;
+    overflow: visible !important;
   }
-  body * {
-    visibility: hidden !important;
-  }
-  .ondura-pdf-print,
-  .ondura-pdf-print * {
-    visibility: visible !important;
+  body:has(> .ondura-pdf-print) > :not(.ondura-pdf-print) {
+    display: none !important;
   }
   .ondura-pdf-print {
-    display: block !important;
-    position: absolute;
-    inset: 0 auto auto 0;
-    width: 100%;
+    display: block;
+  }
+  .ondura-pdf-print > div {
+    overflow: hidden;
+    break-after: page;
+  }
+  .ondura-pdf-print > div:last-child {
+    break-after: auto;
   }
   .ondura-pdf-print img {
     display: block;
     width: 100%;
-    page-break-after: always;
-    break-after: page;
+    height: 100%;
+    object-fit: contain;
   }
 }

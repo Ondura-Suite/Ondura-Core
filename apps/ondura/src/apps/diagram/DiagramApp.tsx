@@ -407,7 +407,7 @@ export function DiagramApp() {
     setSel([]);
     setPrinting(true);
     const style = document.createElement("style");
-    style.textContent = `@page { margin: 12mm; ${NO_BROWSER_HEADER} } @media print { #root { display: none !important; } .nx-diagram-print { display: block !important; } .nx-diagram-print svg { width: 100%; height: auto; max-height: 100vh; break-after: page; } }`;
+    style.textContent = `@page { margin: 12mm; ${NO_BROWSER_HEADER} } @media print { html, body { background: #fff !important; height: auto !important; overflow: visible !important; } #root { display: none !important; } .nx-diagram-print { display: block !important; } .nx-diagram-print svg { display: block; width: 100%; height: auto; max-height: 100vh; break-after: page; } .nx-diagram-print svg:last-child { break-after: auto; } }`;
     document.head.appendChild(style);
     setTimeout(() => {
       window.print();

@@ -7,8 +7,9 @@
 // the bytes with pdf-lib (ops.ts), digital signatures in sign.ts with the
 // CMS made by the backend.
 
-import { removeTemp, runPrintJob, tempFile, type PrintJob } from "../../lib/print";
+import { NO_BROWSER_HEADER, removeTemp, runPrintJob, tempFile, type PrintJob } from "../../lib/print";
 import { useCallback, useEffect, useMemo, useRef, useState } from "react";
+import { createPortal } from "react-dom";
 import { Button, Input, MessageBar, MessageBarActions, MessageBarBody, Slider, Spinner, Text, Tooltip, makeStyles, mergeClasses, tokens } from "@fluentui/react-components";
 import {
   ArrowAutofitWidth24Regular,
@@ -299,7 +300,7 @@ export function PdfApp() {
   const [sidePanel, setSidePanel] = useState(false);
   const [dialog, setDialog] = useState<null | "numbers" | "watermark" | "protect" | "split" | "pad" | "digital" | "ocr">(null);
   const [pendingSign, setPendingSign] = useState<DigitalSignRequest | null>(null);
-  const [printImages, setPrintImages] = useState<string[] | null>(null);
+  const [printImages, setPrintImages] = useState<{ pages: string[]; size: [number, number] } | null>(null);
   /** "Dateien vergleichen": the other file. */
   const [compare, setCompare] = useState<{ bytes: Uint8Array; name: string; current: Uint8Array } | null>(null);
   /** "Text bearbeiten": the line being edited. */
@@ -1044,7 +1045,7 @@ export function PdfApp() {
       out.push(canvas.toDataURL("image/jpeg", 0.92));
     }
     await d.loadingTask.destroy();
-    setPrintImages(out);
+    setPrintImages({ pages: out, size });
     await new Promise((r) => setTimeout(r, 300));
     return size;
   };
@@ -1064,10 +1065,14 @@ export function PdfApp() {
       }
       return;
     }
+    const style = document.createElement("style");
     try {
       const [w, h] = await renderPrintImages(data);
+      style.textContent = `@page { size: ${w}mm ${h}mm; margin: 0; ${NO_BROWSER_HEADER} }`;
+      document.head.appendChild(style);
       await runPrintJob(job, w, h);
     } finally {
+      style.remove();
       setPrintImages(null);
     }
   };
@@ -1701,13 +1706,17 @@ export function PdfApp() {
         }}
       />
       {unsaved.dialog}
-      {printImages && (
-        <div className="ondura-pdf-print">
-          {printImages.map((src, i) => (
-            <img key={i} src={src} alt="" />
-          ))}
-        </div>
-      )}
+      {printImages &&
+        createPortal(
+          <div className="ondura-pdf-print">
+            {printImages.pages.map((src, i) => (
+              <div key={i} style={{ width: `${printImages.size[0]}mm`, height: `${printImages.size[1]}mm` }}>
+                <img src={src} alt="" />
+              </div>
+            ))}
+          </div>,
+          document.body,
+        )}
     </div>
   );
 }
