@@ -1324,9 +1324,13 @@ Section Uninstall
     DeleteRegKey /ifempty HKCU "${MANUPRODUCTKEY}"
     DeleteRegKey /ifempty HKCU "${MANUKEY}"
 
-    SetShellVarContext current
-    RmDir /r "$APPDATA\${BUNDLEID}"
-    RmDir /r "$LOCALAPPDATA\${BUNDLEID}"
+    ; Ondura: deleted by the signed-in user, not by the administrator this runs
+    ; as. RMDir /r goes through links, and in a user's own folder any program of
+    ; theirs could have put one that leads to files only administrators may
+    ; delete (rmdir of cmd removes the link itself). The user's own registry
+    ; names the folders, so they are the right ones as well when somebody
+    ; else's name and password were entered for the administrator rights.
+    nsis_tauri_utils::RunAsUser "$SYSDIR\cmd.exe" `/d /c for %n in (APPDATA LOCALAPPDATA) do for /f "skip=2 tokens=2,*" %a in ('reg query "HKCU\Volatile Environment" /v %n') do rmdir /s /q "%b\${BUNDLEID}"`
   ${EndIf}
 
   !ifmacrodef NSIS_HOOK_POSTUNINSTALL
