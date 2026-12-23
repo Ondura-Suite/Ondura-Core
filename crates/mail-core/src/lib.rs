@@ -8,6 +8,7 @@
 pub mod categories;
 pub mod error;
 pub mod archive;
+mod mimeparts;
 pub mod model;
 pub mod net;
 pub mod preview;

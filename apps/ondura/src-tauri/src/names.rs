@@ -17,6 +17,13 @@ pub fn fits(name: &str) -> bool {
     !leads_out(name) && name.len() <= LONGEST && (!cfg!(windows) || fits_windows(name))
 }
 
+/// Whether an item of a drive has a name that can be the same here and
+/// there. Letters turned around, which no real name has, aren't taken: the
+/// Explorer would show a program as a PDF.
+pub fn fits_drive(name: &str) -> bool {
+    fits(name) && !name.contains(['\u{202D}', '\u{202E}'])
+}
+
 /// Windows refuses some characters, drops a dot or space at the end (the
 /// file would then be missing under the name it was given) and keeps a few
 /// names for devices.
@@ -126,6 +133,7 @@ mod tests {
             assert!(!leads_out(n) && fits(n) && fits_windows(n), "{n}");
         }
         assert!(fits(&"ä".repeat(127)) && !fits(&"ä".repeat(128)));
+        assert!(!fits_drive("Rechnung\u{202E}fdp.exe") && fits_drive("\u{2068}Max\u{2069}.vcf") && !fits_drive("a/b"));
     }
 
     #[test]

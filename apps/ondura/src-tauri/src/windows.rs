@@ -314,16 +314,36 @@ pub struct Launch {
     pub explicit: bool,
 }
 
+/// Options followed by a value of their own. Nothing that follows them is a
+/// document to open: `--share` names a file of the drive to share, and the
+/// names of libraries are chosen by other people.
+const WITH_VALUE: &[&str] = &["--app", "--share", "--share-dialog", "--online", "--versions", "--add-shortcut", "--sync-library", "--drive", "--account", "--name"];
+
+/// The arguments that are neither an option nor the value of one.
+fn free_args<S: AsRef<str>>(args: &[S]) -> Vec<&str> {
+    let mut free = Vec::new();
+    let mut it = args.iter().skip(1).map(AsRef::as_ref);
+    while let Some(a) = it.next() {
+        if WITH_VALUE.contains(&a) {
+            it.next();
+        } else if !a.starts_with("--") {
+            free.push(a);
+        }
+    }
+    free
+}
+
 /// `--app <id>` and/or a document path (file associations pass the path).
 pub fn launch_from_args<S: AsRef<str>>(args: &[S]) -> Launch {
+    let free = free_args(args);
     // Registered as `--mailto "%1"`; a bare `mailto:` argument works too.
     // (`get`: a path may have an umlaut across that position.)
-    let mailto = args.iter().skip(1).map(AsRef::as_ref).find(|a| a.len() > 7 && a.get(..7).is_some_and(|s| s.eq_ignore_ascii_case("mailto:"))).map(String::from);
+    let mailto = free.iter().find(|a| a.len() > 7 && a.get(..7).is_some_and(|s| s.eq_ignore_ascii_case("mailto:"))).map(|a| a.to_string());
     if mailto.is_some() {
         return Launch { app: "mail".into(), file: None, mailto, new_doc: false, explicit: true };
     }
     let new_doc = args.iter().any(|a| a.as_ref() == "--new");
-    let file = args.iter().skip(1).map(AsRef::as_ref).find(|a| !a.starts_with("--") && app_for_file(a).is_some()).map(String::from);
+    let file = free.iter().find(|a| app_for_file(a).is_some()).map(|a| a.to_string());
     match file {
         Some(f) => Launch { app: app_for_file(&f).unwrap_or("home").to_string(), file: Some(f), mailto: None, new_doc: false, explicit: true },
         None => {
@@ -1124,6 +1144,17 @@ mod tests {
         assert!(launch_from_args(&["ondura-text", "--app", "text", "--new"]).new_doc);
         let l = launch_from_args(&["ondura", "--mailto", "MAILTO:a@x.de?subject=Hi"]);
         assert_eq!((l.app.as_str(), l.mailto.as_deref()), ("mail", Some("MAILTO:a@x.de?subject=Hi")));
+        // What belongs to an option isn't a document: a file of the drive to
+        // share, and names other people chose.
+        for name in [r"C:\Users\n\Ondura\Brief.docx", r"\\server\x\Budget.xlsx", "mailto:a@x.de?subject=Hi", "--new"] {
+            for args in [vec!["ondura-drive", "--app", "drive", "--share", name], vec!["ondura", "--app", "drive", "--sync-library", "7", "--account", "n@x.de", "--name", name], vec!["ondura", "--app", "drive", "--versions", name]] {
+                let l = launch_from_args(&args);
+                assert_eq!((l.app.as_str(), l.file, l.mailto), ("drive", None, None), "{args:?}");
+            }
+            let joined = format!("--name={name}");
+            let l = launch_from_args(&["ondura", "--app", "drive", "--add-shortcut", "7", &joined]);
+            assert_eq!((l.app.as_str(), l.file, l.mailto, l.new_doc), ("drive", None, None, false));
+        }
         // An umlaut where "mailto:" would end.
         assert_eq!(launch_from_args(&["ondura", r"D:\abcÄnderung.docx"]).file.as_deref(), Some(r"D:\abcÄnderung.docx"));
         assert_eq!(launch_from_args(&["ondura", "/home/übung.pdf"]).app, "pdf");

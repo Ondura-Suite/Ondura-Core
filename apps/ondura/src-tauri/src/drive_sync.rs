@@ -583,7 +583,7 @@ fn walk_local(root: &Path, unfit: &mut Vec<String>) -> BTreeMap<String, LocalNod
                 continue;
             }
             let path = join(&rel, &name);
-            if raw.to_str().is_none() || !crate::names::fits(&name) {
+            if raw.to_str().is_none() || !crate::names::fits_drive(&name) {
                 unfit.push(path);
                 continue;
             }
@@ -818,7 +818,7 @@ impl RemoteTree {
             return None;
         }
         let path = join(rel, name);
-        if !crate::names::fits(name) {
+        if !crate::names::fits_drive(name) {
             self.unfit.push(path);
             return None;
         }
@@ -1914,7 +1914,7 @@ pub async fn drive_folders() -> CmdResult<Vec<String>> {
     let req = Request { account: &account, password };
     let drive = personal_drive(&req).await?;
     let remote = Remote { req, drive };
-    let mut names: Vec<String> = remote.items(None).await?.iter().filter(|i| i["kind"].as_str() == Some("folder")).filter_map(|i| i["name"].as_str().map(str::to_string)).filter(|n| !ignored(n) && crate::names::fits(n)).collect();
+    let mut names: Vec<String> = remote.items(None).await?.iter().filter(|i| i["kind"].as_str() == Some("folder")).filter_map(|i| i["name"].as_str().map(str::to_string)).filter(|n| !ignored(n) && crate::names::fits_drive(n)).collect();
     names.sort_by_key(|n| n.to_lowercase());
     Ok(names)
 }
@@ -2509,7 +2509,7 @@ fn add_shortcut(key: &str, drive: i64, folder: i64, name: &str) -> CmdResult<Pat
 /// "Add shortcut to My files" in Ondura Sites: handed to the Ondura Drive process.
 #[tauri::command]
 pub fn drive_add_shortcut(app: AppHandle, key: String, drive: i64, folder: i64, name: String) -> CmdResult<()> {
-    let args = vec!["--add-shortcut".to_string(), folder.to_string(), "--drive".into(), drive.to_string(), "--account".into(), key, "--name".into(), name];
+    let args = vec!["--add-shortcut".to_string(), folder.to_string(), "--drive".into(), drive.to_string(), "--account".into(), key, name_arg(&name)];
     if crate::windows::process_app() == "drive" {
         let mut all = vec!["ondura".to_string()];
         all.extend(args);
@@ -2532,10 +2532,16 @@ fn drop_shortcut(dir: &Path, c: &Config, sc: &Shortcut) -> CmdResult<()> {
     Ok(())
 }
 
+/// A name other people chose, for a command line: in one piece with its
+/// option, so that it can't be taken for one.
+fn name_arg(name: &str) -> String {
+    format!("--name={}", crate::names::shorten(&name.replace(|c: char| c.is_control(), " "), crate::names::LONGEST))
+}
+
 /// "Sync" of a site library: handed to the Ondura Drive process.
 #[tauri::command]
 pub fn drive_sync_library(app: AppHandle, key: String, drive: i64, name: String) -> CmdResult<()> {
-    let args = vec!["--sync-library".to_string(), drive.to_string(), "--account".into(), key, "--name".into(), name];
+    let args = vec!["--sync-library".to_string(), drive.to_string(), "--account".into(), key, name_arg(&name)];
     if crate::windows::process_app() == "drive" {
         let mut all = vec!["ondura".to_string()];
         all.extend(args);
@@ -2565,6 +2571,7 @@ pub fn drive_item_of(path: String) -> CmdResult<serde_json::Value> {
 /// `true` if the command line was one of these.
 pub fn handle_args(app: &AppHandle, args: &[String]) -> bool {
     let find = |flag: &str| args.iter().position(|a| a == flag).and_then(|i| args.get(i + 1)).cloned();
+    let name = || args.iter().find_map(|a| a.strip_prefix("--name=")).unwrap_or_default().to_string();
     if let Some(p) = find("--share") {
         let app = app.clone();
         tauri::async_runtime::spawn(async move {
@@ -2582,7 +2589,7 @@ pub fn handle_args(app: &AppHandle, args: &[String]) -> bool {
         return true;
     }
     if let Some(folder) = find("--add-shortcut").and_then(|d| d.parse::<i64>().ok()) {
-        let (key, name, drive) = (find("--account").unwrap_or_default(), find("--name").unwrap_or_default(), find("--drive").and_then(|d| d.parse::<i64>().ok()).unwrap_or(0));
+        let (key, name, drive) = (find("--account").unwrap_or_default(), name(), find("--drive").and_then(|d| d.parse::<i64>().ok()).unwrap_or(0));
         let app = app.clone();
         tauri::async_runtime::spawn(async move {
             use ondura_i18n::tr;
@@ -2602,7 +2609,7 @@ pub fn handle_args(app: &AppHandle, args: &[String]) -> bool {
         return true;
     }
     if let Some(drive) = find("--sync-library").and_then(|d| d.parse::<i64>().ok()) {
-        let (key, name) = (find("--account").unwrap_or_default(), find("--name").unwrap_or_default());
+        let (key, name) = (find("--account").unwrap_or_default(), name());
         let app = app.clone();
         tauri::async_runtime::spawn(async move {
             use ondura_i18n::tr;

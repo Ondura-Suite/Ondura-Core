@@ -3,7 +3,7 @@
 use std::collections::{HashMap, HashSet};
 
 use chrono::{DateTime, TimeZone, Utc};
-use mail_parser::{Addr, Message, MessageParser, MimeHeaders, PartType};
+use mail_parser::{Addr, Message, MessageParser, MimeHeaders};
 
 use crate::model::{Address, AttachmentInfo, MessageBody};
 
@@ -63,8 +63,18 @@ fn decode_entities(s: &str) -> String {
 
 /// Collapse whitespace and cut to [`PREVIEW_LEN`] characters.
 pub fn make_preview(text: &str) -> String {
-    let collapsed = text.split_whitespace().collect::<Vec<_>>().join(" ");
-    collapsed.chars().take(PREVIEW_LEN).collect()
+    let mut out = String::new();
+    for word in text.split_whitespace() {
+        // No character takes more than four bytes.
+        if out.len() > PREVIEW_LEN * 4 {
+            break;
+        }
+        if !out.is_empty() {
+            out.push(' ');
+        }
+        out.extend(word.chars().take(PREVIEW_LEN));
+    }
+    out.chars().take(PREVIEW_LEN).collect()
 }
 
 pub fn preview_from_body(body: &MessageBody) -> String {
@@ -95,52 +105,16 @@ pub struct ParsedHeaders {
     pub bulk: bool,
 }
 
-/// Messages attached inside messages are followed this deep; one further
-/// down counts as a plain attachment.
-const MAX_NESTED_MESSAGES: usize = 16;
-
-/// Parse a message. Every reader of mail goes through here: the parser
-/// follows `message/rfc822` parts inside each other without end, and a
-/// result nested a hundred thousand deep overflows the stack when it is let
-/// go. A single mail would end the program at every start.
+/// Parse a message. Every reader of mail goes through here and never asks
+/// the library itself, which does whatever a message asks for: a single one
+/// could hold up the program at every start. Messages attached to it are
+/// files like any other.
 fn parse_message(raw: &[u8]) -> Option<Message<'_>> {
-    let mut msg = MessageParser::default().parse(raw)?;
-    let mut level: Vec<&mut Message<'_>> = vec![&mut msg];
-    for _ in 0..MAX_NESTED_MESSAGES {
-        let mut next = Vec::new();
-        for m in level {
-            for p in m.parts.iter_mut() {
-                if let PartType::Message(inner) = &mut p.body {
-                    next.push(inner);
-                }
-            }
-        }
-        level = next;
-        if level.is_empty() {
-            return Some(msg);
-        }
+    let parts = crate::mimeparts::take_apart(raw)?;
+    if !parts.whole {
+        tracing::warn!("a message has more parts or a longer header than are read");
     }
-    // What is still nested here becomes an attachment of its bytes, and is
-    // taken apart level by level instead of by one call inside another.
-    let mut loose: Vec<Message<'_>> = Vec::new();
-    for m in level {
-        for p in m.parts.iter_mut() {
-            if matches!(p.body, PartType::Message(_))
-                && let PartType::Message(mut inner) = std::mem::replace(&mut p.body, PartType::Binary(Default::default()))
-            {
-                p.body = PartType::Binary(std::mem::take(&mut inner.raw_message));
-                loose.push(inner);
-            }
-        }
-    }
-    while let Some(mut m) = loose.pop() {
-        for p in m.parts.drain(..) {
-            if let PartType::Message(inner) = p.body {
-                loose.push(inner);
-            }
-        }
-    }
-    Some(msg)
+    Some(parts.message)
 }
 
 fn addr(a: &Addr<'_>) -> Option<Address> {
@@ -158,7 +132,7 @@ fn addresses(v: Option<&mail_parser::Address<'_>>) -> Vec<Address> {
 /// Parse a raw header block (or full message) with `mail-parser`, which
 /// takes care of RFC 2047 encoded words and charsets.
 pub fn parse_headers(raw: &[u8]) -> ParsedHeaders {
-    let Some(msg) = MessageParser::default().parse_headers(raw) else {
+    let Some(msg) = MessageParser::default().parse_headers(crate::mimeparts::header(raw)) else {
         return ParsedHeaders::default();
     };
     let date = msg
@@ -430,7 +404,29 @@ Content-Type: text/html; charset=utf-8\r\n\
         let _ = (parse_body(raw.as_bytes()), message_parts(raw.as_bytes()), attachment_bytes(raw.as_bytes(), 0));
         // An ordinary forwarded message stays an attachment one can open.
         let fwd = b"Subject: fwd\r\nContent-Type: multipart/mixed; boundary=b\r\n\r\n--b\r\nContent-Type: message/rfc822\r\n\r\nSubject: inner\r\n\r\nhi\r\n--b--\r\n";
-        assert!(String::from_utf8(attachment_bytes(fwd, 0).unwrap()).unwrap().contains("Subject: inner"));
+        assert_eq!(attachment_bytes(fwd, 0).unwrap(), b"Subject: inner\r\n\r\nhi");
+    }
+
+    #[test]
+    fn oversized_mail_is_read_as_far_as_it_goes() {
+        let head = "From: a@example.com\r\nSubject: hi\r\n";
+        let mixed = "Content-Type: multipart/mixed; boundary=b\r\n\r\n--b\r\n\r\nHello\r\n";
+        let part = "--b\r\nContent-Type: application/x; name=a\r\n\r\nx\r\n";
+        let missing: String = (0..100_000).map(|i| format!("--b\r\nContent-Type: multipart/mixed; boundary=z{i}\r\n\r\nx\r\n")).collect();
+        for raw in [
+            format!("{head}{mixed}{}", part.repeat(200_000)),
+            format!("{head}{mixed}{missing}"),
+            format!("{head}To: {}x@example.com\r\n{mixed}", "g:a@b.c;, ".repeat(1_000_000)),
+            format!("{head}Content-Type: text/plain{}\r\n\r\nHello", (0..200_000).map(|i| format!("; a{i}*0=b")).collect::<String>()),
+        ] {
+            let t = std::time::Instant::now();
+            let h = parse_headers(raw.as_bytes());
+            let body = parse_body(raw.as_bytes());
+            assert_eq!((h.subject.as_str(), h.from.unwrap().email.as_str()), ("hi", "a@example.com"));
+            assert!(body.attachments.len() <= 10_000 && t.elapsed().as_secs() < 20, "{} {:?}", body.attachments.len(), t.elapsed());
+        }
+        assert_eq!(make_preview(&format!(" {} b", "ä".repeat(1_000))), "ä".repeat(PREVIEW_LEN));
+        assert_eq!(make_preview(&" a\n b ".repeat(200)).len(), PREVIEW_LEN);
     }
 
     #[test]
