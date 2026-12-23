@@ -31,7 +31,10 @@ const NAME_CONSTRAINTS: &str = "2.5.29.30";
 /// The same goes for the issuer's other names and statements about qualified
 /// certificates.
 const HARMLESS: [&str; 9] = ["2.5.29.16", "2.5.29.18", "2.5.29.31", "2.5.29.32", "2.5.29.33", "2.5.29.35", "2.5.29.36", "2.5.29.54", "1.3.6.1.5.5.7.1.3"];
+const SHA1: &str = "1.3.14.3.2.26";
 const SHA1_RSA: &str = "1.2.840.113549.1.1.5";
+const MD5: &str = "1.2.840.113549.2.5";
+const MD5_RSA: &str = "1.2.840.113549.1.1.4";
 const ANY_PURPOSE: &str = "2.5.29.37.0";
 const EMAIL_PURPOSE: &str = "1.3.6.1.5.5.7.3.4";
 /// Signing documents: RFC 9336, Microsoft, Adobe.
@@ -250,11 +253,7 @@ impl Certificate {
     }
 
     /// Whether this certificate was signed by the key in `issuer_spki`.
-    /// SHA-1 does not count: two certificates with the same hash can be made.
     fn signed_by_spki(&self, issuer_spki: &[u8]) -> bool {
-        if self.sig_alg == SHA1_RSA {
-            return false;
-        }
         let Ok(key) = rsa_key_from_spki(issuer_spki) else { return false };
         verify_rsa(&key, &self.sig_alg, None, &self.tbs, &self.signature).is_ok()
     }
@@ -270,10 +269,12 @@ pub fn rsa_key_from_spki(spki: &[u8]) -> Result<RsaPublicKey> {
     RsaPublicKey::from_pkcs1_der(bits.body.get(1..).unwrap_or_default()).map_err(|e| Error::Format(format!("RSA key: {e}")))
 }
 
-/// Hash `data` with the digest algorithm named by `oid`.
+/// Hash `data`, for a signature, with the digest algorithm named by `oid`.
+/// Not with SHA-1 or MD5: two texts, certificates or PDF files with the same
+/// hash can be made, and a signature under the one then fits the other.
 pub fn digest(oid: &str, data: &[u8]) -> Result<(Vec<u8>, Pkcs1v15Sign)> {
     Ok(match oid {
-        "1.3.14.3.2.26" | "1.2.840.113549.1.1.5" => (sha1::Sha1::digest(data).to_vec(), Pkcs1v15Sign::new::<sha1::Sha1>()),
+        SHA1 | SHA1_RSA | MD5 | MD5_RSA => return Err(Error::Outdated),
         "2.16.840.1.101.3.4.2.1" | "1.2.840.113549.1.1.11" => (sha2::Sha256::digest(data).to_vec(), Pkcs1v15Sign::new::<sha2::Sha256>()),
         "2.16.840.1.101.3.4.2.2" | "1.2.840.113549.1.1.12" => (sha2::Sha384::digest(data).to_vec(), Pkcs1v15Sign::new::<sha2::Sha384>()),
         "2.16.840.1.101.3.4.2.3" | "1.2.840.113549.1.1.13" => (sha2::Sha512::digest(data).to_vec(), Pkcs1v15Sign::new::<sha2::Sha512>()),

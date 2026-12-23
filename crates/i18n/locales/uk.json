@@ -106,6 +106,7 @@
  "Die Signatur des Updates ist ungültig – die Datei wurde nicht installiert.": "Підпис оновлення недійсний – файл не встановлено.",
  "Die Signatur konnte nicht geladen werden: {0}": "Не вдалося завантажити підпис: {0}",
  "Die Signatur passt nicht zum Inhalt": "Підпис не відповідає вмісту",
+ "Die Signatur wurde mit einem veralteten Verfahren erstellt, das sich fälschen lässt": "Підпис створено застарілим способом, який можна підробити",
  "Die Standardsammlung kann nicht gelöscht werden": "Колекцію за замовчуванням не можна видалити",
  "Die Update-Prüfung ist fehlgeschlagen (HTTP {0}).": "Не вдалося перевірити наявність оновлень (HTTP {0}).",
  "Die Update-Prüfung ist fehlgeschlagen: {0}": "Не вдалося перевірити наявність оновлень: {0}",

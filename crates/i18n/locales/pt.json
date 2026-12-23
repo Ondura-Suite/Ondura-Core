@@ -106,6 +106,7 @@
  "Die Signatur des Updates ist ungültig – die Datei wurde nicht installiert.": "A assinatura da atualização é inválida – o ficheiro não foi instalado.",
  "Die Signatur konnte nicht geladen werden: {0}": "Não foi possível carregar a assinatura: {0}",
  "Die Signatur passt nicht zum Inhalt": "A assinatura não corresponde ao conteúdo",
+ "Die Signatur wurde mit einem veralteten Verfahren erstellt, das sich fälschen lässt": "A assinatura foi criada com um método obsoleto que pode ser falsificado",
  "Die Standardsammlung kann nicht gelöscht werden": "A coleção predefinida não pode ser eliminada",
  "Die Update-Prüfung ist fehlgeschlagen (HTTP {0}).": "Falha na procura de atualizações (HTTP {0}).",
  "Die Update-Prüfung ist fehlgeschlagen: {0}": "Falha na procura de atualizações: {0}",

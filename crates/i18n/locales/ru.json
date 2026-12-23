@@ -106,6 +106,7 @@
  "Die Signatur des Updates ist ungültig – die Datei wurde nicht installiert.": "Подпись обновления недействительна – файл не установлен.",
  "Die Signatur konnte nicht geladen werden: {0}": "Не удалось загрузить подпись: {0}",
  "Die Signatur passt nicht zum Inhalt": "Подпись не соответствует содержимому",
+ "Die Signatur wurde mit einem veralteten Verfahren erstellt, das sich fälschen lässt": "Подпись создана устаревшим способом, который можно подделать",
  "Die Standardsammlung kann nicht gelöscht werden": "Коллекцию по умолчанию нельзя удалить",
  "Die Update-Prüfung ist fehlgeschlagen (HTTP {0}).": "Не удалось проверить наличие обновлений (HTTP {0}).",
  "Die Update-Prüfung ist fehlgeschlagen: {0}": "Не удалось проверить наличие обновлений: {0}",

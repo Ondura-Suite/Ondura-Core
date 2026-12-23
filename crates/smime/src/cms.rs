@@ -224,6 +224,7 @@ pub fn verify(data: &[u8], detached: Option<&[u8]>, pool: &[Certificate], truste
             }
         }
         Err(Error::Unsupported(what)) => check.problem = Some(ondura_i18n::tr!("Nicht unterstützt: {0}", what)),
+        Err(e @ Error::Outdated) => check.problem = Some(e.to_string()),
         Err(_) => check.problem = Some(ondura_i18n::tr!("Die Signatur passt nicht zum Inhalt")),
     }
     Ok((check, content))

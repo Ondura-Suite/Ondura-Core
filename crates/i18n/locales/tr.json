@@ -106,6 +106,7 @@
  "Die Signatur des Updates ist ungültig – die Datei wurde nicht installiert.": "Güncelleştirmenin imzası geçersiz – dosya yüklenmedi.",
  "Die Signatur konnte nicht geladen werden: {0}": "İmza yüklenemedi: {0}",
  "Die Signatur passt nicht zum Inhalt": "İmza içerikle eşleşmiyor",
+ "Die Signatur wurde mit einem veralteten Verfahren erstellt, das sich fälschen lässt": "İmza, taklit edilebilen eski bir yöntemle oluşturulmuş",
  "Die Standardsammlung kann nicht gelöscht werden": "Varsayılan koleksiyon silinemez",
  "Die Update-Prüfung ist fehlgeschlagen (HTTP {0}).": "Güncelleştirme denetimi başarısız (HTTP {0}).",
  "Die Update-Prüfung ist fehlgeschlagen: {0}": "Güncelleştirme denetimi başarısız: {0}",

@@ -106,6 +106,7 @@
  "Die Signatur des Updates ist ungültig – die Datei wurde nicht installiert.": "The update's signature is invalid – the file wasn't installed.",
  "Die Signatur konnte nicht geladen werden: {0}": "Couldn't load the signature: {0}",
  "Die Signatur passt nicht zum Inhalt": "The signature doesn't match the content",
+ "Die Signatur wurde mit einem veralteten Verfahren erstellt, das sich fälschen lässt": "The signature was made with an outdated method that can be forged",
  "Die Standardsammlung kann nicht gelöscht werden": "The default collection can't be deleted",
  "Die Update-Prüfung ist fehlgeschlagen (HTTP {0}).": "The update check failed (HTTP {0}).",
  "Die Update-Prüfung ist fehlgeschlagen: {0}": "The update check failed: {0}",

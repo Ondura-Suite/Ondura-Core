@@ -106,6 +106,7 @@
  "Die Signatur des Updates ist ungültig – die Datei wurde nicht installiert.": "De handtekening van de update is ongeldig – het bestand is niet geïnstalleerd.",
  "Die Signatur konnte nicht geladen werden: {0}": "Kan de handtekening niet laden: {0}",
  "Die Signatur passt nicht zum Inhalt": "De handtekening past niet bij de inhoud",
+ "Die Signatur wurde mit einem veralteten Verfahren erstellt, das sich fälschen lässt": "De handtekening is gemaakt met een verouderde methode die vervalst kan worden",
  "Die Standardsammlung kann nicht gelöscht werden": "De standaardverzameling kan niet worden verwijderd",
  "Die Update-Prüfung ist fehlgeschlagen (HTTP {0}).": "Controleren op updates mislukt (HTTP {0}).",
  "Die Update-Prüfung ist fehlgeschlagen: {0}": "Controleren op updates mislukt: {0}",

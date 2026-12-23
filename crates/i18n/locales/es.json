@@ -106,6 +106,7 @@
  "Die Signatur des Updates ist ungültig – die Datei wurde nicht installiert.": "La firma de la actualización no es válida: el archivo no se instaló.",
  "Die Signatur konnte nicht geladen werden: {0}": "No se pudo cargar la firma: {0}",
  "Die Signatur passt nicht zum Inhalt": "La firma no corresponde al contenido",
+ "Die Signatur wurde mit einem veralteten Verfahren erstellt, das sich fälschen lässt": "La firma se creó con un método obsoleto que se puede falsificar",
  "Die Standardsammlung kann nicht gelöscht werden": "La colección predeterminada no se puede eliminar",
  "Die Update-Prüfung ist fehlgeschlagen (HTTP {0}).": "Error al buscar actualizaciones (HTTP {0}).",
  "Die Update-Prüfung ist fehlgeschlagen: {0}": "Error al buscar actualizaciones: {0}",

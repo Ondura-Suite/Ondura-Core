@@ -106,6 +106,7 @@
  "Die Signatur des Updates ist ungültig – die Datei wurde nicht installiert.": "Päivityksen allekirjoitus on virheellinen – tiedostoa ei asennettu.",
  "Die Signatur konnte nicht geladen werden: {0}": "Allekirjoitusta ei voitu ladata: {0}",
  "Die Signatur passt nicht zum Inhalt": "Allekirjoitus ei vastaa sisältöä",
+ "Die Signatur wurde mit einem veralteten Verfahren erstellt, das sich fälschen lässt": "Allekirjoitus on tehty vanhentuneella menetelmällä, joka voidaan väärentää",
  "Die Standardsammlung kann nicht gelöscht werden": "Oletuskokoelmaa ei voi poistaa",
  "Die Update-Prüfung ist fehlgeschlagen (HTTP {0}).": "Päivitysten haku epäonnistui (HTTP {0}).",
  "Die Update-Prüfung ist fehlgeschlagen: {0}": "Päivitysten haku epäonnistui: {0}",

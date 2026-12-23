@@ -24,6 +24,9 @@ pub enum Error {
     Format(String),
     #[error("not supported: {0}")]
     Unsupported(String),
+    /// A signature over a SHA-1 or MD5 hash.
+    #[error("{}", ondura_i18n::tr!("Die Signatur wurde mit einem veralteten Verfahren erstellt, das sich fälschen lässt"))]
+    Outdated,
     #[error("{0}")]
     Crypto(String),
     #[error("signature does not match")]

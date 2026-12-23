@@ -216,6 +216,34 @@ fn attributes_do_not_pass_as_content() {
 }
 
 #[test]
+fn hashes_that_can_be_forged_do_not_count() {
+    let id = identity();
+    let real = cms::sign(b"Hallo", &id.key, &id.chain, Utc::now()).unwrap();
+    let sd = der::Tlv::parse(&real).unwrap().child(1).unwrap().child(0).unwrap();
+    let parts = sd.children().unwrap();
+    let info = parts[4].child(0).unwrap().children().unwrap();
+    // The same signature as an older program makes it, and one that names
+    // its certificate by the key.
+    let signed = |oid: &str, hash: &dyn Fn(&[u8]) -> Vec<u8>, scheme: Pkcs1v15Sign, who: &[u8]| {
+        let attribute = |oid: &str, value: Vec<u8>| der::seq(&[&der::oid(oid), &der::set_of(&[value])]);
+        let mut attributes = der::set_of(&[attribute("1.2.840.113549.1.9.3", der::oid("1.2.840.113549.1.7.1")), attribute("1.2.840.113549.1.9.4", der::octets(&hash(b"Hallo")))]);
+        let value = der::octets(&id.key.sign(scheme, &hash(&attributes)).unwrap());
+        attributes[0] = 0xa0;
+        let info = der::seq(&[info[0].raw, who, &der::alg(oid, None), &attributes, &der::alg("1.2.840.113549.1.1.1", None), &value]);
+        let all = der::seq(&[parts[0].raw, parts[1].raw, parts[2].raw, parts[3].raw, &der::set_of(&[info])]);
+        cms::verify(&der::seq(&[&der::oid("1.2.840.113549.1.7.2"), &der::ctx(0, &all)]), Some(b"Hallo"), &[], &[], Purpose::Mail).unwrap().0
+    };
+    let sha256 = |d: &[u8]| sha2::Sha256::digest(d).to_vec();
+    let sha1 = |d: &[u8]| sha1::Sha1::digest(d).to_vec();
+    let new = || Pkcs1v15Sign::new::<sha2::Sha256>();
+    assert!(signed("2.16.840.1.101.3.4.2.1", &sha256, new(), info[1].raw).valid);
+    let by_key = der::tlv(0x80, id.certificate().key_id.as_deref().unwrap());
+    assert!(signed("2.16.840.1.101.3.4.2.1", &sha256, new(), &by_key).valid);
+    let old = signed("1.3.14.3.2.26", &sha1, Pkcs1v15Sign::new::<sha1::Sha1>(), info[1].raw);
+    assert!(!old.valid && old.problem.unwrap().contains("fälschen"));
+}
+
+#[test]
 fn endless_nesting_is_refused() {
     for unit in [&[0x30u8, 0x80][..], &[0xa0, 0x80], &[0x24, 0x80], &[0x31, 0x84, 0x00, 0xff, 0xff, 0xff]] {
         let deep = unit.repeat(400_000);

@@ -106,6 +106,7 @@
  "Die Signatur des Updates ist ungültig – die Datei wurde nicht installiert.": "Opdateringens signatur er ugyldig – filen blev ikke installeret.",
  "Die Signatur konnte nicht geladen werden: {0}": "Signaturen kunne ikke indlæses: {0}",
  "Die Signatur passt nicht zum Inhalt": "Signaturen stemmer ikke med indholdet",
+ "Die Signatur wurde mit einem veralteten Verfahren erstellt, das sich fälschen lässt": "Signaturen er lavet med en forældet metode, der kan forfalskes",
  "Die Standardsammlung kann nicht gelöscht werden": "Standardsamlingen kan ikke slettes",
  "Die Update-Prüfung ist fehlgeschlagen (HTTP {0}).": "Søgningen efter opdateringer mislykkedes (HTTP {0}).",
  "Die Update-Prüfung ist fehlgeschlagen: {0}": "Søgningen efter opdateringer mislykkedes: {0}",

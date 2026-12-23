@@ -106,6 +106,7 @@
  "Die Signatur des Updates ist ungültig – die Datei wurde nicht installiert.": "Podpis aktualizace je neplatný – soubor nebyl nainstalován.",
  "Die Signatur konnte nicht geladen werden: {0}": "Podpis nelze načíst: {0}",
  "Die Signatur passt nicht zum Inhalt": "Podpis neodpovídá obsahu",
+ "Die Signatur wurde mit einem veralteten Verfahren erstellt, das sich fälschen lässt": "Podpis byl vytvořen zastaralou metodou, kterou lze zfalšovat",
  "Die Standardsammlung kann nicht gelöscht werden": "Výchozí kolekci nelze odstranit",
  "Die Update-Prüfung ist fehlgeschlagen (HTTP {0}).": "Vyhledání aktualizací se nezdařilo (HTTP {0}).",
  "Die Update-Prüfung ist fehlgeschlagen: {0}": "Vyhledání aktualizací se nezdařilo: {0}",
