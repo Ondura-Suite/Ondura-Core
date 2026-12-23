@@ -32,13 +32,16 @@ pub struct Pkcs12 {
     pub chain: Vec<Certificate>,
 }
 
-/// Rounds of the key derivation a file may ask for. Usual are a few thousand
-/// up to about a million; the number in the file could keep a core busy for
-/// years.
-const MAX_ROUNDS: u64 = 10_000_000;
+/// Rounds of the key derivation all parts of a file may ask for together.
+/// Usual are a few thousand up to about a million; the numbers in the file
+/// could keep a core busy for years.
+const MAX_ROUNDS: u64 = 20_000_000;
 
-fn rounds(t: &Tlv) -> Result<u64> {
-    t.small_int().ok().filter(|n| (1..=MAX_ROUNDS).contains(n)).ok_or_else(|| Error::Unsupported("key derivation".into()))
+/// The rounds stated in `t`, taken from what is `left`.
+fn rounds(t: &Tlv, left: &mut u64) -> Result<u64> {
+    let n = t.small_int().ok().filter(|n| (1..=*left).contains(n)).ok_or_else(|| Error::Unsupported("key derivation".into()))?;
+    *left -= n;
+    Ok(n)
 }
 
 /// PKCS#12 key derivation (RFC 7292, appendix B.2) with SHA-1.
@@ -79,7 +82,7 @@ fn pkcs12_kdf(password: &str, salt: &[u8], iterations: u64, id: u8, len: usize) 
 
 /// Decrypt data protected by a password-based scheme (`alg` is the
 /// AlgorithmIdentifier element).
-fn pbe_decrypt(alg: &Tlv, password: &str, data: &[u8]) -> Result<Vec<u8>> {
+fn pbe_decrypt(alg: &Tlv, password: &str, data: &[u8], left: &mut u64) -> Result<Vec<u8>> {
     let id = alg.child(0)?.oid()?;
     let params = alg.child(1)?;
     let wrong = || Error::Crypto(ondura_i18n::tr!("Falsches Passwort oder beschädigte Datei"));
@@ -91,7 +94,7 @@ fn pbe_decrypt(alg: &Tlv, password: &str, data: &[u8]) -> Result<Vec<u8>> {
             }
             let kp = kdf.child(1)?.children()?;
             let salt = kp.first().ok_or_else(|| Error::Format("no salt".into()))?.octets()?;
-            let iterations = kp.get(1).ok_or_else(|| Error::Format("no iterations".into())).and_then(rounds)? as u32;
+            let iterations = kp.get(1).ok_or_else(|| Error::Format("no iterations".into())).and_then(|t| rounds(t, left))? as u32;
             let prf = kp.iter().skip(2).find(|t| t.tag == crate::der::SEQUENCE).and_then(|t| t.child(0).ok()).and_then(|o| o.oid().ok());
             let scheme = params.child(1)?;
             let cipher = scheme.child(0)?.oid()?;
@@ -115,7 +118,7 @@ fn pbe_decrypt(alg: &Tlv, password: &str, data: &[u8]) -> Result<Vec<u8>> {
         }
         PBE_SHA_3DES | PBE_SHA_RC2_128 | PBE_SHA_RC2_40 => {
             let salt = params.child(0)?.octets()?;
-            let iterations = rounds(&params.child(1)?)?;
+            let iterations = rounds(&params.child(1)?, left)?;
             let key_len = match id.as_str() {
                 PBE_SHA_3DES => 24,
                 PBE_SHA_RC2_128 => 16,
@@ -148,6 +151,7 @@ pub fn parse(data: &[u8], password: &str) -> Result<Pkcs12> {
     let safes = Tlv::parse(&safes_der)?;
     let mut keys: Vec<(Vec<u8>, Option<Vec<u8>>)> = Vec::new();
     let mut certs: Vec<(Certificate, Option<Vec<u8>>)> = Vec::new();
+    let mut left = MAX_ROUNDS;
     for ci in safes.children()? {
         let kind = ci.child(0)?.oid()?;
         let contents = match kind.as_str() {
@@ -157,7 +161,7 @@ pub fn parse(data: &[u8], password: &str) -> Result<Pkcs12> {
                 let eci = ed.child(1)?;
                 let alg = eci.child(1)?;
                 let enc = eci.child(2)?.octets()?;
-                pbe_decrypt(&alg, password, &enc)?
+                pbe_decrypt(&alg, password, &enc, &mut left)?
             }
             _ => continue,
         };
@@ -176,7 +180,7 @@ pub fn parse(data: &[u8], password: &str) -> Result<Pkcs12> {
                 SHROUDED_KEY_BAG => {
                     let alg = value.child(0)?;
                     let enc = value.child(1)?.octets()?;
-                    keys.push((pbe_decrypt(&alg, password, &enc)?, local_id));
+                    keys.push((pbe_decrypt(&alg, password, &enc, &mut left)?, local_id));
                 }
                 CERT_BAG => {
                     let der = value.child(1)?.child(0)?.octets()?;
@@ -208,6 +212,13 @@ pub fn parse(data: &[u8], password: &str) -> Result<Pkcs12> {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn a_whole_file_shares_the_rounds() {
+        let mut left = MAX_ROUNDS;
+        let mut take = |n: u64| rounds(&Tlv::parse(&crate::der::int(n)).unwrap(), &mut left).is_ok();
+        assert_eq!([0, 9_000_000, 9_000_000, 9_000_000, 1_000_000].map(&mut take), [false, true, true, false, true]);
+    }
 
     #[test]
     fn kdf_matches_reference() {

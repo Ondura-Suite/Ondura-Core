@@ -19,13 +19,18 @@ const ORGANIZATION: &str = "2.5.4.10";
 const SUBJECT_ALT_NAME: &str = "2.5.29.17";
 const SUBJECT_KEY_ID: &str = "2.5.29.14";
 const KEY_USAGE: &str = "2.5.29.15";
+const DIGITAL_SIGNATURE: u8 = 0x80;
+const NON_REPUDIATION: u8 = 0x40;
+const KEY_CERT_SIGN: u8 = 0x04;
 const BASIC_CONSTRAINTS: &str = "2.5.29.19";
 const EXT_KEY_USAGE: &str = "2.5.29.37";
 /// Limits on the names a CA may certify; they are not evaluated here.
 const NAME_CONSTRAINTS: &str = "2.5.29.30";
 /// Extensions about policies, revocation lists and key ids. They may be
 /// critical, but don't change whom a certificate speaks for.
-const HARMLESS: [&str; 6] = ["2.5.29.31", "2.5.29.32", "2.5.29.33", "2.5.29.35", "2.5.29.36", "2.5.29.54"];
+/// The same goes for the issuer's other names and statements about qualified
+/// certificates.
+const HARMLESS: [&str; 9] = ["2.5.29.16", "2.5.29.18", "2.5.29.31", "2.5.29.32", "2.5.29.33", "2.5.29.35", "2.5.29.36", "2.5.29.54", "1.3.6.1.5.5.7.1.3"];
 const SHA1_RSA: &str = "1.2.840.113549.1.1.5";
 const ANY_PURPOSE: &str = "2.5.29.37.0";
 const EMAIL_PURPOSE: &str = "1.3.6.1.5.5.7.3.4";
@@ -54,6 +59,8 @@ pub struct Certificate {
     pub key_id: Option<Vec<u8>>,
     /// May issue certificates (basicConstraints and keyUsage say so).
     ca: bool,
+    /// May sign messages and documents (keyUsage doesn't rule it out).
+    signs: bool,
     /// How many further issuers may follow below this one.
     path_len: Option<usize>,
     /// Extended key usages; `None`: for any purpose.
@@ -152,7 +159,7 @@ impl Certificate {
         let spki = f.next().ok_or_else(|| Error::Format("no key".into()))?;
         let mut emails: Vec<String> = name_values(&subject, EMAIL_ADDRESS);
         let mut key_id = None;
-        let (mut ca, mut path_len, mut may_sign_certs, mut purposes, mut unknown_rule) = (false, None, true, None, false);
+        let (mut ca, mut path_len, mut usage, mut purposes, mut unknown_rule) = (false, None, None, None, false);
         for rest in f {
             if rest.tag != 0xa3 {
                 continue;
@@ -175,10 +182,8 @@ impl Certificate {
                         ca = rules.first().is_some_and(|b| b.tag == der::BOOLEAN && b.body.iter().any(|v| *v != 0));
                         path_len = rules.iter().find(|r| r.tag == der::INTEGER).map(|n| n.small_int().map_or(0, |n| usize::try_from(n).unwrap_or(usize::MAX)));
                     }
-                    KEY_USAGE => {
-                        // BIT STRING: unused bits, then the flags; keyCertSign is bit 5.
-                        may_sign_certs = Tlv::parse(value.body)?.body.get(1).is_some_and(|b| b & 0x04 != 0);
-                    }
+                    // BIT STRING: unused bits, then the flags.
+                    KEY_USAGE => usage = Some(Tlv::parse(value.body)?.body.get(1).copied().unwrap_or(0)),
                     EXT_KEY_USAGE => purposes = Some(Tlv::parse(value.body)?.children()?.iter().filter_map(|o| o.oid().ok()).collect::<Vec<_>>()),
                     NAME_CONSTRAINTS => unknown_rule = true,
                     id if HARMLESS.contains(&id) => {}
@@ -199,7 +204,8 @@ impl Certificate {
             subject_name: display_name(&subject),
             issuer_name: display_name(&issuer),
             key_id,
-            ca: ca && may_sign_certs,
+            ca: ca && usage.is_none_or(|u| u & KEY_CERT_SIGN != 0),
+            signs: usage.is_none_or(|u| u & (DIGITAL_SIGNATURE | NON_REPUDIATION) != 0),
             path_len,
             purposes,
             unknown_rule,
@@ -320,7 +326,7 @@ pub fn chain_trust(cert: &Certificate, pool: &[Certificate], trusted: &[String],
     if listed(cert) {
         return Trust::Trusted;
     }
-    if cert.unknown_rule || !cert.valid_at(at) || !purpose.allowed_by(cert) {
+    if cert.unknown_rule || !cert.signs || !cert.valid_at(at) || !purpose.allowed_by(cert) {
         return Trust::Unknown;
     }
     let issuers: Vec<&Certificate> = pool.iter().filter(|c| c.ca && !c.unknown_rule && c.valid_at(at) && purpose.allowed_by(c)).take(MAX_POOL).collect();

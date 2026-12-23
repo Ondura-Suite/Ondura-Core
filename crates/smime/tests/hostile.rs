@@ -111,6 +111,12 @@ fn only_authorities_issue_certificates() {
     assert_eq!(mail(person(), vec![between().with("2.5.29.19", true, &der::seq(&[]))]), Trust::Unknown);
     // A CA certificate whose key may only sign data.
     assert_eq!(mail(person(), vec![between().ca(None).with("2.5.29.15", true, &[0x03, 0x02, 0x07, 0x80])]), Trust::Unknown);
+    // A person's key that may only encrypt, only sign documents, or both kinds of signing.
+    for (usage, trust) in [(0x20, Trust::Unknown), (0x40, Trust::Trusted), (0xc0, Trust::Trusted)] {
+        assert_eq!(mail(person().with("2.5.29.15", true, &[0x03, 0x02, 0x05, usage]), vec![between().ca(None)]), trust, "{usage:#x}");
+    }
+    // Statements about a qualified certificate don't change whom it speaks for.
+    assert_eq!(mail(person().with("1.3.6.1.5.5.7.1.3", true, &der::seq(&[])), vec![between().ca(None)]), Trust::Trusted);
     // One issuer too many below a CA.
     assert_eq!(mail(person(), vec![draft("Zwischenstelle", "Stelle").ca(None), draft("Stelle", "Root").ca(Some(0))]), Trust::Unknown);
     // CAs and certificates for websites only.
@@ -133,6 +139,18 @@ fn only_authorities_issue_certificates() {
     // Many issuers that vouch for each other don't keep the check busy.
     let circle: Vec<Certificate> = (0..40).map(|_| draft("Zwischenstelle", "Zwischenstelle").ca(None).sign(&key)).collect();
     assert_eq!(check(&person().sign(&key), &circle, Purpose::Mail), Trust::Unknown);
+}
+
+#[test]
+fn structures_full_of_tiny_elements_are_refused() {
+    let full = |n: usize| der::tlv(der::SEQUENCE, &der::null().repeat(n));
+    assert_eq!(der::Tlv::parse(&full(40_000)).unwrap().children().unwrap().len(), 40_000);
+    assert!(der::Tlv::parse(&full(100_000)).is_err());
+    assert!(der::Tlv::parse(&der::seq(&[&full(30_000), &full(30_000)])).is_err());
+    // Long content in small pieces is fine.
+    let pieces = der::octets(&[7; 100]).repeat(200_000);
+    let content = der::tlv(0x24, &pieces);
+    assert_eq!(der::Tlv::parse(&content).unwrap().octets().unwrap().len(), 20_000_000);
 }
 
 #[test]

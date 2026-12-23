@@ -36,6 +36,12 @@ pub struct Tlv<'a> {
 /// end the program.
 const MAX_DEPTH: usize = 64;
 
+/// Elements in one structure. One of two bytes takes forty to look at, so a
+/// message full of them would fill the memory. Certificates and recipients
+/// need a few hundred each, long content comes in pieces of a kilobyte or so.
+const MAX_ELEMENTS: usize = 50_000;
+const BYTES_PER_ELEMENT: usize = 64;
+
 fn err(msg: &str) -> Error {
     Error::Format(msg.to_string())
 }
@@ -96,7 +102,21 @@ fn read_at(input: &[u8], depth: usize) -> Result<(Tlv<'_>, &[u8])> {
 impl<'a> Tlv<'a> {
     /// Parse a complete element (trailing bytes are ignored).
     pub fn parse(input: &'a [u8]) -> Result<Tlv<'a>> {
-        Ok(read(input)?.0)
+        let t = read(input)?.0;
+        t.count(&mut (MAX_ELEMENTS + t.raw.len() / BYTES_PER_ELEMENT), 0)?;
+        Ok(t)
+    }
+
+    /// Takes the elements in this one from what is `left`. Broken ones are
+    /// noticed when somebody asks for them.
+    fn count(&self, left: &mut usize, depth: usize) -> Result<()> {
+        *left = left.checked_sub(1).ok_or_else(|| err("too many elements"))?;
+        let mut rest = if self.tag & 0x20 == 0 || depth > MAX_DEPTH { &[] } else { self.body };
+        while let Ok((t, r)) = read(rest) {
+            t.count(left, depth + 1)?;
+            rest = r;
+        }
+        Ok(())
     }
 
     pub fn expect(self, tag: u8) -> Result<Tlv<'a>> {
