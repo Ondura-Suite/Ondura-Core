@@ -50,6 +50,54 @@ async function book(): Promise<Uint8Array> {
   return d.save({ useObjectStreams: false });
 }
 
+/** Three pages, each with a picture and a word of its own, that share one list of everything, as many programs write it. */
+async function sharing(): Promise<Uint8Array> {
+  const d = await PDFDocument.create({ updateMetadata: false });
+  const { context } = d;
+  const text = (s: string) => PDFString.of(s);
+  const list = context.nextRef();
+  const stream = (s: string, dict: Record<string, unknown> = {}) => context.register(context.flateStream(s, dict as Record<string, string>));
+  const picture = (w: string) => stream(`Bild ${w}`, { Type: "XObject", Subtype: "Image", Width: 1, Height: 1 });
+  const form = (s: string, more: Record<string, unknown> = {}) => stream(s, { Type: "XObject", Subtype: "Form", BBox: [0, 0, 9, 9], ...more });
+  const XObject: Record<string, unknown> = {};
+  const Properties: Record<string, unknown> = {};
+  const Font: Record<string, unknown> = { F0: { Type: "Font", Subtype: "Type1", BaseFont: "Helvetica" } };
+  const Pattern: Record<string, unknown> = {};
+  const ExtGState: Record<string, unknown> = {};
+  WORDS.forEach((w, i) => {
+    XObject[`Im ${i}`] = picture(w);
+    XObject[`Deep${i}`] = picture(`tief ${w}`);
+    // Two forms draw the second picture: one with the list all have, one with none.
+    XObject[`Own${i}`] = form(`/Deep${i} Do`, { Resources: list });
+    XObject[`None${i}`] = form(`/P${i} BDC (x) Tj EMC /T${i} 9 Tf (a) Tj /G${i} gs`);
+    Properties[`P${i}`] = { ActualText: text(`Genannt ${w}`) };
+    // Letters drawn by hand, a pattern, and a mask, with nothing of their own.
+    Font[`T${i}`] = { Type: "Font", Subtype: "Type3", FontMatrix: [1, 0, 0, 1, 0, 0], CharProcs: { a: stream(`/Pat${i} scn (${w}) Tj`) } };
+    Pattern[`Pat${i}`] = stream(`(Muster ${w}) Tj`, { Type: "Pattern", PatternType: 1, BBox: [0, 0, 9, 9] });
+    ExtGState[`G${i}`] = { Type: "ExtGState", SMask: { S: "Luminosity", G: form(`(Maske ${w}) Tj /Own${i} Do`) } };
+  });
+  context.assign(list, context.obj({ XObject, Properties, Font, Pattern, ExtGState, ProcSet: ["PDF"] } as unknown as Record<string, string>));
+  const tree = d.catalog.Pages();
+  WORDS.forEach((_, i) => {
+    const p = d.addPage([300 + i, 400]);
+    p.node.delete(N("Resources"));
+    p.node.set(N("Contents"), context.obj([stream(`q /Im#20${i} Do Q BT /F0 9`), stream(` Tf ET /None${i} Do`)]));
+    p.node.set(N("PieceInfo"), context.obj({ Prog: { Private: text("Alles: eins zwei drei") } }));
+  });
+  tree.set(N("Resources"), list);
+  d.catalog.set(N("AcroForm"), context.obj({ Fields: [], DR: list }));
+  d.catalog.set(N("PieceInfo"), context.obj({ Prog: { Private: text("Alles: eins zwei drei") } }));
+  const xmp = `<x:xmpmeta xmlns:x="adobe:ns:meta/"><rdf:RDF xmlns:rdf="http://www.w3.org/1999/02/22-rdf-syntax-ns#"><rdf:Description rdf:about="" xmlns:xmp="http://ns.adobe.com/xap/1.0/" xmlns:xmpGImg="http://ns.adobe.com/xap/1.0/g/img/"><xmp:CreatorTool>Ondura</xmp:CreatorTool><xmp:Thumbnails><rdf:Alt><rdf:li><xmpGImg:image>eins zwei drei</xmpGImg:image></rdf:li></rdf:Alt></xmp:Thumbnails></rdf:Description></rdf:RDF></x:xmpmeta>`;
+  d.catalog.set(N("Metadata"), context.register(context.stream(xmp, { Type: "Metadata", Subtype: "XML" })));
+  return d.save({ useObjectStreams: false });
+}
+
+/** What the resources of the pages name. */
+async function names(b: Uint8Array) {
+  const d = await PDFDocument.load(b);
+  return d.getPages().map((p) => ["XObject", "Font"].flatMap((k) => p.node.Resources()?.lookupMaybe(N(k), PDFDict)?.keys().map((x) => x.decodeText()) ?? []).join(" "));
+}
+
 /** Which of the words stand anywhere in the file, shown or not, apart from `known`. */
 async function inside(bytes: Uint8Array, known = ""): Promise<string[]> {
   const d = await PDFDocument.load(bytes, { updateMetadata: false });
@@ -134,6 +182,38 @@ describe("what is gone from a PDF is gone from the file", () => {
     const link = out.getPage(0).node.lookup(N("Annots"), PDFArray).lookup(2, PDFDict);
     expect(link.lookup(N("Dest"), PDFArray).get(0)).toBe(out.getPage(2).ref);
     expect(out.getForm().getFields().length).toBe(3);
+  });
+  it("leaves pages that share a list only what they use", async () => {
+    const own = (i: number) => `Im ${i} None${i} Own${i} F0 T${i}`;
+    const file = await sharing();
+    expect(await inside(file)).toEqual(WORDS);
+    const two = await deletePages(file, [0]);
+    expect(await inside(two)).toEqual(["zwei", "drei"]);
+    expect(await names(two)).toEqual([own(1), own(2)]);
+    expect(await inside(await deletePages(file, [0, 2]))).toEqual(["zwei"]);
+    expect(await inside(await extractPages(file, [1]))).toEqual(["zwei"]);
+    // What a page is copied from keeps all it had.
+    const three = await duplicatePages(file, [1]);
+    expect(await names(three)).toEqual([expect.stringContaining("Im 2"), own(1), own(1), expect.stringContaining("Im 0")]);
+    expect(await inside(await deletePages(three, [1, 2]))).toEqual(["eins", "drei"]);
+    expect(await inside(await replaceWithImages(file, new Map([[1, png]])))).toEqual(["eins", "drei"]);
+    // Nothing else of the properties is lost.
+    const d = await PDFDocument.load(two);
+    expect(new TextDecoder().decode((d.catalog.lookup(N("Metadata")) as PDFRawStream).contents)).toContain("Ondura");
+    // All of it is still drawn: the form in the form, the letters, the pattern in them, the mask.
+    const d1 = await PDFDocument.load(await extractPages(file, [1]));
+    const at = (...way: string[]) => way.reduce((o, k) => (o as PDFDict | PDFRawStream).constructor === PDFDict ? (o as PDFDict).lookup(N(k))! : (o as PDFRawStream).dict.lookup(N(k))!, d1.getPage(0).node.Resources()! as unknown);
+    expect((at("ExtGState", "G1", "SMask", "G") as PDFRawStream).dict.get(N("Subtype"))).toBe(N("Form"));
+    expect(at("Pattern", "Pat1")).toBeInstanceOf(PDFRawStream);
+    expect(at("XObject", "Own1", "Resources", "XObject", "Deep1")).toBeInstanceOf(PDFRawStream);
+  });
+  it("says so when what is redacted could still be on a page it can't read", async () => {
+    const d = await PDFDocument.load(await sharing());
+    (d.getPage(2).node.lookup(N("Contents"), PDFArray).lookup(0) as PDFRawStream).dict.set(N("Filter"), N("JBIG2Decode"));
+    const file = await d.save();
+    await expect(replaceWithImages(file, new Map([[1, png]]))).rejects.toThrow(/nicht lesen/);
+    // A page that is only taken out doesn't have to be a secret.
+    expect(await names(await deletePages(file, [1]))).toEqual(["Im 0 None0 Own0 F0 T0", expect.stringContaining("Im 1")]);
   });
   it("changes both sets of properties", async () => {
     const d = await PDFDocument.load(await book());

@@ -1376,6 +1376,7 @@
  "Eine Sparkline je Zeile des Bereichs": "One sparkline per row of the range",
  "Eine Tabelle kann keine andere Tabelle überlappen.": "A table can't overlap another table.",
  "Eine Zeile pro Element. Tab rückt ein (Unterpunkt), Umschalt+Tab rückt aus.": "One line per item. Tab indents (sub-item), Shift+Tab outdents.",
+ "Eine andere Seite lässt sich nicht lesen. Sie könnte noch enthalten, was geschwärzt werden soll.": "Another page can't be read. It may still hold what is to be redacted.",
  "Eine digitale Signatur belegt, wer das PDF signiert hat und dass es danach nicht verändert wurde. Sie brauchen dafür ein Zertifikat (.p12/.pfx).": "A digital signature proves who signed the PDF and that it hasn't been changed since. You need a certificate (.p12/.pfx).",
  "Eine neue Seite anlegen": "Create a new page",
  "Eine oder mehrere E-Mail-Adressen von Personen Ihres Ondura Servers.": "One or more e-mail addresses of people on your Ondura Server.",

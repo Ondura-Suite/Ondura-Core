@@ -1376,6 +1376,7 @@
  "Eine Sparkline je Zeile des Bereichs": "Ett minidiagram per rad i området",
  "Eine Tabelle kann keine andere Tabelle überlappen.": "En tabell kan inte överlappa en annan tabell.",
  "Eine Zeile pro Element. Tab rückt ein (Unterpunkt), Umschalt+Tab rückt aus.": "Ett objekt per rad. Tabb drar in (underobjekt), Skift+Tabb minskar indraget.",
+ "Eine andere Seite lässt sich nicht lesen. Sie könnte noch enthalten, was geschwärzt werden soll.": "En annan sida kan inte läsas. Den kan fortfarande innehålla det som ska maskeras.",
  "Eine digitale Signatur belegt, wer das PDF signiert hat und dass es danach nicht verändert wurde. Sie brauchen dafür ein Zertifikat (.p12/.pfx).": "En digital signatur bevisar vem som signerade PDF-filen och att den inte har ändrats sedan dess. Du behöver ett certifikat (.p12/.pfx).",
  "Eine neue Seite anlegen": "Skapa en ny sida",
  "Eine oder mehrere E-Mail-Adressen von Personen Ihres Ondura Servers.": "En eller flera e-postadresser till personer på din Ondura Server.",

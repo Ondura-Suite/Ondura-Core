@@ -2,7 +2,8 @@
 // page out of the list, or putting a picture in its place, leaves what was on
 // it in the file, where anyone can read it. Here it goes for good.
 
-import { PDFArray, PDFDict, PDFHexString, PDFInvalidObject, PDFName, PDFNumber, PDFPageLeaf, PDFRawStream, PDFRef, PDFStream, PDFString, decodePDFRawStream, type PDFDocument, type PDFObject, type PDFPage } from "@cantoo/pdf-lib";
+import { PDFArray, PDFDict, PDFFlateStream, PDFHexString, PDFInvalidObject, PDFName, PDFNumber, PDFPageLeaf, PDFRawStream, PDFRef, PDFStream, PDFString, decodePDFRawStream, type PDFDocument, type PDFObject, type PDFPage } from "@cantoo/pdf-lib";
+import { tl } from "../../lib/i18n";
 
 const N = (name: string) => PDFName.of(name);
 
@@ -62,10 +63,12 @@ export function sweep(doc: PDFDocument) {
 
 /**
  * Takes these pages out of what all pages share: the form (with the values of
- * their fields) and the structure for screen readers (which can repeat texts
- * and describe pictures). Called while the pages still have their annotations.
+ * their fields), the structure for screen readers (which can repeat texts and
+ * describe pictures), previews of the document, and lists of pictures. Called
+ * while the pages still have their annotations and contents. With `strict` it
+ * is an error when that can't be told for another page.
  */
-export function detach(doc: PDFDocument, pages: PDFPage[]) {
+export function detach(doc: PDFDocument, pages: PDFPage[], strict = false) {
   const widgets = new Set<PDFObject>();
   for (const p of pages) {
     const annots = p.node.lookup(N("Annots"));
@@ -73,6 +76,9 @@ export function detach(doc: PDFDocument, pages: PDFPage[]) {
   }
   dropFields(doc, widgets);
   dropStructure(doc, new Set(pages.map((p) => p.ref)));
+  const left = doc.getPages().filter((p) => !pages.includes(p));
+  dropPreviews(doc, left);
+  ownResources(doc, left, pages, strict);
 }
 
 interface Branch {
@@ -171,10 +177,223 @@ function dropStructure(doc: PDFDocument, pages: Set<PDFRef>) {
       if (e.raw instanceof PDFRef) context.delete(e.raw);
     } else if (e.changed) {
       if (left.length < e.kids.length) e.dict.set(N("K"), context.obj(left.map((k) => k.raw)));
-      // Stands for all that was in it.
-      for (const key of ["ActualText", "Alt", "E"]) e.dict.delete(N(key));
+      // These stand for all that was in it.
+      for (const key of ["ActualText", "Alt", "E", "T", "AF", "Phoneme"]) e.dict.delete(N(key));
+      dropTexts(e.dict);
     }
   }
+}
+
+/** Takes texts out of an element's attributes (the summary of a table, say), and what a program noted about it. */
+function dropTexts(element: PDFDict) {
+  const { context } = element;
+  const all = element.lookup(N("A"));
+  const plain: PDFDict[] = [];
+  for (const raw of all instanceof PDFArray ? all.asArray() : [all]) {
+    const a = context.lookup(raw);
+    if (!(a instanceof PDFDict) || a.get(N("O")) === N("UserProperties")) continue;
+    const copy = context.obj({}) as PDFDict;
+    for (const [key, value] of a.entries()) {
+      const v = context.lookup(value);
+      if (!(v instanceof PDFString || v instanceof PDFHexString)) copy.set(key, value);
+    }
+    plain.push(copy);
+  }
+  if (plain.length) element.set(N("A"), context.obj(plain));
+  else element.delete(N("A"));
+}
+
+/** The lists of a page's resources that lead to something drawn or written. */
+const KINDS = ["XObject", "Pattern", "Properties", "Font", "ExtGState"].map(N);
+/** Those of them that hold pictures and texts. */
+const HOLDING = KINDS.slice(0, 3);
+const RESOURCES = N("Resources");
+
+const SLASH = "/".charCodeAt(0);
+/** Ends a name in a content: white space and delimiters. */
+const ENDS = new Set([..."\0\t\n\f\r ()<>[]{}/%"].map((c) => c.charCodeAt(0)));
+
+/** The names on `list` that stand in a content, whatever it uses them for. */
+function* namesIn(data: Uint8Array, list: Map<string, unknown>) {
+  for (let i = data.indexOf(SLASH); i >= 0; i = data.indexOf(SLASH, i)) {
+    let name = "";
+    while (++i < data.length && !ENDS.has(data[i])) name += String.fromCharCode(data[i]);
+    if (name.includes("#")) name = name.replace(/#([0-9A-Fa-f]{2})/g, (_, h: string) => String.fromCharCode(parseInt(h, 16)));
+    if (list.has(name)) yield name;
+  }
+}
+
+/** A stream unpacked. Throws when it is packed in a way that can't be read here. */
+function unpacked(s: PDFRawStream): Uint8Array {
+  const { dict } = s;
+  // Shows nothing: a box that isn't ticked, say.
+  if (!s.contents.length) return s.contents;
+  const how = dict.lookup(N("DecodeParms"));
+  for (const raw of how instanceof PDFArray ? how.asArray() : [how]) {
+    const p = dict.context.lookup(raw);
+    const predictor = p instanceof PDFDict ? p.lookup(N("Predictor")) : undefined;
+    if (predictor instanceof PDFNumber && predictor.asNumber() > 1) throw new Error("Predictor");
+  }
+  return decodePDFRawStream(s).decode();
+}
+
+/**
+ * Many programs give all pages one list of pictures, forms and fonts. Leaves
+ * these pages, and the forms and patterns they draw, only what they use of it,
+ * so that nothing of other pages stays in the file with them. With `gone` this
+ * is only done to lists those pages used as well. What can't be read keeps all
+ * it has, or is an error when `strict`.
+ */
+export function ownResources(doc: PDFDocument, pages: PDFPage[], gone?: PDFPage[], strict = false) {
+  const { context } = doc;
+  const dictOf = (o?: PDFObject) => {
+    const x = context.lookup(o);
+    return x instanceof PDFStream ? x.dict : x instanceof PDFDict ? x : undefined;
+  };
+
+  type Entry = { kind: PDFName; key: PDFName; value: PDFObject };
+  const lists = new Map<PDFDict, Map<string, Entry[]>>();
+  /** What a list of resources names, by the names as they stand in contents. */
+  const listOf = (res: PDFDict) => {
+    let list = lists.get(res);
+    if (!list) {
+      lists.set(res, (list = new Map()));
+      for (const kind of KINDS) {
+        for (const [key, value] of dictOf(res.get(kind))?.entries() ?? []) {
+          const name = key.decodeText();
+          const same = list.get(name);
+          if (same) same.push({ kind, key, value });
+          else list.set(name, [{ kind, key, value }]);
+        }
+      }
+    }
+    return list;
+  };
+
+  // What the lists of the pages that are gone lead to.
+  const leadsTo = (res: PDFDict) => {
+    const out: (PDFObject | undefined)[] = [res, ...HOLDING.map((k) => context.lookup(res.get(k)))];
+    for (const all of listOf(res).values()) for (const e of all) if (HOLDING.includes(e.kind)) out.push(context.lookup(e.value));
+    return out.filter((o): o is PDFObject => !!o);
+  };
+  const loose = new Set<PDFObject>();
+  for (const p of gone ?? []) {
+    const res = dictOf(p.node.getInheritableAttribute(RESOURCES));
+    if (res && !loose.has(res)) for (const o of leadsTo(res)) loose.add(o);
+  }
+  const shared = new Map<PDFDict, boolean>();
+  const isShared = (res: PDFDict) => {
+    let is = shared.get(res);
+    if (is === undefined) shared.set(res, (is = !gone || leadsTo(res).some((o) => loose.has(o))));
+    return is;
+  };
+
+  /** What a page, form or pattern draws, or the letters of a font. */
+  const contents = (x: PDFObject): Uint8Array[] => {
+    const out: Uint8Array[] = [];
+    const read = (raw?: PDFObject) => {
+      const s = context.lookup(raw);
+      if (s instanceof PDFFlateStream) out.push(s.getUnencodedContents());
+      else if (s instanceof PDFRawStream) out.push(unpacked(s));
+    };
+    if (x instanceof PDFStream) {
+      if (x.dict.get(N("Subtype")) !== N("Image")) read(x);
+    } else if (x instanceof PDFPageLeaf) {
+      const own = x.lookup(N("Contents"));
+      for (const c of own instanceof PDFArray ? own.asArray() : [own]) read(c);
+      // Notes drawn without resources of their own.
+      const notes = x.lookup(N("Annots"));
+      for (const note of notes instanceof PDFArray ? notes.asArray() : []) {
+        for (const look of dictOf(dictOf(note)?.get(N("AP")))?.values() ?? []) {
+          const one = context.lookup(look);
+          for (const s of one instanceof PDFDict ? one.values() : [one]) if (!dictOf(s)?.get(RESOURCES)) read(s);
+        }
+      }
+    } else {
+      for (const letter of dictOf(dictOf(x)?.get(N("CharProcs")))?.values() ?? []) read(letter);
+    }
+    return out;
+  };
+
+  /** `res` with only what `x` uses of it. */
+  const usedBy = (x: PDFObject, res: PDFDict): PDFDict => {
+    const list = listOf(res);
+    const used = new Set<string>();
+    const seen = new Set<PDFObject>([x]);
+    const todo = [x];
+    while (todo.length) {
+      for (const content of contents(todo.pop()!)) {
+        for (const name of namesIn(content, list)) {
+          if (used.has(name)) continue;
+          used.add(name);
+          for (const { kind, value } of list.get(name)!) {
+            // Forms, patterns and drawn fonts that bring no resources take those they are used with.
+            const at = context.lookup(kind === N("ExtGState") ? dictOf(dictOf(value)?.get(N("SMask")))?.get(N("G")) : value);
+            if (!at || kind === N("Properties") || seen.has(at) || dictOf(at)?.get(RESOURCES)) continue;
+            seen.add(at);
+            todo.push(at);
+          }
+        }
+      }
+    }
+    const own = context.obj({}) as PDFDict;
+    for (const [key, value] of res.entries()) if (!KINDS.includes(key)) own.set(key, value);
+    for (const name of used) {
+      for (const { kind, key, value } of list.get(name)!) {
+        if (!own.get(kind)) own.set(kind, context.obj({}));
+        own.lookup(kind, PDFDict).set(key, value);
+      }
+    }
+    return own;
+  };
+
+  const nodes = pages.map((p) => p.node);
+  const seen = new Set<PDFObject>(nodes);
+  const todo: PDFObject[] = [...nodes];
+  while (todo.length) {
+    const x = todo.pop()!;
+    const dict = dictOf(x);
+    const raw = x instanceof PDFPageLeaf ? x.getInheritableAttribute(RESOURCES) : dict?.get(RESOURCES);
+    const res = dictOf(raw);
+    if (dict && raw && res && isShared(res)) {
+      let own = raw;
+      try {
+        own = usedBy(x, res);
+      } catch {
+        if (strict) throw new Error(tl("Eine andere Seite lässt sich nicht lesen. Sie könnte noch enthalten, was geschwärzt werden soll."));
+      }
+      dict.set(RESOURCES, own);
+    }
+    const parts = x instanceof PDFArray ? x.asArray() : (dict?.entries() ?? []).filter(([key]) => key !== N("Parent") && key !== N("P")).map(([, v]) => v);
+    for (const part of parts) {
+      const o = context.lookup(part);
+      if (!o || seen.has(o) || !(o instanceof PDFArray || dictOf(o))) continue;
+      // Links and notes lead to other pages.
+      const type = dictOf(o)?.get(N("Type"));
+      if (type === N("Page") || type === N("Pages")) continue;
+      seen.add(o);
+      todo.push(o);
+    }
+  }
+  if (!gone) return;
+  // Every page has its own now.
+  for (const node of nodes) {
+    for (let up = node.Parent(); up && !seen.has(up); up = up.Parent()) {
+      seen.add(up);
+      const res = dictOf(up.get(RESOURCES));
+      if (res && isShared(res)) up.delete(RESOURCES);
+    }
+  }
+  // Of the form's list only fonts are used by their names, and none that is drawn.
+  const form = dictOf(doc.catalog.get(N("AcroForm")));
+  const res = dictOf(form?.get(N("DR")));
+  if (!form || !res || !isShared(res)) return;
+  const own = context.obj({}) as PDFDict;
+  for (const [key, value] of res.entries()) if (!KINDS.includes(key)) own.set(key, value);
+  const fonts = context.obj({}) as PDFDict;
+  for (const [key, value] of dictOf(res.get(N("Font")))?.entries() ?? []) if (dictOf(value)?.get(N("Subtype")) !== N("Type3")) fonts.set(key, value);
+  own.set(N("Font"), fonts);
+  form.set(N("DR"), own);
 }
 
 interface Bookmark {
@@ -275,10 +494,12 @@ function namedDests(doc: PDFDocument): Map<string, PDFObject> {
 /**
  * The form fields on pages copied from elsewhere, each on its own: through its
  * parent a field would bring along the whole form it belongs to, with what is
- * filled in on all other pages.
+ * filled in on all other pages. A program's own copy of the whole document,
+ * which can stand with any page, stays behind.
  */
 export function standAlone(doc: PDFDocument, pages: PDFPage[]) {
   for (const p of pages) {
+    p.node.delete(N("PieceInfo"));
     const annots = p.node.lookup(N("Annots"));
     if (!(annots instanceof PDFArray)) continue;
     for (const a of annots.asArray()) {
@@ -304,14 +525,16 @@ export function standAlone(doc: PDFDocument, pages: PDFPage[]) {
 const RDF = "http://www.w3.org/1999/02/22-rdf-syntax-ns#";
 const DC = "http://purl.org/dc/elements/1.1/";
 
-/** Changes the properties a PDF states as XML (XMP). When they can't be read they are dropped. */
-function editXmp(doc: PDFDocument, change: (xml: Document, parts: Element[]) => void) {
+/** Changes the properties a PDF states as XML (XMP), if they hold `what`. When they can't be read they are dropped. */
+function editXmp(doc: PDFDocument, change: (xml: Document, parts: Element[]) => void, what?: RegExp) {
   const key = N("Metadata");
   const raw = doc.catalog.get(key);
   if (!raw) return;
   try {
     const old = doc.context.lookup(raw) as PDFRawStream;
-    const xml = new DOMParser().parseFromString(new TextDecoder("utf-8", { fatal: true }).decode(decodePDFRawStream(old).decode()), "application/xml");
+    const text = new TextDecoder("utf-8", { fatal: true }).decode(unpacked(old));
+    if (what && !what.test(text)) return;
+    const xml = new DOMParser().parseFromString(text, "application/xml");
     change(xml, [...xml.getElementsByTagName("*")].filter((e) => e.namespaceURI === RDF && e.localName === "Description"));
     const made = doc.context.stream(new TextEncoder().encode(new XMLSerializer().serializeToString(xml)), { Type: "Metadata", Subtype: "XML" });
     if (raw instanceof PDFRef) doc.context.assign(raw, made);
@@ -363,4 +586,22 @@ export function syncXmp(doc: PDFDocument, m: { title: string; author: string; su
 /** An encrypted file is no PDF/A any more, whatever it was before. */
 export function noPdfA(doc: PDFDocument) {
   editXmp(doc, (_, parts) => dropProperty(parts, "http://www.aiim.org/pdfa/ns/id/"));
+}
+
+/**
+ * What programs keep of the whole document: their own copy of it, with the
+ * catalog or a page, and small pictures of its pages among the properties.
+ */
+function dropPreviews(doc: PDFDocument, pages: PDFPage[]) {
+  for (const d of [doc.catalog, ...pages.map((p) => p.node)]) d.delete(N("PieceInfo"));
+  const xmp = "http://ns.adobe.com/xap/1.0/";
+  editXmp(
+    doc,
+    (xml, parts) => {
+      dropProperty(parts, xmp, "Thumbnails");
+      const picture = (x: Element | Attr) => x.namespaceURI === `${xmp}g/img/`;
+      if ([...xml.getElementsByTagName("*")].some((e) => picture(e) || [...e.attributes].some(picture))) throw new Error("XMP");
+    },
+    /Thumbnails|g\/img\//,
+  );
 }

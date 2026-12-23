@@ -5,7 +5,7 @@
 
 import { tl } from "../../lib/i18n";
 import { PDFDocument, PDFName, PDFNumber, PDFPageLeaf, PDFRef, StandardFonts, degrees, rgb, type PDFPage } from "@cantoo/pdf-lib";
-import { detach, dropBookmarks, noPdfA, standAlone, sweep, syncXmp } from "./clean";
+import { detach, dropBookmarks, noPdfA, ownResources, standAlone, sweep, syncXmp } from "./clean";
 
 /** A rectangle on a page in PDF units (origin bottom left). */
 export interface PageRect {
@@ -26,6 +26,7 @@ export async function save(doc: PDFDocument): Promise<Uint8Array> {
 
 /** Copies pages of a document (also of the same one) without what belongs to its other pages. */
 async function copyPages(doc: PDFDocument, src: PDFDocument, pages: number[]): Promise<PDFPage[]> {
+  ownResources(src, pages.map((i) => src.getPage(i)));
   const copies = await doc.copyPages(src, pages);
   standAlone(doc, copies);
   return copies;
@@ -299,7 +300,7 @@ export async function coverAreas(bytes: Uint8Array, rects: PageRect[], color = "
  */
 export async function replaceWithImages(bytes: Uint8Array, images: Map<number, Uint8Array>): Promise<Uint8Array> {
   const doc = await load(bytes);
-  detach(doc, [...images.keys()].map((i) => doc.getPage(i)));
+  detach(doc, [...images.keys()].map((i) => doc.getPage(i)), true);
   for (const [i, png] of images) {
     const page = doc.getPage(i);
     const b = box(page);
