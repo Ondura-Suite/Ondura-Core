@@ -4762,6 +4762,35 @@ fn read_sources(root: &Element) -> Vec<Source> {
 mod tests {
     use super::*;
 
+    /// The comment of a text is the one that was opened last and is still open.
+    #[test]
+    fn comments_inside_each_other() {
+        let mut open = OpenComments::default();
+        assert_eq!(open.current(), None);
+        open.end(9);
+        open.start(1);
+        open.start(2);
+        open.end(1);
+        assert_eq!(open.current(), Some(2));
+        open.end(2);
+        assert_eq!(open.current(), None);
+        // Started again after its end, and ended more often than started.
+        open.start(1);
+        assert_eq!(open.current(), Some(1));
+        open.end(1);
+        open.end(1);
+        assert_eq!(open.current(), None);
+        // A great many of them, the first one closed last.
+        for id in 0..200_000 {
+            open.start(id);
+        }
+        for id in (0..200_000).rev() {
+            assert_eq!(open.current(), Some(id));
+            open.end(id);
+        }
+        assert_eq!(open.current(), None);
+    }
+
     /// Merged cells of any real table are kept, those without end are not.
     #[test]
     fn merged_cells_have_an_end() {

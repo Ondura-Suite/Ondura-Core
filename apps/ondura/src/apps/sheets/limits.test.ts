@@ -99,6 +99,23 @@ describe("formulas that want too much", () => {
   });
 });
 
+describe("long lists and odd names", () => {
+  it("finds the smallest and largest of a long column", () => {
+    const b = book(rows(130000, (r) => (r * 7919) % 130003));
+    const cells = setCells(b, 0, ["=MIN(A1:A130000)", "=MAX(A1:A130000)", "=MAX(A1:A130000,200000)-MIN(A1:A130000,-5)"].map((f, i) => ({ r: i, c: 2, cell: { f: f.slice(1) } })));
+    const values = calculate(cells)[0];
+    expect([0, 1, 2].map((r) => values.get(key(r, 2)))).toEqual([1, 130002, 200005]);
+  });
+
+  it("takes names of the language itself for ordinary names", () => {
+    for (const name of ["constructor", "__proto__", "toString", "hasOwnProperty"]) {
+      expect(value({ A1: `=LET(${name},1,${name}+1)` }, "A1"), name).toBe(2);
+      expect(value({ A1: `=${name}` }, "A1"), name).toBe("#NAME?");
+      expect(value({ A1: `=${name}(1)` }, "A1"), name).toBe("#NAME?");
+    }
+  });
+});
+
 describe("text patterns", () => {
   const covers = (pattern: string, text: string) => textPattern(pattern)(text, 0, true) === 0;
 

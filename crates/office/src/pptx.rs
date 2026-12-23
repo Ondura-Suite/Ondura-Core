@@ -3891,3 +3891,58 @@ pub fn write(p: &Presentation) -> Result<Vec<u8>> {
     );
     pkg.finish()
 }
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    /// Boxes connected in a circle, twice or with themselves come once each.
+    #[test]
+    fn smartart_in_a_circle() {
+        let model = |connections: &[(&str, &str)]| {
+            let points: String = ["A", "B", "C"]
+                .iter()
+                .map(|id| {
+                    format!(
+                        r#"<pt modelId="{id}"><t><a:p><a:r><a:t>{id}</a:t></a:r></a:p></t></pt>"#
+                    )
+                })
+                .collect();
+            let lines: String = connections
+                .iter()
+                .enumerate()
+                .map(|(i, (from, to))| {
+                    format!(r#"<cxn srcId="{from}" destId="{to}" srcOrd="{i}"/>"#)
+                })
+                .collect();
+            let xml = format!(
+                r#"<dataModel xmlns:a="http://schemas.openxmlformats.org/drawingml/2006/main"><ptLst><pt modelId="D" type="doc"/>{points}</ptLst><cxnLst>{lines}</cxnLst></dataModel>"#
+            );
+            smartart_items(&crate::xml::parse(xml.as_bytes()).unwrap())
+                .into_iter()
+                .map(|i| (i.text, i.level))
+                .collect::<Vec<_>>()
+        };
+        let items = |list: &[(&str, u8)]| -> Vec<(String, u8)> {
+            list.iter().map(|(t, l)| (t.to_string(), *l)).collect()
+        };
+        assert_eq!(
+            model(&[("D", "B"), ("D", "A"), ("A", "C")]),
+            items(&[("B", 0), ("A", 0), ("C", 1)])
+        );
+        assert_eq!(
+            model(&[
+                ("D", "A"),
+                ("A", "B"),
+                ("B", "A"),
+                ("B", "B"),
+                ("B", "D"),
+                ("A", "B"),
+                ("B", "C"),
+                ("C", "A")
+            ]),
+            items(&[("A", 0), ("B", 1), ("C", 2)])
+        );
+        assert!(model(&[("A", "B"), ("B", "A")]).is_empty());
+    }
+}

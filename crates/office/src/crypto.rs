@@ -129,6 +129,7 @@ fn parse_info(info: &[u8]) -> Result<Params> {
                 let local = name.local_name();
                 let attr = |k: &str| -> Option<String> {
                     e.attributes()
+                        .with_checks(false)
                         .flatten()
                         .find(|a| a.key.local_name().as_ref() == k.as_bytes())
                         .and_then(|a| a.normalized_value(quick_xml::XmlVersion::Implicit1_0).ok())

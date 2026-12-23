@@ -227,7 +227,8 @@ pub(crate) fn strip(f: &str) -> String {
             Tok::Ident { name, .. } => {
                 let mut n = name.as_str();
                 for p in ["_xlfn.", "_xlws.", "_xlpm.", "_xlfn.", "_xlws."] {
-                    if n.len() > p.len() && n[..p.len()].eq_ignore_ascii_case(p) {
+                    // A name of the workbook may have an umlaut right there.
+                    if n.len() > p.len() && n.get(..p.len()).is_some_and(|h| h.eq_ignore_ascii_case(p)) {
                         n = &n[p.len()..];
                     }
                 }
@@ -353,5 +354,7 @@ mod tests {
             "SUM(A1:B2)+_xlfn.MAP(A1:A3,_xlfn.LAMBDA(_xlpm.v,_xlpm.v*2))"
         );
         assert_eq!(strip("_xlfn.STDEV.S(A1:A3)"), "STDEV.S(A1:A3)");
+        // Names with an umlaut where a prefix would end.
+        assert_eq!(strip("_xlfn.XLOOKUP(Zuschüsse,Größen,_xlpm.ä)"), "XLOOKUP(Zuschüsse,Größen,ä)");
     }
 }
