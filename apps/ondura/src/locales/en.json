@@ -1102,6 +1102,7 @@
  "Die Buchungsseite „{0}“ löschen? Schon gebuchte Termine bleiben im Kalender.": "Delete the booking page “{0}”? Appointments already booked stay in the calendar.",
  "Die Buckets, Aufgaben, Checklisten und Bezeichnungen des Plans werden als Vorlage in seiner Bibliothek gespeichert. Zuweisungen und Fortschritt gehören nicht dazu.": "The plan’s buckets, tasks, checklists and labels are saved as a template in its library. Assignments and progress are not included.",
  "Die Dateien Ihres Ondura Drive kommen in den Ondura-Ordner auf diesem Computer. Was Sie dort ändern, wird automatisch auf den Ondura Server übertragen – und umgekehrt.": "The files of your Ondura Drive go into the Ondura folder on this computer. What you change there is sent to the Ondura Server automatically – and the other way round.",
+ "Die Daten sind zu groß für eine Tabelle.": "The data is too large for a sheet.",
  "Die Druckvorschau gibt es in der Desktop-App. Im Browser öffnet „Drucken“ den Druckdialog des Browsers.": "The print preview is available in the desktop app. In the browser, \"Print\" opens the browser's print dialog.",
  "Die E-Mails von {0} laufen über Microsoft 365. Melden Sie sich mit Microsoft an – damit funktionieren auch Kalender, Kontakte und Aufgaben.": "Email for {0} runs on Microsoft 365. Sign in with Microsoft – that way calendar, contacts and tasks work too.",
  "Die Eingabezelle muss auf dem aktiven Blatt liegen.": "The input cell must be on the active sheet.",

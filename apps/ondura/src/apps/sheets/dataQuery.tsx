@@ -28,8 +28,25 @@ import type { DataQuery, QueryStep, RustWorkbook } from "./model";
 import { errorMessage, isTauri } from "../../lib/api";
 import { officeInvoke, openProtected } from "../../lib/office";
 import { tl, LOCALE } from "../../lib/i18n";
+import { most } from "../../lib/extremes";
 
 export type Table = (string | number | boolean | null)[][];
+
+// The data comes from wherever the workbook says. A sheet has no more rows and
+// columns than this, and what a query holds and does has to fit the window.
+const MAX_ROWS = 1_048_576;
+const MAX_COLS = 16_384;
+const MAX_CELLS = 5_000_000;
+/** Most cells all steps of a query together may go through. */
+const MAX_WORK = 200_000_000;
+/** What the dialog shows of the result. */
+const SHOWN_COLS = 200;
+const SHOWN_TEXT = 200;
+
+/** Throws when a table of this size can't go into a sheet. */
+function fits(rows: number, cols: number, cells = rows * cols) {
+  if (rows > MAX_ROWS || cols > MAX_COLS || cells > MAX_CELLS) throw new Error(tl("Die Daten sind zu groß für eine Tabelle."));
+}
 
 const useStyles = makeStyles({
   body: { display: "grid", gridTemplateColumns: "240px 1fr", gap: "16px", minHeight: "380px" },
@@ -52,6 +69,12 @@ export function parseDelimited(text: string, delimiter?: string): Table {
   let row: (string | null)[] = [];
   let cell = "";
   let quoted = false;
+  let cells = 0;
+  const next = () => {
+    row.push(cell);
+    cell = "";
+    fits(rows.length, row.length, ++cells);
+  };
   for (let i = 0; i < t.length; i++) {
     const ch = t[i];
     if (quoted) {
@@ -59,16 +82,15 @@ export function parseDelimited(text: string, delimiter?: string): Table {
       else if (ch === '"') quoted = false;
       else cell += ch;
     } else if (ch === '"' && cell === "") quoted = true;
-    else if (ch === d) (row.push(cell), (cell = ""));
+    else if (ch === d) next();
     else if (ch === "\n" || ch === "\r") {
       if (ch === "\r" && t[i + 1] === "\n") i++;
-      row.push(cell);
-      rows.push(row);
+      next();
+      if (row.length > 1 || row[0] !== "") rows.push(row);
       row = [];
-      cell = "";
     } else cell += ch;
   }
-  if (cell !== "" || row.length) (row.push(cell), rows.push(row));
+  if (cell !== "" || row.length) (next(), rows.push(row));
   return rows.filter((r) => r.some((c) => c !== ""));
 }
 
@@ -80,10 +102,20 @@ export function parseJson(text: string): Table {
     v = arr ?? [v];
   }
   if (!Array.isArray(v)) throw new Error(tl("Die JSON-Daten enthalten keine Liste."));
-  if (v.every(Array.isArray)) return (v as unknown[][]).map((r) => r.map(scalar));
-  const cols: string[] = [];
-  for (const o of v) if (o && typeof o === "object") for (const k of Object.keys(o)) if (!cols.includes(k)) cols.push(k);
-  return [cols, ...v.map((o) => cols.map((k) => scalar((o as Record<string, unknown>)?.[k])))];
+  if (v.every(Array.isArray)) {
+    const lists = v as unknown[][];
+    fits(lists.length, most(lists.map((r) => r.length), 0), lists.reduce((n, r) => n + r.length, 0));
+    return lists.map((r) => r.map(scalar));
+  }
+  const found = new Set<string>();
+  for (const o of v)
+    if (o && typeof o === "object")
+      for (const k of Object.keys(o)) {
+        found.add(k);
+        fits(v.length, found.size);
+      }
+  const cols = [...found];
+  return [cols, ...v.map((o) => cols.map((k) => (o && typeof o === "object" && Object.hasOwn(o, k) ? scalar((o as Record<string, unknown>)[k]) : null)))];
 }
 
 const scalar = (x: unknown): string | number | boolean | null =>
@@ -95,7 +127,12 @@ export function parseHtmlTable(html: string): Table {
   const tables = [...doc.querySelectorAll("table")].sort((a, b) => b.rows.length - a.rows.length);
   const t = tables[0];
   if (!t) throw new Error(tl("Auf der Seite wurde keine Tabelle gefunden."));
-  return [...t.rows].map((r) => [...r.cells].map((c) => c.textContent?.replace(/\s+/g, " ").trim() ?? ""));
+  let cells = 0;
+  return [...t.rows].map((r, i) => {
+    cells += r.cells.length;
+    fits(i + 1, r.cells.length, cells);
+    return [...r.cells].map((c) => c.textContent?.replace(/\s+/g, " ").trim() ?? "");
+  });
 }
 
 // ---------------------------------------------------------------- steps --
@@ -123,9 +160,12 @@ const dateSerial = (v: unknown): number | null => {
 
 export function applySteps(data: Table, steps: QueryStep[]): Table {
   let t = data.map((r) => [...r]);
-  const header = () => (t[0] ?? []).map((h) => String(h ?? ""));
-  const idx = (col: string) => header().indexOf(col);
+  const idx = (col: string) => (t[0] ?? []).findIndex((h) => String(h ?? "") === col);
+  const order = new Intl.Collator(LOCALE, { numeric: true });
+  let work = 0;
   for (const s of steps) {
+    work += t.reduce((n, r) => n + r.length + 1, 0);
+    if (work > MAX_WORK) throw new Error(tl("Die Daten sind zu groß für eine Tabelle."));
     switch (s.op) {
       case "header":
         // Rows already have a header; the step names columns of headerless data.
@@ -133,7 +173,10 @@ export function applySteps(data: Table, steps: QueryStep[]): Table {
         t = [t[0].map((_, i) => tl("Spalte{0}", i + 1)), ...t];
         break;
       case "keep": {
-        const ids = s.columns.map(idx).filter((i) => i >= 0);
+        const at = new Map<string, number>();
+        (t[0] ?? []).forEach((h, i) => at.has(String(h ?? "")) || at.set(String(h ?? ""), i));
+        const ids = [...new Set(s.columns)].map((c) => at.get(c) ?? -1).filter((i) => i >= 0);
+        fits(t.length, ids.length);
         t = t.map((r) => ids.map((i) => r[i] ?? null));
         break;
       }
@@ -193,7 +236,7 @@ export function applySteps(data: Table, steps: QueryStep[]): Table {
         const body = t.slice(1).sort((a, b) => {
           const x = a[i];
           const y = b[i];
-          const r = typeof x === "number" && typeof y === "number" ? x - y : String(x ?? "").localeCompare(String(y ?? ""), LOCALE, { numeric: true });
+          const r = typeof x === "number" && typeof y === "number" ? x - y : order.compare(String(x ?? ""), String(y ?? ""));
           return s.desc ? -r : r;
         });
         t = [t[0], ...body];
@@ -226,6 +269,7 @@ export async function loadSource(q: Pick<DataQuery, "kind" | "source" | "option"
       maxC = Math.max(maxC, col);
       at.set(`${row}:${col}`, c.v ?? null);
     }
+    fits(maxR + 1, maxC + 1);
     return Array.from({ length: maxR + 1 }, (_, r) => Array.from({ length: maxC + 1 }, (_, c) => at.get(`${r}:${c}`) ?? null));
   }
   const text = q.kind === "web" ? await officeInvoke<string>("fetch_text", { url: q.source }) : await officeInvoke<string>("read_text_file", { path: q.source });
@@ -310,7 +354,13 @@ export function QueryDialog({
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [open, initial]);
 
-  const result = useMemo(() => (raw ? applySteps(raw, q.steps) : null), [raw, q.steps]);
+  const [result, failed] = useMemo<[Table | null, string | null]>(() => {
+    try {
+      return [raw && applySteps(raw, q.steps), null];
+    } catch (e) {
+      return [null, errorMessage(e)];
+    }
+  }, [raw, q.steps]);
   const columns = (result?.[0] ?? []).map((h) => String(h ?? ""));
   useEffect(() => {
     if (columns.length && !columns.includes(col)) setCol(columns[0]);
@@ -411,9 +461,9 @@ export function QueryDialog({
               </div>
             </div>
             <div className={s.col}>
-              {error && (
+              {(error ?? failed) && (
                 <MessageBar intent="error">
-                  <MessageBarBody>{error}</MessageBarBody>
+                  <MessageBarBody>{error ?? failed}</MessageBarBody>
                 </MessageBar>
               )}
               {result && (
@@ -438,8 +488,8 @@ export function QueryDialog({
                     {["filter", "type", "sort", "rename"].includes(stepKind) && (
                       <Field label={tl("Spalte")}>
                         <Dropdown value={col} selectedOptions={[col]} onOptionSelect={(_, d) => setCol(d.optionValue ?? "")}>
-                          {columns.map((c) => (
-                            <Option key={c} value={c}>{c || " "}</Option>
+                          {[...new Set(columns)].slice(0, 1000).map((c) => (
+                            <Option key={c} value={c} text={c.slice(0, SHOWN_TEXT) || " "}>{c.slice(0, SHOWN_TEXT) || " "}</Option>
                           ))}
                         </Dropdown>
                       </Field>
@@ -483,16 +533,16 @@ export function QueryDialog({
                     <table className={s.table}>
                       <thead>
                         <tr>
-                          {columns.map((c, i) => (
-                            <th key={i}>{c}</th>
+                          {columns.slice(0, SHOWN_COLS).map((c, i) => (
+                            <th key={i}>{c.slice(0, SHOWN_TEXT)}</th>
                           ))}
                         </tr>
                       </thead>
                       <tbody>
                         {result.slice(1, 101).map((r, i) => (
                           <tr key={i}>
-                            {r.map((v, j) => (
-                              <td key={j} style={{ textAlign: typeof v === "number" ? "right" : "left" }}>{v === null ? "" : typeof v === "number" ? v.toLocaleString(LOCALE) : String(v)}</td>
+                            {r.slice(0, SHOWN_COLS).map((v, j) => (
+                              <td key={j} style={{ textAlign: typeof v === "number" ? "right" : "left" }}>{v === null ? "" : typeof v === "number" ? v.toLocaleString(LOCALE) : String(v).slice(0, SHOWN_TEXT)}</td>
                             ))}
                           </tr>
                         ))}

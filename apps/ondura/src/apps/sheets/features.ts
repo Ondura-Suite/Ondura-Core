@@ -290,14 +290,27 @@ export function sheetFilters(s: SheetState): { range: Rect; columns: { col: numb
   return out;
 }
 
+const byText = new Intl.Collator(LOCALE, { numeric: true });
+
+/** The distinct displayed texts of a column between two rows, each with its value. */
+export function columnTexts(book: Book, values: CalcResult, si: number, c: number, r1: number, r2: number): Map<string, Scalar> {
+  const out = new Map<string, Scalar>();
+  const at = positions(book.sheets[si], { r1, c1: c, r2, c2: c });
+  for (const { r } of at) {
+    const t = displayText(book, values, si, r, c);
+    if (!out.has(t)) out.set(t, cellValue(book, values, si, r, c));
+  }
+  if (at.length <= r2 - r1 && !out.has("")) out.set("", null);
+  return out;
+}
+
+/** Texts in reading order, the blank one last. */
+export const sortedTexts = (texts: Iterable<string>) => [...texts].sort((a, b) => (a === "" ? 1 : b === "" ? -1 : byText.compare(a, b)));
+
 /** Distinct displayed texts of a filter column (sorted). */
 export function filterValues(book: Book, values: CalcResult, si: number, col: number, table?: string): string[] {
-  const s = book.sheets[si];
-  const af = sheetFilters(s).find((f) => f.table === table);
-  if (!af) return [];
-  const set = new Set<string>();
-  for (let r = af.range.r1 + 1; r <= af.range.r2; r++) set.add(displayText(book, values, si, r, af.range.c1 + col));
-  return [...set].sort((a, b) => (a === "" ? 1 : b === "" ? -1 : a.localeCompare(b, LOCALE, { numeric: true })));
+  const af = sheetFilters(book.sheets[si]).find((f) => f.table === table);
+  return af ? sortedTexts(columnTexts(book, values, si, af.range.c1 + col, af.range.r1 + 1, af.range.r2).keys()) : [];
 }
 
 /** Hide the rows of the filter range that do not match its criteria. */

@@ -10,7 +10,7 @@ import type { Book, CommentThread, Rect, SheetObject, SheetView } from "./model"
 import { parseRange, unkey } from "./model";
 import type { Scalar } from "./formula";
 import type { CalcResult } from "./model";
-import { cellValue, displayText } from "./features";
+import { cellValue, columnTexts, displayText, sortedTexts } from "./features";
 import { formatValue } from "./format";
 import { cssColor } from "../../lib/css";
 import { tl, LOCALE } from "../../lib/i18n";
@@ -114,6 +114,9 @@ export interface SlicerSource {
   selected: string[];
 }
 
+/** A slicer shows this many buttons; a column can hold a million texts. */
+const SLICER_ITEMS = 5_000;
+
 export function slicerSource(book: Book, si: number, sl: NonNullable<SheetObject["slicer"]>, values?: CalcResult): SlicerSource | null {
   const sh = book.sheets[si];
   if (!sl.table) {
@@ -149,19 +152,14 @@ export function SlicerBody({
   onSelect: (texts: string[] | null) => void;
 }) {
   const s = useStyles();
-  const src = slicerSource(book, si, slicer, values);
+  const src = useMemo(() => slicerSource(book, si, slicer, values), [book, si, slicer, values]);
+  // Goes through the whole column, so only when something changed.
+  const vals = useMemo(() => (src ? columnTexts(book, values, si, src.c, src.r1, src.r2) : new Map<string, Scalar>()), [book, values, si, src]);
+  const texts = useMemo(() => sortedTexts(vals.keys()), [vals]);
+  const chosen = useMemo(() => new Set(src?.selected), [src]);
   const [anchor, setAnchor] = useState<number | null>(null);
   if (!src) return <div className={s.slicer}>{slicer.table ? tl("Die Tabelle „{0}“ wurde nicht gefunden.", slicer.table) : tl("Der Filterbereich wurde nicht gefunden.")}</div>;
-  const texts: string[] = [];
-  const vals = new Map<string, Scalar>();
-  for (let r = src.r1; r <= src.r2; r++) {
-    const t = displayText(book, values, si, r, src.c);
-    if (!vals.has(t)) {
-      vals.set(t, cellValue(book, values, si, r, src.c));
-      texts.push(t);
-    }
-  }
-  const all = src.selected.length === 0;
+  const all = chosen.size === 0;
   const head = (
     <div className={s.slicerHead}>
       <span>{slicer.caption || slicer.column}</span>
@@ -181,7 +179,7 @@ export function SlicerBody({
     const hi = most(serials.map(toMonth));
     const months = Array.from({ length: Math.min(240, hi - lo + 1) }, (_, i) => lo + i);
     const selectedMonths = new Set<number>();
-    if (!all) for (const [t, v] of vals) if (src.selected.includes(t) && typeof v === "number") selectedMonths.add(toMonth(v));
+    if (!all) for (const [t, v] of vals) if (chosen.has(t) && typeof v === "number") selectedMonths.add(toMonth(v));
     const pick = (m: number, extend: boolean) => {
       let from = m;
       let to = m;
@@ -213,22 +211,21 @@ export function SlicerBody({
     );
   }
 
-  const sorted = [...texts].sort((a, b) => (a === "" ? 1 : b === "" ? -1 : a.localeCompare(b, LOCALE, { numeric: true })));
   const toggle = (t: string, multi: boolean) => {
-    if (!multi) return onSelect(src.selected.length === 1 && src.selected[0] === t ? null : [t]);
-    const cur = all ? [] : src.selected;
-    const next = cur.includes(t) ? cur.filter((x) => x !== t) : [...cur, t];
+    if (!multi) return onSelect(chosen.size === 1 && chosen.has(t) ? null : [t]);
+    const next = chosen.has(t) ? [...chosen].filter((x) => x !== t) : [...chosen, t];
     onSelect(next.length ? next : null);
   };
   return (
     <div className={s.slicer}>
       {head}
       <div className={s.slicerItems} style={{ gridTemplateColumns: `repeat(${slicer.columns ?? 1}, 1fr)` }} onMouseDown={(e) => e.stopPropagation()}>
-        {sorted.map((t) => (
-          <button key={t} className={mergeClasses(s.item, !(all || src.selected.includes(t)) && s.itemOff)} onClick={(e) => toggle(t, e.ctrlKey || e.metaKey)} title={t || tl("(Leer)")}>
+        {texts.slice(0, SLICER_ITEMS).map((t) => (
+          <button key={t} className={mergeClasses(s.item, !(all || chosen.has(t)) && s.itemOff)} onClick={(e) => toggle(t, e.ctrlKey || e.metaKey)} title={t || tl("(Leer)")}>
             {t || tl("(Leer)")}
           </button>
         ))}
+        {texts.length > SLICER_ITEMS && <span>… +{(texts.length - SLICER_ITEMS).toLocaleString(LOCALE)}</span>}
       </div>
     </div>
   );
@@ -718,6 +715,9 @@ export function FindReplaceDialog({
 
 // ---------------------------------------------------------- threaded comments --
 
+/** The pane lists this many conversations; the one of the active cell is always there. */
+const THREADS_SHOWN = 500;
+
 export function CommentsPane({
   threads,
   active,
@@ -740,6 +740,7 @@ export function CommentsPane({
   const current = threads.find((t) => t.r === active.r && t.c === active.c);
   const now = () => new Date().toISOString();
   const sorted = [...threads].sort((a, b) => a.r - b.r || a.c - b.c);
+  const shown = sorted.filter((t, i) => i < THREADS_SHOWN || t === current);
   const post = (t: CommentThread | null) => {
     const k = t?.id ?? "new";
     const text = (draft[k] ?? "").trim();
@@ -774,7 +775,7 @@ export function CommentsPane({
             {box(null)}
           </div>
         )}
-        {sorted.map((t) => (
+        {shown.map((t) => (
           <div key={t.id} className={mergeClasses(s.thread, t === current && s.threadActive)} style={t.resolved ? { opacity: 0.6 } : undefined} onClick={() => onSelect(t)}>
             <div className={s.row} style={{ justifyContent: "space-between", alignItems: "center" }}>
               <Text size={200} weight="semibold">{cellName(t.r, t.c)}</Text>
@@ -861,6 +862,16 @@ export function SheetViewsDialog({
   );
 }
 
+/** The checkbox ranges that reach each row; asked for every cell that is drawn. */
+const boxRows = new WeakMap<Rect[], Map<number, Rect[]>>();
+
 /** Checkbox cells of a sheet contain (r, c). */
-export const isCheckbox = (boxes: Rect[] | undefined, r: number, c: number) => !!boxes?.some((x) => r >= x.r1 && r <= x.r2 && c >= x.c1 && c <= x.c2);
+export function isCheckbox(boxes: Rect[] | undefined, r: number, c: number) {
+  if (!boxes?.length) return false;
+  let rows = boxRows.get(boxes);
+  if (!rows) boxRows.set(boxes, (rows = new Map()));
+  let here = rows.get(r);
+  if (!here) rows.set(r, (here = boxes.filter((x) => r >= x.r1 && r <= x.r2)));
+  return here.some((x) => c >= x.c1 && c <= x.c2);
+}
 

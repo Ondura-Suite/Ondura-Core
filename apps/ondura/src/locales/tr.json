@@ -1102,6 +1102,7 @@
  "Die Buchungsseite „{0}“ löschen? Schon gebuchte Termine bleiben im Kalender.": "“{0}” rezervasyon sayfası silinsin mi? Önceden alınmış randevular takvimde kalır.",
  "Die Buckets, Aufgaben, Checklisten und Bezeichnungen des Plans werden als Vorlage in seiner Bibliothek gespeichert. Zuweisungen und Fortschritt gehören nicht dazu.": "Planın kovaları, görevleri, denetim listeleri ve etiketleri kitaplığında şablon olarak kaydedilir. Atamalar ve ilerleme dahil değildir.",
  "Die Dateien Ihres Ondura Drive kommen in den Ondura-Ordner auf diesem Computer. Was Sie dort ändern, wird automatisch auf den Ondura Server übertragen – und umgekehrt.": "Ondura Drive'ınızdaki dosyalar bu bilgisayardaki Ondura klasörüne gelir. Orada değiştirdikleriniz otomatik olarak Ondura Server'a gönderilir – ve tersi.",
+ "Die Daten sind zu groß für eine Tabelle.": "Veriler tek bir sayfa için çok büyük.",
  "Die Druckvorschau gibt es in der Desktop-App. Im Browser öffnet „Drucken“ den Druckdialog des Browsers.": "Baskı önizlemesi masaüstü uygulamasında kullanılabilir. Tarayıcıda “Yazdır” tarayıcının yazdırma iletişim kutusunu açar.",
  "Die E-Mails von {0} laufen über Microsoft 365. Melden Sie sich mit Microsoft an – damit funktionieren auch Kalender, Kontakte und Aufgaben.": "{0} için e-posta Microsoft 365 üzerinde çalışıyor. Microsoft ile oturum açın – böylece takvim, kişiler ve görevler de çalışır.",
  "Die Eingabezelle muss auf dem aktiven Blatt liegen.": "Giriş hücresi etkin sayfada olmalıdır.",

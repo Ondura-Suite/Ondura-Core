@@ -1102,6 +1102,7 @@
  "Die Buchungsseite „{0}“ löschen? Schon gebuchte Termine bleiben im Kalender.": "Slet bookingsiden »{0}«? Allerede bookede aftaler bliver i kalenderen.",
  "Die Buckets, Aufgaben, Checklisten und Bezeichnungen des Plans werden als Vorlage in seiner Bibliothek gespeichert. Zuweisungen und Fortschritt gehören nicht dazu.": "Planens buckets, opgaver, tjeklister og etiketter gemmes som en skabelon i dens bibliotek. Tildelinger og status medtages ikke.",
  "Die Dateien Ihres Ondura Drive kommen in den Ondura-Ordner auf diesem Computer. Was Sie dort ändern, wird automatisch auf den Ondura Server übertragen – und umgekehrt.": "Filerne i dit Ondura Drive havner i Ondura-mappen på denne computer. Det, du ændrer der, sendes automatisk til Ondura Server – og omvendt.",
+ "Die Daten sind zu groß für eine Tabelle.": "Dataene er for store til et ark.",
  "Die Druckvorschau gibt es in der Desktop-App. Im Browser öffnet „Drucken“ den Druckdialog des Browsers.": "Udskriftsvisningen findes i skrivebordsappen. I browseren åbner »Udskriv« browserens udskriftsdialog.",
  "Die E-Mails von {0} laufen über Microsoft 365. Melden Sie sich mit Microsoft an – damit funktionieren auch Kalender, Kontakte und Aufgaben.": "Mail til {0} kører på Microsoft 365. Log på med Microsoft – så virker kalender, kontakter og opgaver også.",
  "Die Eingabezelle muss auf dem aktiven Blatt liegen.": "Inputcellen skal være på det aktive ark.",

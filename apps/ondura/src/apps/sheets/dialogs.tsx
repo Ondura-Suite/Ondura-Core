@@ -30,7 +30,7 @@ import { COND_PRESETS, PIVOT_AGGS, PIVOT_SHOW_AS, type PivotAgg, type PivotGroup
 import { fromDisplayFormula, toDisplayFormula } from "./formula";
 import type { CellStyle, CondFormat, CondRule, DefinedName, Validation } from "./model";
 import { rangeName } from "./model";
-import { tl } from "../../lib/i18n";
+import { tl, LOCALE } from "../../lib/i18n";
 
 const useStyles = makeStyles({
   pop: {
@@ -61,6 +61,9 @@ const useStyles = makeStyles({
 
 // ------------------------------------------------------------ auto filter --
 
+/** The filter menu lists this many values at once; the search finds the others. */
+const LISTED = 2_000;
+
 export function FilterMenu(p: {
   x: number;
   y: number;
@@ -74,7 +77,7 @@ export function FilterMenu(p: {
   const s = useStyles();
   const [query, setQuery] = useState("");
   const [checked, setChecked] = useState<Set<string>>(() => new Set(p.selected ?? p.values));
-  const shown = useMemo(() => p.values.filter((v) => (v || "(Leer)").toLowerCase().includes(query.toLowerCase())), [p.values, query]);
+  const shown = useMemo(() => p.values.filter((v) => (v || tl("(Leer)")).toLowerCase().includes(query.toLowerCase())), [p.values, query]);
   const all = shown.every((v) => checked.has(v));
 
   useEffect(() => {
@@ -120,10 +123,10 @@ export function FilterMenu(p: {
             })
           }
         />
-        {shown.map((v) => (
+        {shown.slice(0, LISTED).map((v) => (
           <div key={v}>
             <Checkbox
-              label={v || "(Leer)"}
+              label={v.slice(0, 200) || tl("(Leer)")}
               checked={checked.has(v)}
               onChange={() =>
                 setChecked((c) => {
@@ -136,6 +139,7 @@ export function FilterMenu(p: {
             />
           </div>
         ))}
+        {shown.length > LISTED && <Text size={200}>… +{(shown.length - LISTED).toLocaleString(LOCALE)}</Text>}
       </div>
       <div className={s.actions}>
         <Button appearance="primary" size="small" disabled={!p.values.some((v) => checked.has(v))} onClick={apply}>

@@ -6,6 +6,7 @@ import { type Node, type Scalar, Deeper, ERRORS, adjustFormula, colName, err, ev
 import { LOCALE } from "../../lib/i18n";
 import { tl } from "../../lib/i18n";
 import { cutEnd } from "../../lib/linear";
+import { type Extras, readExtras } from "./extras";
 
 export const MAX_ROWS = 1048576;
 export const MAX_COLS = 16384;
@@ -407,23 +408,6 @@ export interface RustWorkbook {
   extras?: string | null;
 }
 
-/** Ondura features kept in the custom document property "OnduraExtras". */
-interface Extras {
-  v: 1;
-  sheets: { slicers?: (NonNullable<SheetObject["slicer"]> & { anchor: Anchor })[]; threads?: CommentThread[]; views?: SheetView[]; checkboxes?: string[] }[];
-  queries?: DataQuery[];
-}
-
-function parseExtras(json: string | null | undefined): Extras | null {
-  if (!json) return null;
-  try {
-    const x = JSON.parse(json) as Extras;
-    return x && x.v === 1 && Array.isArray(x.sheets) ? x : null;
-  } catch {
-    return null;
-  }
-}
-
 let objectSeq = 0;
 export const newObjectId = () => `obj${++objectSeq}`;
 
@@ -448,9 +432,9 @@ export function parseRange(s: string): Rect | null {
 export const rangeName = (x: Rect) => (x.r1 === x.r2 && x.c1 === x.c2 ? a1(x.r1, x.c1) : `${a1(x.r1, x.c1)}:${a1(x.r2, x.c2)}`);
 
 export function fromRust(wb: RustWorkbook): Book {
-  const extras = parseExtras(wb.extras);
+  const extras = readExtras(wb.extras);
   return {
-    queries: extras?.queries ?? [],
+    queries: extras.queries,
     manualCalc: !!wb.manualCalc,
     protectStructure: !!wb.protectStructure,
     title: wb.title ?? "",
@@ -459,7 +443,8 @@ export function fromRust(wb: RustWorkbook): Book {
     styles: wb.styles?.length ? wb.styles : [{}],
     names: wb.names ?? [],
     sheets: wb.sheets.map((s, si) => {
-      const ex = extras?.sheets[si];
+      const ex = extras.sheet(si);
+      const discussed = new Set(ex.threads.map((t) => key(t.r, t.c)));
       const cells = new Map<number, SCell>();
       for (const [ref, c] of Object.entries(s.cells ?? {})) {
         const p = parseA1(ref);
@@ -486,7 +471,7 @@ export function fromRust(wb: RustWorkbook): Book {
         notes: (s.notes ?? []).flatMap(({ cell, ...n }) => {
           const p = parseA1(cell);
           // Notes that only mirror a threaded comment for other apps.
-          if (p && ex?.threads?.some((t) => t.r === p.r && t.c === p.c)) return [];
+          if (p && discussed.has(key(p.r, p.c))) return [];
           return p ? [{ ...n, ...p }] : [];
         }),
         links: (s.links ?? []).flatMap(({ cell, ...l }) => {
@@ -511,11 +496,11 @@ export function fromRust(wb: RustWorkbook): Book {
           ...(s.charts ?? []).map(({ anchor, ...chart }) => ({ id: newObjectId(), type: "chart" as const, anchor, chart: { ...chart, series: (chart.series ?? []).map((x) => ({ ...x, categories: x.categories ?? [], values: x.values ?? [] })) } })),
           ...(s.images ?? []).map((im) => ({ id: newObjectId(), type: "image" as const, anchor: im.anchor, src: im.src, name: im.name, alt: im.alt })),
           ...(s.shapes ?? []).map((sh) => ({ id: newObjectId(), type: "shape" as const, anchor: sh.anchor, shape: { kind: sh.kind, fill: sh.fill ?? null, line: sh.line ?? null, text: sh.text ?? "", ...(sh.textStyle ? { style: sh.textStyle } : {}) } })),
-          ...(ex?.slicers ?? []).map(({ anchor, ...sl }) => ({ id: newObjectId(), type: "slicer" as const, anchor, slicer: sl })),
+          ...ex.slicers.map(({ anchor, slicer }) => ({ id: newObjectId(), type: "slicer" as const, anchor, slicer })),
         ],
-        threads: ex?.threads ?? [],
-        views: ex?.views ?? [],
-        checkboxes: (ex?.checkboxes ?? []).map(parseRange).filter((x): x is Rect => !!x),
+        threads: ex.threads,
+        views: ex.views,
+        checkboxes: ex.checkboxes,
       };
     }),
   };
@@ -552,6 +537,7 @@ export function toRust(book: Book, values: CalcResult): RustWorkbook {
     names: book.names,
     sheets: book.sheets.map((s, si) => {
       const cells: Record<string, RustCell> = {};
+      const noted = new Set(s.notes.map((n) => key(n.r, n.c)));
       const sp = spillInfo(values);
       for (const [k, c] of s.cells) {
         const { r, c: col } = unkey(k);
@@ -599,7 +585,7 @@ export function toRust(book: Book, values: CalcResult): RustWorkbook {
         scenarios: s.scenarios.map((sc) => ({ name: sc.name, comment: sc.comment, cells: sc.cells.map((x) => ({ cell: a1(x.r, x.c), value: x.v })) })),
         notes: [
           ...s.notes.map(({ r, c, ...n }) => ({ ...n, cell: a1(r, c) })),
-          ...(s.threads ?? []).filter((t) => t.comments.length && !s.notes.some((n) => n.r === t.r && n.c === t.c)).map((t) => ({ cell: a1(t.r, t.c), text: threadNoteText(t), author: t.comments[0].author })),
+          ...(s.threads ?? []).filter((t) => t.comments.length && !noted.has(key(t.r, t.c))).map((t) => ({ cell: a1(t.r, t.c), text: threadNoteText(t), author: t.comments[0].author })),
         ],
         links: s.links.map(({ r, c, ...l }) => ({ ...l, cell: a1(r, c) })),
         protection: s.protection ?? null,
