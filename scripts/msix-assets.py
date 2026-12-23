@@ -4,6 +4,8 @@
 Renders the app icons (apps/ondura/src-tauri/icons) in the sizes and
 qualifiers Windows asks for (scale-*, targetsize-*, altform-unplated) into
 `<layout>/Assets/<app>/`, plus an unqualified file per logo as a fallback.
+The target sizes come from the .ico files, which have the plainer drawing for
+small icons (see scripts/logos.py).
 Only the apps the manifest names get logos; the Store logo shows the
 icon of `store app` (default: the Ondura icon). Then checks that every logo
 `<layout>/AppxManifest.xml` names exists, since Windows shows a blank
@@ -22,12 +24,18 @@ from PIL import Image
 ICONS = Path(__file__).resolve().parent.parent / "apps" / "ondura" / "src-tauri" / "icons"
 APPS = ["ondura", "mail", "text", "sheets", "slides", "pdf", "notes", "planner", "diagram", "forms", "meet", "drive", "sites", "archive"]
 SCALES = {100: 1.0, 125: 1.25, 150: 1.5, 200: 2.0, 400: 4.0}
-TARGET_SIZES = [16, 24, 32, 48, 256]
+TARGET_SIZES = [16, 20, 24, 32, 40, 48, 64, 256]  # all in the .ico files
 
 
-def source(app: str) -> Image.Image:
-    path = ICONS / "icon.png" if app == "ondura" else ICONS / "apps" / f"{app}.png"
-    return Image.open(path).convert("RGBA")
+def source(app: str, kind: str = "png") -> Image.Image:
+    return Image.open(ICONS / f"icon.{kind}" if app == "ondura" else ICONS / "apps" / f"{app}.{kind}")
+
+
+def drawn(app: str, size: int) -> Image.Image:
+    """The icon as the .ico file has it for `size` pixels."""
+    ico = source(app, "ico")
+    ico.size = (size, size)
+    return ico.convert("RGBA")
 
 
 def icon(img: Image.Image, size: int, fill: float = 1.0) -> Image.Image:
@@ -50,7 +58,7 @@ def main() -> None:
     manifest = layout / "AppxManifest.xml"
     named = set(re.findall(r"Assets\\(\w+)\\", manifest.read_text(encoding="utf-8"))) if manifest.exists() else set(APPS)
     for app in [a for a in APPS if a in named]:
-        img = source(app)
+        img = source(app).convert("RGBA")
         folder = assets / app
         folder.mkdir(parents=True, exist_ok=True)
         for scale, f in SCALES.items():
@@ -60,13 +68,13 @@ def main() -> None:
             if scale in (100, 200):
                 icon(img, round(150 * f), 0.6).save(folder / f"Square150x150Logo.scale-{scale}.png")
         for size in TARGET_SIZES:
-            small = icon(img, size)
+            small = drawn(app, size)
             small.save(folder / f"Square44x44Logo.targetsize-{size}.png")
             small.save(folder / f"Square44x44Logo.targetsize-{size}_altform-unplated.png")
         # Unqualified fallbacks (used when no qualified variant matches).
         icon(img, 44).save(folder / "Square44x44Logo.png")
         icon(img, 150, 0.6).save(folder / "Square150x150Logo.png")
-    store = source(store_app)
+    store = source(store_app).convert("RGBA")
     for scale, f in SCALES.items():
         icon(store, round(50 * f)).save(assets / f"StoreLogo.scale-{scale}.png")
     icon(store, 50).save(assets / "StoreLogo.png")

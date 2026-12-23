@@ -2,9 +2,9 @@
 // unless noted). Runs the frontend's browser demo like store-screenshots.cjs:
 // start `npm run dev` in apps/ondura first. Needs Playwright.
 // Usage: node scripts/docs-screenshots.cjs [names...]   (URL: ONDURA_DEV_URL, default http://localhost:1420/)
-// drive.png (the tray panel with a synced account) and setup.png (Ondura
-// Setup, apps/setup) are not made here.
+// pdf-compare.png (two versions of a PDF side by side) is not made here.
 const { chromium } = require('playwright');
+const fs = require('fs');
 const path = require('path');
 const ROOT = path.resolve(__dirname, '..');
 const URL = process.env.ONDURA_DEV_URL || 'http://localhost:1420/';
@@ -14,8 +14,15 @@ const wait = (p, ms = 1500) => p.waitForTimeout(ms);
 const esc = async (p) => { await p.keyboard.press('Escape'); await wait(p, 2500); };
 const click = async (p, role, name) => { await p.getByRole(role, { name, exact: true }).first().click(); await wait(p); };
 const text = async (p, t) => { await p.getByText(t, { exact: true }).first().click(); await wait(p); };
+// Ondura Setup (apps/setup) with a stand-in for its commands.
+const SETUP = 'file://' + path.join(ROOT, 'apps/setup/ui/index.html');
+const VERSION = JSON.parse(fs.readFileSync(path.join(ROOT, 'apps/ondura/package.json'), 'utf8')).version;
+const setup = (version) => {
+  const info = { version, installed: null, compare: 1, installDir: 'C:\\Program Files\\Ondura', components: { mail: true, office: true, server: true, desktop: true }, running: false, supported: true, hasPayload: true };
+  window.__TAURI__ = { core: { invoke: async (command) => (command === 'setup_info' ? info : null) }, event: { listen: async () => () => {} }, window: { getCurrentWindow: () => ({}) } };
+};
 const sophie = async (p) => { await p.locator('[role=option]', { hasText: 'Sophie Berger' }).first().click(); };
-// name, route, dark, steps, [width, height]
+// name, route (or address), dark, steps, [width, height]
 const SHOTS = [
   ['launcher', 'home', 0, null],
   ['mail-light', 'mail', 0, sophie],
@@ -42,6 +49,8 @@ const SHOTS = [
   ['sites', 'sites', 0, null],
   ['sites-library', 'sites', 0, async (p) => { await click(p, 'tab', 'Dokumente'); }],
   ['archive', 'archive', 0, null],
+  ['drive', '?panel#/drive', 0, async (p) => { await click(p, 'button', 'Synchronisierung starten'); }, [380, 600]],
+  ['setup', SETUP, 0, null, [700, 540]],
 ];
 const DOCS = 'C:\\Users\\Demo\\Dokumente\\';
 const N = ['Projektbericht Ondura.docx', 'Umsatz 2026.xlsx', 'Ondura 2027.pptx', 'Angebot 2026-117.pdf', 'Protokoll Kick-off.docx', 'Budget 2027.xlsx'];
@@ -60,9 +69,10 @@ const RECENT = {
     const [width, height] = size || [1440, 900];
     const ctx = await b.newContext({ viewport: { width, height }, locale: 'de-DE', colorScheme: dark ? 'dark' : 'light', timezoneId: 'Europe/Berlin' });
     await ctx.addInitScript((r) => { if (!localStorage.getItem('ondura.recent.text')) for (const [k, v] of Object.entries(r)) localStorage.setItem(k, JSON.stringify(v)); }, RECENT);
+    if (route === SETUP) await ctx.addInitScript(setup, VERSION);
     const p = await ctx.newPage();
     p.on('pageerror', (e) => console.log(name, 'ERR', e.message.slice(0, 200)));
-    await p.goto(URL + '#/' + route);
+    await p.goto(route === SETUP ? route : URL + (route.startsWith('?') ? '' : '#/') + route);
     await wait(p, 3500);
     try { if (steps) await steps(p); } catch (e) { console.log(name, 'STEP FAIL', e.message.split('\n')[0]); }
     await wait(p, 2000);

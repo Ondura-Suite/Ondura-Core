@@ -26,7 +26,7 @@
     planner: { logo: "planner", color: "#0b7a75", name: { de: "Ondura Planer", en: "Ondura Planner", fr: "Ondura Planificateur" } },
     diagram: { logo: "diagram", color: "#4f52b2", name: { de: "Ondura Diagramme", en: "Ondura Diagrams", fr: "Ondura Diagrammes" } },
     forms: { logo: "forms", color: "#c27c0e", name: { de: "Ondura Formulare", en: "Ondura Forms", fr: "Ondura Formulaires" } },
-    meet: { logo: "meet", color: "#5b5fc7", name: { de: "Ondura Meet", en: "Ondura Meet", fr: "Ondura Meet" } },
+    meet: { logo: "meet", color: "#7d45e7", name: { de: "Ondura Meet", en: "Ondura Meet", fr: "Ondura Meet" } },
     sites: { logo: "sites", color: "#038387", name: { de: "Ondura Sites", en: "Ondura Sites", fr: "Ondura Sites" } },
     drive: { logo: "drive", color: "#0f6cbd", name: { de: "Ondura Drive", en: "Ondura Drive", fr: "Ondura Drive" } },
     archive: { logo: "archive", color: "#8b5e34", name: { de: "Ondura Archiv", en: "Ondura Archive", fr: "Ondura Archives" } },

@@ -13,8 +13,8 @@ Ondura-Core/
 │   │   │   ├── lib/         #     API bindings and demo data for the browser
 │   │   │   └── apps/        #     launcher (start page), mailwindow, mail, calendar, contacts, tasks, text, sheets, slides, pdf, notes, planner, diagram, forms
 │   │   ├── src-tauri/       #   Rust host: commands, windows, credential store, updater, installer, MSIX package (msix/)
-│   │   ├── public/          #   splash screen and app icons
-│   │   └── branding/        #   logo source (ondura.svg)
+│   │   ├── public/          #   splash screen and app logos (public/dark: for the dark theme)
+│   │   └── branding/        #   the Ondura logo, alone and with the name
 │   └── setup/               # Ondura Setup for Windows (embeds the NSIS installer)
 ├── crates/
 │   ├── mail-core/           # mail model, SQLite store, provider trait, sync engine, S/MIME keyring
@@ -219,6 +219,19 @@ A new language needs a catalog file per part (`src/locales/<code>.json` is picke
 *Hilfe › Darstellung*, the Mail settings and Ondura Drive's settings (*Darstellung*) choose light, dark or the system's mode (`ondura.theme`, absent = system) and one of six accent colours (`ondura.accent`, absent = blue; `ACCENTS` in `src/shell/theme.tsx`, the same six as the web app). Mail, Meet, Drive, Sites and the start page use the accent colour; the editors (Text, Tabellen, Präsentation, PDF, Notizen, Planer, Diagramme, Formulare) keep their own colours (`OWN_COLOR` in `src/main.tsx`). Light/dark applies everywhere.
 
 With an Ondura account signed in, the look is the account's (`src/shell/lookSync.ts`), shared with the web app both ways: windows ask the server (`GET /api/v1/look`, older servers `/settings`; `""` = the organization's default) at the start, when they come to the front, every minute while focused and after a sign-in, and send a change made here with `POST /settings { theme, accent }`. An unsent change (offline) is marked (`ondura.look.pending`) and sent before the server's look is taken over again. The first time an account whose look was never chosen meets this computer (`ondura.look.account`), the local choice goes to the account. Windows of one process follow through the `storage` event; the other apps' processes get the change through the Rust side (`look_changed` → `instance::Message::Look` → event `ondura-look`, `src-tauri/src/look.rs`).
+
+## Logos
+
+`scripts/logos.py` draws the logo of Ondura and those of the apps (SVG) from a table of shapes and one colour ramp per app, for the light and the dark theme. Every file also holds a plainer drawing with its lines on whole pixels, shown up to 26 px (title bars, taskbar, lists). After a change to the logos:
+
+```sh
+python3 scripts/logos.py                            # public/, branding/, setup window, tray icons
+node scripts/icon-files.cjs                         # icons of the programs, the tray and the installers
+node scripts/store-images.cjs                       # Store logos and hero art
+python3 scripts/logos.py --server ../Ondura-Server  # the web app; run scripts/pwa-icons.js there afterwards
+```
+
+The scripts with `.cjs` need Playwright. `scripts/docs-screenshots.cjs` and `scripts/store-screenshots.cjs` renew the screenshots. A new app needs its shapes in `LOGOS` and `SMALL`, its colours in `RAMPS`, its name in `APPS` of `icon-files.cjs` and `msix-assets.py`, and a `html.dark` rule in `src/styles.css`.
 
 ## Licenses
 

@@ -1,8 +1,9 @@
-<p align="center">
-  <img src="apps/ondura/branding/ondura.svg" alt="Ondura" width="120">
-</p>
-
-<h1 align="center">Ondura</h1>
+<h1 align="center">
+  <picture>
+    <source media="(prefers-color-scheme: dark)" srcset="apps/ondura/branding/wordmark-dark.svg">
+    <img src="apps/ondura/branding/wordmark.svg" alt="Ondura" width="340">
+  </picture>
+</h1>
 
 <p align="center"><b>Mail · Text · Sheets · Slides · PDF · Notes · Planner · Diagrams · Forms</b> – the office suite for Windows, macOS and Linux</p>
 

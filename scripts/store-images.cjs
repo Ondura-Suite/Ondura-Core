@@ -1,6 +1,7 @@
 // Store images (Partner Center › Store listings › Store logos / Super hero art)
-// for the three Store products, drawn from the app logos in apps/ondura/public.
-// Writes docs/store/images/<product>/*.png. Needs Playwright (npx playwright).
+// for the Store products, drawn from the app logos in apps/ondura/public.
+// Writes docs/store/images/<product>/*.png. Needs Playwright (npx playwright)
+// and, for the product names, the font of the Ondura wordmark (Figtree).
 // Usage: node scripts/store-images.cjs
 const { chromium } = require('playwright');
 const fs = require('fs');
@@ -13,15 +14,15 @@ const svg = (name) => 'data:image/svg+xml;base64,' + Buffer.from(fs.readFileSync
 
 // Colours as in scripts/logos.py.
 const PRODUCTS = {
-  ondura: { name: 'Ondura', logo: 'ondura', color: '#3b5bdb', ring: ['text', 'sheets', 'slides', 'mail', 'pdf', 'notes', 'planner', 'diagram', 'forms', 'meet', 'drive', 'sites'] },
-  mail: { name: 'Ondura Mail', logo: 'mail', color: '#3b5bdb', ring: [] },
-  pdf: { name: 'Ondura PDF', logo: 'pdf', color: '#c4314b', ring: [] },
+  ondura: { name: 'Ondura', logo: 'ondura', color: '#3167ed', ring: ['text', 'sheets', 'slides', 'mail', 'pdf', 'notes', 'planner', 'diagram', 'forms', 'meet', 'drive', 'sites', 'archive'] },
+  mail: { name: 'Ondura Mail', logo: 'mail', color: '#0379f0', ring: [] },
+  pdf: { name: 'Ondura PDF', logo: 'pdf', color: '#e62942', ring: [] },
 };
 
 const hex = (c) => [1, 3, 5].map((i) => parseInt(c.slice(i, i + 2), 16));
 const mix = (a, b, t) => { const x = hex(a), y = hex(b); return 'rgb(' + x.map((v, i) => Math.round(v * (1 - t) + y[i] * t)).join(',') + ')'; };
 
-const FONT = "'Segoe UI Variable Display', 'Segoe UI', Inter, 'Noto Sans', sans-serif";
+const FONT = "Figtree, 'Segoe UI Variable Display', 'Segoe UI', Inter, 'Noto Sans', sans-serif";
 
 /** Pale background in the product colour, with two soft glows. */
 function ground(p) {
@@ -48,9 +49,15 @@ function hero(p, w, h) {
   let around = '';
   if (p.ring.length) {
     const n = p.ring.length, rx = w * 0.3, ry = h * 0.36, c = s * 0.5;
+    // Even distances along the ellipse, starting at the top.
+    const steps = 3600, way = [0];
+    for (let k = 1; k <= steps; k++) {
+      const t = (k / steps) * Math.PI * 2;
+      way.push(way[k - 1] + Math.hypot(rx * Math.cos(t), ry * Math.sin(t)));
+    }
     around = p.ring.map((a, i) => {
-      const t = (i / n) * Math.PI * 2 - Math.PI / 2;
-      const x = w / 2 + rx * Math.cos(t) - c / 2, y = h / 2 + ry * Math.sin(t) - c / 2;
+      const t = (way.findIndex((d) => d >= (i / n) * way[steps]) / steps) * Math.PI * 2;
+      const x = w / 2 + rx * Math.sin(t) - c / 2, y = h / 2 - ry * Math.cos(t) - c / 2;
       return `<div style="position:absolute;left:${x}px;top:${y}px">${logo(a, c)}</div>`;
     }).join('');
   } else {

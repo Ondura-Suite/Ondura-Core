@@ -182,5 +182,5 @@ html.dark img[src="/sites.svg"] { content: url("/dark/sites.svg"); }
 html.dark img[src="/drive.svg"] { content: url("/dark/drive.svg"); }
 html.dark img[src="/forms.svg"] { content: url("/dark/forms.svg"); }
 html.dark img[src="/archive.svg"] { content: url("/dark/archive.svg"); }
-/* Pale tiles of modules without a logo (AppTile) follow the logos' dark tiles. */
+/* Pale tiles of modules without a logo (AppTile). */
 html.dark { --nx-logo-ground: #1f2128; --nx-logo-tint: 20%; }

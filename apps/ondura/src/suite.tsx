@@ -47,7 +47,7 @@ export const SUITE_APPS: SuiteApp[] = [
   { id: "notes", name: tl("Ondura Notizen"), short: tlc("app", "Notizen"), color: "#7719aa", icon: Notebook24Filled, available: true, description: tl("Notizbücher – lokal, auf dem Ondura Server oder in OneNote"), logo: "/notes.svg" },
   { id: "planner", name: tl("Ondura Planer"), short: tlc("app", "Planer"), color: "#0b7a75", icon: Board24Filled, available: true, description: tl("Pläne und Aufgaben – lokal, auf dem Ondura Server oder in Microsoft Planner"), logo: "/planner.svg" },
   { id: "diagram", name: tl("Ondura Diagramme"), short: tlc("app", "Diagramme"), color: "#4f52b2", icon: Diagram24Filled, available: true, description: tl("Flussdiagramme und Pläne (.drawio)"), logo: "/diagram.svg" },
-  { id: "meet", name: tl("Ondura Meet"), short: tlc("app", "Meet"), color: "#5b5fc7", icon: VideoChat24Filled, available: true, description: tl("Chats, Anrufe und Besprechungen mit dem Ondura-Konto"), logo: "/meet.svg" },
+  { id: "meet", name: tl("Ondura Meet"), short: tlc("app", "Meet"), color: "#7d45e7", icon: VideoChat24Filled, available: true, description: tl("Chats, Anrufe und Besprechungen mit dem Ondura-Konto"), logo: "/meet.svg" },
   { id: "sites", name: tl("Ondura Sites"), short: tlc("app", "Sites"), color: "#038387", icon: GlobeDesktop24Filled, available: true, description: tl("Team-Websites mit Seiten, Listen, Dokumenten und Terminen"), logo: "/sites.svg" },
   { id: "drive", name: tl("Ondura Drive"), short: tlc("app", "Drive"), color: "#0f6cbd", icon: CloudSync24Filled, available: true, description: tl("Dateien und Ordner des Computers mit dem Ondura-Konto synchronisieren"), logo: "/drive.svg" },
   { id: "forms", name: tl("Ondura Formulare"), short: tlc("app", "Formulare"), color: "#c27c0e", icon: Form24Filled, available: true, description: tl("Umfragen und Formulare erstellen und auswerten"), logo: "/forms.svg" },
@@ -90,7 +90,7 @@ export function useModuleActive(module: MailModule): boolean {
   return !ctx || ctx.module === module;
 }
 
-/** App tile: the app's logo, or (modules without one) its glyph in the app colour on a pale tile like the logos. */
+/** App tile: the app's logo, or (modules without one) its glyph in the app colour on a pale tile. */
 export function AppTile({ app, size = 32 }: { app: SuiteApp; size?: number }) {
   if (app.logo) return <img src={app.logo} alt="" width={size} height={size} style={{ flexShrink: 0, display: "block" }} />;
   const Icon = app.icon;
@@ -99,7 +99,7 @@ export function AppTile({ app, size = 32 }: { app: SuiteApp; size?: number }) {
       style={{
         width: size,
         height: size,
-        // Same tile geometry as the logos: 4/64 inset, 15/64 corner radius.
+        // 4/64 inset, 15/64 corner radius.
         boxSizing: "border-box",
         padding: size / 16,
         borderRadius: size * (19 / 64),
