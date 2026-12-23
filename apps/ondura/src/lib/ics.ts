@@ -61,3 +61,23 @@ export function invitationIcs(input: EventInput, organizer: Address, uid = `${cr
   ].filter(Boolean);
   return lines.map(fold).join("\r\n") + "\r\n";
 }
+
+/** An invitation (as the calendar has it) as the answer that proposes another
+ * time: `METHOD:COUNTER` from `me`. Its texts are the organizer's, and what is
+ * replaced is looked for at the beginning of a line only. */
+export function counterIcs(invitation: string, start: string, end: string, me: string, comment = ""): string {
+  // To a pattern the last two are line ends as well.
+  const ics = invitation.replace(/\r?\n[ \t]/g, "").replace(/[\u2028\u2029]/g, " ");
+  // The time zone in front of the event has dates of its own.
+  const at = Math.max(0, ics.search(/^BEGIN:VEVENT/m));
+  let event = ics
+    .slice(at)
+    .replace(/^DTSTART[:;][^\r\n]*/m, `DTSTART:${utc(start)}`)
+    .replace(/^DTEND[:;][^\r\n]*/m, `DTEND:${utc(end)}`)
+    .replace(/^DURATION:.*\r?\n/m, "")
+    .replace(/^ATTENDEE[:;][^\r\n]*/gim, (line) =>
+      line.slice(line.toLowerCase().lastIndexOf(":mailto:") + 8).trim().toLowerCase() === me.toLowerCase() ? line.replace(/PARTSTAT=[A-Z-]+/i, "PARTSTAT=TENTATIVE") : line,
+    );
+  if (comment.trim()) event = event.replace(/^END:VEVENT/m, () => `COMMENT:${icsText(comment.trim())}\r\nEND:VEVENT`);
+  return (ics.slice(0, at).replace(/^METHOD:.*$/m, "METHOD:COUNTER") + event).split(/\r?\n/).map(fold).join("\r\n");
+}

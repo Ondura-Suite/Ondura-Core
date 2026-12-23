@@ -45,7 +45,7 @@ import { DE_STATES, HOLIDAY_COUNTRIES, holidaysBetween } from "./holidays";
 import { RecipientInput } from "../mail/RecipientInput";
 import { voteBlock } from "../mail/MailExtras";
 import { escapeHtml, parseAddresses } from "../../lib/format";
-import { fold, icsText, plain } from "../../lib/ics";
+import { counterIcs, fold, icsText, plain } from "../../lib/ics";
 import { hasTags } from "../../lib/linear";
 
 // ----------------------------------------------------------------- options
@@ -608,20 +608,8 @@ export function ProposeTimeDialog({ event, onClose, onDone }: { event: CalEvent 
         // Server without proposals: iCalendar COUNTER to the organizer by mail.
         const from = await senderFor(event.accountId);
         if (!from || !event.organizer) throw new Error(tl("Kein Konto zum Senden des Vorschlags gefunden."));
-        let ics: string = isTauri ? await invoke("pim_invitation_ics", { eventId: event.id }) : "BEGIN:VCALENDAR\r\nMETHOD:REQUEST\r\nBEGIN:VEVENT\r\nEND:VEVENT\r\nEND:VCALENDAR\r\n";
-        // The time zone in front of the event has dates of its own.
-        const at = Math.max(0, ics.search(/^BEGIN:VEVENT/m));
-        const head = ics.slice(0, at).replace(/^METHOD:.*$/m, "METHOD:COUNTER");
-        ics = ics
-          .slice(at)
-          .replace(/^DTSTART[:;][^\r\n]*/m, `DTSTART:${icsUtc(s0.toISOString())}`)
-          .replace(/^DTEND[:;][^\r\n]*/m, `DTEND:${icsUtc(e0.toISOString())}`)
-          .replace(/^DURATION:.*\r?\n/m, "")
-          .replace(/^ATTENDEE[:;][^\r\n]*/gim, (line) =>
-            line.slice(line.toLowerCase().lastIndexOf(":mailto:") + 8).trim().toLowerCase() === from.email.toLowerCase() ? line.replace(/PARTSTAT=[A-Z-]+/i, "PARTSTAT=TENTATIVE") : line,
-          );
-        if (comment.trim()) ics = ics.replace(/END:VEVENT/, () => `COMMENT:${icsText(comment.trim())}\r\nEND:VEVENT`);
-        ics = head + ics;
+        const invitation: string = isTauri ? await invoke("pim_invitation_ics", { eventId: event.id }) : "BEGIN:VCALENDAR\r\nMETHOD:REQUEST\r\nBEGIN:VEVENT\r\nEND:VEVENT\r\nEND:VCALENDAR\r\n";
+        const ics = counterIcs(invitation, s0.toISOString(), e0.toISOString(), from.email, comment);
         const when = `${s0.toLocaleString(LOCALE, { dateStyle: "full", timeStyle: "short" })} – ${e0.toLocaleTimeString(LOCALE, { timeStyle: "short" })}`;
         await api.send(from.id, {
           to: [event.organizer as Address],
