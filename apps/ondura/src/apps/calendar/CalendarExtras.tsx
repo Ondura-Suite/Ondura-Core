@@ -45,6 +45,7 @@ import { DE_STATES, HOLIDAY_COUNTRIES, holidaysBetween } from "./holidays";
 import { RecipientInput } from "../mail/RecipientInput";
 import { voteBlock } from "../mail/MailExtras";
 import { escapeHtml, parseAddresses } from "../../lib/format";
+import { fold, icsText, plain } from "../../lib/ics";
 import { hasTags } from "../../lib/linear";
 
 // ----------------------------------------------------------------- options
@@ -519,36 +520,24 @@ export function OpenSharedCalendarDialog({ open, accounts, onClose, onOpened }: 
 
 // ------------------------------------------------------------- iCalendar
 
-const icsEsc = (s: string) => s.replace(/\\/g, "\\\\").replace(/;/g, "\\;").replace(/,/g, "\\,").replace(/\r?\n/g, "\\n");
 const icsUtc = (iso: string) => new Date(iso).toISOString().replace(/[-:]/g, "").replace(/\.\d{3}/, "");
 const icsDate = (iso: string) => iso.slice(0, 10).replace(/-/g, "");
 
-function fold(line: string): string {
-  const out: string[] = [];
-  let rest = line;
-  while (rest.length > 74) {
-    out.push(rest.slice(0, 74));
-    rest = " " + rest.slice(74);
-  }
-  out.push(rest);
-  return out.join("\r\n");
-}
-
 /** A calendar's events as an iCalendar file (one VEVENT per occurrence). */
 export function calendarIcs(name: string, events: CalEvent[]): string {
-  const lines = ["BEGIN:VCALENDAR", "VERSION:2.0", "PRODID:-//MirraNET//Ondura//DE", "CALSCALE:GREGORIAN", "METHOD:PUBLISH", `X-WR-CALNAME:${icsEsc(name)}`];
+  const lines = ["BEGIN:VCALENDAR", "VERSION:2.0", "PRODID:-//MirraNET//Ondura//DE", "CALSCALE:GREGORIAN", "METHOD:PUBLISH", `X-WR-CALNAME:${icsText(name)}`];
   for (const e of events) {
     lines.push(
       "BEGIN:VEVENT",
-      `UID:${e.id}@ondura`,
+      `UID:${plain(e.id)}@ondura`,
       `DTSTAMP:${icsUtc(new Date().toISOString())}`,
       e.allDay ? `DTSTART;VALUE=DATE:${icsDate(e.start)}` : `DTSTART:${icsUtc(e.start)}`,
       e.allDay ? `DTEND;VALUE=DATE:${icsDate(e.end)}` : `DTEND:${icsUtc(e.end)}`,
-      `SUMMARY:${icsEsc(e.title)}`,
+      `SUMMARY:${icsText(e.title)}`,
     );
-    if (e.location) lines.push(`LOCATION:${icsEsc(e.location)}`);
-    if (e.body && !hasTags(e.body)) lines.push(`DESCRIPTION:${icsEsc(e.body)}`);
-    if (e.categories?.length) lines.push(`CATEGORIES:${e.categories.map(icsEsc).join(",")}`);
+    if (e.location) lines.push(`LOCATION:${icsText(e.location)}`);
+    if (e.body && !hasTags(e.body)) lines.push(`DESCRIPTION:${icsText(e.body)}`);
+    if (e.categories?.length) lines.push(`CATEGORIES:${e.categories.map(icsText).join(",")}`);
     lines.push(`TRANSP:${e.showAs === "free" ? "TRANSPARENT" : "OPAQUE"}`, "END:VEVENT");
   }
   lines.push("END:VCALENDAR");
@@ -620,15 +609,19 @@ export function ProposeTimeDialog({ event, onClose, onDone }: { event: CalEvent 
         const from = await senderFor(event.accountId);
         if (!from || !event.organizer) throw new Error(tl("Kein Konto zum Senden des Vorschlags gefunden."));
         let ics: string = isTauri ? await invoke("pim_invitation_ics", { eventId: event.id }) : "BEGIN:VCALENDAR\r\nMETHOD:REQUEST\r\nBEGIN:VEVENT\r\nEND:VEVENT\r\nEND:VCALENDAR\r\n";
+        // The time zone in front of the event has dates of its own.
+        const at = Math.max(0, ics.search(/^BEGIN:VEVENT/m));
+        const head = ics.slice(0, at).replace(/^METHOD:.*$/m, "METHOD:COUNTER");
         ics = ics
-          .replace(/^METHOD:.*$/m, "METHOD:COUNTER")
+          .slice(at)
           .replace(/^DTSTART[:;][^\r\n]*/m, `DTSTART:${icsUtc(s0.toISOString())}`)
           .replace(/^DTEND[:;][^\r\n]*/m, `DTEND:${icsUtc(e0.toISOString())}`)
           .replace(/^DURATION:.*\r?\n/m, "")
           .replace(/^ATTENDEE[:;][^\r\n]*/gim, (line) =>
             line.slice(line.toLowerCase().lastIndexOf(":mailto:") + 8).trim().toLowerCase() === from.email.toLowerCase() ? line.replace(/PARTSTAT=[A-Z-]+/i, "PARTSTAT=TENTATIVE") : line,
           );
-        if (comment.trim()) ics = ics.replace(/END:VEVENT/, () => `COMMENT:${icsEsc(comment.trim())}\r\nEND:VEVENT`);
+        if (comment.trim()) ics = ics.replace(/END:VEVENT/, () => `COMMENT:${icsText(comment.trim())}\r\nEND:VEVENT`);
+        ics = head + ics;
         const when = `${s0.toLocaleString(LOCALE, { dateStyle: "full", timeStyle: "short" })} – ${e0.toLocaleTimeString(LOCALE, { timeStyle: "short" })}`;
         await api.send(from.id, {
           to: [event.organizer as Address],

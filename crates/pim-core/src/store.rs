@@ -1,7 +1,7 @@
 //! Local SQLite store for calendars, contacts and tasks (`pim.sqlite`).
 
 use std::path::Path;
-use std::sync::{Mutex, MutexGuard};
+use std::sync::{Mutex, MutexGuard, PoisonError};
 
 use chrono::{DateTime, Utc};
 use ondura_mail_core::{Error, Result};
@@ -40,6 +40,13 @@ CREATE TABLE IF NOT EXISTS events (
 );
 CREATE INDEX IF NOT EXISTS events_range ON events(start, end);
 CREATE INDEX IF NOT EXISTS events_resource ON events(collection_id, resource_id);
+-- The calendar text a resource came as: once, not with each of its dates.
+CREATE TABLE IF NOT EXISTS event_files (
+    collection_id TEXT NOT NULL REFERENCES collections(id) ON DELETE CASCADE,
+    resource_id   TEXT NOT NULL,
+    raw           TEXT NOT NULL,
+    PRIMARY KEY (collection_id, resource_id)
+);
 CREATE TABLE IF NOT EXISTS contacts (
     id            TEXT PRIMARY KEY,
     collection_id TEXT NOT NULL REFERENCES collections(id) ON DELETE CASCADE,
@@ -91,11 +98,24 @@ impl PimStore {
         conn.pragma_update(None, "foreign_keys", "ON")?;
         conn.busy_timeout(std::time::Duration::from_secs(5))?;
         conn.execute_batch(SCHEMA)?;
+        if conn.query_row("PRAGMA user_version", [], |r| r.get::<_, i64>(0))? < 1 {
+            // Before, every date of a series carried the text of the whole file.
+            conn.execute_batch(
+                "BEGIN;
+                 INSERT OR IGNORE INTO event_files(collection_id, resource_id, raw)
+                     SELECT collection_id, resource_id, raw FROM events WHERE raw IS NOT NULL GROUP BY collection_id, resource_id;
+                 UPDATE events SET raw = NULL WHERE raw IS NOT NULL;
+                 PRAGMA user_version = 1;
+                 COMMIT;",
+            )?;
+        }
         Ok(Self { conn: Mutex::new(conn) })
     }
 
     fn conn(&self) -> MutexGuard<'_, Connection> {
-        self.conn.lock().expect("pim store poisoned")
+        // A panic elsewhere must not make the calendar unusable: what was
+        // going on was rolled back.
+        self.conn.lock().unwrap_or_else(PoisonError::into_inner)
     }
 
     // ---------------------------------------------------------------- settings
@@ -210,12 +230,18 @@ impl PimStore {
         let tx = conn.transaction()?;
         if changes.reset {
             tx.execute("DELETE FROM events WHERE collection_id = ?1", [&col.id])?;
+            tx.execute("DELETE FROM event_files WHERE collection_id = ?1", [&col.id])?;
         }
         for r in &changes.removed {
             tx.execute("DELETE FROM events WHERE collection_id = ?1 AND resource_id = ?2", params![col.id, r])?;
+            tx.execute("DELETE FROM event_files WHERE collection_id = ?1 AND resource_id = ?2", params![col.id, r])?;
         }
         for res in &changes.upserted {
             tx.execute("DELETE FROM events WHERE collection_id = ?1 AND resource_id = ?2", params![col.id, res.resource_id])?;
+            tx.execute("DELETE FROM event_files WHERE collection_id = ?1 AND resource_id = ?2", params![col.id, res.resource_id])?;
+            if let (Some(raw), false) = (&res.raw, res.events.is_empty()) {
+                tx.execute("INSERT INTO event_files(collection_id, resource_id, raw) VALUES (?1, ?2, ?3)", params![col.id, res.resource_id, raw])?;
+            }
             for e in &res.events {
                 let id = item_id(&col.id, &e.remote_id);
                 let mut e = e.clone();
@@ -224,8 +250,8 @@ impl PimStore {
                 e.account_id = col.account_id.clone();
                 e.resource_id = res.resource_id.clone();
                 tx.execute(
-                    "INSERT OR REPLACE INTO events(id, collection_id, account_id, remote_id, resource_id, etag, series_id, start, end, reminder, data, raw)
-                     VALUES (?1, ?2, ?3, ?4, ?5, ?6, ?7, ?8, ?9, ?10, ?11, ?12)",
+                    "INSERT OR REPLACE INTO events(id, collection_id, account_id, remote_id, resource_id, etag, series_id, start, end, reminder, data)
+                     VALUES (?1, ?2, ?3, ?4, ?5, ?6, ?7, ?8, ?9, ?10, ?11)",
                     params![
                         id,
                         col.id,
@@ -238,7 +264,6 @@ impl PimStore {
                         e.end.timestamp(),
                         e.reminder_minutes,
                         serde_json::to_string(&e)?,
-                        res.raw,
                     ],
                 )?;
             }
@@ -256,7 +281,6 @@ impl PimStore {
         let data: String = r.get("data")?;
         let mut e: Event = serde_json::from_str(&data).map_err(|e| rusqlite::Error::FromSqlConversionFailure(0, rusqlite::types::Type::Text, Box::new(e)))?;
         e.etag = r.get("etag")?;
-        e.raw = r.get("raw")?;
         Ok(e)
     }
 
@@ -278,9 +302,15 @@ impl PimStore {
             .collect::<Result<_, _>>()?)
     }
 
+    /// One event with the calendar text it came as.
     pub fn get_event(&self, id: &str) -> Result<Event> {
         self.conn()
-            .query_row("SELECT * FROM events WHERE id = ?1", [id], Self::event_from_row)
+            .query_row(
+                "SELECT e.*, f.raw AS file FROM events e
+                 LEFT JOIN event_files f ON f.collection_id = e.collection_id AND f.resource_id = e.resource_id WHERE e.id = ?1",
+                [id],
+                |r| Ok(Event { raw: r.get("file")?, ..Self::event_from_row(r)? }),
+            )
             .optional()?
             .ok_or_else(|| Error::NotFound(format!("event {id}")))
     }
@@ -490,5 +520,48 @@ impl PimStore {
         conn.execute("DELETE FROM local_resources WHERE collection_id = ?1", [id])?;
         conn.execute("DELETE FROM collections WHERE id = ?1", [id])?;
         Ok(())
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+    use crate::ical;
+
+    /// The calendar text is kept once per entry, also in databases of
+    /// earlier versions, where every date had a copy.
+    #[test]
+    fn a_series_keeps_its_text_once() {
+        let path = std::env::temp_dir().join(format!("ondura-pim-{}.sqlite", uuid::Uuid::new_v4()));
+        let store = PimStore::open(&path).unwrap();
+        let col = store.create_local_collection(CollectionKind::Calendar, "Test", None, true).unwrap();
+        let ics = format!(
+            "BEGIN:VCALENDAR\r\nBEGIN:VEVENT\r\nUID:a\r\nDTSTART:20260105T090000Z\r\nRRULE:FREQ=DAILY;COUNT=50\r\nDESCRIPTION:{}\r\nEND:VEVENT\r\nEND:VCALENDAR\r\n",
+            "x".repeat(1000)
+        );
+        let day = |d: u32| chrono::NaiveDate::from_ymd_opt(2026, 1, d).unwrap().and_hms_opt(0, 0, 0).unwrap().and_utc();
+        let events = ical::expand_events(&ics, "a.ics", (day(1), day(31)));
+        assert_eq!(events.len(), 26);
+        let changes = Changes { upserted: vec![EventResource { resource_id: "a.ics".into(), etag: Some("1".into()), raw: Some(ics.clone()), events }], ..Default::default() };
+        store.apply_event_changes(&col, &changes, 0).unwrap();
+        let one = store.events_between(day(10), day(11)).unwrap().remove(0);
+        assert_eq!(store.get_event(&one.id).unwrap().raw.as_deref(), Some(&*ics));
+        let count = |store: &PimStore, sql: &str| store.conn().query_row(sql, [], |r| r.get::<_, i64>(0)).unwrap();
+        assert_eq!(count(&store, "SELECT COUNT(*) FROM event_files"), 1);
+
+        // As an earlier version left it.
+        store.conn().execute_batch("UPDATE events SET raw = (SELECT raw FROM event_files); DELETE FROM event_files; PRAGMA user_version = 0;").unwrap();
+        drop(store);
+        let store = PimStore::open(&path).unwrap();
+        assert_eq!(count(&store, "SELECT COUNT(*) FROM events WHERE raw IS NOT NULL"), 0);
+        assert_eq!(store.get_event(&one.id).unwrap().raw.as_deref(), Some(&*ics));
+
+        let gone = Changes { removed: vec!["a.ics".into()], ..Default::default() };
+        store.apply_event_changes(&col, &gone, 0).unwrap();
+        assert_eq!(count(&store, "SELECT COUNT(*) FROM event_files"), 0);
+        drop(store);
+        for end in ["", "-wal", "-shm"] {
+            let _ = std::fs::remove_file(format!("{}{end}", path.display()));
+        }
     }
 }

@@ -6,7 +6,7 @@
 use std::collections::HashMap;
 use std::str::FromStr;
 
-use chrono::{DateTime, Duration, NaiveDate, NaiveDateTime, TimeZone, Utc};
+use chrono::{DateTime, Datelike, Duration, NaiveDate, NaiveDateTime, TimeZone, Utc};
 use ondura_mail_core::model::Address;
 
 use crate::model::*;
@@ -139,6 +139,11 @@ fn parse_line(line: &str) -> Option<Prop> {
     Some(Prop { name, params, value: value.to_string() })
 }
 
+/// Deepest level of components that is read. A calendar has three (calendar,
+/// event, alarm); what lies deeper than this is left out, because everything
+/// that walks through the components goes one call deeper for each level.
+const MAX_DEPTH: usize = 16;
+
 /// Parse a stream of components (`BEGIN:VCALENDAR … END:VCALENDAR` or
 /// several `BEGIN:VCARD` blocks).
 pub fn parse(text: &str) -> Vec<Component> {
@@ -153,9 +158,14 @@ pub fn parse(text: &str) -> Vec<Component> {
         }
     }
     let mut stack: Vec<Component> = vec![Component::new("#root")];
+    // Components left out that are still open.
+    let mut too_deep = 0usize;
     for line in lines {
         let Some(prop) = parse_line(&line) else { continue };
         match prop.name.as_str() {
+            "BEGIN" if too_deep > 0 || stack.len() > MAX_DEPTH => too_deep += 1,
+            "END" if too_deep > 0 => too_deep -= 1,
+            _ if too_deep > 0 => {}
             "BEGIN" => stack.push(Component::new(&prop.value.to_ascii_uppercase())),
             "END" => {
                 if stack.len() > 1 {
@@ -199,11 +209,14 @@ fn write_component(c: &Component, out: &mut String) {
     for p in &c.props {
         let mut line = p.name.clone();
         for (k, v) in &p.params {
+            // Names of people stand here: a quote would end the value, a
+            // line break would begin a line of its own.
+            let v = v.replace('"', "'").replace(|c: char| c.is_control(), " ");
             let quoted = v.contains([':', ';', ',']);
             line.push_str(&if quoted { format!(";{k}=\"{v}\"") } else { format!(";{k}={v}") });
         }
         line.push(':');
-        line.push_str(&p.value);
+        line.push_str(&p.value.replace("\r\n", "\\n").replace(['\r', '\n'], "\\n"));
         fold(&line, out);
     }
     for child in &c.children {
@@ -291,7 +304,7 @@ pub fn parse_time(p: &Prop) -> Option<ParsedTime> {
     let v = p.value.trim();
     let date_only = p.param("VALUE").is_some_and(|x| x.eq_ignore_ascii_case("DATE")) || v.len() == 8;
     if date_only {
-        let d = NaiveDate::parse_from_str(&v[..8.min(v.len())], "%Y%m%d").ok()?;
+        let d = NaiveDate::parse_from_str(head(v, 8), "%Y%m%d").ok()?;
         let naive = d.and_hms_opt(0, 0, 0)?;
         return Some(ParsedTime { utc: Utc.from_utc_datetime(&naive), date_only: true, zone: Zone::Utc, naive });
     }
@@ -321,19 +334,29 @@ pub fn parse_duration(s: &str) -> Option<Duration> {
             'W' | 'D' | 'H' | 'M' | 'S' => {
                 let n: i64 = num.parse().ok()?;
                 num.clear();
-                total += match (c, in_time) {
-                    ('W', _) => Duration::weeks(n),
-                    ('D', _) => Duration::days(n),
-                    ('H', true) => Duration::hours(n),
-                    ('M', true) => Duration::minutes(n),
-                    ('S', true) => Duration::seconds(n),
-                    _ => return None,
+                let part = match (c, in_time) {
+                    ('W', _) => Duration::try_weeks(n),
+                    ('D', _) => Duration::try_days(n),
+                    ('H', true) => Duration::try_hours(n),
+                    ('M', true) => Duration::try_minutes(n),
+                    ('S', true) => Duration::try_seconds(n),
+                    _ => None,
                 };
+                total = total.checked_add(&part?)?;
             }
             _ => return None,
         }
     }
     Some(if neg { -total } else { total })
+}
+
+/// `t` and the given time more, at most the last day with a year of four
+/// digits: later ones can't be written down for other programs or the UI.
+fn later(t: DateTime<Utc>, by: Duration) -> DateTime<Utc> {
+    t.checked_add_signed(by).filter(|t| t.year() <= 9999).unwrap_or_else(|| {
+        let last = NaiveDate::from_ymd_opt(9999, 12, 31).expect("a date").and_hms_opt(0, 0, 0).expect("a time").and_utc();
+        if by < Duration::zero() { t } else { last.max(t) }
+    })
 }
 
 fn fmt_utc(t: DateTime<Utc>) -> String {
@@ -381,16 +404,16 @@ fn vevent_fields(c: &Component, start: &ParsedTime) -> VeventFields {
         .prop("DTEND")
         .and_then(parse_time)
         .map(|t| t.utc)
-        .or_else(|| c.value("DURATION").and_then(parse_duration).map(|d| start.utc + d))
-        .unwrap_or(if start.date_only { start.utc + Duration::days(1) } else { start.utc + Duration::hours(1) });
+        .or_else(|| c.value("DURATION").and_then(parse_duration).map(|d| later(start.utc, d)))
+        .unwrap_or_else(|| later(start.utc, if start.date_only { Duration::days(1) } else { Duration::hours(1) }));
     let reminder = c.children.iter().filter(|a| a.name == "VALARM").find_map(|a| {
         let trigger = a.prop("TRIGGER")?;
         if trigger.param("VALUE").is_some_and(|v| v.eq_ignore_ascii_case("DATE-TIME")) {
             let at = parse_time(trigger)?;
-            return Some((start.utc - at.utc).num_minutes() as i32);
+            return i32::try_from((start.utc - at.utc).num_minutes()).ok();
         }
         let d = parse_duration(&trigger.value)?;
-        Some((-d.num_minutes()) as i32)
+        i32::try_from(-d.num_minutes()).ok()
     });
     let mut show_as = if c.value("TRANSP").is_some_and(|v| v.eq_ignore_ascii_case("TRANSPARENT")) { ShowAs::Free } else { ShowAs::Busy };
     if let Some(v) = c.value("X-MICROSOFT-CDO-BUSYSTATUS") {
@@ -474,7 +497,21 @@ fn normalize_rrule(rule: &str) -> String {
         .join(";")
 }
 
-fn occurrences(start: &ParsedTime, rule: &str, window_end: DateTime<Utc>) -> Vec<DateTime<Utc>> {
+/// Most dates of one series that are gone through, counted from its first
+/// one: every day for 270 years, every hour for eleven.
+const MAX_DATES: usize = 100_000;
+
+/// How long all series of one file may take. Any real calendar needs a
+/// fraction of it; of series that are left over only the first date is shown.
+const TIME_TO_EXPAND: std::time::Duration = std::time::Duration::from_secs(5);
+
+/// Text and entries that the repeated dates of one file may make: each one
+/// carries the texts of its series again.
+const MAX_REPEATED_TEXT: usize = 64 << 20;
+const MAX_REPEATED: usize = 100_000;
+
+/// The dates of a series between `from` and `to`.
+fn occurrences(start: &ParsedTime, rule: &str, from: DateTime<Utc>, to: DateTime<Utc>) -> Vec<DateTime<Utc>> {
     let dtstart = if start.date_only {
         format!("DTSTART:{}", fmt_utc(start.utc))
     } else {
@@ -488,11 +525,17 @@ fn occurrences(start: &ParsedTime, rule: &str, window_end: DateTime<Utc>) -> Vec
         }
     };
     let text = format!("{dtstart}\nRRULE:{}", normalize_rrule(rule));
-    match text.parse::<rrule::RRuleSet>() {
-        Ok(set) => {
-            let before = window_end.with_timezone(&rrule::Tz::UTC);
-            set.before(before).all(2000).dates.into_iter().map(|d| d.with_timezone(&Utc)).collect()
+    // The library cuts the rule by position and trusts some numbers in it, so
+    // it only gets plain text, and what it can't cope with is no series.
+    let expanded = std::panic::catch_unwind(|| {
+        if !text.is_ascii() || rule.contains(char::is_control) {
+            return Err("odd characters".to_string());
         }
+        let set = text.parse::<rrule::RRuleSet>().map_err(|e| e.to_string())?.limit();
+        Ok(set.into_iter().take(MAX_DATES).map(|d| d.with_timezone(&Utc)).take_while(|d| *d < to).filter(|d| *d >= from).collect())
+    });
+    match expanded.unwrap_or_else(|_| Err("broken rule".to_string())) {
+        Ok(dates) => dates,
         Err(e) => {
             tracing::debug!(error = %e, rule, "cannot expand RRULE");
             vec![start.utc]
@@ -500,16 +543,25 @@ fn occurrences(start: &ParsedTime, rule: &str, window_end: DateTime<Utc>) -> Vec
     }
 }
 
+/// Bytes of text in an entry, about what a copy of it needs.
+fn weight(e: &Event) -> usize {
+    let people = e.attendees.iter().map(|a| 100 + a.address.email.len() + a.address.name.as_ref().map_or(0, String::len));
+    500 + e.title.len() + e.location.len() + e.body.len() + people.sum::<usize>() + e.categories.iter().map(|c| 24 + c.len()).sum::<usize>()
+}
+
 /// Expand the VEVENTs of one iCalendar resource into occurrences that touch
 /// `window`. Occurrence ids are `<resource>#<original start>` for series.
 pub fn expand_events(ics: &str, resource_id: &str, window: (DateTime<Utc>, DateTime<Utc>)) -> Vec<Event> {
     let mut out = Vec::new();
+    let mut time = std::time::Duration::ZERO;
+    let (mut text_left, mut left) = (MAX_REPEATED_TEXT, MAX_REPEATED);
     for cal in parse(ics).into_iter().filter(|c| c.name == "VCALENDAR") {
         let events: Vec<&Component> = cal.children.iter().filter(|c| c.name == "VEVENT").collect();
-        let mut overrides: HashMap<i64, &Component> = HashMap::new();
+        // Changed single dates of each series, by the date they stand for.
+        let mut overrides: HashMap<&str, HashMap<i64, &Component>> = HashMap::new();
         for e in &events {
             if let Some(rid) = e.prop("RECURRENCE-ID").and_then(parse_time) {
-                overrides.insert(rid.utc.timestamp(), e);
+                overrides.entry(e.value("UID").unwrap_or_default()).or_default().insert(rid.utc.timestamp(), e);
             }
         }
         for master in events.iter().filter(|e| e.prop("RECURRENCE-ID").is_none()) {
@@ -521,39 +573,63 @@ pub fn expand_events(ics: &str, resource_id: &str, window: (DateTime<Utc>, DateT
                 }
                 continue;
             };
+            let overrides = overrides.remove(master.value("UID").unwrap_or_default()).unwrap_or_default();
             let duration = base.end - base.start;
             let exdates: std::collections::HashSet<i64> = master
                 .props_named("EXDATE")
                 .flat_map(|p| {
+                    let mut one = Prop { name: "EXDATE".into(), params: p.params.clone(), value: String::new() };
                     p.value
                         .split(',')
-                        .filter_map(|v| parse_time(&Prop { name: "EXDATE".into(), params: p.params.clone(), value: v.to_string() }))
+                        .filter_map(|v| {
+                            one.value = v.to_string();
+                            parse_time(&one)
+                        })
                         .map(|t| t.utc.timestamp())
                         .collect::<Vec<_>>()
                 })
                 .collect();
+            let mut push = |mut ev: Event, ts: i64| {
+                let weight = weight(&ev);
+                if left == 0 || text_left < weight {
+                    left = 0;
+                    return;
+                }
+                left -= 1;
+                text_left -= weight;
+                ev.remote_id = format!("{resource_id}#{ts}");
+                ev.series_id = Some(resource_id.to_string());
+                ev.is_recurring = true;
+                out.push(ev);
+            };
+            let began = std::time::Instant::now();
+            // Dates that begin before the window may reach into it.
+            let from = window.0.checked_sub_signed(duration).unwrap_or(start.utc).min(window.0);
+            let dates = if time < TIME_TO_EXPAND { occurrences(&start, rule, from, window.1) } else { vec![start.utc] };
+            time += began.elapsed();
             let mut seen = std::collections::HashSet::new();
-            for occ in occurrences(&start, rule, window.1) {
+            for occ in dates {
                 let ts = occ.timestamp();
                 if exdates.contains(&ts) {
                     continue;
                 }
                 seen.insert(ts);
-                let mut ev = match overrides.get(&ts) {
+                match overrides.get(&ts) {
                     Some(ov) => {
                         let ov_start = ov.prop("DTSTART").and_then(parse_time).unwrap_or(ParsedTime { utc: occ, ..start });
                         let mut e = base_event(ov, resource_id, &ov_start);
                         e.recurrence = base.recurrence.clone();
                         e.rrule = base.rrule.clone();
-                        e
+                        if e.end > window.0 && e.start < window.1 && !e.is_cancelled {
+                            push(e, ts);
+                        }
                     }
-                    None => Event { start: occ, end: occ + duration, ..base.clone() },
-                };
-                ev.remote_id = format!("{resource_id}#{ts}");
-                ev.series_id = Some(resource_id.to_string());
-                ev.is_recurring = true;
-                if ev.end > window.0 && ev.start < window.1 && !ev.is_cancelled {
-                    out.push(ev);
+                    None => {
+                        let end = later(occ, duration);
+                        if end > window.0 && occ < window.1 && !base.is_cancelled {
+                            push(Event { start: occ, end, ..base.clone() }, ts);
+                        }
+                    }
                 }
             }
             // Overrides for occurrences the rule no longer produces.
@@ -562,12 +638,9 @@ pub fn expand_events(ics: &str, resource_id: &str, window: (DateTime<Utc>, DateT
                     continue;
                 }
                 let Some(ov_start) = ov.prop("DTSTART").and_then(parse_time) else { continue };
-                let mut e = base_event(ov, resource_id, &ov_start);
-                e.remote_id = format!("{resource_id}#{ts}");
-                e.series_id = Some(resource_id.to_string());
-                e.is_recurring = true;
-                if e.end > window.0 && e.start < window.1 {
-                    out.push(e);
+                let e = base_event(ov, resource_id, &ov_start);
+                if e.end > window.0 && e.start < window.1 && !e.is_cancelled {
+                    push(e, *ts);
                 }
             }
         }
@@ -647,7 +720,7 @@ fn set_event_props(c: &mut Component, input: &EventInput, start: DateTime<Utc>, 
         c.children.push(alarm);
     }
     let seq: u32 = c.value("SEQUENCE").and_then(|v| v.parse().ok()).unwrap_or(0);
-    c.set(Prop::new("SEQUENCE", (seq + 1).to_string()));
+    c.set(Prop::new("SEQUENCE", seq.saturating_add(1).to_string()));
     c.set(Prop::new("DTSTAMP", fmt_utc(Utc::now())));
     c.set(Prop::new("LAST-MODIFIED", fmt_utc(Utc::now())));
 }

@@ -4,7 +4,7 @@
 use chrono::NaiveDate;
 
 use crate::ical::{Component, Prop, escape, parse, serialize, unescape};
-use crate::model::{Contact, Labeled, PostalAddress};
+use crate::model::{head, Contact, Labeled, PostalAddress};
 
 fn split_struct(v: &str) -> Vec<String> {
     // Structured values (N, ADR, ORG) are ';'-separated with '\;' escapes.
@@ -53,8 +53,8 @@ fn type_param(label: &str, is_phone: bool) -> &'static str {
 
 fn parse_birthday(v: &str) -> Option<NaiveDate> {
     let v = v.trim();
-    NaiveDate::parse_from_str(&v[..10.min(v.len())], "%Y-%m-%d")
-        .or_else(|_| NaiveDate::parse_from_str(&v[..8.min(v.len())], "%Y%m%d"))
+    NaiveDate::parse_from_str(head(v, 10), "%Y-%m-%d")
+        .or_else(|_| NaiveDate::parse_from_str(head(v, 8), "%Y%m%d"))
         .ok()
 }
 

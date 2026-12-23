@@ -6,6 +6,7 @@ use std::sync::{Arc, Mutex, RwLock};
 use std::time::Duration;
 
 use chrono::{DateTime, Duration as Span, Utc};
+use ondura_mail_core::sync::apart;
 use ondura_mail_core::{Error, Result};
 use serde::Serialize;
 use tokio::sync::broadcast;
@@ -130,7 +131,7 @@ impl PimEngine {
 
     pub async fn sync_all(&self) {
         for id in self.account_ids() {
-            if let Err(e) = self.sync_account(&id).await {
+            if let Err(e) = apart(self.sync_account(&id)).await {
                 warn!(account = id, error = %e, "PIM sync failed");
                 if !matches!(e, Error::Unsupported(_)) {
                     self.emit(PimEvent::Error { account_id: id, message: e.to_string() });
@@ -162,7 +163,7 @@ impl PimEngine {
         self.emit(PimEvent::CollectionsChanged { account_id: account_id.into() });
         let mut first_err = None;
         for col in self.store.collections_of(account_id)? {
-            if let Err(e) = self.sync_collection_with(&*provider, &col).await {
+            if let Err(e) = apart(self.sync_collection_with(&*provider, &col)).await {
                 debug!(collection = col.name, error = %e, "collection sync failed");
                 if matches!(e, Error::Network(_) | Error::Auth(_)) {
                     return Err(e);
@@ -245,7 +246,11 @@ impl PimEngine {
             loop {
                 tokio::time::sleep(Duration::from_secs(20)).await;
                 let now = Utc::now();
-                engine.check_reminders(last, now);
+                let _ = apart(async {
+                    engine.check_reminders(last, now);
+                    Ok(())
+                })
+                .await;
                 last = now;
             }
         });

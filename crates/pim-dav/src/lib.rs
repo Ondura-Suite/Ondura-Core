@@ -79,8 +79,7 @@ fn percent_decode(s: &str) -> String {
     let mut i = 0;
     while i < bytes.len() {
         if bytes[i] == b'%'
-            && i + 2 < bytes.len()
-            && let Ok(b) = u8::from_str_radix(&s[i + 1..i + 3], 16)
+            && let Some(b) = s.get(i + 1..i + 3).and_then(|h| u8::from_str_radix(h, 16).ok())
         {
             out.push(b);
             i += 3;
@@ -97,9 +96,29 @@ fn same_path(a: &str, b: &str) -> bool {
     percent_decode(a).trim_end_matches('/') == percent_decode(b).trim_end_matches('/')
 }
 
+/// Where an answer of `from` leads: a redirect or an address in it. Every
+/// request carries the user's password, so an encrypted server can't send it
+/// on without encryption. One that names itself with `http://`, as servers
+/// behind a proxy often do, is meant with `https://`.
+fn follow(from: &Url, to: &str) -> Result<Url> {
+    let mut next = from.join(to).map_err(Error::protocol)?;
+    if from.scheme() == "https" && next.scheme() == "http" && next.host_str() == from.host_str() {
+        let _ = next.set_scheme("https");
+        let _ = next.set_port(from.port());
+    }
+    if next.scheme() != "https" && next.scheme() != from.scheme() {
+        return Err(Error::Protocol(ondura_i18n::tr!("Ungültige Adresse: {0}", next)));
+    }
+    Ok(next)
+}
+
+fn same_server(a: &Url, b: &Url) -> bool {
+    (a.scheme(), a.host_str(), a.port_or_known_default()) == (b.scheme(), b.host_str(), b.port_or_known_default())
+}
+
 impl DavBackend {
     pub fn new(url: &str, username: &str, password: &str, owner: Address) -> Result<Self> {
-        let mut base = Url::parse(url.trim()).map_err(|e| Error::Other(ondura_i18n::tr!("Ungültige Adresse: {0}", e)))?;
+        let mut base = Url::parse(&ondura_mail_core::net::sign_in_url(url)).map_err(|e| Error::Other(ondura_i18n::tr!("Ungültige Adresse: {0}", e)))?;
         if !base.path().ends_with('/') {
             let p = format!("{}/", base.path());
             base.set_path(&p);
@@ -135,7 +154,7 @@ impl DavBackend {
             if status.is_redirection()
                 && let Some(loc) = resp.headers().get("Location").and_then(|l| l.to_str().ok())
             {
-                url = url.join(loc).map_err(Error::protocol)?;
+                url = follow(&url, loc)?;
                 continue;
             }
             let headers = resp.headers().clone();
@@ -168,7 +187,7 @@ impl DavBackend {
             match self.propfind(&url, "0", "<d:current-user-principal/>").await {
                 Ok((doc, final_url)) => {
                     if let Some(href) = href_in(&doc, "current-user-principal") {
-                        return final_url.join(&href).map_err(Error::protocol);
+                        return follow(&final_url, &href);
                     }
                 }
                 Err(e @ Error::Auth(_)) => return Err(e),
@@ -191,8 +210,8 @@ impl DavBackend {
             .propfind(&principal, "0", "<c:calendar-home-set/><card:addressbook-home-set/>")
             .await?;
         let homes = Homes {
-            calendar: href_in(&doc, "calendar-home-set").and_then(|h| url.join(&h).ok()),
-            addressbook: href_in(&doc, "addressbook-home-set").and_then(|h| url.join(&h).ok()),
+            calendar: href_in(&doc, "calendar-home-set").and_then(|h| follow(&url, &h).ok()),
+            addressbook: href_in(&doc, "addressbook-home-set").and_then(|h| follow(&url, &h).ok()),
         };
         // Without home sets, treat the configured URL as the home.
         let homes = Homes {
@@ -204,8 +223,17 @@ impl DavBackend {
     }
 
     fn collection_url(&self, col: &RemoteCollection) -> Result<Url> {
-        let href = col.remote_id.strip_prefix(TASKS_PREFIX).unwrap_or(&col.remote_id);
-        self.base.join(href).map_err(Error::protocol)
+        self.on_this_server(&self.base, col.remote_id.strip_prefix(TASKS_PREFIX).unwrap_or(&col.remote_id))
+    }
+
+    /// An address on the server of the account and nowhere else, because
+    /// the password goes along.
+    fn on_this_server(&self, base: &Url, href: &str) -> Result<Url> {
+        let url = base.join(href).map_err(Error::protocol)?;
+        if !same_server(&self.base, &url) {
+            return Err(Error::Protocol(ondura_i18n::tr!("Ungültige Adresse: {0}", url)));
+        }
+        Ok(url)
     }
 
     async fn scan_home(&self, home: &Url, out: &mut Vec<RemoteCollection>, seen: &mut Vec<String>) -> Result<()> {
@@ -354,11 +382,14 @@ impl ResourceBackend for DavBackend {
     }
 
     async fn put(&self, col: &RemoteCollection, href: Option<&str>, name: &str, data: &str, etag: Option<&str>) -> Result<String> {
-        let base = self.collection_url(col)?;
-        let url = match href {
-            Some(h) => base.join(h).map_err(Error::protocol)?,
-            None => base.join(name).map_err(Error::protocol)?,
-        };
+        let mut url = self.collection_url(col)?;
+        match href {
+            Some(h) => url = self.on_this_server(&url, h)?,
+            // One name in the collection, whatever characters it has.
+            None => {
+                url.path_segments_mut().map_err(|()| Error::Protocol(ondura_i18n::tr!("Ungültige Adresse: {0}", name)))?.pop_if_empty().push(name);
+            }
+        }
         let content_type = if col.kind == CollectionKind::Contacts { "text/vcard; charset=utf-8" } else { "text/calendar; charset=utf-8" };
         let mut req = self
             .http
@@ -379,7 +410,7 @@ impl ResourceBackend for DavBackend {
     }
 
     async fn delete(&self, col: &RemoteCollection, href: &str, etag: Option<&str>) -> Result<()> {
-        let url = self.collection_url(col)?.join(href).map_err(Error::protocol)?;
+        let url = self.on_this_server(&self.collection_url(col)?, href)?;
         let headers: Vec<(&str, &str)> = etag.map(|e| vec![("If-Match", e)]).unwrap_or_default();
         let (status, _, _, _) = self.request("DELETE", &url, None, None, &headers).await?;
         if status.is_success() || status == StatusCode::NOT_FOUND {
@@ -402,5 +433,22 @@ mod tests {
     fn compares_paths() {
         assert!(same_path("/dav/cal%20one/", "/dav/cal one"));
         assert!(!same_path("/dav/a/", "/dav/b/"));
+        // Names with a percent sign and other characters behind it.
+        assert_eq!(percent_decode("50%äö%2"), "50%äö%2");
+        assert_eq!(percent_decode("%C3%A4%"), "ä%");
+    }
+
+    #[test]
+    fn stays_encrypted() {
+        let url = |u: &str| Url::parse(u).unwrap();
+        let ok = |from: &str, to: &str| follow(&url(from), to).map(|u| u.to_string()).ok();
+        assert_eq!(ok("https://a.example/x/", "/dav/").as_deref(), Some("https://a.example/dav/"));
+        assert_eq!(ok("https://a.example/", "https://b.example/dav/").as_deref(), Some("https://b.example/dav/"));
+        assert_eq!(ok("https://a.example/", "http://a.example/dav/").as_deref(), Some("https://a.example/dav/"));
+        assert_eq!(ok("https://a.example:8443/", "http://a.example/dav/").as_deref(), Some("https://a.example:8443/dav/"));
+        assert_eq!(ok("https://a.example/", "http://b.example/dav/"), None);
+        assert_eq!(ok("https://a.example/", "ftp://a.example/dav/"), None);
+        assert_eq!(ok("http://192.168.1.2/", "http://192.168.1.2/dav/").as_deref(), Some("http://192.168.1.2/dav/"));
+        assert_eq!(ok("http://192.168.1.2/", "https://a.example/dav/").as_deref(), Some("https://a.example/dav/"));
     }
 }

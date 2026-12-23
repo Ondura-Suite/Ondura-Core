@@ -20,6 +20,11 @@ pub fn collection_id(account_id: &str, remote_id: &str) -> CollectionId {
     Uuid::new_v5(&ID_NAMESPACE, format!("{account_id}/c/{remote_id}").as_bytes()).to_string()
 }
 
+/// An id made from any text, always the same one for the same text.
+pub(crate) fn named_id(text: &str) -> String {
+    Uuid::new_v5(&ID_NAMESPACE, format!("n/{text}").as_bytes()).to_string()
+}
+
 pub fn item_id(collection_id: &str, remote_id: &str) -> String {
     Uuid::new_v5(&ID_NAMESPACE, format!("{collection_id}/i/{remote_id}").as_bytes()).to_string()
 }
@@ -105,6 +110,16 @@ fn one() -> u32 {
     1
 }
 
+/// The first `n` bytes of a text, or a little less where a character would
+/// be cut.
+pub(crate) fn head(s: &str, n: usize) -> &str {
+    let mut end = n.min(s.len());
+    while !s.is_char_boundary(end) {
+        end -= 1;
+    }
+    &s[..end]
+}
+
 pub const WEEKDAYS: [&str; 7] = ["MO", "TU", "WE", "TH", "FR", "SA", "SU"];
 
 impl Recurrence {
@@ -112,25 +127,30 @@ impl Recurrence {
     /// `None` when the pattern ends before.
     pub fn next_date(&self, from: NaiveDate) -> Option<NaiveDate> {
         use chrono::{Datelike, Duration, Months};
+        // Rules come from calendars of others: an interval may lead past
+        // the last date there is.
+        let later = |d: NaiveDate, days: i64| d.checked_add_signed(Duration::days(days));
         let n = self.interval.max(1);
         let next = match self.freq {
-            Freq::Daily => from + Duration::days(n as i64),
+            Freq::Daily => later(from, n as i64)?,
             Freq::Weekly => {
                 const DAYS: [&str; 7] = ["MO", "TU", "WE", "TH", "FR", "SA", "SU"];
                 let wanted: Vec<u32> = self.by_day.iter().filter_map(|d| DAYS.iter().position(|x| x == d).map(|i| i as u32)).collect();
                 let today = from.weekday().num_days_from_monday();
                 match wanted.iter().copied().filter(|d| *d > today).min() {
-                    Some(d) => from + Duration::days((d - today) as i64),
+                    Some(d) => later(from, (d - today) as i64)?,
                     None => {
                         let first = wanted.iter().copied().min().unwrap_or(today);
-                        let monday = from - Duration::days(today as i64) + Duration::weeks(n as i64);
-                        monday + Duration::days(first as i64)
+                        later(from, 7 * n as i64 - today as i64 + first as i64)?
                     }
                 }
             }
             Freq::Monthly => from.checked_add_months(Months::new(n))?,
-            Freq::Yearly => from.checked_add_months(Months::new(12 * n))?,
+            Freq::Yearly => from.checked_add_months(Months::new(n.checked_mul(12)?))?,
         };
+        if next.year() > 9999 {
+            return None;
+        }
         match self.until {
             Some(u) if next > u => None,
             _ => Some(next),
@@ -185,7 +205,7 @@ impl Recurrence {
                     }
                 }
                 "COUNT" => rec.count = v.parse().ok(),
-                "UNTIL" => rec.until = NaiveDate::parse_from_str(&v[..8.min(v.len())], "%Y%m%d").ok(),
+                "UNTIL" => rec.until = NaiveDate::parse_from_str(head(v, 8), "%Y%m%d").ok(),
                 "WKST" => {}
                 _ => return None,
             }
@@ -476,7 +496,24 @@ mod tests {
         assert_eq!(s, "FREQ=WEEKLY;INTERVAL=2;BYDAY=MO,WE;COUNT=10");
         assert_eq!(Recurrence::from_rrule(&s), Some(r));
         assert!(Recurrence::from_rrule("FREQ=MONTHLY;BYDAY=-1FR").is_none(), "editor cannot show it");
+        assert_eq!(Recurrence::from_rrule("FREQ=DAILY;UNTIL=2026123ä").unwrap().until, NaiveDate::from_ymd_opt(2026, 12, 3));
         let until = Recurrence::from_rrule("FREQ=DAILY;UNTIL=20261231T235959Z").unwrap();
         assert_eq!(until.until, NaiveDate::from_ymd_opt(2026, 12, 31));
+    }
+
+    #[test]
+    fn next_dates() {
+        let day = |y, m, d| NaiveDate::from_ymd_opt(y, m, d).unwrap();
+        let next = |rule: &str, from| Recurrence::from_rrule(rule).unwrap().next_date(from);
+        // Tuesday, 22 December 2026.
+        assert_eq!(next("FREQ=DAILY;INTERVAL=3", day(2026, 12, 22)), Some(day(2026, 12, 25)));
+        assert_eq!(next("FREQ=WEEKLY", day(2026, 12, 22)), Some(day(2026, 12, 29)));
+        assert_eq!(next("FREQ=WEEKLY;BYDAY=MO,FR", day(2026, 12, 22)), Some(day(2026, 12, 25)));
+        assert_eq!(next("FREQ=WEEKLY;INTERVAL=2;BYDAY=MO", day(2026, 12, 22)), Some(day(2027, 1, 4)));
+        assert_eq!(next("FREQ=MONTHLY", day(2027, 1, 31)), Some(day(2027, 2, 28)));
+        assert_eq!(next("FREQ=YEARLY", day(2028, 2, 29)), Some(day(2029, 2, 28)));
+        for rule in ["FREQ=DAILY", "FREQ=WEEKLY", "FREQ=WEEKLY;BYDAY=SU", "FREQ=MONTHLY", "FREQ=YEARLY"] {
+            assert_eq!(next(&format!("{rule};INTERVAL=4294967295"), day(2026, 12, 21)).filter(|d| *d != day(2026, 12, 27)), None, "{rule}");
+        }
     }
 }

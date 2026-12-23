@@ -63,8 +63,11 @@ impl<B: ResourceBackend> ResourceProvider<B> {
     }
 }
 
+/// File name of a new resource. The UID of an invitation is whatever its
+/// sender wrote, also an address or a path; then the name is made from it.
 fn resource_name(uid: &str, ext: &str) -> String {
-    format!("{uid}.{ext}")
+    let plain = !uid.is_empty() && uid.len() <= 200 && !uid.starts_with('.') && uid.bytes().all(|b| b.is_ascii_alphanumeric() || b"-_.@".contains(&b));
+    if plain { format!("{uid}.{ext}") } else { format!("{}.{ext}", named_id(uid)) }
 }
 
 #[async_trait]
@@ -264,4 +267,24 @@ fn with_my_response(mut events: Vec<Event>, owner: Option<&Address>) -> Vec<Even
         }
     }
     events
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn names_of_new_resources() {
+        assert_eq!(resource_name("4f2@example.com", "ics"), "4f2@example.com.ics");
+        assert_eq!(resource_name("040000008200E00074C5B7101A82E008", "ics"), "040000008200E00074C5B7101A82E008.ics");
+        let long = "x".repeat(5000);
+        let odd = ["https://example.org/a", "//example.org/a", "../../other/a", "a/b", "a?b", "a#b", "%2e%2e/a", "a b", "a\\b", "ä", ".", "..", "", long.as_str()];
+        let names: std::collections::HashSet<String> = odd.iter().map(|uid| resource_name(uid, "ics")).collect();
+        assert_eq!(names.len(), odd.len());
+        for name in names {
+            assert!(name.len() == 40 && name.bytes().all(|b| b.is_ascii_hexdigit() || b"-.ics".contains(&b)), "{name}");
+        }
+        // The same invitation again is the same resource.
+        assert_eq!(resource_name("a/b", "ics"), resource_name("a/b", "ics"));
+    }
 }
