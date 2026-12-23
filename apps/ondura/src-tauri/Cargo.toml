@@ -57,6 +57,8 @@ url.workspace = true
 futures.workspace = true
 quick-xml.workspace = true
 base64.workspace = true
+# Seals what the credential store doesn't take (src/secrets.rs); same version as rustls.
+ring = "0.17"
 # Signature check of downloaded updates (minisign, as written by `tauri signer`).
 minisign-verify = "0.2"
 

@@ -30,14 +30,22 @@ fn key_name(fingerprint: &str) -> String {
     format!("smime-key:{fingerprint}")
 }
 
-fn stored(store: &Store) -> Vec<StoredIdentity> {
-    store.setting(IDENTITIES_KEY).ok().flatten().and_then(|v| serde_json::from_str(&v).ok()).unwrap_or_default()
+fn stored(store: &Store) -> ondura_mail_core::Result<Vec<StoredIdentity>> {
+    Ok(store.setting(IDENTITIES_KEY)?.and_then(|v| serde_json::from_str(&v).ok()).unwrap_or_default())
+}
+
+/// Changes the list. If it can't be read right now it stays as it is: an
+/// empty one written back would lose every certificate.
+fn change(store: &Store, f: impl FnOnce(&mut Vec<StoredIdentity>)) -> CmdResult<()> {
+    let mut list = stored(store).map_err(|e| e.to_string())?;
+    f(&mut list);
+    store.set_setting(IDENTITIES_KEY, &serde_json::to_string(&list).map_err(|e| e.to_string())?).map_err(|e| e.to_string())
 }
 
 /// Fill the process-wide keyring from the store (startup and changes).
 pub fn load(store: &Store, secrets: &dyn SecretStore) {
     let mut identities = Vec::new();
-    for s in stored(store) {
+    for s in stored(store).inspect_err(|e| tracing::warn!(error = %e, "could not read the S/MIME identities")).unwrap_or_default() {
         let Ok(Some(key)) = secrets.get(&key_name(&s.fingerprint)) else { continue };
         let (Ok(key), Ok(chain)) = (B64.decode(key), s.chain.iter().map(|c| B64.decode(c)).collect::<Result<Vec<_>, _>>()) else { continue };
         match Identity::new(&key, &chain) {
@@ -63,6 +71,7 @@ pub struct SmimeIdentity {
 pub fn smime_identities(state: State<'_, AppState>) -> Vec<SmimeIdentity> {
     let trusted = keyring::trusted();
     stored(state.store())
+        .unwrap_or_default()
         .iter()
         .filter_map(|s| {
             let chain: Vec<Certificate> = s.chain.iter().filter_map(|c| B64.decode(c).ok()).filter_map(|d| Certificate::from_der(&d).ok()).collect();
@@ -88,10 +97,10 @@ pub fn smime_import(state: State<'_, AppState>, data: String, password: String, 
     }
     let fingerprint = cert.fingerprint();
     state.secrets.set(&key_name(&fingerprint), &B64.encode(id.key_pkcs8())).map_err(|e| e.to_string())?;
-    let mut list = stored(state.store());
-    list.retain(|s| s.fingerprint != fingerprint);
-    list.push(StoredIdentity { fingerprint, chain: id.chain.iter().map(|c| B64.encode(&c.der)).collect() });
-    state.store().set_setting(IDENTITIES_KEY, &serde_json::to_string(&list).map_err(|e| e.to_string())?).map_err(|e| e.to_string())?;
+    change(state.store(), |list| {
+        list.retain(|s| s.fingerprint != fingerprint);
+        list.push(StoredIdentity { fingerprint, chain: id.chain.iter().map(|c| B64.encode(&c.der)).collect() });
+    })?;
     let info = cert.info();
     load(state.store(), state.secrets.as_ref());
     Ok(info)
@@ -99,9 +108,7 @@ pub fn smime_import(state: State<'_, AppState>, data: String, password: String, 
 
 #[tauri::command]
 pub fn smime_remove(state: State<'_, AppState>, fingerprint: String) -> CmdResult<()> {
-    let mut list = stored(state.store());
-    list.retain(|s| s.fingerprint != fingerprint);
-    state.store().set_setting(IDENTITIES_KEY, &serde_json::to_string(&list).map_err(|e| e.to_string())?).map_err(|e| e.to_string())?;
+    change(state.store(), |list| list.retain(|s| s.fingerprint != fingerprint))?;
     let _ = state.secrets.delete(&key_name(&fingerprint));
     load(state.store(), state.secrets.as_ref());
     Ok(())
@@ -130,7 +137,7 @@ pub fn smime_can_sign(email: String) -> bool {
 
 /// An own identity by certificate fingerprint, loaded from the store.
 fn identity(state: &AppState, fingerprint: &str) -> CmdResult<Identity> {
-    let s = stored(state.store()).into_iter().find(|s| s.fingerprint == fingerprint).ok_or_else(|| ondura_i18n::tr!("Zertifikat nicht gefunden"))?;
+    let s = stored(state.store()).map_err(|e| e.to_string())?.into_iter().find(|s| s.fingerprint == fingerprint).ok_or_else(|| ondura_i18n::tr!("Zertifikat nicht gefunden"))?;
     let key = state.secrets.get(&key_name(fingerprint)).map_err(|e| e.to_string())?.ok_or_else(|| ondura_i18n::tr!("Der private Schlüssel des Zertifikats fehlt"))?;
     let key = B64.decode(key).map_err(|e| e.to_string())?;
     let chain = s.chain.iter().map(|c| B64.decode(c)).collect::<Result<Vec<_>, _>>().map_err(|e| e.to_string())?;

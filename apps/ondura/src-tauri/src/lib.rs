@@ -50,7 +50,7 @@ use tauri::tray::{MouseButton, MouseButtonState, TrayIconBuilder, TrayIconEvent}
 use tauri::{AppHandle, Emitter, Manager, RunEvent};
 use tracing::{error, info, warn};
 
-use crate::secrets::{FileSecretStore, KeyringSecretStore, LayeredSecretStore};
+use crate::secrets::{KeyringSecretStore, LayeredSecretStore};
 use crate::state::AppState;
 
 /// Quit Ondura for real (closing windows only hides to the tray otherwise).
@@ -141,14 +141,9 @@ pub fn run() -> i32 {
             let db = data_dir.join("mail.sqlite");
             info!(path = %db.display(), "opening mail store");
 
-            let keyring_available = KeyringSecretStore::works();
-            if !keyring_available {
-                warn!("no OS credential store available, using file fallback");
-            }
-            let secrets: Arc<dyn SecretStore> = Arc::new(LayeredSecretStore {
-                keyring: keyring_available.then_some(KeyringSecretStore),
-                file: FileSecretStore::open(data_dir.join("secrets.json")),
-            });
+            let secrets = LayeredSecretStore::open(data_dir.join("secrets.json"), Box::new(KeyringSecretStore));
+            let keyring_available = secrets.has_keyring();
+            let secrets: Arc<dyn SecretStore> = Arc::new(secrets);
 
             let store = Arc::new(Store::open(&db)?);
             // Language of the last session until a window reports its own.

@@ -197,7 +197,8 @@ An entry that can't be read is left out, and the rest of the calendar is synced.
 ## S/MIME
 
 - Users import their own certificate with private key as PKCS#12 (`.p12`/`.pfx`) under *Einstellungen › S/MIME*. Exports from Windows, macOS, Firefox and OpenSSL work (PBES2/AES, 3DES and legacy RC2). Only **RSA** keys are supported.
-- The private key is stored in the OS credential store; certificates in the local profile.
+- The private key is stored in the OS credential store, on Windows in a file sealed with a key from there (see [Data and credentials](#data-and-credentials)); certificates in the local profile.
+- Signatures over a SHA-1 or MD5 hash don't count, neither on a message, a certificate nor a PDF: two texts with the same hash can be made. Senders whose mail program still signs like that see it after changing the signature algorithm to SHA-256.
 - Signatures are checked against the Mozilla root store. Certificates from an internal CA show "Aussteller unbekannt" until the user chooses *Vertrauen* on a signed message (trusting the sender's certificate for that address). A signer's certificate needs the key usage *digital signature* or *non-repudiation*; one that is only made for encryption doesn't count as a signature. Certificates limited to certain names (name constraints) count as unknown. Revocation lists aren't checked. Central distribution of trusted CAs isn't available yet.
 - Ondura signs with SHA-256 and encrypts with AES-256-CBC (RSA key transport), which current Outlook, Thunderbird and Apple Mail read. Certificates of recipients are learned from signed messages the user opens: at once if a known authority issued them, otherwise with *Vertrauen*. The global address list isn't searched for certificates yet.
 - **Hidden recipients (Bcc)**: an encrypted message lists the certificates it is encrypted for, so everybody who gets it could tell who else does. Each Bcc recipient therefore gets a copy of their own, and the message for the others doesn't contain them. With Microsoft 365 these copies also appear in *Sent Items*. An encrypted message with Bcc recipients that is to be sent later waits in the outbox of the computer.
@@ -246,6 +247,8 @@ Dictation uses the dictation of the operating system on Windows (Win+H) and the 
 On Linux Ondura closes these folders to the other users of the computer (mode 0700), whatever the home folder allows, and keeps temporary files (attachments being opened or dragged, print jobs) in a folder of its own, `/tmp/ondura-<uid>`, instead of in the shared `/tmp`.
 
 The cache can be deleted at any time; Ondura downloads everything again. The `notes` and `planner` folders are not a cache: they hold the user's local notebooks and plans and belong in the backup. Removing an account in Ondura deletes its cache and its stored credentials.
+
+The Windows Credential Manager takes no more than 1,280 characters. Longer values (private keys of certificates, most Microsoft sign-ins) are in `secrets.json` in the data folder, sealed with AES-256-GCM; the key is the entry `__ondura_file_key__` in the Credential Manager. A backup of the folder alone is therefore not enough to use them elsewhere, and without the entry the user signs in and imports the certificate again. Without a credential store (Linux without a Secret Service) all passwords are in this file as they are, readable for the user only, and the settings of Ondura Mail say so. A damaged file is kept as `secrets.damaged`.
 
 ## Macros and security
 

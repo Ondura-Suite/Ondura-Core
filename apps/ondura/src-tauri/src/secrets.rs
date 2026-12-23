@@ -1,14 +1,29 @@
-//! [`SecretStore`] implementations: the OS credential store, with a file
-//! fallback for systems without one (e.g. Linux without a Secret Service).
+//! Where passwords, sign-ins and private keys are kept: in the credential
+//! store of the system, and in a file for what that one doesn't take.
 
 use std::collections::HashMap;
-use std::path::PathBuf;
+use std::fs::{File, OpenOptions, TryLockError};
+use std::io::{ErrorKind, Write};
+use std::path::{Path, PathBuf};
 use std::sync::Mutex;
+use std::time::{Duration, Instant};
 
+use base64::Engine;
+use base64::engine::general_purpose::STANDARD as B64;
 use ondura_mail_core::{Error, Result, SecretStore};
+use ring::aead::{AES_256_GCM, Aad, LessSafeKey, NONCE_LEN, Nonce, UnboundKey};
+use ring::rand::{SecureRandom, SystemRandom};
 
 /// Keyring service name (changing it would lose every stored password and token).
 const SERVICE: &str = "de.mirranet.office";
+
+/// Entry of the credential store with the key the file is sealed with.
+const FILE_KEY: &str = "__ondura_file_key__";
+
+/// Marks the values in the file that are sealed. They count more than what
+/// the credential store has under the same name: a value only gets there when
+/// the credential store refused it.
+const SEALED: &str = "sealed:";
 
 /// Windows Credential Manager / Secret Service (GNOME Keyring, KWallet).
 pub struct KeyringSecretStore;
@@ -38,100 +53,393 @@ impl SecretStore for KeyringSecretStore {
     }
 }
 
-impl KeyringSecretStore {
-    /// `true` if the credential store can actually store and read a value.
-    pub fn works() -> bool {
-        let key = "__ondura_probe__";
-        let ok = KeyringSecretStore.set(key, "1").is_ok() && matches!(KeyringSecretStore.get(key), Ok(Some(v)) if v == "1");
-        let _ = KeyringSecretStore.delete(key);
-        ok
-    }
-}
-
-/// Fallback: a JSON file readable only by the current user. Used when no OS
-/// credential store is available; the folder pane shows a hint in that case.
-pub struct FileSecretStore {
+/// A JSON file only the user can read.
+///
+/// The Credential Manager of Windows refuses more than 1,280 characters, so
+/// private keys of certificates and most Microsoft sign-ins are in here,
+/// sealed with a key that lies in the credential store. On a computer without
+/// a credential store everything is in here as it is; the settings of Ondura
+/// Mail say so.
+///
+/// Every app of the suite is a process of its own and they share the file:
+/// it is read again each time and changed under a lock, or one would write
+/// back what it knew when it started and lose what another one has stored.
+struct FileSecretStore {
     path: PathBuf,
-    cache: Mutex<HashMap<String, String>>,
+    seal: Option<LessSafeKey>,
+    turn: Mutex<()>,
 }
 
 impl FileSecretStore {
-    pub fn open(path: PathBuf) -> Self {
-        let cache = std::fs::read(&path)
-            .ok()
-            .and_then(|b| serde_json::from_slice(&b).ok())
-            .unwrap_or_default();
-        Self { path, cache: Mutex::new(cache) }
+    fn failed(&self, e: impl std::fmt::Display) -> Error {
+        Error::Secrets(format!("{}: {e}", self.path.display()))
     }
 
-    fn persist(&self, map: &HashMap<String, String>) -> Result<()> {
+    /// Runs `f` while no other app touches the file.
+    fn alone<T>(&self, f: impl FnOnce() -> T) -> T {
+        let _turn = self.turn.lock().unwrap_or_else(|e| e.into_inner());
+        let _lock = lock(&self.path.with_extension("lock"));
+        f()
+    }
+
+    fn read(&self) -> Result<HashMap<String, String>> {
+        let text = match std::fs::read(&self.path) {
+            Ok(text) => text,
+            Err(e) if e.kind() == ErrorKind::NotFound => return Ok(HashMap::new()),
+            // Not the same as nothing in it: writing would lose all there is.
+            Err(e) => return Err(self.failed(e)),
+        };
+        serde_json::from_slice(&text).or_else(|e| {
+            let aside = self.path.with_extension("damaged");
+            tracing::warn!(error = %e, kept = %aside.display(), "the file with the passwords is damaged");
+            std::fs::rename(&self.path, &aside).map_err(|e| self.failed(e))?;
+            Ok(HashMap::new())
+        })
+    }
+
+    fn write(&self, map: &HashMap<String, String>) -> Result<()> {
         let data = serde_json::to_vec(map)?;
         let tmp = self.path.with_extension("tmp");
+        let _ = std::fs::remove_file(&tmp);
+        let mut options = OpenOptions::new();
+        options.write(true).create_new(true);
         // Closed to others from the first byte, not only once written.
-        let mut options = std::fs::OpenOptions::new();
-        options.write(true).create(true).truncate(true);
         #[cfg(unix)]
         {
             use std::os::unix::fs::OpenOptionsExt;
             options.mode(0o600);
         }
-        let _ = std::fs::remove_file(&tmp);
-        let mut file = options.open(&tmp).map_err(|e| Error::Secrets(e.to_string()))?;
-        std::io::Write::write_all(&mut file, &data).map_err(|e| Error::Secrets(e.to_string()))?;
-        drop(file);
-        std::fs::rename(&tmp, &self.path).map_err(|e| Error::Secrets(e.to_string()))
+        let written = options.open(&tmp).and_then(|mut file| {
+            file.write_all(&data)?;
+            file.sync_all()
+        });
+        written.and_then(|()| std::fs::rename(&tmp, &self.path)).map_err(|e| {
+            let _ = std::fs::remove_file(&tmp);
+            self.failed(e)
+        })
+    }
+
+    /// Changes what is in the file; `f` says whether it did.
+    fn change(&self, f: impl FnOnce(&mut HashMap<String, String>) -> Result<bool>) -> Result<()> {
+        self.alone(|| {
+            let mut map = self.read()?;
+            if f(&mut map)? { self.write(&map) } else { Ok(()) }
+        })
+    }
+
+    fn sealed(&self, name: &str, value: &str) -> Result<Option<String>> {
+        let Some(seal) = &self.seal else { return Ok(None) };
+        let failed = |_| self.failed("could not be encrypted");
+        let mut nonce = [0; NONCE_LEN];
+        SystemRandom::new().fill(&mut nonce).map_err(failed)?;
+        let mut data = value.as_bytes().to_vec();
+        seal.seal_in_place_append_tag(Nonce::assume_unique_for_key(nonce), Aad::from(name), &mut data).map_err(failed)?;
+        Ok(Some(B64.encode([&nonce[..], &data].concat())))
+    }
+
+    /// `None`: sealed with a key that is gone (the credential store has been
+    /// cleared), so it is as good as deleted.
+    fn unsealed(&self, name: &str, value: &str) -> Result<Option<String>> {
+        let Some(seal) = &self.seal else { return Err(self.failed("the credential store of the system can't be reached")) };
+        let open = || {
+            let mut data = B64.decode(value).ok()?;
+            let (nonce, data) = data.split_first_chunk_mut::<NONCE_LEN>()?;
+            let text = seal.open_in_place(Nonce::assume_unique_for_key(*nonce), Aad::from(name), data).ok()?;
+            String::from_utf8(text.to_vec()).ok()
+        };
+        let found = open();
+        if found.is_none() {
+            tracing::warn!(name, "a stored sign-in or key can't be opened any more");
+        }
+        Ok(found)
+    }
+
+    fn set(&self, name: &str, value: &str) -> Result<()> {
+        self.change(|map| {
+            forget(map, name);
+            match self.sealed(name, value)? {
+                Some(sealed) => map.insert(format!("{SEALED}{name}"), sealed),
+                None => map.insert(name.into(), value.into()),
+            };
+            Ok(true)
+        })
+    }
+
+    fn delete(&self, name: &str) -> Result<()> {
+        self.change(|map| Ok(forget(map, name)))
+    }
+
+    /// Seals what older versions, or this one without a credential store,
+    /// left in the file as it is.
+    fn seal_all(&self, keyring: &dyn SecretStore) -> Result<()> {
+        self.change(|map| {
+            let open: Vec<String> = map.keys().filter(|k| !k.starts_with(SEALED)).cloned().collect();
+            for name in &open {
+                // The credential store was asked first so far.
+                let known = map.contains_key(&format!("{SEALED}{name}")) || keyring.get(name)?.is_some();
+                if let (false, Some(sealed)) = (known, self.sealed(name, &map[name])?) {
+                    map.insert(format!("{SEALED}{name}"), sealed);
+                }
+                map.remove(name);
+            }
+            Ok(!open.is_empty())
+        })
     }
 }
 
-impl SecretStore for FileSecretStore {
-    fn get(&self, key: &str) -> Result<Option<String>> {
-        Ok(self.cache.lock().unwrap().get(key).cloned())
-    }
+/// Whether there was anything to take out.
+fn forget(map: &mut HashMap<String, String>, name: &str) -> bool {
+    let sealed = map.remove(&format!("{SEALED}{name}")).is_some();
+    map.remove(name).is_some() || sealed
+}
 
-    fn set(&self, key: &str, value: &str) -> Result<()> {
-        let mut map = self.cache.lock().unwrap();
-        map.insert(key.to_string(), value.to_string());
-        self.persist(&map)
-    }
-
-    fn delete(&self, key: &str) -> Result<()> {
-        let mut map = self.cache.lock().unwrap();
-        map.remove(key);
-        self.persist(&map)
+/// Best effort: an app that hangs with the lock, or a disk that knows none,
+/// must not keep the others from their passwords.
+fn lock(path: &Path) -> Option<File> {
+    let file = OpenOptions::new().create(true).truncate(false).write(true).open(path).ok()?;
+    let until = Instant::now() + Duration::from_secs(3);
+    loop {
+        match file.try_lock() {
+            Ok(()) => return Some(file),
+            Err(TryLockError::WouldBlock) if Instant::now() < until => std::thread::sleep(Duration::from_millis(10)),
+            Err(_) => return None,
+        }
     }
 }
 
-/// Reads from the keyring first and falls back to the file (so secrets saved
-/// while no keyring was available keep working once one appears).
+/// The key for the file, made the first time. An error means that there is no
+/// credential store that keeps anything.
+fn file_key(keyring: &dyn SecretStore) -> Result<LessSafeKey> {
+    let open = |text: Option<String>| {
+        let key = UnboundKey::new(&AES_256_GCM, &B64.decode(text?).ok()?).ok()?;
+        Some(LessSafeKey::new(key))
+    };
+    if let Some(key) = open(keyring.get(FILE_KEY)?) {
+        return Ok(key);
+    }
+    let mut new = [0; 32];
+    SystemRandom::new().fill(&mut new).map_err(|_| Error::Secrets("no random numbers".into()))?;
+    keyring.set(FILE_KEY, &B64.encode(new))?;
+    open(keyring.get(FILE_KEY)?).ok_or_else(|| Error::Secrets("the credential store doesn't keep what it is given".into()))
+}
+
+/// The secret store of the suite.
 pub struct LayeredSecretStore {
-    pub keyring: Option<KeyringSecretStore>,
-    pub file: FileSecretStore,
+    keyring: Option<Box<dyn SecretStore>>,
+    file: FileSecretStore,
+}
+
+impl LayeredSecretStore {
+    pub fn open(path: PathBuf, keyring: Box<dyn SecretStore>) -> Self {
+        let mut file = FileSecretStore { path, seal: None, turn: Mutex::new(()) };
+        // One app at a time, or two that start together make a key each.
+        match file.alone(|| file_key(keyring.as_ref())) {
+            Ok(key) => file.seal = Some(key),
+            Err(e) => {
+                tracing::warn!(error = %e, "no OS credential store available, using file fallback");
+                return Self { keyring: None, file };
+            }
+        }
+        if let Err(e) = file.seal_all(keyring.as_ref()) {
+            tracing::warn!(error = %e, "stored sign-ins could not be sealed");
+        }
+        Self { keyring: Some(keyring), file }
+    }
+
+    /// `true` if the credential store of the system is used.
+    pub fn has_keyring(&self) -> bool {
+        self.keyring.is_some()
+    }
 }
 
 impl SecretStore for LayeredSecretStore {
     fn get(&self, key: &str) -> Result<Option<String>> {
+        let mut map = self.file.alone(|| self.file.read())?;
+        if let Some(value) = map.get(&format!("{SEALED}{key}")) {
+            return self.file.unsealed(key, value);
+        }
         if let Some(k) = &self.keyring
             && let Ok(Some(v)) = k.get(key)
         {
             return Ok(Some(v));
         }
-        self.file.get(key)
+        Ok(map.remove(key))
     }
 
     fn set(&self, key: &str, value: &str) -> Result<()> {
-        if let Some(k) = &self.keyring
-            && k.set(key, value).is_ok()
-        {
-            let _ = self.file.delete(key);
-            return Ok(());
+        match &self.keyring {
+            Some(k) if k.set(key, value).is_ok() => self.file.delete(key),
+            _ => self.file.set(key, value),
         }
-        self.file.set(key, value)
     }
 
     fn delete(&self, key: &str) -> Result<()> {
-        if let Some(k) = &self.keyring {
-            let _ = k.delete(key);
+        let left = self.keyring.as_ref().map_or(Ok(()), |k| k.delete(key));
+        self.file.delete(key).and(left)
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+    use ondura_mail_core::MemorySecretStore;
+    use std::sync::Arc;
+
+    /// Like the Credential Manager: nothing longer than 1,280 characters.
+    #[derive(Default, Clone)]
+    struct Short(Arc<MemorySecretStore>);
+
+    impl SecretStore for Short {
+        fn get(&self, key: &str) -> Result<Option<String>> {
+            self.0.get(key)
         }
-        self.file.delete(key)
+        fn set(&self, key: &str, value: &str) -> Result<()> {
+            if value.len() > 1280 { Err(Error::Secrets("too long".into())) } else { self.0.set(key, value) }
+        }
+        fn delete(&self, key: &str) -> Result<()> {
+            self.0.delete(key)
+        }
+    }
+
+    /// No credential store.
+    struct Nothing;
+
+    impl SecretStore for Nothing {
+        fn get(&self, _: &str) -> Result<Option<String>> {
+            Err(Error::Secrets("none".into()))
+        }
+        fn set(&self, _: &str, _: &str) -> Result<()> {
+            Err(Error::Secrets("none".into()))
+        }
+        fn delete(&self, _: &str) -> Result<()> {
+            Err(Error::Secrets("none".into()))
+        }
+    }
+
+    struct Folder(PathBuf);
+
+    impl Folder {
+        fn new() -> Self {
+            let dir = std::env::temp_dir().join(format!("ondura-secrets-{}", uuid::Uuid::new_v4().simple()));
+            std::fs::create_dir_all(&dir).unwrap();
+            Self(dir)
+        }
+        fn open(&self, keyring: impl SecretStore + 'static) -> LayeredSecretStore {
+            LayeredSecretStore::open(self.0.join("secrets.json"), Box::new(keyring))
+        }
+        fn text(&self) -> String {
+            std::fs::read_to_string(self.0.join("secrets.json")).unwrap_or_default()
+        }
+    }
+
+    impl Drop for Folder {
+        fn drop(&mut self) {
+            let _ = std::fs::remove_dir_all(&self.0);
+        }
+    }
+
+    fn long(c: char) -> String {
+        c.to_string().repeat(3000)
+    }
+
+    #[test]
+    fn long_values_are_sealed_in_the_file() {
+        let (dir, keyring) = (Folder::new(), Short::default());
+        let store = dir.open(keyring.clone());
+        assert!(store.has_keyring());
+        store.set("a:password", "geheim").unwrap();
+        assert_eq!((keyring.get("a:password").unwrap().as_deref(), dir.text().as_str()), (Some("geheim"), ""));
+        // First short, then too long: the old value doesn't come back.
+        store.set("b:refresh-token", "kurz").unwrap();
+        store.set("b:refresh-token", &long('t')).unwrap();
+        assert!(!dir.text().contains("ttt") && dir.text().contains("sealed:b:refresh-token"));
+        let later = dir.open(keyring.clone());
+        for s in [&store, &later] {
+            assert_eq!(s.get("b:refresh-token").unwrap(), Some(long('t')));
+            assert_eq!(s.get("a:password").unwrap().as_deref(), Some("geheim"));
+            assert_eq!(s.get("c:password").unwrap(), None);
+        }
+        // A value can't be passed off as another one.
+        let moved = dir.text().replace("sealed:b:refresh-token", "sealed:c:password");
+        std::fs::write(dir.0.join("secrets.json"), moved).unwrap();
+        assert_eq!(store.get("c:password").unwrap(), None);
+        // And short again.
+        store.set("c:password", "neu").unwrap();
+        assert_eq!((later.get("c:password").unwrap().as_deref(), dir.text().as_str()), (Some("neu"), "{}"));
+        store.set("d", &long('d')).unwrap();
+        later.delete("d").unwrap();
+        assert_eq!(store.get("d").unwrap(), None);
+        #[cfg(unix)]
+        {
+            use std::os::unix::fs::PermissionsExt;
+            assert_eq!(std::fs::metadata(dir.0.join("secrets.json")).unwrap().permissions().mode() & 0o777, 0o600);
+        }
+    }
+
+    #[test]
+    fn apps_do_not_lose_what_another_one_has_stored() {
+        let (dir, keyring) = (Folder::new(), Short::default());
+        let (mail, drive) = (dir.open(keyring.clone()), dir.open(keyring));
+        mail.set("smime-key:1", &long('k')).unwrap();
+        drive.set("cloud:1", "short").unwrap();
+        drive.set("cloud:2", &long('c')).unwrap();
+        assert_eq!(mail.get("smime-key:1").unwrap(), Some(long('k')));
+        assert_eq!(mail.get("cloud:2").unwrap(), Some(long('c')));
+        // All at once.
+        std::thread::scope(|s| {
+            for (i, store) in [&mail, &drive].into_iter().enumerate() {
+                s.spawn(move || (0..40).for_each(|n| store.set(&format!("{i}-{n}"), &long('x')).unwrap()));
+            }
+        });
+        assert!((0..80).all(|n| mail.get(&format!("{}-{}", n / 40, n % 40)).unwrap() == Some(long('x'))));
+    }
+
+    #[test]
+    fn values_of_older_versions_get_sealed() {
+        let (dir, keyring) = (Folder::new(), Short::default());
+        let old = serde_json::json!({ "smime-key:1": long('k'), "a:password": "stale", "b:password": "geheim" });
+        std::fs::write(dir.0.join("secrets.json"), old.to_string()).unwrap();
+        keyring.set("a:password", "used").unwrap();
+        let store = dir.open(keyring.clone());
+        assert!(!dir.text().contains("kkk") && !dir.text().contains("geheim") && !dir.text().contains("a:password"));
+        assert_eq!(store.get("smime-key:1").unwrap(), Some(long('k')));
+        assert_eq!(store.get("a:password").unwrap().as_deref(), Some("used"));
+        assert_eq!(store.get("b:password").unwrap().as_deref(), Some("geheim"));
+        // The credential store has been cleared: signed out, and in again.
+        let cleared = dir.open(Short::default());
+        assert_eq!(cleared.get("smime-key:1").unwrap(), None);
+        cleared.set("smime-key:1", &long('n')).unwrap();
+        assert_eq!(cleared.get("smime-key:1").unwrap(), Some(long('n')));
+        // Not there right now: not the same as signed out.
+        assert!(dir.open(Nothing).get("smime-key:1").is_err());
+    }
+
+    #[test]
+    fn without_a_credential_store() {
+        let dir = Folder::new();
+        let store = dir.open(Nothing);
+        assert!(!store.has_keyring());
+        store.set("a:password", "geheim").unwrap();
+        assert_eq!(dir.open(Nothing).get("a:password").unwrap().as_deref(), Some("geheim"));
+        // Installed later.
+        let store = dir.open(Short::default());
+        assert!(store.has_keyring() && !dir.text().contains("geheim"));
+        assert_eq!(store.get("a:password").unwrap().as_deref(), Some("geheim"));
+    }
+
+    #[test]
+    fn a_file_that_cannot_be_read_is_not_overwritten() {
+        let (dir, keyring) = (Folder::new(), Short::default());
+        let store = dir.open(keyring);
+        // Cut short, as by a power failure.
+        std::fs::write(dir.0.join("secrets.json"), r#"{"a:password":"gehe"#).unwrap();
+        assert_eq!(store.get("a:password").unwrap(), None);
+        store.set("b", &long('b')).unwrap();
+        assert_eq!(store.get("b").unwrap(), Some(long('b')));
+        assert!(std::fs::read_to_string(dir.0.join("secrets.damaged")).unwrap().contains("gehe"));
+        // Not readable at all, here because it is a folder.
+        std::fs::remove_file(dir.0.join("secrets.json")).unwrap();
+        std::fs::create_dir(dir.0.join("secrets.json")).unwrap();
+        assert!(store.get("b").is_err() && store.set("c", &long('c')).is_err() && dir.0.join("secrets.json").is_dir());
     }
 }

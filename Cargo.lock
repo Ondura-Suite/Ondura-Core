@@ -3523,6 +3523,7 @@ dependencies = [
  "ondura-smime",
  "quick-xml 0.41.0",
  "reqwest",
+ "ring",
  "serde",
  "serde_json",
  "tauri",

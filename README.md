@@ -296,7 +296,7 @@ Documents: your Ondura Server's files and libraries (Ondura account), OneDrive (
 
 ## Your data
 
-Ondura keeps a copy of your mail, calendars and contacts on your computer so it is fast and works offline. Passwords and sign-ins are stored in the credential store of your system (Windows Credential Manager, the macOS keychain, or GNOME Keyring / KWallet on Linux), never in plain files. Ondura doesn't send data anywhere except to your own mail, calendar and cloud storage services, and checks GitHub for updates.
+Ondura keeps a copy of your mail, calendars and contacts on your computer so it is fast and works offline. Passwords and sign-ins are stored in the credential store of your system (Windows Credential Manager, the macOS keychain, or GNOME Keyring / KWallet on Linux). Private keys of certificates and long Microsoft sign-ins don't fit into the Windows Credential Manager; they are in an encrypted file whose key lies there. Only on a Linux system without a credential store are they in a file as they are, which only you can read; the settings of Ondura Mail tell you so. Ondura doesn't send data anywhere except to your own mail, calendar and cloud storage services, and checks GitHub for updates.
 
 ## More information
 
