@@ -3,7 +3,8 @@
 
 import type { Editor } from "@tiptap/react";
 import type { Node as PMNode } from "@tiptap/pm/model";
-import { contrastTooLow, vagueLinkText, type A11yIssue } from "../../shell/a11y";
+import { contrastTooLow } from "../../lib/contrast";
+import { vagueLinkText, type A11yIssue } from "../../shell/a11y";
 import { tl } from "../../lib/i18n";
 
 export interface TextCheckActions {

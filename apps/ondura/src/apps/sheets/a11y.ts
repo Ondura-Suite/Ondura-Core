@@ -1,6 +1,7 @@
 // Accessibility checks for Ondura Tabellen.
 
-import { contrastTooLow, type A11yIssue } from "../../shell/a11y";
+import { contrastTooLow } from "../../lib/contrast";
+import type { A11yIssue } from "../../shell/a11y";
 import { colName } from "./formula";
 import { MAX_COLS, type Book, type Rect } from "./model";
 import { tl } from "../../lib/i18n";

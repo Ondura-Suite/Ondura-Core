@@ -1,6 +1,8 @@
 // Model of Ondura Diagramme: pages with shapes and connectors. Saved as
 // draw.io files (drawio.ts), so diagrams open in diagrams.net as well.
 
+import { TONES } from "../../shell/tones";
+
 export type ShapeKind =
   | "rect"
   | "roundRect"
@@ -126,7 +128,7 @@ export function newShape(kind: ShapeKind, x: number, y: number, text = ""): Shap
     case "text":
       return { ...base, w: 140, h: 40, fill: "none", stroke: "none", strokeWidth: 0 };
     case "container":
-      return { ...base, w: 320, h: 220, fill: "#ffffff", stroke: "#4f52b2", bold: true };
+      return { ...base, w: 320, h: 220, fill: "#ffffff", stroke: TONES.diagram.base, bold: true };
     case "actor":
       return { ...base, w: 40, h: 80, fill: "#ffffff", stroke: "#333333" };
     case "server":
@@ -136,7 +138,7 @@ export function newShape(kind: ShapeKind, x: number, y: number, text = ""): Shap
     case "switch":
     case "firewall":
     case "phone":
-      return { ...base, w: 70, h: 70, fill: "#ffffff", stroke: "#4f52b2" };
+      return { ...base, w: 70, h: 70, fill: "#ffffff", stroke: TONES.diagram.base };
     default:
       return base;
   }

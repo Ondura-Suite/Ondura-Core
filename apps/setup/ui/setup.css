@@ -1,6 +1,6 @@
-/* Same visual language as the suite (see apps/ondura/src/styles.css): a calm,
-   Mica-like backdrop with a faint wash of the suite blue, glass surfaces. */
-:root { --accent: #3b5bdb; --accent-hover: #3350c4; }
+/* Same visual language as the suite (see apps/ondura/src/styles.css): the
+   coloured ground behind, a frosted pane in front, as in the logos. */
+:root { --accent: #3167ed; --light: #40b1fe; --deep: #2339c1; --ink: 18, 32, 92; }
 * { box-sizing: border-box; }
 html, body { margin: 0; height: 100%; overflow: hidden; }
 body {
@@ -9,20 +9,22 @@ body {
   -webkit-font-smoothing: antialiased;
   user-select: none;
   cursor: default;
-  background-color: #eceef2;
+  background-color: #f2f6fc;
   background-image:
-    linear-gradient(180deg, rgba(255, 255, 255, 0.6) 0%, rgba(255, 255, 255, 0) 45%),
-    radial-gradient(460px 340px at 0% 0%, rgba(59, 91, 219, 0.14), transparent 70%),
-    radial-gradient(460px 340px at 100% 100%, rgba(59, 91, 219, 0.07), transparent 70%);
+    radial-gradient(420px 320px at 0% 0%, color-mix(in srgb, var(--light) 46%, transparent), transparent 74%),
+    radial-gradient(360px 300px at 100% 0%, color-mix(in srgb, var(--accent) 22%, transparent), transparent 72%),
+    radial-gradient(460px 340px at 100% 100%, color-mix(in srgb, var(--light) 38%, transparent), transparent 74%),
+    radial-gradient(380px 300px at 0% 100%, color-mix(in srgb, var(--accent) 16%, transparent), transparent 72%);
 }
 @media (prefers-color-scheme: dark) {
-  :root { --accent: #6d86ec; --accent-hover: #8198f0; }
   body {
-    color: #f2f3f7;
-    background-color: #111216;
+    color: #eceffa;
+    background-color: #141724;
     background-image:
-      radial-gradient(460px 340px at 0% 0%, rgba(59, 91, 219, 0.22), transparent 70%),
-      radial-gradient(460px 340px at 100% 100%, rgba(59, 91, 219, 0.1), transparent 70%);
+      radial-gradient(420px 320px at 0% 0%, color-mix(in srgb, var(--accent) 38%, transparent), transparent 74%),
+      radial-gradient(360px 300px at 100% 0%, color-mix(in srgb, var(--deep) 48%, transparent), transparent 72%),
+      radial-gradient(460px 340px at 100% 100%, color-mix(in srgb, var(--accent) 26%, transparent), transparent 74%),
+      radial-gradient(380px 300px at 0% 100%, color-mix(in srgb, var(--deep) 40%, transparent), transparent 72%);
   }
 }
 
@@ -42,16 +44,16 @@ header { height: 40px; display: flex; align-items: center; justify-content: spac
 main {
   flex: 1;
   margin: 0 24px;
-  border-radius: 16px;
-  background: rgba(255, 255, 255, 0.68);
-  box-shadow: inset 0 1px 0 rgba(255, 255, 255, 0.9), 0 0 0 1px rgba(15, 23, 42, 0.06), 0 14px 36px -12px rgba(15, 23, 42, 0.18);
+  border-radius: 20px;
+  background: rgba(255, 255, 255, 0.74);
+  box-shadow: inset 1px 1px 0 rgba(255, 255, 255, 0.95), inset -1px -1px 0 rgba(255, 255, 255, 0.6), 0 0 0 1px rgba(var(--ink), 0.06), 0 18px 40px -16px rgba(var(--ink), 0.32);
   display: flex;
   align-items: center;
   gap: 32px;
   padding: 0 40px;
 }
 @media (prefers-color-scheme: dark) {
-  main { background: rgba(30, 32, 44, 0.58); box-shadow: inset 0 1px 0 rgba(255, 255, 255, 0.08), 0 0 0 1px rgba(0, 0, 0, 0.35), 0 14px 36px -12px rgba(0, 0, 0, 0.55); }
+  main { background: rgba(38, 43, 64, 0.6); box-shadow: inset 1px 1px 0 rgba(255, 255, 255, 0.13), inset -1px -1px 0 rgba(255, 255, 255, 0.05), 0 0 0 1px rgba(2, 4, 14, 0.38), 0 18px 40px -14px rgba(2, 4, 14, 0.66); }
 }
 .hero { width: 120px; height: 120px; flex-shrink: 0; filter: drop-shadow(0 8px 18px rgba(33, 44, 182, 0.24)); pointer-events: none; }
 section { flex: 1; min-width: 0; }
@@ -69,17 +71,17 @@ button.primary, button.secondary {
   font: inherit; font-size: 14px; font-weight: 600; border-radius: 8px; padding: 9px 22px; border: none;
   transition: background 0.15s, transform 0.05s;
 }
-button.primary { background: var(--accent); color: #fff; box-shadow: inset 0 1px 0 rgba(255, 255, 255, 0.18), inset 0 -1px 0 rgba(0, 0, 0, 0.16), 0 1px 2px rgba(0, 0, 0, 0.14); }
-button.primary:hover { background: var(--accent-hover); }
+button.primary { background: linear-gradient(135deg, var(--accent), color-mix(in srgb, var(--accent) 35%, var(--deep))); color: #fff; box-shadow: inset 0 1px 0 rgba(255, 255, 255, 0.32), inset 0 0 0 1px rgba(255, 255, 255, 0.08), 0 1px 2px color-mix(in srgb, var(--deep) 30%, transparent), 0 6px 14px -5px color-mix(in srgb, var(--accent) 60%, transparent); }
+button.primary:hover { filter: brightness(0.93); }
 button.primary:active { transform: translateY(1px); }
 button.primary:disabled { background: color-mix(in srgb, var(--accent) 45%, #c8cad3); box-shadow: none; }
-button.secondary { background: rgba(255, 255, 255, 0.7); color: inherit; box-shadow: inset 0 0 0 1px rgba(60, 60, 110, 0.18); }
+button.secondary { background: rgba(255, 255, 255, 0.7); color: inherit; box-shadow: inset 0 0 0 1px rgba(var(--ink), 0.19); }
 @media (prefers-color-scheme: dark) { button.secondary { background: rgba(255, 255, 255, 0.08); box-shadow: inset 0 0 0 1px rgba(255, 255, 255, 0.15); } }
 .row { display: flex; gap: 10px; }
 #go { display: inline-flex; align-items: center; gap: 8px; }
 
 .bar { position: relative; height: 4px; border-radius: 2px; background: color-mix(in srgb, var(--accent) 15%, transparent); overflow: hidden; margin: 6px 0 22px; }
-#fill { position: absolute; left: 0; top: 0; bottom: 0; width: 0; border-radius: 2px; background: var(--accent); transition: width 0.2s ease; }
+#fill { position: absolute; left: 0; top: 0; bottom: 0; width: 0; border-radius: 2px; background: linear-gradient(90deg, var(--light), var(--accent)); transition: width 0.2s ease; }
 #fill.indeterminate { width: 30%; animation: slide 1.4s infinite ease-in-out; }
 @keyframes slide { 0% { left: -30%; } 100% { left: 100%; } }
 
@@ -89,7 +91,7 @@ button.secondary { background: rgba(255, 255, 255, 0.7); color: inherit; box-sha
 .choices { display: flex; flex-direction: column; gap: 6px; margin-bottom: 14px; }
 .choice {
   display: flex; align-items: center; gap: 12px; padding: 7px 12px; border-radius: 10px; cursor: pointer;
-  background: rgba(255, 255, 255, 0.55); box-shadow: inset 0 0 0 1px rgba(60, 60, 110, 0.14);
+  background: rgba(255, 255, 255, 0.55); box-shadow: inset 0 0 0 1px rgba(var(--ink), 0.12);
   transition: box-shadow 0.15s, background 0.15s;
 }
 .choice:hover { background: rgba(255, 255, 255, 0.8); }

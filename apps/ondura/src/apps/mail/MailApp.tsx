@@ -617,7 +617,7 @@ export function MailApp() {
     if (list.length > 1) {
       const badge = document.createElement("div");
       badge.textContent = tl("{0} Nachrichten", list.length);
-      Object.assign(badge.style, { position: "fixed", top: "-100px", left: "0", padding: "6px 12px", borderRadius: "6px", background: "#3b5bdb", color: "#fff", font: "600 13px 'Segoe UI', sans-serif" });
+      Object.assign(badge.style, { position: "fixed", top: "-100px", left: "0", padding: "6px 12px", borderRadius: "6px", background: "var(--nx-tint)", color: "#fff", font: "600 13px 'Segoe UI', sans-serif" });
       document.body.appendChild(badge);
       e.dataTransfer.setDragImage(badge, 12, 12);
       setTimeout(() => badge.remove(), 0);

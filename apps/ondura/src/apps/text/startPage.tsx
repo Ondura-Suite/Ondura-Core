@@ -3,12 +3,13 @@
 
 import type { CSSProperties, ReactNode } from "react";
 import type { OfficeTemplate } from "../../shell/office";
+import { TONES } from "../../shell/tones";
 import type { Block, Paragraph, TextDocument } from "./model";
 import { TEMPLATES } from "./textTools";
 
 const INK = "#3a3a3a";
 const BODY = "#cfcfd4";
-const ACCENT = "#2f5597";
+const ACCENT = TONES.text.base;
 const CHARS_PER_LINE = 30;
 
 function plain(p: Paragraph) {

@@ -35,6 +35,7 @@ import { openSharedDoc } from "../../lib/cloud";
 import { openDocumentWindow } from "../../lib/office";
 import { primaryOndura } from "../../lib/ondura";
 import * as ond from "./ondplanner";
+import { onLabel } from "../../lib/contrast";
 import { tl, LOCALE } from "../../lib/i18n";
 import { newId } from "../../lib/graphApps";
 import { useNotify } from "../../shell/notify";
@@ -242,7 +243,7 @@ export function TaskDialog(p: {
 
             <div className={s.chips}>
               {t.labels.map((l) => (
-                <span key={l} className={s.label} style={{ backgroundColor: LABEL_COLORS[l] }}>
+                <span key={l} className={s.label} style={{ backgroundColor: LABEL_COLORS[l], color: onLabel(LABEL_COLORS[l]) }}>
                   {p.plan.labels[l] || tl("Bezeichnung")}
                   <button className={s.x} onClick={() => toggleLabel(l)} aria-label={tl("Entfernen")}>
                     <Dismiss12Regular />

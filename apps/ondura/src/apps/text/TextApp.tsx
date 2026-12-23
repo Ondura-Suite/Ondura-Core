@@ -68,8 +68,9 @@ import { ChartDataDialog, sampleChart } from "../slides/objects";
 import type { Chart } from "../chart/ChartView";
 import { ZoomResetButton } from "../../shell/zoomReset";
 import { most } from "../../lib/extremes";
+import { TONES } from "../../shell/tones";
 
-const COLOR = "#2b5bd7";
+const COLOR = TONES.text.base;
 const PANE_W = 290;
 const GAP = 24;
 
@@ -1779,7 +1780,6 @@ export function TextApp() {
           outline={outline}
           restricted={!!protection}
           editor={editor}
-          color={COLOR}
           page={page}
           zoom={zoom}
           onFile={() => setBackstage("open")}
@@ -1941,7 +1941,7 @@ export function TextApp() {
       <DateTimeDialog open={insertDialog === "datetime"} onClose={() => setInsertDialog(null)} onInsert={(t) => (editor.chain().focus().insertContent(t).run(), setInsertDialog(null))} />
       <IconsDialog
         open={insertDialog === "icons"}
-        color="#2f5597"
+        color={COLOR}
         onClose={() => setInsertDialog(null)}
         onInsert={(names, color) => {
           setInsertDialog(null);

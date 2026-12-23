@@ -43,8 +43,9 @@ import { FieldsDialog } from "../text/insertTools";
 import { CoachDialog, type CoachReport, DesignerPane, IconsDialog, PrintLayoutPicker, PrintPages, type PrintLayout, SlideCommentsPane, iconPng, inkShape } from "./slidesExtras";
 import { stepZoom, useWheelZoom } from "../../shell/wheelZoom";
 import { ZoomResetButton } from "../../shell/zoomReset";
+import { TONES } from "../../shell/tones";
 
-const COLOR = "#c43e1c";
+const COLOR = TONES.slides.base;
 
 const useStyles = makeStyles({
   root: { height: "100%", display: "flex", flexDirection: "column", backgroundColor: tokens.colorNeutralBackground3 },
@@ -1803,7 +1804,6 @@ function SlidesEditor() {
         inSection={sectionOf(index) >= 0}
         a11yOpen={a11yOpen}
         onA11y={() => setA11yOpen((v) => !v)}
-        color={COLOR}
         tab={tab}
         onTab={setTab}
         text={textState}

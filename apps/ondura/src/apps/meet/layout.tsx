@@ -67,13 +67,14 @@ import { LOCALE, tl } from "../../lib/i18n";
 import { isTauri } from "../../lib/api";
 import { formatSize } from "../../lib/cloud";
 import { FileIcon } from "../../shell/fileIcon";
+import { PANE } from "../../shell/theme";
 import { RecipientInput } from "../mail/RecipientInput";
 import { addressesIn, suggestOnduraPeople } from "../../lib/onduraPeople";
 import { meetingToken, type CalEvent, type ChatFile, type EventDetail, type Gif, type MeetApi, type Message } from "./api";
 import { table } from "../../lib/table";
 
 const useStyles = makeStyles({
-  rail: { width: "68px", flexShrink: 0, display: "flex", flexDirection: "column", alignItems: "center", gap: "2px", padding: "8px 0 10px", backgroundColor: tokens.colorNeutralBackground3, borderRight: `1px solid ${tokens.colorNeutralStroke2}` },
+  rail: { width: "68px", flexShrink: 0, display: "flex", flexDirection: "column", alignItems: "center", gap: "2px", padding: "8px 0 10px" },
   railBtn: {
     position: "relative",
     width: "60px",
@@ -97,7 +98,7 @@ const useStyles = makeStyles({
     "::before": { content: '""', position: "absolute", left: "-4px", top: "12px", bottom: "12px", width: "3px", borderRadius: "2px", backgroundColor: tokens.colorBrandBackground },
   },
   railBadge: { position: "absolute", top: "2px", right: "10px" },
-  cal: { flex: 1, minWidth: 0, display: "flex", flexDirection: "column", backgroundColor: tokens.colorNeutralBackground1 },
+  cal: { ...PANE, flex: 1, minWidth: 0, display: "flex", flexDirection: "column" },
   calBar: { display: "flex", alignItems: "center", gap: "8px", padding: "12px 18px 6px" },
   calNav: { display: "flex", alignItems: "center", gap: "4px", padding: "2px 18px 8px", borderBottom: `1px solid ${tokens.colorNeutralStroke2}` },
   calHead: { display: "grid", borderBottom: `1px solid ${tokens.colorNeutralStroke2}` },

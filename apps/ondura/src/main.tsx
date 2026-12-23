@@ -5,7 +5,7 @@ import { MailWindow } from "./apps/mailwindow/MailWindow";
 import { MessageWindow } from "./apps/mail/MessageWindow";
 import { isMailModule, suiteApp } from "./suite";
 import { ComingSoon, Launcher } from "./apps/launcher/Launcher";
-import { THEME_KEYS, ThemeModeContext, accentColor, loadAccent, loadThemeChoice, saveAccent, saveThemeChoice, systemMode, themeFor, type ThemeChoice, type ThemeMode, type ThemeState } from "./shell/theme";
+import { THEME_KEYS, ThemeModeContext, accentColor, loadAccent, loadThemeChoice, saveAccent, saveThemeChoice, systemMode, themeFor, toneOf, type ThemeChoice, type ThemeMode, type ThemeState } from "./shell/theme";
 import { glassStyleHooks } from "./shell/glassHooks";
 import { announceLook, onLookAnnounced, pullLook, pushLook, type Look } from "./shell/lookSync";
 import { TOASTER_ID } from "./shell/notify";
@@ -153,7 +153,10 @@ function Root() {
     if (route !== "mail" && route !== "message" && !OWN_COLOR.has(route)) document.title = route === "home" ? tl("Ondura") : suiteApp(route)?.name ?? tl("Ondura");
     document.documentElement.style.colorScheme = mode;
     document.documentElement.classList.toggle("dark", mode === "dark");
-    document.documentElement.style.setProperty("--nx-tint", accent);
+    const tone = toneOf(accent);
+    document.documentElement.style.setProperty("--nx-tint", tone.base);
+    document.documentElement.style.setProperty("--nx-light", tone.light);
+    document.documentElement.style.setProperty("--nx-deep", tone.deep);
   }, [route, mode, accent]);
 
   let page;

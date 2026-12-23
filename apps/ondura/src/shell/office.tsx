@@ -2,6 +2,7 @@
 // the ribbon, the "Datei" backstage, colour pickers, the status
 // bar and the unsaved-changes prompt.
 
+import { FileIcon } from "./fileIcon";
 import { PrintView, type PrintSupport } from "./printView";
 import { useCallback, useEffect, useRef, useState, type MouseEvent as ReactMouseEvent, type ReactNode } from "react";
 import {
@@ -29,7 +30,6 @@ import {
   DocumentPdf24Regular,
   ArrowLeft24Regular,
   ChevronDown12Regular,
-  Document24Regular,
   DocumentDismiss24Regular,
   DocumentAdd24Regular,
   FolderOpen24Regular,
@@ -77,11 +77,17 @@ const useStyles = makeStyles({
     ":hover": { backgroundColor: tokens.colorSubtleBackgroundHover, color: tokens.colorNeutralForeground1 },
   },
   tabActive: {
-    color: tokens.colorBrandForeground1,
+    color: tokens.colorNeutralForeground1,
     fontWeight: tokens.fontWeightSemibold,
-    "::after": { content: '""', position: "absolute", left: "12px", right: "12px", bottom: "0", height: "3px", borderRadius: "2px", backgroundColor: tokens.colorBrandStroke1 },
+    "::after": { content: '""', position: "absolute", left: "12px", right: "12px", bottom: "0", height: "3px", borderRadius: "2px", backgroundImage: "linear-gradient(90deg, var(--nx-light), var(--nx-tint))" },
   },
-  fileTab: { color: "#fff", fontWeight: tokens.fontWeightSemibold, ":hover": { color: "#fff", filter: "brightness(1.08)" } },
+  fileTab: {
+    color: "#fff",
+    fontWeight: tokens.fontWeightSemibold,
+    backgroundImage: "linear-gradient(135deg, var(--nx-tint) 0%, color-mix(in srgb, var(--nx-tint) 35%, var(--nx-deep)) 100%)",
+    boxShadow: "inset 0 1px 0 rgba(255, 255, 255, 0.32)",
+    ":hover": { color: "#fff", filter: "brightness(1.08)" },
+  },
   contextTab: { color: tokens.colorPaletteBerryForeground1 },
   bodyWrap: { position: "relative" },
   body: {
@@ -185,7 +191,7 @@ const useStyles = makeStyles({
   swatch: { width: "18px", height: "18px", borderRadius: "3px", border: `1px solid ${tokens.colorNeutralStroke2}`, cursor: "pointer", padding: 0, ":hover": { outline: `2px solid ${tokens.colorBrandStroke1}` } },
 
   backstage: { position: "fixed", inset: "48px 0 0 0", zIndex: 100, display: "flex", backgroundColor: "var(--nx-solid-bg, #f6f6fa)", boxShadow: tokens.shadow16 },
-  bsNav: { width: "220px", flexShrink: 0, display: "flex", flexDirection: "column", gap: "2px", padding: "12px 8px", color: "#fff" },
+  bsNav: { width: "220px", flexShrink: 0, display: "flex", flexDirection: "column", gap: "2px", padding: "12px 8px", color: "#fff", backgroundImage: "radial-gradient(260px 300px at 0% 100%, color-mix(in srgb, var(--nx-light) 45%, transparent), transparent 76%), linear-gradient(170deg, var(--nx-tint) 0%, color-mix(in srgb, var(--nx-tint) 45%, var(--nx-deep)) 100%)" },
   bsItem: {
     display: "flex",
     alignItems: "center",
@@ -199,10 +205,10 @@ const useStyles = makeStyles({
     fontSize: tokens.fontSizeBase300,
     textAlign: "left",
     cursor: "pointer",
-    ":hover": { backgroundColor: "rgba(255,255,255,0.14)" },
+    ":hover": { backgroundColor: "color-mix(in srgb, var(--nx-deep) 32%, transparent)" },
     ":disabled": { opacity: 0.5, cursor: "default" },
   },
-  bsItemActive: { backgroundColor: "rgba(255,255,255,0.22)" },
+  bsItemActive: { backgroundColor: "color-mix(in srgb, var(--nx-deep) 52%, transparent)", boxShadow: "inset 1px 1px 0 rgba(255,255,255,0.26), inset -1px -1px 0 rgba(255,255,255,0.1)" },
   bsMain: { flex: 1, overflow: "auto", padding: "32px 48px", display: "flex", flexDirection: "column", minHeight: 0 },
   bsTitle: { fontSize: "28px", fontWeight: tokens.fontWeightSemibold, marginBottom: "20px", display: "block" },
   recent: { display: "flex", flexDirection: "column", gap: "2px", maxWidth: "760px" },
@@ -291,7 +297,7 @@ export interface RibbonTab {
   content: ReactNode;
 }
 
-export function OfficeRibbon({ tabs, active, onTab, onFile, color }: { tabs: RibbonTab[]; active: string; onTab: (id: string) => void; onFile: () => void; color: string }) {
+export function OfficeRibbon({ tabs, active, onTab, onFile }: { tabs: RibbonTab[]; active: string; onTab: (id: string) => void; onFile: () => void }) {
   const s = useStyles();
   const current = tabs.find((t) => t.id === active) ?? tabs[0];
   const ref = useRef<HTMLDivElement>(null);
@@ -336,7 +342,7 @@ export function OfficeRibbon({ tabs, active, onTab, onFile, color }: { tabs: Rib
   return (
     <div className={s.ribbon} ref={ref}>
       <div className={s.tabs} role="tablist" onContextMenu={onMenu}>
-        <button className={mergeClasses(s.tab, s.fileTab)} style={{ backgroundColor: color }} onClick={onFile}>
+        <button className={mergeClasses(s.tab, s.fileTab)} onClick={onFile}>
           {tl("Datei")}
         </button>
         {tabs.map((t) => (
@@ -698,7 +704,7 @@ export function Backstage(p: BackstageProps) {
             aria-disabled={missing.has(r.path) || undefined}
             title={missing.has(r.path) ? tl("Die Datei wurde nicht gefunden. Sie wurde möglicherweise verschoben oder gelöscht.") : undefined}
           >
-            {missing.has(r.path) ? <DocumentDismiss24Regular /> : <Document24Regular style={{ color: p.color }} />}
+            {missing.has(r.path) ? <DocumentDismiss24Regular /> : <FileIcon name={r.name} size={24} />}
             <div style={{ minWidth: 0 }}>
               <Text block truncate wrap={false} weight="semibold" style={missing.has(r.path) ? { textDecoration: "line-through" } : undefined}>
                 {r.name}
@@ -728,7 +734,7 @@ export function Backstage(p: BackstageProps) {
   const templates = p.templates ?? [];
   return (
     <div className={s.backstage}>
-      <nav className={s.bsNav} style={{ backgroundColor: p.color }}>
+      <nav className={s.bsNav}>
         {item(<ArrowLeft24Regular />, tl("Zurück"), p.onClose)}
         <div style={{ height: 12 }} />
         {templates.length > 0 && item(<Home24Regular />, tl("Start"), () => setPage("home"), page === "home")}

@@ -41,8 +41,8 @@ const useStyles = makeStyles({
     ":hover": { backgroundColor: tokens.colorNeutralBackground1Hover },
   },
   itemActive: { backgroundColor: tokens.colorNeutralBackground1Selected },
-  old: { color: "#b3261e", textDecoration: "line-through", wordBreak: "break-word" },
-  new: { color: "#0f7b3a", wordBreak: "break-word" },
+  old: { color: tokens.colorPaletteRedForeground1, textDecoration: "line-through", wordBreak: "break-word" },
+  new: { color: tokens.colorPaletteGreenForeground1, wordBreak: "break-word" },
   muted: { color: tokens.colorNeutralForeground3 },
   center: { flex: 1, display: "flex", alignItems: "center", justifyContent: "center", flexDirection: "column", gap: "12px" },
 });

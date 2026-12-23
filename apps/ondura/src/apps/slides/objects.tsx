@@ -11,7 +11,7 @@ const useStyles = makeStyles({
   picker: { padding: "8px", display: "flex", flexDirection: "column", gap: "6px" },
   grid: { display: "grid", gap: "2px" },
   cell: { width: "16px", height: "16px", border: `1px solid ${tokens.colorNeutralStroke1}`, boxSizing: "border-box", cursor: "pointer" },
-  on: { backgroundColor: "#f4c7b8", border: "1px solid #c43e1c" },
+  on: { backgroundColor: tokens.colorNeutralBackground1Selected, border: `1px solid ${tokens.colorBrandStroke1}` },
   label: { fontSize: "12px", color: tokens.colorNeutralForeground2 },
   data: { borderCollapse: "collapse", fontSize: "13px" },
   input: {

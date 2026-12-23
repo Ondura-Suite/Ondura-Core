@@ -108,6 +108,7 @@ import { MeetSearch, ProfileDialog } from "./people";
 import { ChatStatusNote, PersonCardContext, PersonHover, PresencePicker, presenceBadge, presenceLabel, usePresence, type PersonCardHost, type Presence } from "./presence";
 import { PersonAvatar } from "../mail/personPhoto";
 import { splashDone } from "../../shell/splash";
+import { PANE } from "../../shell/theme";
 import { useNotify } from "../../shell/notify";
 import { OnduraRequired, useOnduraAccount } from "../../shell/onduraRequired";
 import { setWindowTitle } from "../../lib/office";
@@ -148,8 +149,8 @@ const useStyles = makeStyles({
   personBtn: { background: "none", border: "none", padding: 0, margin: 0, font: "inherit", color: "inherit", cursor: "pointer", textAlign: "left", flexShrink: 0, borderRadius: "50%" },
   personName: { borderRadius: 0, fontWeight: tokens.fontWeightSemibold, color: tokens.colorNeutralForeground1, ":hover": { textDecorationLine: "underline", color: tokens.colorBrandForeground1 } },
   root: { height: "100vh", display: "flex", flexDirection: "column", backgroundColor: tokens.colorNeutralBackground2 },
-  main: { flex: 1, display: "flex", minHeight: 0 },
-  list: { width: "320px", flexShrink: 0, display: "flex", flexDirection: "column", borderRight: `1px solid ${tokens.colorNeutralStroke2}`, backgroundColor: tokens.colorNeutralBackground1 },
+  main: { flex: 1, display: "flex", minHeight: 0, gap: "8px", padding: "0 8px 8px 0" },
+  list: { ...PANE, width: "320px", flexShrink: 0, display: "flex", flexDirection: "column" },
   listHead: { display: "flex", alignItems: "center", gap: "4px", padding: "14px 12px 8px 16px" },
   listTitle: { flex: 1, fontSize: tokens.fontSizeBase500, fontWeight: tokens.fontWeightSemibold },
   search: { margin: "0 12px 8px" },
@@ -182,11 +183,11 @@ const useStyles = makeStyles({
   ellipsis: { overflow: "hidden", textOverflow: "ellipsis", whiteSpace: "nowrap" },
   muted: { color: tokens.colorNeutralForeground3, fontSize: tokens.fontSizeBase200 },
   unread: { fontWeight: tokens.fontWeightSemibold, color: tokens.colorNeutralForeground1 },
-  pane: { flex: 1, display: "flex", flexDirection: "column", minWidth: 0, position: "relative" },
+  pane: { ...PANE, flex: 1, display: "flex", flexDirection: "column", minWidth: 0, position: "relative" },
   threadButton: { marginTop: "4px", border: "none", background: "none", color: tokens.colorBrandForeground1, fontSize: tokens.fontSizeBase200, cursor: "pointer", padding: "2px 4px", borderRadius: "6px", fontFamily: "inherit", ":hover": { backgroundColor: tokens.colorNeutralBackground1Hover } },
   thread: { position: "absolute", top: 0, right: 0, bottom: 0, width: "380px", maxWidth: "100%", display: "flex", flexDirection: "column", borderLeft: `1px solid ${tokens.colorNeutralStroke2}`, backgroundColor: tokens.colorNeutralBackground1, backdropFilter: "blur(30px) saturate(1.2)", boxShadow: tokens.shadow16, zIndex: 10 },
   threadHead: { display: "flex", alignItems: "center", gap: "8px", padding: "10px 12px", borderBottom: `1px solid ${tokens.colorNeutralStroke2}` },
-  paneHead: { display: "flex", alignItems: "center", gap: "10px", padding: "10px 16px", borderBottom: `1px solid ${tokens.colorNeutralStroke2}`, backgroundColor: tokens.colorNeutralBackground1 },
+  paneHead: { display: "flex", alignItems: "center", gap: "10px", padding: "10px 16px", borderBottom: `1px solid ${tokens.colorNeutralStroke2}` },
   paneTitle: { flex: 1, minWidth: 0, display: "flex", flexDirection: "column" },
   messages: { flex: 1, overflowY: "auto", padding: "12px 24px", display: "flex", flexDirection: "column", gap: "2px" },
   day: { alignSelf: "center", margin: "12px 0 6px", fontSize: tokens.fontSizeBase200, color: tokens.colorNeutralForeground3 },

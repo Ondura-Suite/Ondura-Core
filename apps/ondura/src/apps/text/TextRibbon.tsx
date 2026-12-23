@@ -213,7 +213,6 @@ const useStyles = makeStyles({
 
 export interface TextRibbonProps {
   editor: Editor;
-  color: string;
   page: PageSetup;
   zoom: number;
   onFile: () => void;
@@ -1394,7 +1393,7 @@ export function TextRibbon(p: TextRibbonProps) {
     { id: "developer", label: tl("Entwicklertools"), content: developer },
   ];
   if (st.inTable) tabs.push({ id: "table", label: tl("Tabelle"), contextual: true, content: table });
-  return <OfficeRibbon tabs={tabs} active={tab === "table" && !st.inTable ? "home" : tab} onTab={setTab} onFile={p.onFile} color={p.color} />;
+  return <OfficeRibbon tabs={tabs} active={tab === "table" && !st.inTable ? "home" : tab} onTab={setTab} onFile={p.onFile} />;
 }
 
 function shapeDefaults(kind: ShapeKind) {

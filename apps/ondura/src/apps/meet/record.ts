@@ -5,6 +5,7 @@
 
 import { tl } from "../../lib/i18n";
 import { onduraApi, onduraUpload } from "../../lib/ondura";
+import { TONES } from "../../shell/tones";
 import type { CallSession } from "./call";
 
 const W = 1280;
@@ -105,7 +106,7 @@ export class CallRecorder {
           const h = v.videoHeight * s;
           g.drawImage(v, x + (cw - w) / 2, y + (ch - h) / 2, w, h);
         } else {
-          g.fillStyle = "#5a75e1";
+          g.fillStyle = TONES.ondura.base;
           g.beginPath();
           g.arc(x + cw / 2, y + ch / 2, Math.min(cw, ch) / 6, 0, Math.PI * 2);
           g.fill();

@@ -78,7 +78,7 @@ export function PrintCell({
         borderLeft: st.borderLeft ? "1px solid #000" : undefined,
         borderRight: st.borderRight ? "1px solid #000" : undefined,
         whiteSpace: st.wrap ? "pre-wrap" : "nowrap",
-        outline: active ? "2px solid #107c41" : undefined,
+        outline: active ? "2px solid var(--nx-tint)" : undefined,
         outlineOffset: -1,
         position: active ? "relative" : undefined,
         zIndex: active ? 1 : undefined,

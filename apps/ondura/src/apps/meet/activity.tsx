@@ -40,9 +40,10 @@ import { chatMsgText } from "./chatfmt";
 import type { ActivityItem, CallEntry, MeetApi, SpeedDial } from "./api";
 import { table } from "../../lib/table";
 import { askUser } from "../../shell/confirm";
+import { PANE } from "../../shell/theme";
 
 const useStyles = makeStyles({
-  pane: { flex: 1, minWidth: 0, overflow: "auto", padding: "18px 24px", boxSizing: "border-box" },
+  pane: { ...PANE, flex: 1, minWidth: 0, overflow: "auto", padding: "18px 24px", boxSizing: "border-box" },
   head: { display: "flex", alignItems: "center", gap: "8px", marginBottom: "12px" },
   title: { fontSize: tokens.fontSizeBase500, fontWeight: tokens.fontWeightSemibold, flex: 1 },
   chips: { display: "flex", gap: "6px", flexWrap: "wrap", marginBottom: "10px" },
@@ -128,7 +129,7 @@ export function useMeetActivity(api: MeetApi, live: boolean) {
 type ActFilter = "all" | "unread" | "chat_mention" | "chat_reply" | "chat_reaction" | "call_missed";
 
 const useActStyles = makeStyles({
-  wrap: { flex: 1, minWidth: 0, display: "flex", overflow: "hidden" },
+  wrap: { ...PANE, flex: 1, minWidth: 0, display: "flex" },
   list: { width: "380px", flexShrink: 0, display: "flex", flexDirection: "column", borderRight: `1px solid ${tokens.colorNeutralStroke2}`, minHeight: 0, "@media (max-width: 860px)": { width: "100%", borderRight: "none" } },
   listHead: { display: "flex", alignItems: "center", gap: "4px", padding: "14px 12px 6px 18px" },
   listTitle: { fontSize: tokens.fontSizeBase500, fontWeight: tokens.fontWeightSemibold, flex: 1 },

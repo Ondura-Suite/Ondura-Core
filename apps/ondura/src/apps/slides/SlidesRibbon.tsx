@@ -271,7 +271,6 @@ export interface SlidesRibbonProps {
   inkTool: "none" | "pen" | "highlighter" | "eraser";
   inkColor: string;
   inSection: boolean;
-  color: string;
   a11yOpen: boolean;
   onA11y: () => void;
   tab: string;
@@ -1249,7 +1248,6 @@ export function SlidesRibbon(p: SlidesRibbonProps) {
 
   return (
     <OfficeRibbon
-      color={p.color}
       onFile={p.onFile}
       active={p.tab}
       onTab={p.onTab}

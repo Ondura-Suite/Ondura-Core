@@ -60,6 +60,7 @@ import {
   TextBulletListLtr20Regular,
 } from "@fluentui/react-icons";
 import { errorMessage, isTauri } from "../../lib/api";
+import { asText } from "../../lib/contrast";
 import { LOCALE, tl, tlc } from "../../lib/i18n";
 import { setWindowTitle } from "../../lib/office";
 import { pickSaveFile } from "../../lib/files";
@@ -68,6 +69,7 @@ import { onduraImageUrl, type OnduraAccount } from "../../lib/ondura";
 import { SuiteHeader } from "../../shell/SuiteHeader";
 import { useNotify } from "../../shell/notify";
 import { splashDone } from "../../shell/splash";
+import { PANE } from "../../shell/theme";
 import { OnduraRequired, useOnduraAccount } from "../../shell/onduraRequired";
 import { FileIcon } from "../../shell/fileIcon";
 import { DropOverlay, useFileDrop } from "../../shell/fileDrop";
@@ -79,8 +81,9 @@ import { archiveApi, type Algorithm, type Archive, type ArchiveApi, type Auto, t
 import { installArchiveDemo } from "./demo";
 import { useUpdateBusy } from "../../lib/updateBusy";
 import { askUser } from "../../shell/confirm";
+import { TONES } from "../../shell/tones";
 
-const COLOR = "#8b5e34";
+const COLOR = TONES.archive.base;
 const PAGE = 60;
 const TAG_COLORS = ["#4a62d2", "#d64545", "#e07a1f", "#d4a017", "#3d8b5a", "#1f9aa8", "#2f7fc1", "#7a5cc7", "#c2417e", "#8b5e34", "#5f6673"];
 const ALGORITHMS: Algorithm[] = ["auto", "any", "all", "literal", "regex", "fuzzy", "none"];
@@ -111,9 +114,9 @@ type Sort = "created" | "added" | "title" | "asn" | "correspondent";
 
 const useStyles = makeStyles({
   root: { height: "100%", display: "flex", flexDirection: "column", backgroundColor: tokens.colorNeutralBackground3 },
-  grid: { flex: 1, minHeight: 0, display: "grid", gridTemplateColumns: "250px minmax(0, 1fr)" },
+  grid: { flex: 1, minHeight: 0, display: "grid", gridTemplateColumns: "250px minmax(0, 1fr)", gap: "8px", padding: "0 8px 8px" },
   gridDoc: { gridTemplateColumns: "250px minmax(300px, 1fr) minmax(400px, 1.2fr)" },
-  nav: { borderRight: `1px solid ${tokens.colorNeutralStroke2}`, padding: "10px 8px", overflowY: "auto", display: "flex", flexDirection: "column", gap: "8px", minHeight: 0 },
+  nav: { ...PANE, padding: "10px 8px", overflowY: "auto", display: "flex", flexDirection: "column", gap: "8px", minHeight: 0 },
   navItem: {
     display: "flex", alignItems: "center", gap: "8px", width: "100%", border: "none", background: "none", textAlign: "left", fontFamily: "inherit", fontSize: tokens.fontSizeBase300,
     color: tokens.colorNeutralForeground1, padding: "6px 8px", borderRadius: tokens.borderRadiusMedium, cursor: "pointer", ":hover": { backgroundColor: tokens.colorNeutralBackground1Hover },
@@ -124,7 +127,7 @@ const useStyles = makeStyles({
   groupHead: { display: "flex", alignItems: "center", justifyContent: "space-between", padding: "6px 8px 2px", fontSize: tokens.fontSizeBase100, fontWeight: tokens.fontWeightSemibold, textTransform: "uppercase", letterSpacing: "0.04em", color: tokens.colorNeutralForeground3 },
   foot: { marginTop: "auto", borderTop: `1px solid ${tokens.colorNeutralStroke2}`, paddingTop: "6px", display: "flex", flexDirection: "column" },
   footBtn: { justifyContent: "flex-start", textAlign: "left", fontWeight: tokens.fontWeightRegular },
-  main: { display: "flex", flexDirection: "column", minWidth: 0, minHeight: 0, position: "relative" },
+  main: { ...PANE, display: "flex", flexDirection: "column", minWidth: 0, minHeight: 0, position: "relative" },
   bar: { display: "flex", alignItems: "center", gap: "8px", padding: "10px 14px 6px", flexWrap: "wrap" },
   h1: { fontSize: tokens.fontSizeBase500, fontWeight: tokens.fontWeightSemibold, marginRight: "auto" },
   hint: { padding: "0 14px 8px", color: tokens.colorNeutralForeground3, fontSize: tokens.fontSizeBase200 },
@@ -153,7 +156,7 @@ const useStyles = makeStyles({
   dup: { display: "inline-flex", alignItems: "center", gap: "3px", fontSize: tokens.fontSizeBase100, fontWeight: tokens.fontWeightSemibold, color: tokens.colorPaletteRedForeground1 },
   dupNote: { display: "flex", alignItems: "center", flexWrap: "wrap", gap: "8px", padding: "10px 12px", borderRadius: tokens.borderRadiusLarge, backgroundColor: tokens.colorPaletteRedBackground1 },
   selBar: { position: "absolute", left: "14px", right: "14px", bottom: "12px", display: "flex", alignItems: "center", gap: "8px", padding: "8px 12px", borderRadius: tokens.borderRadiusXLarge, backgroundColor: tokens.colorNeutralBackground1, boxShadow: tokens.shadow16 },
-  doc: { borderLeft: `1px solid ${tokens.colorNeutralStroke2}`, backgroundColor: tokens.colorNeutralBackground1, display: "flex", flexDirection: "column", minWidth: 0, minHeight: 0 },
+  doc: { ...PANE, display: "flex", flexDirection: "column", minWidth: 0, minHeight: 0 },
   docHead: { display: "flex", alignItems: "center", gap: "4px", padding: "6px 8px", borderBottom: `1px solid ${tokens.colorNeutralStroke2}` },
   docBody: { flex: 1, overflowY: "auto", minHeight: 0 },
   preview: { height: "55vh", minHeight: "260px", backgroundColor: tokens.colorNeutralBackground3, borderBottom: `1px solid ${tokens.colorNeutralStroke2}`, display: "grid", placeItems: "center", overflow: "hidden" },
@@ -817,7 +820,7 @@ function Chip({ label, onRemove }: { label: Pick<Label, "name" | "color">; onRem
   const s = useStyles();
   const c = label.color || "#5f6673";
   return (
-    <span className={s.chip} style={{ color: c, backgroundColor: `color-mix(in srgb, ${c} 14%, transparent)`, border: `1px solid color-mix(in srgb, ${c} 35%, transparent)` }}>
+    <span className={s.chip} style={{ color: asText(c), backgroundColor: `color-mix(in srgb, ${c} 14%, transparent)`, border: `1px solid color-mix(in srgb, ${c} 35%, transparent)` }}>
       {label.name}
       {onRemove && (
         <button className={s.chipX} onClick={onRemove} aria-label={tl("Entfernen")}>

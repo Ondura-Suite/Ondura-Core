@@ -63,8 +63,9 @@ import { ZoomResetButton } from "../../shell/zoomReset";
 import { useUpdateBusy } from "../../lib/updateBusy";
 import { least, most } from "../../lib/extremes";
 import { askUser } from "../../shell/confirm";
+import { TONES } from "../../shell/tones";
 
-const COLOR = "#4f52b2";
+const COLOR = TONES.diagram.base;
 const GRID = 10;
 const FILTER: FileFilter = { name: "draw.io", extensions: ["drawio"] };
 const CLIP = "ondura.diagram.clipboard";
@@ -932,7 +933,7 @@ export function DiagramApp() {
   }
   if (drag?.kind === "rubber") {
     const r = { x: Math.min(drag.start.x, drag.cur.x), y: Math.min(drag.start.y, drag.cur.y), w: Math.abs(drag.cur.x - drag.start.x), h: Math.abs(drag.cur.y - drag.start.y) };
-    overlay.push(<rect key="rubber" {...{ x: r.x, y: r.y, width: r.w, height: r.h }} fill="rgba(79,82,178,0.08)" stroke={COLOR} strokeWidth={1 / zoom} strokeDasharray={`${4 / zoom} ${3 / zoom}`} pointerEvents="none" />);
+    overlay.push(<rect key="rubber" {...{ x: r.x, y: r.y, width: r.w, height: r.h }} fill={COLOR} fillOpacity={0.08} stroke={COLOR} strokeWidth={1 / zoom} strokeDasharray={`${4 / zoom} ${3 / zoom}`} pointerEvents="none" />);
   }
 
   // Text editor over the shape or the edge label.
@@ -1200,7 +1201,7 @@ export function DiagramApp() {
     <div className={s.root}>
       <SuiteHeader appName={tlc("app", "Diagramme")} logo="/diagram.svg" center={`${name}${dirty ? " •" : ""}${!path ? tl(" – nicht gespeichert") : ""}`} />
       <div style={{ padding: "0 0 8px" }}>
-        <OfficeRibbon tabs={tabs} active={tab} onTab={setTab} onFile={() => setStartOpen(true)} color={COLOR} />
+        <OfficeRibbon tabs={tabs} active={tab} onTab={setTab} onFile={() => setStartOpen(true)} />
       </div>
       <div className={s.main}>
         <div className={s.panel}>

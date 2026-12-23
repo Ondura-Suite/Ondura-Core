@@ -9,7 +9,7 @@ import { WelcomeCard } from "../../shell/onduraWelcome";
 import { RecentCard } from "./RecentCard";
 
 const useStyles = makeStyles({
-  root: { height: "100vh", display: "flex", flexDirection: "column", backgroundColor: tokens.colorNeutralBackground2 },
+  root: { height: "100vh", display: "flex", flexDirection: "column", backgroundColor: tokens.colorNeutralBackground3 },
   main: { flex: 1, overflow: "auto", padding: "28px 40px" },
   hello: { fontSize: tokens.fontSizeHero700, fontWeight: tokens.fontWeightSemibold, marginBottom: "16px", display: "block" },
   // App tiles like the web hub (a bit smaller): logo and short name; the

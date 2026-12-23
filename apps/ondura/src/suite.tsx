@@ -24,6 +24,7 @@ import {
   GlobeDesktop24Filled,
 } from "@fluentui/react-icons";
 import { tl, tlc } from "./lib/i18n";
+import { TONES } from "./shell/tones";
 
 export interface SuiteApp {
   id: string;
@@ -39,29 +40,29 @@ export interface SuiteApp {
 
 /** Separate applications (own window, own shortcut). */
 export const SUITE_APPS: SuiteApp[] = [
-  { id: "mail", name: tl("Ondura Mail"), short: tlc("app", "Mail"), color: "#3b5bdb", icon: Mail24Filled, available: true, description: tl("E-Mail, Kalender, Kontakte und Aufgaben"), logo: "/mail.svg" },
-  { id: "text", name: tl("Ondura Text"), short: tlc("app", "Text"), color: "#2b5bd7", icon: DocumentText24Filled, available: true, description: tl("Textverarbeitung mit Seitenansicht (.docx)"), logo: "/text.svg" },
-  { id: "sheets", name: tl("Ondura Tabellen"), short: tlc("app", "Tabellen"), color: "#107c41", icon: Table24Filled, available: true, description: tl("Tabellenkalkulation (.xlsx)"), logo: "/sheets.svg" },
-  { id: "slides", name: tl("Ondura Präsentation"), short: tlc("app", "Präsentation"), color: "#c43e1c", icon: SlideText24Filled, available: true, description: tl("Präsentationen (.pptx)"), logo: "/slides.svg" },
-  { id: "pdf", name: tl("Ondura PDF"), short: tlc("app", "PDF"), color: "#c4314b", icon: DocumentPdf24Filled, available: true, description: tl("PDF anzeigen, bearbeiten und signieren"), logo: "/pdf.svg" },
-  { id: "notes", name: tl("Ondura Notizen"), short: tlc("app", "Notizen"), color: "#7719aa", icon: Notebook24Filled, available: true, description: tl("Notizbücher – lokal, auf dem Ondura Server oder in OneNote"), logo: "/notes.svg" },
-  { id: "planner", name: tl("Ondura Planer"), short: tlc("app", "Planer"), color: "#0b7a75", icon: Board24Filled, available: true, description: tl("Pläne und Aufgaben – lokal, auf dem Ondura Server oder in Microsoft Planner"), logo: "/planner.svg" },
-  { id: "diagram", name: tl("Ondura Diagramme"), short: tlc("app", "Diagramme"), color: "#4f52b2", icon: Diagram24Filled, available: true, description: tl("Flussdiagramme und Pläne (.drawio)"), logo: "/diagram.svg" },
-  { id: "meet", name: tl("Ondura Meet"), short: tlc("app", "Meet"), color: "#7d45e7", icon: VideoChat24Filled, available: true, description: tl("Chats, Anrufe und Besprechungen mit dem Ondura-Konto"), logo: "/meet.svg" },
-  { id: "sites", name: tl("Ondura Sites"), short: tlc("app", "Sites"), color: "#038387", icon: GlobeDesktop24Filled, available: true, description: tl("Team-Websites mit Seiten, Listen, Dokumenten und Terminen"), logo: "/sites.svg" },
-  { id: "drive", name: tl("Ondura Drive"), short: tlc("app", "Drive"), color: "#0f6cbd", icon: CloudSync24Filled, available: true, description: tl("Dateien und Ordner des Computers mit dem Ondura-Konto synchronisieren"), logo: "/drive.svg" },
-  { id: "forms", name: tl("Ondura Formulare"), short: tlc("app", "Formulare"), color: "#c27c0e", icon: Form24Filled, available: true, description: tl("Umfragen und Formulare erstellen und auswerten"), logo: "/forms.svg" },
-  { id: "archive", name: tl("Ondura Archiv"), short: tlc("app", "Archiv"), color: "#8b5e34", icon: Archive24Filled, available: true, description: tl("Dokumentenarchiv auf dem Ondura Server, das selbst zuordnen lernt"), logo: "/archive.svg" },
+  { id: "mail", name: tl("Ondura Mail"), short: tlc("app", "Mail"), color: TONES.mail.base, icon: Mail24Filled, available: true, description: tl("E-Mail, Kalender, Kontakte und Aufgaben"), logo: "/mail.svg" },
+  { id: "text", name: tl("Ondura Text"), short: tlc("app", "Text"), color: TONES.text.base, icon: DocumentText24Filled, available: true, description: tl("Textverarbeitung mit Seitenansicht (.docx)"), logo: "/text.svg" },
+  { id: "sheets", name: tl("Ondura Tabellen"), short: tlc("app", "Tabellen"), color: TONES.sheets.base, icon: Table24Filled, available: true, description: tl("Tabellenkalkulation (.xlsx)"), logo: "/sheets.svg" },
+  { id: "slides", name: tl("Ondura Präsentation"), short: tlc("app", "Präsentation"), color: TONES.slides.base, icon: SlideText24Filled, available: true, description: tl("Präsentationen (.pptx)"), logo: "/slides.svg" },
+  { id: "pdf", name: tl("Ondura PDF"), short: tlc("app", "PDF"), color: TONES.pdf.base, icon: DocumentPdf24Filled, available: true, description: tl("PDF anzeigen, bearbeiten und signieren"), logo: "/pdf.svg" },
+  { id: "notes", name: tl("Ondura Notizen"), short: tlc("app", "Notizen"), color: TONES.notes.base, icon: Notebook24Filled, available: true, description: tl("Notizbücher – lokal, auf dem Ondura Server oder in OneNote"), logo: "/notes.svg" },
+  { id: "planner", name: tl("Ondura Planer"), short: tlc("app", "Planer"), color: TONES.planner.base, icon: Board24Filled, available: true, description: tl("Pläne und Aufgaben – lokal, auf dem Ondura Server oder in Microsoft Planner"), logo: "/planner.svg" },
+  { id: "diagram", name: tl("Ondura Diagramme"), short: tlc("app", "Diagramme"), color: TONES.diagram.base, icon: Diagram24Filled, available: true, description: tl("Flussdiagramme und Pläne (.drawio)"), logo: "/diagram.svg" },
+  { id: "meet", name: tl("Ondura Meet"), short: tlc("app", "Meet"), color: TONES.meet.base, icon: VideoChat24Filled, available: true, description: tl("Chats, Anrufe und Besprechungen mit dem Ondura-Konto"), logo: "/meet.svg" },
+  { id: "sites", name: tl("Ondura Sites"), short: tlc("app", "Sites"), color: TONES.sites.base, icon: GlobeDesktop24Filled, available: true, description: tl("Team-Websites mit Seiten, Listen, Dokumenten und Terminen"), logo: "/sites.svg" },
+  { id: "drive", name: tl("Ondura Drive"), short: tlc("app", "Drive"), color: TONES.drive.base, icon: CloudSync24Filled, available: true, description: tl("Dateien und Ordner des Computers mit dem Ondura-Konto synchronisieren"), logo: "/drive.svg" },
+  { id: "forms", name: tl("Ondura Formulare"), short: tlc("app", "Formulare"), color: TONES.forms.base, icon: Form24Filled, available: true, description: tl("Umfragen und Formulare erstellen und auswerten"), logo: "/forms.svg" },
+  { id: "archive", name: tl("Ondura Archiv"), short: tlc("app", "Archiv"), color: TONES.archive.base, icon: Archive24Filled, available: true, description: tl("Dokumentenarchiv auf dem Ondura Server, das selbst zuordnen lernt"), logo: "/archive.svg" },
 ];
 
 export type MailModule = "mail" | "calendar" | "contacts" | "tasks";
 
 /** Modules inside the Ondura Mail window, switched from the app rail. */
 export const MAIL_MODULES: SuiteApp[] = [
-  { id: "mail", name: tl("E-Mail"), short: tl("E-Mail"), color: "#3b5bdb", icon: Mail24Filled, available: true, description: tl("E-Mail für Microsoft 365, Exchange und IMAP") },
-  { id: "calendar", name: tl("Kalender"), short: tl("Kalender"), color: "#0e7a8a", icon: CalendarLtr24Filled, available: true, description: tl("Termine und Besprechungen") },
-  { id: "contacts", name: tl("Kontakte"), short: tl("Kontakte"), color: "#6b4fbb", icon: PeopleTeam24Filled, available: true, description: tl("Adressbuch für alle Konten") },
-  { id: "tasks", name: tl("Aufgaben"), short: tl("Aufgaben"), color: "#c239b3", icon: TaskListLtr24Filled, available: true, description: tl("To-dos und Erinnerungen") },
+  { id: "mail", name: tl("E-Mail"), short: tl("E-Mail"), color: TONES.mail.base, icon: Mail24Filled, available: true, description: tl("E-Mail für Microsoft 365, Exchange und IMAP"), logo: "/mail.svg" },
+  { id: "calendar", name: tl("Kalender"), short: tl("Kalender"), color: TONES.calendar.base, icon: CalendarLtr24Filled, available: true, description: tl("Termine und Besprechungen"), logo: "/symbols/calendar.svg" },
+  { id: "contacts", name: tl("Kontakte"), short: tl("Kontakte"), color: TONES.contacts.base, icon: PeopleTeam24Filled, available: true, description: tl("Adressbuch für alle Konten"), logo: "/symbols/contacts.svg" },
+  { id: "tasks", name: tl("Aufgaben"), short: tl("Aufgaben"), color: TONES.tasks.base, icon: TaskListLtr24Filled, available: true, description: tl("To-dos und Erinnerungen"), logo: "/symbols/tasks.svg" },
 ];
 
 export function isMailModule(id: string): id is MailModule {

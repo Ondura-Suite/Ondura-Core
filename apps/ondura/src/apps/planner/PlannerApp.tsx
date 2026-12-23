@@ -31,6 +31,7 @@ import {
   ArrowRight20Regular,
 } from "@fluentui/react-icons";
 import { errorMessage, isTauri } from "../../lib/api";
+import { asText, onLabel } from "../../lib/contrast";
 import { LOCALE, tl, tlc } from "../../lib/i18n";
 import { onduraAccounts } from "../../lib/ondura";
 import { ConsentRequired, grantAccess, microsoftAccounts, newId, storeDelete, storeList, storeRead, storeWrite, type CloudAccountInfo, type StoredDoc } from "../../lib/graphApps";
@@ -39,7 +40,7 @@ import { SuiteHeader } from "../../shell/SuiteHeader";
 import { useNotify } from "../../shell/notify";
 import { openContextMenu } from "../../shell/contextMenu";
 import { splashDone } from "../../shell/splash";
-import { LABEL_COLORS, PRIORITIES, PROGRESS, byOrder, emptyPlan, isLate, newTask, orderBetween, samplePlan, today, type Bucket, type Plan, type Progress, type Task } from "./model";
+import { LABEL_COLORS, PRIORITIES, PROGRESS, byOrder, emptyPlan, isLate, newTask, orderBetween, samplePlan, today, type Bucket, type Plan, type Priority, type Progress, type Task } from "./model";
 import * as ms from "./msplanner";
 import * as ond from "./ondplanner";
 import { backend } from "./backend";
@@ -49,8 +50,9 @@ import { NewOnduraPlanDialog, SaveTemplateDialog } from "./OnduraPlanDialogs";
 import { PlannerCharts } from "./PlannerCharts";
 import { MyTasks } from "./MyTasks";
 import { askUser } from "../../shell/confirm";
+import { TONES } from "../../shell/tones";
 
-const COLOR = "#0b7a75";
+const COLOR = TONES.planner.base;
 const LAST = "ondura.planner.last";
 
 type View = "board" | "grid" | "schedule" | "timeline" | "charts";
@@ -114,7 +116,7 @@ const useStyles = makeStyles({
   labels: { display: "flex", flexWrap: "wrap", gap: "4px" },
   label: { fontSize: tokens.fontSizeBase100, color: "#fff", padding: "1px 8px", borderRadius: "10px", fontWeight: tokens.fontWeightSemibold, maxWidth: "100%", overflow: "hidden", textOverflow: "ellipsis", whiteSpace: "nowrap" },
   meta: { display: "flex", alignItems: "center", gap: "8px", color: tokens.colorNeutralForeground3, fontSize: tokens.fontSizeBase200, flexWrap: "wrap" },
-  late: { color: "#c50f1f", fontWeight: tokens.fontWeightSemibold },
+  late: { color: tokens.colorPaletteRedForeground1, fontWeight: tokens.fontWeightSemibold },
   check: { border: "none", background: "none", padding: 0, cursor: "pointer", color: COLOR, display: "flex", flexShrink: 0, marginTop: "1px" },
   checklist: { display: "flex", flexDirection: "column", gap: "2px", fontSize: tokens.fontSizeBase200 },
   people: { display: "flex", gap: "2px", marginLeft: "auto" },
@@ -127,7 +129,7 @@ const useStyles = makeStyles({
   calDay: { borderRight: `1px solid ${tokens.colorNeutralStroke3}`, borderBottom: `1px solid ${tokens.colorNeutralStroke3}`, padding: "4px", overflow: "hidden", display: "flex", flexDirection: "column", gap: "3px", minHeight: 0 },
   calOther: { backgroundColor: tokens.colorNeutralBackground2 },
   calToday: { "& > span:first-child": { backgroundColor: COLOR, color: "#fff", borderRadius: "10px", padding: "0 6px" } },
-  calTask: { fontSize: tokens.fontSizeBase200, padding: "2px 6px", borderRadius: "4px", color: "#fff", whiteSpace: "nowrap", overflow: "hidden", textOverflow: "ellipsis", cursor: "pointer", border: "none", textAlign: "left", fontFamily: "inherit" },
+  calTask: { fontSize: tokens.fontSizeBase200, padding: "2px 6px", borderRadius: "4px", whiteSpace: "nowrap", overflow: "hidden", textOverflow: "ellipsis", cursor: "pointer", border: "none", textAlign: "left", fontFamily: "inherit" },
   empty: { flex: 1, display: "flex", flexDirection: "column", alignItems: "center", justifyContent: "center", gap: "12px", color: tokens.colorNeutralForeground3 },
   muted: { color: tokens.colorNeutralForeground3 },
   bar: { margin: "8px 16px 0" },
@@ -143,6 +145,11 @@ export function ProgressIcon({ value, onClick }: { value: Progress; onClick?: (e
       {icon}
     </button>
   );
+}
+
+function PriorityCell({ value }: { value: Priority }) {
+  const p = PRIORITIES.find((x) => x.value === value);
+  return <td style={{ color: p && asText(p.color) }}>{p?.label()}</td>;
 }
 
 export function PlannerApp() {
@@ -581,7 +588,7 @@ export function PlannerApp() {
     t.labels.length > 0 && (
       <div className={s.labels}>
         {t.labels.map((l) => (
-          <span key={l} className={s.label} style={{ backgroundColor: LABEL_COLORS[l] }}>
+          <span key={l} className={s.label} style={{ backgroundColor: LABEL_COLORS[l], color: onLabel(LABEL_COLORS[l]) }}>
             {plan?.labels[l] || " "}
           </span>
         ))}
@@ -648,7 +655,7 @@ export function PlannerApp() {
         )}
         <div className={s.meta}>
           {t.priority !== 5 && (
-            <span style={{ color: pr.color, fontWeight: 600 }} title={tl("Priorität")}>
+            <span style={{ color: asText(pr.color), fontWeight: 600 }} title={tl("Priorität")}>
               {t.priority === 1 ? "‼" : t.priority === 3 ? "!" : "↓"} {pr.label()}
             </span>
           )}
@@ -812,7 +819,7 @@ export function PlannerApp() {
               <td>{t.assignees.map(nameOf).join(", ")}</td>
               <td>{plan?.buckets.find((b) => b.id === t.bucketId)?.name}</td>
               <td>{PROGRESS.find((p) => p.value === t.progress)?.label()}</td>
-              <td style={{ color: PRIORITIES.find((p) => p.value === t.priority)?.color }}>{PRIORITIES.find((p) => p.value === t.priority)?.label()}</td>
+              <PriorityCell value={t.priority} />
               <td className={isLate(t) ? s.late : undefined}>{t.due ? new Date(`${t.due}T12:00:00`).toLocaleDateString(LOCALE) : ""}</td>
               <td>{labelChips(t)}</td>
             </tr>
@@ -879,17 +886,20 @@ export function PlannerApp() {
             return (
               <div key={k} className={mergeClasses(s.calDay, d.getMonth() !== month.getMonth() && s.calOther, k === t0 && s.calToday)}>
                 <span style={{ fontSize: 12, alignSelf: "flex-start" }}>{d.getDate()}</span>
-                {list.slice(0, 4).map((t) => (
-                  <button
-                    key={t.id}
-                    className={s.calTask}
-                    style={{ backgroundColor: t.progress === 100 ? "#8a8886" : isLate(t) ? "#c50f1f" : t.labels[0] ? LABEL_COLORS[t.labels[0]] : COLOR, textDecoration: t.progress === 100 ? "line-through" : undefined }}
-                    onClick={() => setOpenTask(t.id)}
-                    title={t.title}
-                  >
-                    {t.title}
-                  </button>
-                ))}
+                {list.slice(0, 4).map((t) => {
+                  const color = t.progress === 100 ? "#8a8886" : isLate(t) ? "#c50f1f" : t.labels[0] ? LABEL_COLORS[t.labels[0]] : COLOR;
+                  return (
+                    <button
+                      key={t.id}
+                      className={s.calTask}
+                      style={{ backgroundColor: color, color: onLabel(color), textDecoration: t.progress === 100 ? "line-through" : undefined }}
+                      onClick={() => setOpenTask(t.id)}
+                      title={t.title}
+                    >
+                      {t.title}
+                    </button>
+                  );
+                })}
                 {list.length > 4 && (
                   <Text size={100} className={s.muted}>
                     {tl("+{0} weitere", list.length - 4)}
@@ -977,7 +987,7 @@ export function PlannerApp() {
                         ])
                       }
                     >
-                      {planIcon(p.name, "#4f52b2")}
+                      {planIcon(p.name, TONES.diagram.base)}
                       <span className={s.ellipsis}>{p.name}</span>
                     </button>
                   ))}
@@ -1060,7 +1070,7 @@ export function PlannerApp() {
           ) : (
           <>
           <div className={s.top}>
-            {plan && planIcon(plan.name, isMs ? "#4f52b2" : COLOR)}
+            {plan && planIcon(plan.name, isMs ? TONES.diagram.base : COLOR)}
             <span className={s.planTitle} onDoubleClick={renamePlan} title={isMs ? undefined : tl("Doppelklick zum Umbenennen")}>
               {plan?.name ?? ref?.name ?? ""}
             </span>

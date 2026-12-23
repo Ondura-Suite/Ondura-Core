@@ -2,7 +2,6 @@
 // unless noted). Runs the frontend's browser demo like store-screenshots.cjs:
 // start `npm run dev` in apps/ondura first. Needs Playwright.
 // Usage: node scripts/docs-screenshots.cjs [names...]   (URL: ONDURA_DEV_URL, default http://localhost:1420/)
-// pdf-compare.png (two versions of a PDF side by side) is not made here.
 const { chromium } = require('playwright');
 const fs = require('fs');
 const path = require('path');
@@ -20,6 +19,32 @@ const VERSION = JSON.parse(fs.readFileSync(path.join(ROOT, 'apps/ondura/package.
 const setup = (version) => {
   const info = { version, installed: null, compare: 1, installDir: 'C:\\Program Files\\Ondura', components: { mail: true, office: true, server: true, desktop: true }, running: false, supported: true, hasPayload: true };
   window.__TAURI__ = { core: { invoke: async (command) => (command === 'setup_info' ? info : null) }, event: { listen: async () => () => {} }, window: { getCurrentWindow: () => ({}) } };
+};
+// Two versions of a document as PDF files, to compare them.
+const report = (year, budget, app, cost, more) => `<style>@page { size: A4; margin: 22mm } body { font: 11pt/1.5 Arial, 'Liberation Sans', sans-serif } h1 { font-size: 20pt } h2 { font-size: 13pt } td { padding: 1mm 14mm 1mm 0 }</style>
+<h1>Projektbericht ${year}</h1><p>Dieses Dokument beschreibt den Stand des Projekts Ondura. Die Arbeiten liegen im Plan und das Budget wurde ${budget} Im nächsten Quartal folgen weitere Apps.</p>
+<h2>Ergebnisse</h2><ul><li>Mail-Client fertig</li><li>${app}</li><li>Planer in Arbeit</li></ul>
+<table><tr><td>Monat<td>Umsatz<td>Kosten<tr><td>Januar<td>12.000<td>8.000<tr><td>Februar<td>14.500<td>${cost}<tr><td>März<td>15.200<td>9.400</table>
+<div style="break-before: page">Diese Seite ist unverändert. ${more}</div>`;
+const versions = async (p) => {
+  const page = await p.context().newPage();
+  const files = [];
+  for (const [name, html] of [['Projektbericht 2026.pdf', report(2026, 'eingehalten.', 'PDF-App fertig', '9.100', '')], ['Projektbericht 2027.pdf', report(2027, 'leicht überschritten.', 'PDF-App mit Texterkennung fertig', '9.900', 'Dieser Satz ist neu hinzugekommen.')]]) {
+    await page.setContent(html);
+    files.push({ name, mimeType: 'application/pdf', buffer: await page.pdf({ preferCSSPageSize: true }) });
+  }
+  await page.close();
+  return files;
+};
+const pick = async (p, file, open) => { const [chooser] = await Promise.all([p.waitForEvent('filechooser'), open()]); await chooser.setFiles(file); await wait(p, 3000); };
+const compare = async (p) => {
+  const [before, after] = await versions(p);
+  await click(p, 'button', 'Öffnen');
+  await text(p, 'Dieser PC');
+  await pick(p, before, () => p.getByRole('button', { name: /^Durchsuchen/ }).first().click());
+  await click(p, 'tab', 'Werkzeuge');
+  await pick(p, after, () => p.getByRole('button', { name: 'Dateien vergleichen', exact: true }).first().click());
+  await click(p, 'button', 'Nächste Änderung');
 };
 const sophie = async (p) => { await p.locator('[role=option]', { hasText: 'Sophie Berger' }).first().click(); };
 // name, route (or address), dark, steps, [width, height]
@@ -39,6 +64,7 @@ const SHOTS = [
   ['slides', 'slides', 0, esc],
   ['accessibility', 'slides', 0, async (p) => { await esc(p); await click(p, 'tab', 'Überprüfen'); await click(p, 'button', 'Barrierefreiheit überprüfen'); }],
   ['pdf', 'pdf', 0, esc],
+  ['pdf-compare', 'pdf', 0, compare],
   ['notes', 'notes', 0, null],
   ['planner', 'planner', 0, null],
   ['planner-timeline', 'planner', 0, async (p) => { await text(p, 'Zeitachse'); }],

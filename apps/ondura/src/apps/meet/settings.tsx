@@ -28,6 +28,7 @@ import { tl } from "../../lib/i18n";
 import { suggestOnduraPeople } from "../../lib/onduraPeople";
 import { RecipientInput } from "../mail/RecipientInput";
 import { PersonAvatar } from "../mail/personPhoto";
+import { PANE } from "../../shell/theme";
 import { NOISE_MODES, type NoiseMode } from "./denoise";
 import { canChooseSpeaker, devices, listDevices, rememberDevice, videoConstraints } from "./devices";
 import { callSound } from "./sounds";
@@ -535,7 +536,7 @@ function Devices() {
 }
 
 const useStyles = makeStyles({
-  page: { flex: 1, minWidth: 0, display: "grid", gridTemplateColumns: "250px minmax(0, 1fr)", minHeight: 0, backgroundColor: tokens.colorNeutralBackground1 },
+  page: { ...PANE, flex: 1, minWidth: 0, display: "grid", gridTemplateColumns: "250px minmax(0, 1fr)", minHeight: 0 },
   nav: { borderRight: `1px solid ${tokens.colorNeutralStroke2}`, padding: "14px 10px", display: "flex", flexDirection: "column", gap: "2px", overflowY: "auto" },
   navTitle: { margin: "0 8px 12px" },
   navBtn: {

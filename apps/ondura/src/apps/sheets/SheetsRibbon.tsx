@@ -329,7 +329,6 @@ export interface SheetsRibbonProps {
   queries: string[];
   /** Kind of the selected object other than a chart. */
   objectKind?: string;
-  color: string;
   tab: string;
   onTab: (t: string) => void;
   style: CellStyle;
@@ -1714,7 +1713,6 @@ export function SheetsRibbon(p: SheetsRibbonProps) {
 
   return (
     <OfficeRibbon
-      color={p.color}
       onFile={p.onFile}
       active={p.tab}
       onTab={p.onTab}

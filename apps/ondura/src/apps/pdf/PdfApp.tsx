@@ -77,8 +77,9 @@ import { stepZoom, useWheelZoom } from "../../shell/wheelZoom";
 import { ZoomResetButton } from "../../shell/zoomReset";
 import { useUpdateBusy } from "../../lib/updateBusy";
 import { askChoice, askUser } from "../../shell/confirm";
+import { TONES } from "../../shell/tones";
 
-const COLOR = "#c4314b";
+const COLOR = TONES.pdf.base;
 const { AnnotationEditorType: ED, AnnotationEditorParamsType: PARAM } = pdfjsLib;
 
 type Tool = "select" | "highlight" | "freetext" | "ink" | "image" | "cover" | "redact" | "signarea" | "edittext";
@@ -190,12 +191,12 @@ const useStyles = makeStyles({
   mark: { position: "absolute", boxSizing: "border-box" },
   markCover: { backgroundColor: "rgba(255,255,255,0.85)", border: "1px dashed #8a8a8a" },
   markRedact: { backgroundColor: "rgba(0,0,0,0.55)", border: "1px solid #000" },
-  markSign: { border: `2px dashed ${COLOR}`, backgroundColor: "rgba(196,49,75,0.06)" },
+  markSign: { border: `2px dashed ${COLOR}`, backgroundColor: "color-mix(in srgb, var(--nx-tint) 6%, transparent)" },
   areaMode: { cursor: "crosshair" },
   editTextMode: {
     cursor: "text",
     "& .textLayer span": { cursor: "text" },
-    "& .textLayer span:hover": { outline: `1px dashed ${COLOR}`, backgroundColor: "rgba(196, 49, 75, 0.08)" },
+    "& .textLayer span:hover": { outline: `1px dashed ${COLOR}`, backgroundColor: "color-mix(in srgb, var(--nx-tint) 8%, transparent)" },
   },
   lineEditor: {
     position: "absolute",
@@ -1466,7 +1467,7 @@ export function PdfApp() {
     <div className={s.root}>
       <SuiteHeader appName={tlc("app", "PDF")} logo="/pdf.svg" center={`${withoutExt(name)}${dirty ? " •" : ""}${bytes && !path ? tl(" – nicht gespeichert") : ""}`} />
       <div style={{ padding: "0 0 8px" }}>
-        <OfficeRibbon tabs={tabs} active={tab} onTab={setTab} onFile={() => setBackstage("open")} color={COLOR} />
+        <OfficeRibbon tabs={tabs} active={tab} onTab={setTab} onFile={() => setBackstage("open")} />
       </div>
       <div className={s.main}>
         {thumbsOpen && bytes && (

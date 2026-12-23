@@ -64,11 +64,12 @@ import { sitesApi, type DriveEntry, type SiteDetails } from "../sites/api";
 import { SiteLogo } from "../sites/ui";
 import type { ChannelFiles, Chat, MeetApi, Team, TeamChannel } from "./api";
 import { askConfirm } from "../../shell/confirm";
+import { PANE } from "../../shell/theme";
 
 const lang = () => (LOCALE.toLowerCase().startsWith("de") ? "de" : "en");
 
 const useStyles = makeStyles({
-  list: { width: "320px", flexShrink: 0, display: "flex", flexDirection: "column", borderRight: `1px solid ${tokens.colorNeutralStroke2}`, backgroundColor: tokens.colorNeutralBackground1 },
+  list: { ...PANE, width: "320px", flexShrink: 0, display: "flex", flexDirection: "column" },
   head: { display: "flex", alignItems: "center", gap: "4px", padding: "14px 12px 8px 16px" },
   title: { flex: 1, fontSize: tokens.fontSizeBase500, fontWeight: tokens.fontWeightSemibold },
   search: { margin: "0 12px 8px" },

@@ -7,21 +7,26 @@
   align-items: center;
   justify-content: center;
   gap: 18px;
-  --splash-tint: #3b5bdb;
-  background-color: #eceef2;
+  --splash-tint: #3167ed;
+  --splash-light: #40b1fe;
+  --splash-deep: #2339c1;
+  background-color: color-mix(in srgb, var(--splash-light) 6%, #f1f4f9);
   background-image:
-    linear-gradient(180deg, rgba(255, 255, 255, 0.6) 0%, rgba(255, 255, 255, 0) 42%),
-    radial-gradient(75vw 65vh at 0% 0%, color-mix(in srgb, var(--splash-tint) 13%, transparent), transparent 70%),
-    radial-gradient(70vw 70vh at 100% 100%, color-mix(in srgb, var(--splash-tint) 7%, transparent), transparent 70%);
-  color: #242424;
+    radial-gradient(62vw 58vh at 0% 0%, color-mix(in srgb, var(--splash-light) 38%, transparent), transparent 74%),
+    radial-gradient(46vw 52vh at 100% 0%, color-mix(in srgb, var(--splash-tint) 17%, transparent), transparent 72%),
+    radial-gradient(64vw 62vh at 100% 100%, color-mix(in srgb, var(--splash-light) 32%, transparent), transparent 74%),
+    radial-gradient(50vw 50vh at 0% 100%, color-mix(in srgb, var(--splash-tint) 13%, transparent), transparent 72%);
+  color: #10162e;
   font-family: "Segoe UI Variable", "Segoe UI", system-ui, -apple-system, sans-serif;
   transition: opacity 0.2s ease;
 }
 #ondura-splash.dark {
-  background-color: #111216;
+  background-color: color-mix(in srgb, var(--splash-tint) 4%, #131622);
   background-image:
-    radial-gradient(75vw 65vh at 0% 0%, color-mix(in srgb, var(--splash-tint) 20%, transparent), transparent 70%),
-    radial-gradient(70vw 70vh at 100% 100%, color-mix(in srgb, var(--splash-tint) 9%, transparent), transparent 70%);
+    radial-gradient(62vw 58vh at 0% 0%, color-mix(in srgb, var(--splash-tint) 30%, transparent), transparent 74%),
+    radial-gradient(46vw 52vh at 100% 0%, color-mix(in srgb, var(--splash-deep) 40%, transparent), transparent 72%),
+    radial-gradient(64vw 62vh at 100% 100%, color-mix(in srgb, var(--splash-tint) 20%, transparent), transparent 74%),
+    radial-gradient(50vw 50vh at 0% 100%, color-mix(in srgb, var(--splash-deep) 32%, transparent), transparent 72%);
   color: #ffffff;
 }
 #ondura-splash.hide { opacity: 0; pointer-events: none; }

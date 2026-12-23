@@ -45,27 +45,31 @@ html.dark ::-webkit-scrollbar-thumb:hover {
   background: transparent;
 }
 
-/* Ambient backdrop behind the translucent surfaces (see theme.tsx), in the
-   spirit of Windows 11 Mica: a quiet cool-grey base, lit from the top, with a
-   faint wash of the current app's colour (--nx-tint, set in main.tsx) so the
-   whole window reads as one colour family. */
+/* The ground behind the panes (see theme.tsx): the coloured shape that stands
+   behind the glass in the logos, spread over the window. Two glows in the
+   app's light tone and two in its own colour (set in main.tsx) lie on a pale
+   base, so that every pane lets a little of the app's colour through. */
 :root {
-  --nx-tint: #3b5bdb;
+  --nx-tint: #3167ed;
+  --nx-light: #40b1fe;
+  --nx-deep: #2339c1;
 }
 body {
-  background-color: #eceef2;
+  background-color: color-mix(in srgb, var(--nx-light) 6%, #f1f4f9);
   background-image:
-    linear-gradient(180deg, rgba(255, 255, 255, 0.6) 0%, rgba(255, 255, 255, 0) 42%),
-    radial-gradient(75vw 65vh at 0% 0%, color-mix(in srgb, var(--nx-tint) 13%, transparent), transparent 70%),
-    radial-gradient(70vw 70vh at 100% 100%, color-mix(in srgb, var(--nx-tint) 7%, transparent), transparent 70%);
+    radial-gradient(62vw 58vh at 0% 0%, color-mix(in srgb, var(--nx-light) 38%, transparent), transparent 74%),
+    radial-gradient(46vw 52vh at 100% 0%, color-mix(in srgb, var(--nx-tint) 17%, transparent), transparent 72%),
+    radial-gradient(64vw 62vh at 100% 100%, color-mix(in srgb, var(--nx-light) 32%, transparent), transparent 74%),
+    radial-gradient(50vw 50vh at 0% 100%, color-mix(in srgb, var(--nx-tint) 13%, transparent), transparent 72%);
   background-attachment: fixed;
 }
 html.dark body {
-  background-color: #111216;
+  background-color: color-mix(in srgb, var(--nx-tint) 4%, #131622);
   background-image:
-    linear-gradient(180deg, rgba(255, 255, 255, 0.025) 0%, rgba(255, 255, 255, 0) 35%),
-    radial-gradient(75vw 65vh at 0% 0%, color-mix(in srgb, var(--nx-tint) 20%, transparent), transparent 70%),
-    radial-gradient(70vw 70vh at 100% 100%, color-mix(in srgb, var(--nx-tint) 9%, transparent), transparent 70%);
+    radial-gradient(62vw 58vh at 0% 0%, color-mix(in srgb, var(--nx-tint) 30%, transparent), transparent 74%),
+    radial-gradient(46vw 52vh at 100% 0%, color-mix(in srgb, var(--nx-deep) 40%, transparent), transparent 72%),
+    radial-gradient(64vw 62vh at 100% 100%, color-mix(in srgb, var(--nx-tint) 20%, transparent), transparent 74%),
+    radial-gradient(50vw 50vh at 0% 100%, color-mix(in srgb, var(--nx-deep) 32%, transparent), transparent 72%);
 }
 
 /* A whisper of film grain keeps the large gradients from banding and gives the
@@ -108,16 +112,16 @@ html.dark body::before {
 .fui-PopoverSurface,
 .fui-MenuPopover,
 .fui-Listbox {
-  background-color: rgba(255, 255, 255, 0.72) !important;
-  border-color: rgba(255, 255, 255, 0.7) !important;
+  background-color: rgba(255, 255, 255, 0.78) !important;
+  border-color: rgba(255, 255, 255, 0.8) !important;
 }
 .fui-MenuPopover,
 .fui-Listbox,
 .fui-PopoverSurface {
-  border-radius: 10px !important;
+  border-radius: 12px !important;
 }
 .fui-DialogSurface {
-  border-radius: 14px !important;
+  border-radius: 18px !important;
 }
 /* Dialogs sit over busy content (sheets, charts): nearly opaque and only
    lightly saturated, so nothing colourful bleeds through. */
@@ -127,14 +131,14 @@ body .fui-DialogSurface {
   background-color: rgba(250, 250, 252, 0.94) !important;
 }
 html.dark body .fui-DialogSurface {
-  background-color: rgba(30, 32, 42, 0.95) !important;
+  background-color: rgba(31, 35, 52, 0.96) !important;
 }
 html.dark .fui-DialogSurface,
 html.dark .fui-PopoverSurface,
 html.dark .fui-MenuPopover,
 html.dark .fui-Listbox {
-  background-color: rgba(28, 30, 42, 0.74) !important;
-  border-color: rgba(255, 255, 255, 0.08) !important;
+  background-color: rgba(30, 34, 52, 0.92) !important;
+  border-color: rgba(255, 255, 255, 0.12) !important;
 }
 .fui-DialogSurface__backdrop {
   background-color: rgba(15, 18, 30, 0.22) !important;
@@ -155,10 +159,17 @@ html.dark .fui-DialogSurface__backdrop {
 .fui-Option {
   border-radius: 6px !important;
 }
+/* The surface of a menu is its background; a second translucent layer behind
+   each item would show as a box. */
+.fui-MenuItem:not(:hover, :active, [aria-expanded="true"]),
+.fui-MenuItemCheckbox:not(:hover, :active),
+.fui-MenuItemRadio:not(:hover, :active) {
+  background-color: transparent;
+}
 
 /* Opaque surfaces (e.g. the office "Datei" view) on top of the glass UI. */
-:root { --nx-solid-bg: #f6f6fa; --nx-highlight: rgba(255, 255, 255, 0.6); }
-html.dark { --nx-solid-bg: #1c1d25; --nx-highlight: rgba(255, 255, 255, 0.06); }
+:root { --nx-solid-bg: color-mix(in srgb, var(--nx-light) 7%, #f7f9fc); --nx-highlight: rgba(255, 255, 255, 0.8); }
+html.dark { --nx-solid-bg: color-mix(in srgb, var(--nx-deep) 10%, #181b28); --nx-highlight: rgba(255, 255, 255, 0.09); }
 
 /* Spelling: unknown words (Text, Slides, Notes). Not printed. */
 .nx-misspelled { text-decoration: underline wavy #e81123; text-decoration-skip-ink: none; text-underline-offset: 2px; text-decoration-thickness: 1px; }
@@ -182,5 +193,17 @@ html.dark img[src="/sites.svg"] { content: url("/dark/sites.svg"); }
 html.dark img[src="/drive.svg"] { content: url("/dark/drive.svg"); }
 html.dark img[src="/forms.svg"] { content: url("/dark/forms.svg"); }
 html.dark img[src="/archive.svg"] { content: url("/dark/archive.svg"); }
+html.dark img[src="/symbols/calendar.svg"] { content: url("/symbols/dark/calendar.svg"); }
+html.dark img[src="/symbols/contacts.svg"] { content: url("/symbols/dark/contacts.svg"); }
+html.dark img[src="/symbols/tasks.svg"] { content: url("/symbols/dark/tasks.svg"); }
+html.dark img[src="/symbols/folder.svg"] { content: url("/symbols/dark/folder.svg"); }
+html.dark img[src="/symbols/doc.svg"] { content: url("/symbols/dark/doc.svg"); }
+html.dark img[src="/symbols/file.svg"] { content: url("/symbols/dark/file.svg"); }
+html.dark img[src="/symbols/image.svg"] { content: url("/symbols/dark/image.svg"); }
+html.dark img[src="/symbols/video.svg"] { content: url("/symbols/dark/video.svg"); }
+html.dark img[src="/symbols/sound.svg"] { content: url("/symbols/dark/sound.svg"); }
+html.dark img[src="/symbols/zip.svg"] { content: url("/symbols/dark/zip.svg"); }
+html.dark img[src="/symbols/code.svg"] { content: url("/symbols/dark/code.svg"); }
+html.dark img[src="/symbols/board.svg"] { content: url("/symbols/dark/board.svg"); }
 /* Pale tiles of modules without a logo (AppTile). */
 html.dark { --nx-logo-ground: #1f2128; --nx-logo-tint: 20%; }

@@ -87,7 +87,7 @@ export function SpellingDialog({ editor, open, onClose }: { editor: Editor; open
                     {at >= 0 ? (
                       <>
                         {context.slice(0, at)}
-                        <span style={{ color: "#c50f1f", fontWeight: 600 }}>{word}</span>
+                        <span style={{ color: tokens.colorPaletteRedForeground1, fontWeight: 600 }}>{word}</span>
                         {context.slice(at + word.length)}
                       </>
                     ) : (

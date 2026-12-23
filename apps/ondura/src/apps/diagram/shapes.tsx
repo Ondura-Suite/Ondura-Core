@@ -3,6 +3,7 @@
 
 import type { ReactNode } from "react";
 import { tl } from "../../lib/i18n";
+import { TONES } from "../../shell/tones";
 import { wrapText } from "./geometry";
 import { isIcon, type Shape, type ShapeKind } from "./model";
 
@@ -181,7 +182,7 @@ export function ShapeSvg({ s, selected = false }: { s: Shape; selected?: boolean
     <g transform={`translate(${s.x},${s.y})`} data-shape={s.id}>
       {body}
       <ShapeText s={s} box={textBox} top={s.kind === "container" || s.kind === "note"} />
-      {selected && <rect x={-3} y={-3} width={s.w + 6} height={s.h + 6} fill="none" stroke="#4f52b2" strokeDasharray="4 3" pointerEvents="none" />}
+      {selected && <rect x={-3} y={-3} width={s.w + 6} height={s.h + 6} fill="none" stroke={TONES.diagram.base} strokeDasharray="4 3" pointerEvents="none" />}
     </g>
   );
 }
@@ -207,7 +208,7 @@ export function ShapeText({ s, box, top = false }: { s: Pick<Shape, "text" | "fo
 
 /** Small preview of a stencil for the shape panel. */
 export function StencilIcon({ kind }: { kind: ShapeKind }) {
-  const s: Shape = { id: "", kind, x: 4, y: 6, w: 40, h: 28, text: "", fill: "#eef0fb", stroke: "#4f52b2", strokeWidth: 1.4, dashed: false, fontSize: 10, fontColor: "#000", bold: false, italic: false, align: "center" };
+  const s: Shape = { id: "", kind, x: 4, y: 6, w: 40, h: 28, text: "", fill: "#eef0fb", stroke: TONES.diagram.base, strokeWidth: 1.4, dashed: false, fontSize: 10, fontColor: "#000", bold: false, italic: false, align: "center" };
   if (isIcon(kind) && kind !== "internet") Object.assign(s, { x: 8, y: 4, w: 32, h: 32, fill: "#ffffff" });
   if (kind === "text") return <svg width={48} height={40} viewBox="0 0 48 40"><text x={24} y={25} textAnchor="middle" fontSize={14} fill="currentColor">Aa</text></svg>;
   return (

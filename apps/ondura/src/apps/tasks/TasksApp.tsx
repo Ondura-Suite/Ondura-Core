@@ -52,8 +52,9 @@ import { usePimCollections, writable } from "../pim/usePim";
 import { addDays, fromYmd, startOfDay, ymd } from "../calendar/dates";
 import { tl, LOCALE } from "../../lib/i18n";
 import { openContextMenu } from "../../shell/contextMenu";
+import { TONES } from "../../shell/tones";
 
-const ACCENT = "#c239b3";
+const ACCENT = TONES.tasks.base;
 
 const useStyles = makeStyles({
   root: { height: "100vh", display: "flex", flexDirection: "column", backgroundColor: tokens.colorNeutralBackground3 },

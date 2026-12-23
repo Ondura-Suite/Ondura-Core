@@ -78,9 +78,10 @@ import { HIGHLIGHTER_COLORS, PEN_COLORS, PEN_WIDTHS, drawState, hasDrawing, inse
 import { SpellCheck, spell } from "../text/spell/spell";
 import { useSpellMenu } from "../text/spell/SpellMenu";
 import { askUser } from "../../shell/confirm";
+import { TONES } from "../../shell/tones";
 import "./notes.css";
 
-const COLOR = "#7719aa";
+const COLOR = TONES.notes.base;
 const SECTION_COLORS = ["#7719aa", "#2b5bd7", "#107c41", "#c43e1c", "#c27c0e", "#0b7a75", "#b4009e", "#4f52b2"];
 const LAST = "ondura.notes.last";
 
@@ -1384,7 +1385,7 @@ export function NotesApp() {
     <div className={s.root}>
       <SuiteHeader appName={tlc("app", "Notizen")} logo="/notes.svg" center={nb ? `${nb.name}${nb.source !== "local" ? (isOndura(nb.source) ? " – Ondura" : " – OneNote") : ""}` : undefined} />
       <div style={{ padding: "0 0 8px" }}>
-        <OfficeRibbon tabs={tabs} active={tab} onTab={setTab} onFile={() => setNavOpen(true)} color={COLOR} />
+        <OfficeRibbon tabs={tabs} active={tab} onTab={setTab} onFile={() => setNavOpen(true)} />
       </div>
       <div className={s.main}>
         {navOpen && (

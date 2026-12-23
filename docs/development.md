@@ -13,7 +13,7 @@ Ondura-Core/
 │   │   │   ├── lib/         #     API bindings and demo data for the browser
 │   │   │   └── apps/        #     launcher (start page), mailwindow, mail, calendar, contacts, tasks, text, sheets, slides, pdf, notes, planner, diagram, forms
 │   │   ├── src-tauri/       #   Rust host: commands, windows, credential store, updater, installer, MSIX package (msix/)
-│   │   ├── public/          #   splash screen and app logos (public/dark: for the dark theme)
+│   │   ├── public/          #   splash screen, app logos and file symbols (dark/: for the dark theme)
 │   │   └── branding/        #   the Ondura logo, alone and with the name
 │   └── setup/               # Ondura Setup for Windows (embeds the NSIS installer)
 ├── crates/
@@ -61,7 +61,7 @@ Ondura-Core/
 - **Notes and Planner** (`src-tauri/src/appdata.rs`): local notebooks and plans are JSON documents in the data directory (`store_*` commands, atomic writes). OneNote and Microsoft Planner go through `graph_request`, which adds the token of the chosen account for the area's scope only (`Notes.ReadWrite`, `Tasks.ReadWrite`) and allows only that area's endpoints; missing consent is reported as `ONDURA_CONSENT_REQUIRED` and granted with `graph_grant`. OneNote pages are edited as blocks with their generated ids and written back with PATCH commands (`src/apps/notes/onenote.ts`).
 - **Diagrams** keep their own file format: draw.io XML (`src/apps/diagram/drawio.ts`, compressed pages are inflated with `DecompressionStream`). **Forms** live on the Ondura Server (`/api/v1/forms`, `src/apps/forms/api.ts`) in the server's form spec (`src/apps/forms/model.ts`) and are answered through their link; `.ondform` files of earlier versions are only read, to move them to the server (`fromLegacy`).
 - **Questions.** Never `window.confirm()` or `alert()`: in the desktop program they answer at once with a promise, so `if (!confirm(…))` never stops anything and the action has run before the question is read. Ask with `askUser(question, action)` or `askChoice(title, text, actions)` from `src/shell/confirm.tsx` and await the answer (`confirm.test.ts` looks for the browser's own functions in the sources). What leaves Ondura PDF (saving, printing, exporting, signing) goes through `outgoing()`, which asks when areas are marked for redaction but not redacted yet.
-- **Design.** Its own look: a ribbon interface in "Ondura Indigo", a soft colour backdrop and translucent surfaces (`src/shell/theme.tsx`, `src/styles.css`).
+- **Design.** The windows look like the app logos: frosted glass in front of soft light. Each app has three tones of its colour (`src/shell/tones.ts`): `light` and `base` light the ground of the window (`src/styles.css`), `base` fills buttons (white text on it reads well), and gradients and shadows end in `deep`. Large areas are panes (`PANE` in `src/shell/theme.tsx`) with 8 px between them; the title bar has no fill of its own. Text, Sheets, Slides, PDF, Notes, Planner, Diagram and Forms keep their colour, everything else follows the accent colour chosen in the settings.
 
 ## Building
 
@@ -222,7 +222,7 @@ With an Ondura account signed in, the look is the account's (`src/shell/lookSync
 
 ## Logos
 
-`scripts/logos.py` draws the logo of Ondura and those of the apps (SVG) from a table of shapes and one colour ramp per app, for the light and the dark theme. Every file also holds a plainer drawing with its lines on whole pixels, shown up to 26 px (title bars, taskbar, lists). After a change to the logos:
+`scripts/logos.py` draws the logo of Ondura, those of the apps and the symbols of files and folders (SVG) from a table of shapes and one colour ramp per app, for the light and the dark theme. Every file also holds a plainer drawing with its lines on whole pixels, shown up to 26 px (title bars, taskbar, lists). After a change to the logos:
 
 ```sh
 python3 scripts/logos.py                            # public/, branding/, setup window, tray icons

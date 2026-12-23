@@ -46,20 +46,20 @@
   background: #f3f3f7;
 }
 .nx-head-col .nx-head-cell { left: 0; height: auto; }
-.nx-head-sel { background: #d6ecdf; color: #0b5a2f; font-weight: 600; border-bottom-color: #107c41; }
-.nx-head-col .nx-head-sel { border-bottom-color: #dadae2; border-right: 2px solid #107c41; }
-.nx-head-full { background: #107c41; color: #fff; font-weight: 600; }
+.nx-head-sel { background: color-mix(in srgb, var(--nx-tint) 18%, #fff); color: var(--nx-deep); font-weight: 600; border-bottom-color: var(--nx-tint); }
+.nx-head-col .nx-head-sel { border-bottom-color: #dadae2; border-right: 2px solid var(--nx-tint); }
+.nx-head-full { background: var(--nx-tint); color: #fff; font-weight: 600; }
 
-.nx-sel { position: absolute; border: 2px solid #107c41; box-sizing: border-box; margin: -1px 0 0 -1px; padding: 0; pointer-events: none; transform: translate(0, 0); }
-.nx-sel-fill { position: absolute; background: rgba(16, 124, 65, 0.13); pointer-events: none; }
-.nx-fill-handle { position: absolute; width: 7px; height: 7px; background: #107c41; border: 1px solid #fff; cursor: crosshair; box-sizing: content-box; }
+.nx-sel { position: absolute; border: 2px solid var(--nx-tint); box-sizing: border-box; margin: -1px 0 0 -1px; padding: 0; pointer-events: none; transform: translate(0, 0); }
+.nx-sel-fill { position: absolute; background: color-mix(in srgb, var(--nx-tint) 13%, transparent); pointer-events: none; }
+.nx-fill-handle { position: absolute; width: 7px; height: 7px; background: var(--nx-tint); border: 1px solid #fff; cursor: crosshair; box-sizing: content-box; }
 .nx-fill-outline { position: absolute; border: 1px dashed #4a4a55; box-sizing: border-box; pointer-events: none; }
 .nx-spill { position: absolute; box-sizing: border-box; pointer-events: none; border: 1px solid #4f8bd4; }
-.nx-copy-ants { position: absolute; box-sizing: border-box; pointer-events: none; border: 2px dashed #107c41; animation: nx-ants 0.6s linear infinite; }
+.nx-copy-ants { position: absolute; box-sizing: border-box; pointer-events: none; border: 2px dashed var(--nx-tint); animation: nx-ants 0.6s linear infinite; }
 @keyframes nx-ants { 50% { border-color: #a5a8f0; } }
 .nx-cell-editor {
   position: absolute;
-  border: 2px solid #107c41;
+  border: 2px solid var(--nx-tint);
   outline: none;
   resize: none;
   padding: 0 3px;
@@ -77,7 +77,7 @@
 .nx-freeze-line { position: absolute; background: #8f8fa0; z-index: 14; }
 .nx-freeze-v { top: 0; bottom: 0; width: 1px; }
 .nx-freeze-h { left: 0; right: 0; height: 1px; }
-.nx-resize-line { position: absolute; background: #107c41; z-index: 30; }
+.nx-resize-line { position: absolute; background: var(--nx-tint); z-index: 30; }
 .nx-resize-tip { position: absolute; z-index: 31; background: #fff; color: #222; border: 1px solid #c8c8d2; font: 11px "Segoe UI", sans-serif; padding: 2px 6px; box-shadow: 0 2px 6px rgba(0, 0, 0, 0.15); white-space: nowrap; }
 
 /* Formula bar and sheet tabs */
@@ -119,8 +119,8 @@
   white-space: nowrap;
 }
 .nx-tab:hover { background: var(--colorSubtleBackgroundHover); }
-.nx-tab-active { background: var(--colorNeutralBackground1); color: #107c41; font-weight: 600; box-shadow: inset 0 -3px 0 #107c41; }
-.nx-tab-input { width: 120px; border: 1px solid #107c41; border-radius: 4px; font: inherit; font-size: 13px; padding: 0 6px; margin: 4px 0; }
+.nx-tab-active { background: var(--colorNeutralBackground1); color: var(--colorBrandForeground1); font-weight: 600; box-shadow: inset 0 -3px 0 var(--nx-tint); }
+.nx-tab-input { width: 120px; border: 1px solid var(--nx-tint); border-radius: 4px; font: inherit; font-size: 13px; padding: 0 6px; margin: 4px 0; }
 
 /* Printing renders a plain table. */
 .nx-print-root { display: none; }
@@ -161,7 +161,7 @@
   cursor: pointer;
 }
 .nx-filter-btn:hover { background: #eef5ff; border-color: #8ab4f8; }
-.nx-filter-btn.on { color: #107c41; border-color: #107c41; }
+.nx-filter-btn.on { color: var(--colorBrandForeground1); border-color: var(--nx-tint); }
 
 /* Floating charts and pictures */
 .nx-object {
@@ -172,13 +172,13 @@
   cursor: move;
   pointer-events: auto;
 }
-.nx-object.selected { border-color: #107c41; outline: 1px solid #107c41; }
+.nx-object.selected { border-color: var(--nx-tint); outline: 1px solid var(--nx-tint); }
 .nx-handle {
   position: absolute;
   width: 8px;
   height: 8px;
   background: #fff;
-  border: 1px solid #107c41;
+  border: 1px solid var(--nx-tint);
   border-radius: 50%;
   box-sizing: border-box;
 }
@@ -234,14 +234,14 @@
   border: 1px solid #5f5f5f;
   border-radius: 2px;
   background: #fff;
-  color: #107c41;
+  color: var(--nx-tint);
   cursor: pointer;
   pointer-events: auto;
   flex-shrink: 0;
 }
 .nx-object.nx-object-shape, .nx-object.nx-object-slicer { background: transparent; border-color: transparent; }
-.nx-object.nx-object-shape.selected, .nx-object.nx-object-slicer.selected { border-color: #107c41; }
-.nx-tab.nx-tab-grouped { background: color-mix(in srgb, #107c41 14%, transparent); }
+.nx-object.nx-object-shape.selected, .nx-object.nx-object-slicer.selected { border-color: var(--nx-tint); }
+.nx-tab.nx-tab-grouped { background: color-mix(in srgb, var(--nx-tint) 14%, transparent); }
 
 /* ---- Excel ribbon parity ---- */
 .nx-menu-heading { padding: 6px 10px 2px; font-size: 11px; font-weight: 600; color: var(--colorNeutralForeground3, #666); background: var(--colorNeutralBackground2, #f5f5f5); }

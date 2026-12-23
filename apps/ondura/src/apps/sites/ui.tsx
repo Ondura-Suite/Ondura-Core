@@ -6,12 +6,13 @@ import { PersonAvatar } from "../mail/personPhoto";
 import { isTauri } from "../../lib/api";
 import { LOCALE, tl } from "../../lib/i18n";
 import { onduraImageUrl } from "../../lib/ondura";
+import { PANE } from "../../shell/theme";
 import { markdownToHtml } from "../notes/markdown";
 
 export const useSiteStyles = makeStyles({
   root: { display: "flex", flexDirection: "column", height: "100vh", background: tokens.colorNeutralBackground2 },
-  main: { flex: 1, display: "flex", minHeight: 0 },
-  rail: { width: "248px", flexShrink: 0, borderRight: `1px solid ${tokens.colorNeutralStroke2}`, background: tokens.colorNeutralBackground1, display: "flex", flexDirection: "column", minHeight: 0 },
+  main: { flex: 1, display: "flex", minHeight: 0, gap: "8px", padding: "0 8px 0" },
+  rail: { ...PANE, width: "248px", flexShrink: 0, marginBottom: "8px", display: "flex", flexDirection: "column", minHeight: 0 },
   railList: { flex: 1, overflowY: "auto", padding: "4px 8px" },
   railItem: {
     display: "flex",
@@ -31,11 +32,11 @@ export const useSiteStyles = makeStyles({
   railText: { display: "flex", flexDirection: "column", minWidth: 0 },
   ellipsis: { overflow: "hidden", textOverflow: "ellipsis", whiteSpace: "nowrap" },
   content: { flex: 1, display: "flex", flexDirection: "column", minWidth: 0, minHeight: 0 },
-  siteHead: { background: tokens.colorNeutralBackground1, borderBottom: `1px solid ${tokens.colorNeutralStroke2}`, padding: "16px 28px 0" },
+  siteHead: { ...PANE, flexShrink: 0, padding: "16px 24px 0" },
   siteTitleRow: { display: "flex", alignItems: "center", gap: "14px" },
   siteLogo: { width: "44px", height: "44px", borderRadius: tokens.borderRadiusLarge, display: "flex", alignItems: "center", justifyContent: "center", color: "#fff", fontWeight: tokens.fontWeightSemibold, fontSize: "18px", flexShrink: 0 },
   nav: { display: "flex", gap: "2px", marginTop: "10px", overflowX: "auto" },
-  scroll: { flex: 1, overflowY: "auto", padding: "20px 28px 40px" },
+  scroll: { flex: 1, overflowY: "auto", padding: "20px 24px 40px" },
   narrow: { maxWidth: "1100px", margin: "0 auto", display: "flex", flexDirection: "column", gap: "16px" },
   card: { background: tokens.colorNeutralBackground1, borderRadius: tokens.borderRadiusXLarge, boxShadow: tokens.shadow2, padding: "16px 18px", display: "flex", flexDirection: "column", gap: "10px", minWidth: 0 },
   cardTitle: { fontWeight: tokens.fontWeightSemibold, fontSize: tokens.fontSizeBase400, display: "flex", alignItems: "center", gap: "8px" },

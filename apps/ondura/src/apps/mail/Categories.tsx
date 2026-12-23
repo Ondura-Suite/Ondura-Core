@@ -3,6 +3,7 @@ import { Button, Dialog, DialogActions, DialogBody, DialogContent, DialogSurface
 import { Add16Regular, Delete16Regular, Dismiss16Regular, Tag24Regular, TagMultiple16Regular } from "@fluentui/react-icons";
 import { api, errorMessage } from "../../lib/api";
 import { CATEGORY_PALETTE, DEFAULT_CATEGORIES, categoryColor, defaultCategoryColor, setCategoryColors } from "../../lib/categories";
+import { asText } from "../../lib/contrast";
 import { tl } from "../../lib/i18n";
 
 const useStyles = makeStyles({
@@ -27,7 +28,7 @@ export function CategoryChips({ categories, size = "small" }: { categories?: str
       {categories.map((c) => {
         const color = categoryColor(c);
         return (
-          <span key={c} className={s.chip} style={{ background: `color-mix(in srgb, ${color} 18%, transparent)`, color, height: size === "medium" ? 22 : undefined, fontSize: size === "medium" ? 12 : undefined }}>
+          <span key={c} className={s.chip} style={{ background: `color-mix(in srgb, ${color} 18%, transparent)`, color: asText(color), height: size === "medium" ? 22 : undefined, fontSize: size === "medium" ? 12 : undefined }}>
             {c}
           </span>
         );

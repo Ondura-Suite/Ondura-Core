@@ -87,8 +87,9 @@ import {
   type Spec,
 } from "./model";
 import { askUser } from "../../shell/confirm";
+import { TONES } from "../../shell/tones";
 
-const COLOR = "#c27c0e";
+const COLOR = TONES.forms.base;
 const LEGACY: FileFilter = { name: tl("Ondura-Formular"), extensions: ["ondform"] };
 const LAST_KEY = "ondura.forms.last";
 

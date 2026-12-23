@@ -16,27 +16,30 @@
     if (l === "en" || l === "fr") lang = l;
   } catch (e) {}
 
-  // Each app starts with its own logo, name and colour.
+  // Each app starts with its own logo, name and colours (light, base and deep
+  // tone, see src/shell/tones.ts).
   var apps = {
-    text: { logo: "text", color: "#2b5bd7", name: { de: "Ondura Text", en: "Ondura Text", fr: "Ondura Texte" } },
-    sheets: { logo: "sheets", color: "#107c41", name: { de: "Ondura Tabellen", en: "Ondura Sheets", fr: "Ondura Tableur" } },
-    slides: { logo: "slides", color: "#c43e1c", name: { de: "Ondura Präsentation", en: "Ondura Slides", fr: "Ondura Présentation" } },
-    pdf: { logo: "pdf", color: "#c4314b", name: { de: "Ondura PDF", en: "Ondura PDF", fr: "Ondura PDF" } },
-    notes: { logo: "notes", color: "#7719aa", name: { de: "Ondura Notizen", en: "Ondura Notes", fr: "Ondura Notes" } },
-    planner: { logo: "planner", color: "#0b7a75", name: { de: "Ondura Planer", en: "Ondura Planner", fr: "Ondura Planificateur" } },
-    diagram: { logo: "diagram", color: "#4f52b2", name: { de: "Ondura Diagramme", en: "Ondura Diagrams", fr: "Ondura Diagrammes" } },
-    forms: { logo: "forms", color: "#c27c0e", name: { de: "Ondura Formulare", en: "Ondura Forms", fr: "Ondura Formulaires" } },
-    meet: { logo: "meet", color: "#7d45e7", name: { de: "Ondura Meet", en: "Ondura Meet", fr: "Ondura Meet" } },
-    sites: { logo: "sites", color: "#038387", name: { de: "Ondura Sites", en: "Ondura Sites", fr: "Ondura Sites" } },
-    drive: { logo: "drive", color: "#0f6cbd", name: { de: "Ondura Drive", en: "Ondura Drive", fr: "Ondura Drive" } },
-    archive: { logo: "archive", color: "#8b5e34", name: { de: "Ondura Archiv", en: "Ondura Archive", fr: "Ondura Archives" } },
+    text: { logo: "text", tones: ["#5696ff", "#3269ec", "#2144c4"], name: { de: "Ondura Text", en: "Ondura Text", fr: "Ondura Texte" } },
+    sheets: { logo: "sheets", tones: ["#51d26e", "#00814e", "#005739"], name: { de: "Ondura Tabellen", en: "Ondura Sheets", fr: "Ondura Tableur" } },
+    slides: { logo: "slides", tones: ["#ff9040", "#d63312", "#97160f"], name: { de: "Ondura Präsentation", en: "Ondura Slides", fr: "Ondura Présentation" } },
+    pdf: { logo: "pdf", tones: ["#fa676e", "#d9203e", "#a6002e"], name: { de: "Ondura PDF", en: "Ondura PDF", fr: "Ondura PDF" } },
+    notes: { logo: "notes", tones: ["#d87eed", "#a93dd6", "#751eab"], name: { de: "Ondura Notizen", en: "Ondura Notes", fr: "Ondura Notes" } },
+    planner: { logo: "planner", tones: ["#41d5b9", "#00807a", "#005453"], name: { de: "Ondura Planer", en: "Ondura Planner", fr: "Ondura Planificateur" } },
+    diagram: { logo: "diagram", tones: ["#8891f0", "#6063d3", "#4641aa"], name: { de: "Ondura Diagramme", en: "Ondura Diagrams", fr: "Ondura Diagrammes" } },
+    forms: { logo: "forms", tones: ["#febf32", "#b35800", "#71360d"], name: { de: "Ondura Formulare", en: "Ondura Forms", fr: "Ondura Formulaires" } },
+    meet: { logo: "meet", tones: ["#ae87fd", "#854cef", "#5e26c4"], name: { de: "Ondura Meet", en: "Ondura Meet", fr: "Ondura Meet" } },
+    sites: { logo: "sites", tones: ["#3aced6", "#007c8f", "#005163"], name: { de: "Ondura Sites", en: "Ondura Sites", fr: "Ondura Sites" } },
+    drive: { logo: "drive", tones: ["#29c9fa", "#0075bb", "#004c84"], name: { de: "Ondura Drive", en: "Ondura Drive", fr: "Ondura Drive" } },
+    archive: { logo: "archive", tones: ["#d2a06d", "#9e6438", "#724225"], name: { de: "Ondura Archiv", en: "Ondura Archive", fr: "Ondura Archives" } },
   };
-  var app = apps[hash] || { logo: mailApp ? "mail" : "ondura", color: "#3b5bdb", name: { de: mailApp ? "Ondura Mail" : "Ondura", en: mailApp ? "Ondura Mail" : "Ondura", fr: mailApp ? "Ondura Mail" : "Ondura" } };
+  var app = apps[hash] || { logo: mailApp ? "mail" : "ondura", tones: ["#40b1fe", "#3167ed", "#2339c1"], name: { de: mailApp ? "Ondura Mail" : "Ondura", en: mailApp ? "Ondura Mail" : "Ondura", fr: mailApp ? "Ondura Mail" : "Ondura" } };
 
   var el = document.createElement("div");
   el.id = "ondura-splash";
   if (dark) el.className = "dark";
-  el.style.setProperty("--splash-tint", app.color);
+  el.style.setProperty("--splash-light", app.tones[0]);
+  el.style.setProperty("--splash-tint", app.tones[1]);
+  el.style.setProperty("--splash-deep", app.tones[2]);
   el.innerHTML =
     '<img src="/' + app.logo + '.svg" alt="">' +
     "<span>" + app.name[lang] + "</span>" +

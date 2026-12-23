@@ -1,5 +1,6 @@
 #!/usr/bin/env python3
-"""Draws the Ondura logo and the logos of the apps (SVG, on a 64 px grid).
+"""Draws the Ondura logo, the logos of the apps and the symbols of files (SVG,
+on a 64 px grid), and writes the interface colours that go with them.
 
 The recipe is frosted glass: a solid shape in the app's colour stands behind,
 in front of it a frosted pane with the app's symbol, through which the shape
@@ -46,7 +47,23 @@ RAMPS = {
     "tasks": [(.87, .09, 355), (.73, .17, 355), (.61, .22, 357), (.46, .19, 355), (.29, .12, 353)],
     "bookings": [(.92, .13, 115), (.82, .18, 122), (.67, .17, 128), (.50, .13, 134), (.32, .08, 138)],
     "admin": [(.87, .03, 250), (.72, .045, 255), (.56, .05, 258), (.40, .05, 262), (.25, .04, 264)],
+    # modules of Ondura Mail
+    "calendar": [(.91, .09, 198), (.78, .12, 208), (.63, .12, 220), (.47, .10, 232), (.30, .07, 238)],
+    "contacts": [(.86, .08, 292), (.71, .14, 288), (.57, .19, 284), (.43, .18, 281), (.27, .12, 280)],
+    # files
+    "folder": [(.94, .10, 95), (.88, .15, 88), (.80, .165, 78), (.67, .15, 64), (.44, .10, 56)],
 }
+RAMPS.update({
+    "doc": RAMPS["sites"],
+    "image": RAMPS["meet"],
+    "video": RAMPS["slides"],
+    "sound": RAMPS["slides"],
+    "zip": RAMPS["folder"],
+    "code": RAMPS["admin"],
+    "file": RAMPS["admin"],
+    "board": RAMPS["tasks"],
+    **{name: RAMPS["folder"] for name in ("desktop", "documents", "pictures", "music", "videos")},
+})
 WHITE = "#ffffff"
 
 
@@ -84,6 +101,19 @@ def tone(app, step, chroma=1.0):
     i = min(int(step), len(ramp) - 2)
     l, c, h = (p + (q - p) * (step - i) for p, q in zip(ramp[i], ramp[i + 1]))
     return srgb(l, c * chroma, h)
+
+
+def tones(app):
+    """The app's colours for its interface: the light one of the glow and of
+    markers, the first one on which white text reads well (contrast 4.8:1),
+    and a deeper one for the end of gradients."""
+    def contrast(color):
+        rgb = [int(color[i:i + 2], 16) / 255 for i in (1, 3, 5)]
+        r, g, b = (v / 12.92 if v <= .04045 else ((v + .055) / 1.055) ** 2.4 for v in rgb)
+        return 1.05 / (.2126 * r + .7152 * g + .0722 * b + .05)
+
+    base = next(s / 20 for s in range(30, 80) if contrast(tone(app, s / 20)) >= 4.8)
+    return {"light": tone(app, 1), "base": tone(app, base), "deep": tone(app, min(base + .8, 3.9))}
 
 
 # ---------------------------------------------------------------- shapes
@@ -174,6 +204,45 @@ LOGOS = {
                    [disc(32, 33, 5.2), disc(20.5, 46.5, 5.2)]),
 }
 
+PERSON = "M13.2 51.2C12.5 51.2 12 50.7 12.1 50C12.9 44.3 18.2 41 25 41S37.1 44.3 37.9 50C38 50.7 37.5 51.2 36.8 51.2Z"
+FOLDER_BACK = "M4 18A9 9 0 0 1 13 9H21.2C23.6 9 25.9 10 27.5 11.7L30.8 15.2H51A9 9 0 0 1 60 24.2V44H4Z"
+PLAY = "M20 29.6V44.4A1.8 1.8 0 0 0 22.7 46L35.4 38.6A1.8 1.8 0 0 0 35.4 35.4L22.7 28A1.8 1.8 0 0 0 20 29.6Z"
+MARKER = "M25.05 29.05 49.05 5.05A7 7 0 0 1 58.95 14.95L34.95 38.95A7 7 0 0 1 25.05 29.05Z"
+HILLS = "M10.5 50.5 22 35.8A2 2 0 0 1 25.1 35.8L31.6 44 35 40A2 2 0 0 1 38.1 40L45.5 49A1.6 1.6 0 0 1 44.3 51.6H11A.7 .7 0 0 1 10.5 50.5Z"
+PAGE = [("M17.5 27H34.5M17.5 37H34.5M17.5 47H26.5", 4.2)]
+
+# Symbols in the same style for the interface: the modules of Ondura Mail and
+# the kinds of files.
+SYMBOLS = {
+    "calendar": Glass([block(16, 5, 44, 42, 10)], block(4, 16, 45, 43, 10.5),
+                      grid=[("M4 29.5H49", 3.4)],
+                      fills=[box(x, y, 7, 7, 2.2) for x, y in ((11.5, 36.5), (23, 36.5), (34.5, 36.5), (11.5, 47), (23, 47))]),
+    "contacts": Glass([ball(41, 23, 19)], block(4, 15, 42, 44, 12),
+                      fills=[disc(25, 30.5, 6.8), PERSON]),
+    "folder": Glass([(FOLDER_BACK, (6, 6, 56, 48))], block(4, 23, 56, 33, 9)),
+    "doc": Glass([block(21, 4, 35, 45, 8)], block(8, 14, 36, 46, 9), PAGE),
+    "file": Glass([block(21, 4, 35, 45, 8)], block(8, 14, 36, 46, 9), PAGE),
+    "image": Glass([ball(43, 22, 17)], block(4, 16, 48, 42, 9.5), fills=[HILLS, disc(37, 28.5, 4)]),
+    "video": Glass([block(19, 5, 41, 36, 9)], block(4, 16, 46, 42, 10), fills=[PLAY]),
+    "sound": Glass([block(19, 5, 41, 36, 9)], block(4, 16, 46, 42, 10),
+                   [("M22.5 45.5V29.5L36 26.5V42.5", 3.6)], [disc(18.8, 45.8, 4.6), disc(32.3, 42.8, 4.6)]),
+    "zip": Glass([block(21, 4, 35, 45, 8)], block(8, 14, 36, 46, 9),
+                 [("M26 21V21.2M26 27.4V27.6M26 33.8V34", 4.6)], [box(21.5, 40, 9, 12, 3.5)]),
+    "code": Glass([block(21, 4, 35, 45, 8)], block(6, 15, 42, 44, 9),
+                  [("M19.5 29 12.8 37 19.5 45M34.5 29 41.2 37 34.5 45M29.6 26.5 24.4 47.5", 3.8)]),
+    "board": Glass([(MARKER, (26, 4, 60, 38))], block(4, 19, 50, 38, 9.5),
+                   [("M13 45.5C16 32 22.5 30 23.5 36.5S19.5 49 26 47 34.5 34 44.5 32.5", 4)]),
+    # the folders of a computer that Ondura Drive backs up
+    "desktop": Glass([(FOLDER_BACK, (6, 6, 56, 48))], block(4, 23, 56, 33, 9),
+                     [(box(23, 30.5, 18, 12.5, 2.5), 3.2), ("M32 43.5V49M26.5 49.5H37.5", 3.2)]),
+    "documents": Glass([(FOLDER_BACK, (6, 6, 56, 48))], block(4, 23, 56, 33, 9), [("M22 33H42M22 40H42M22 47H33", 3.4)]),
+    "pictures": Glass([(FOLDER_BACK, (6, 6, 56, 48))], block(4, 23, 56, 33, 9),
+                      fills=["M19 48.6 27.6 36.4A1.8 1.8 0 0 1 30.5 36.4L35 42.6 37.4 39.8A1.8 1.8 0 0 1 40.2 39.8L45.6 48.4A1.3 1.3 0 0 1 44.5 50H19.8A.9 .9 0 0 1 19 48.6Z", disc(39.5, 32.8, 2.9)]),
+    "music": Glass([(FOLDER_BACK, (6, 6, 56, 48))], block(4, 23, 56, 33, 9), [("M28.3 46.5V33.5L38.5 31V43.5", 3.2)], [disc(25.3, 46.8, 3.9), disc(35.5, 43.8, 3.9)]),
+    "videos": Glass([(FOLDER_BACK, (6, 6, 56, 48))], block(4, 23, 56, 33, 9),
+                    fills=["M26.5 33V46.4A1.6 1.6 0 0 0 28.9 47.8L40.2 41.1A1.6 1.6 0 0 0 40.2 38.3L28.9 31.6A1.6 1.6 0 0 0 26.5 33Z"]),
+}
+
 # The same for 16 to 26 px. Edges and lines lie on multiples of 4, the pixels
 # of a 16 px icon.
 SMALL = {
@@ -221,6 +290,37 @@ SMALL = {
     "admin": Glass([(SHIELD, (20, 4, 58, 50))], block(4, 20, 44, 40, 7),
                    [("M14 34H38M14 46H38", 4)],
                    [disc(32, 34, 5.5), disc(20, 46, 5.5)]),
+}
+
+FOLDER_BACK_SMALL = "M4 17A7 7 0 0 1 11 10H20C22 10 23.7 10.7 25 12L28 15H53A7 7 0 0 1 60 22V44H4Z"
+SMALL_SYMBOLS = {
+    "calendar": Glass([block(16, 4, 44, 44, 7)], block(4, 16, 44, 44, 7),
+                      grid=[("M4 30H48", 4)],
+                      fills=[box(x, y, 8, 8, 1.5) for x, y in ((8, 36), (20, 36), (32, 36), (8, 48), (20, 48))]),
+    "contacts": Glass([ball(42, 22, 18)], block(4, 12, 44, 48, 9),
+                      fills=[disc(26, 28, 8), "M10 54C10 45 17 40.5 26 40.5S42 45 42 54Z"]),
+    "folder": Glass([(FOLDER_BACK_SMALL, (6, 6, 56, 48))], block(4, 24, 56, 32, 7)),
+    "doc": Glass([block(20, 4, 36, 44, 7)], block(8, 16, 36, 44, 7), [("M18 26H34M18 38H34M18 50H26", 4)]),
+    "file": Glass([block(20, 4, 36, 44, 7)], block(8, 16, 36, 44, 7), [("M18 26H34M18 38H34M18 50H26", 4)]),
+    "image": Glass([ball(44, 20, 16)], block(4, 16, 48, 44, 7),
+                   fills=["M8 54 21 36.5A2 2 0 0 1 24.2 36.5L31 45.5 34.4 41.5A2 2 0 0 1 37.5 41.5L48 54Z", disc(38, 28, 5)]),
+    "video": Glass([block(20, 4, 40, 36, 7)], block(4, 16, 48, 44, 7),
+                   fills=["M20 28.5V47.5A2 2 0 0 0 23 49.2L39.4 39.7A2 2 0 0 0 39.4 36.3L23 26.8A2 2 0 0 0 20 28.5Z"]),
+    "sound": Glass([block(20, 4, 40, 36, 7)], block(4, 16, 48, 44, 7),
+                   [("M24 48V29L40 26V44", 4)], [disc(19.5, 48, 6), disc(35.5, 44, 6)]),
+    "zip": Glass([block(20, 4, 36, 44, 7)], block(8, 16, 36, 44, 7),
+                 fills=[box(24, 16, 6, 6, 1), box(20, 24, 6, 6, 1), box(24, 32, 6, 6, 1), box(20, 42, 12, 12, 2.5)]),
+    "code": Glass([block(20, 4, 36, 44, 7)], block(4, 16, 48, 44, 7),
+                  [("M20 28 12 38 20 48M36 28 44 38 36 48", 4.6)]),
+    "board": Glass([(MARKER, (26, 4, 60, 38))], block(4, 20, 48, 36, 7),
+                   [("M12 47C15 33 21 31 22.5 38S20 50 27 47.5 35 36 44 34", 4.8)]),
+    "desktop": Glass([(FOLDER_BACK_SMALL, (6, 6, 56, 48))], block(4, 24, 56, 32, 7), fills=[box(22, 30, 20, 14, 2), box(28, 46, 8, 4, 1)]),
+    "documents": Glass([(FOLDER_BACK_SMALL, (6, 6, 56, 48))], block(4, 24, 56, 32, 7), [("M22 34H42M22 46H34", 4)]),
+    "pictures": Glass([(FOLDER_BACK_SMALL, (6, 6, 56, 48))], block(4, 24, 56, 32, 7),
+                      fills=["M16 50 26.4 35.6A2 2 0 0 1 29.6 35.6L35 43 37.4 40A2 2 0 0 1 40.6 40L48 50Z", disc(41, 33, 4)]),
+    "music": Glass([(FOLDER_BACK_SMALL, (6, 6, 56, 48))], block(4, 24, 56, 32, 7), [("M28 46V32L40 30V43", 4)], [disc(24, 46, 4.6), disc(36, 43.5, 4.6)]),
+    "videos": Glass([(FOLDER_BACK_SMALL, (6, 6, 56, 48))], block(4, 24, 56, 32, 7),
+                    fills=["M24 31.5V48.5A2 2 0 0 0 27 50.2L41.4 41.7A2 2 0 0 0 41.4 38.3L27 29.8A2 2 0 0 0 24 31.5Z"]),
 }
 
 # The water line in the Ondura logo.
@@ -345,7 +445,8 @@ def logo(name, dark=False):
     def draw(is_small):
         if name == "ondura":
             return ondura(d, dark, is_small)
-        return glass(d, name, (SMALL if is_small else LOGOS)[name], dark, is_small)
+        drawings = {**SMALL, **SMALL_SYMBOLS} if is_small else {**LOGOS, **SYMBOLS}
+        return glass(d, name, drawings[name], dark, is_small)
 
     return d.file('<style>@media(max-width:26px){.l{display:none}.s{display:inline}}</style>'
                   f'<g class="l">{draw(False)}</g><g class="s" display="none">{draw(True)}</g>')
@@ -451,6 +552,30 @@ def tray(app, badge):
 
 # ---------------------------------------------------------------- files
 
+# Backed-up folders are only marked in the web app; there the logos of the
+# apps that open a kind of file are served with the symbols, too.
+BACKED_UP = ("desktop", "documents", "pictures", "music", "videos")
+FILE_LOGOS = ("text", "sheets", "slides", "pdf", "diagram", "mail", "sites")
+
+TONES = """// Interface colours of the apps, taken from the colour ramps of their logos
+// (written by scripts/logos.py, don't edit by hand). `light` is the glow
+// behind the glass, `base` the app's colour (white text on it is readable,
+// contrast 4.8:1 or more), `deep` the far end of a gradient and the tint of
+// shadows and hairlines.
+
+export interface Tone {
+  light: string;
+  base: string;
+  deep: string;
+}
+
+export const TONES = {
+%s} satisfies Record<string, Tone>;
+
+export type ToneId = keyof typeof TONES;
+"""
+
+
 def write(path, text):
     os.makedirs(os.path.dirname(path), exist_ok=True)
     with open(path, "w", encoding="utf-8", newline="\n") as f:
@@ -463,6 +588,12 @@ def core():
         write(f"{app}/public/{name}.svg", logo(name))
         write(f"{app}/public/dark/{name}.svg", logo(name, dark=True))
         write(f"{ROOT}/apps/setup/ui/{name}.svg", logo(name))
+    for name in [*(s for s in SYMBOLS if s not in BACKED_UP), "tasks"]:
+        write(f"{app}/public/symbols/{name}.svg", logo(name))
+        write(f"{app}/public/symbols/dark/{name}.svg", logo(name, dark=True))
+    rows = ("  %s: { %s },\n" % (name, ", ".join(f'{k}: "{v}"' for k, v in tones(name).items()))
+            for name in ["ondura", *(a for a in RAMPS if a in LOGOS), "calendar", "contacts"])
+    write(f"{app}/src/shell/tones.ts", TONES % "".join(rows))
     write(f"{app}/branding/ondura.svg", logo("ondura"))
     write(f"{app}/branding/wordmark.svg", wordmark())
     write(f"{app}/branding/wordmark-dark.svg", wordmark(dark=True))
@@ -473,7 +604,7 @@ def core():
 
 def server(checkout):
     """APP_LOGO and APP_LOGO_DARK of the web app (keyed by its app ids), the
-    Ondura logo of its pages and the default BIMI logo."""
+    symbols of files, the Ondura logo of its pages and the default BIMI logo."""
     from urllib.parse import quote
     src = os.path.join(checkout, "crates", "server", "src")
     keys = {"mail": "mail", "files": "drive", "sharepoint": "sites", "tasks": "tasks", "notes": "notes", "chat": "meet", "forms": "forms",
@@ -488,6 +619,9 @@ def server(checkout):
         if found != 1:
             sys.exit(f"{page}: {table} not found")
     write(page, html)
+    for name in [*SYMBOLS, *FILE_LOGOS]:
+        write(f"{src}/webmail/symbols/{name}.svg", logo(name))
+        write(f"{src}/webmail/symbols/dark/{name}.svg", logo(name, dark=True))
     write(f"{src}/admin/logo.svg", logo("ondura"))
     write(f"{src}/admin/logo-dark.svg", logo("ondura", dark=True))
     write(f"{src}/bimi-default.svg", flat())

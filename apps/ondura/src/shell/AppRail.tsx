@@ -52,7 +52,7 @@ const useStyles = makeStyles({
       bottom: "12px",
       width: "3px",
       borderRadius: "2px",
-      backgroundColor: tokens.colorBrandBackground,
+      backgroundImage: "linear-gradient(180deg, var(--nx-light), var(--nx-tint))",
     },
   },
 });
@@ -140,7 +140,7 @@ export function AppRail({ current }: { current: string }) {
           }}
           aria-current={active ? "page" : undefined}
         >
-          <Icon style={{ fontSize: 24, color: active || app.available ? app.color : undefined }} />
+          {app.logo ? <img src={app.logo} alt="" width={26} height={26} draggable={false} /> : <Icon style={{ fontSize: 24, color: app.color }} />}
         </button>
       </Tooltip>
     );

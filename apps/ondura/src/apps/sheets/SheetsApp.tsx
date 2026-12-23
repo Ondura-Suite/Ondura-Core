@@ -101,8 +101,9 @@ import type { ShapeAttrs } from "../text/layout";
 import { stepZoom, useWheelZoom } from "../../shell/wheelZoom";
 import { ZoomResetButton } from "../../shell/zoomReset";
 import { least, most } from "../../lib/extremes";
+import { TONES } from "../../shell/tones";
 
-const COLOR = "#107c41";
+const COLOR = TONES.sheets.base;
 
 const useStyles = makeStyles({
   root: { height: "100%", display: "flex", flexDirection: "column", backgroundColor: tokens.colorNeutralBackground3 },
@@ -2709,7 +2710,6 @@ export function SheetsApp() {
       <RecoveryBar app="sheets" canRestore={!dirty && !path} onRestore={restore} />
       <div style={{ padding: "0 0 8px" }}>
         <SheetsRibbon
-          color={COLOR}
           tab={tab}
           onTab={setTab}
           style={activeStyle}
@@ -3357,7 +3357,7 @@ export function SheetsApp() {
       <StatsDialog open={xDialog === "stats"} stats={xDialog === "stats" ? workbookStats(book, si) : []} onClose={() => setXDialog(null)} />
       <IconsDialog
         open={xDialog === "icons"}
-        color="#2f5597"
+        color={COLOR}
         onClose={() => setXDialog(null)}
         onInsert={(names, color) => {
           setXDialog(null);

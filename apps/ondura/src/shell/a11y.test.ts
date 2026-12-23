@@ -1,5 +1,6 @@
 import { describe, expect, it } from "vitest";
-import { contrast, contrastTooLow, vagueLinkText } from "./a11y";
+import { contrast, contrastTooLow } from "../lib/contrast";
+import { vagueLinkText } from "./a11y";
 
 describe("accessibility helpers", () => {
   it("computes WCAG contrast ratios", () => {

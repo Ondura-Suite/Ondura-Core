@@ -128,11 +128,12 @@ import { nextId } from "./model";
 import { SlideThumb, SlideView } from "./SlideView";
 import type { Stroke } from "./ink";
 import { tl, LOCALE } from "../../lib/i18n";
+import { PANE } from "../../shell/theme";
 
 const useStyles = makeStyles({
   col: { display: "flex", flexDirection: "column", gap: "10px" },
   row: { display: "flex", gap: "8px", alignItems: "flex-end", flexWrap: "wrap" },
-  pane: { width: "280px", borderLeft: `1px solid ${tokens.colorNeutralStroke2}`, display: "flex", flexDirection: "column", minHeight: 0, backgroundColor: tokens.colorNeutralBackground1 },
+  pane: { ...PANE, width: "280px", flexShrink: 0, display: "flex", flexDirection: "column", minHeight: 0 },
   head: { display: "flex", alignItems: "center", justifyContent: "space-between", padding: "8px 12px", borderBottom: `1px solid ${tokens.colorNeutralStroke2}` },
   list: { overflowY: "auto", flex: 1, padding: "10px", display: "flex", flexDirection: "column", gap: "10px" },
   design: { border: `2px solid transparent`, borderRadius: tokens.borderRadiusMedium, padding: "2px", cursor: "pointer", background: "none", ":hover": { border: `2px solid ${tokens.colorBrandStroke1}` } },
