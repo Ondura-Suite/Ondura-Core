@@ -123,7 +123,8 @@
           "/usr/share/applications/ondura-archive.desktop": "linux/ondura-archive.desktop",
           "/usr/share/icons/hicolor/256x256/apps/ondura-archive.png": "icons/apps/archive.png",
           "/usr/lib/systemd/system/ondura-update.path": "linux/ondura-update.path",
-          "/usr/lib/systemd/system/ondura-update.service": "linux/ondura-update.service"
+          "/usr/lib/systemd/system/ondura-update.service": "linux/ondura-update.service",
+          "/usr/lib/systemd/system/ondura-agent.service": "linux/ondura-agent.service"
         },
         "postInstallScript": "linux/postinst.sh",
         "preRemoveScript": "linux/prerm.sh"
@@ -157,7 +158,8 @@
           "/usr/share/applications/ondura-archive.desktop": "linux/ondura-archive.desktop",
           "/usr/share/icons/hicolor/256x256/apps/ondura-archive.png": "icons/apps/archive.png",
           "/usr/lib/systemd/system/ondura-update.path": "linux/ondura-update.path",
-          "/usr/lib/systemd/system/ondura-update.service": "linux/ondura-update.service"
+          "/usr/lib/systemd/system/ondura-update.service": "linux/ondura-update.service",
+          "/usr/lib/systemd/system/ondura-agent.service": "linux/ondura-agent.service"
         },
         "postInstallScript": "linux/postinst.sh",
         "preRemoveScript": "linux/prerm.sh"

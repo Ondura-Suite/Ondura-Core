@@ -5523,5 +5523,16 @@
  "Erlauben": "Povolit",
  "Nicht erlauben": "Nepovolit",
  "Bild anpassen": "Upravit obrázek",
- "Zum Verschieben ziehen, mit Mausrad oder Regler die Größe ändern.": "Tažením obrázek posunete, kolečkem myši nebo posuvníkem změníte velikost."
+ "Zum Verschieben ziehen, mit Mausrad oder Regler die Größe ändern.": "Tažením obrázek posunete, kolečkem myši nebo posuvníkem změníte velikost.",
+ "Sie kann Ondura auf eine bestimmte Version aktualisieren. Updates kommen weiter direkt von Ondura und werden vor der Installation geprüft.": "Může aktualizovat Onduru na určitou verzi. Aktualizace dál přicházejí přímo od Ondury a před instalací se kontrolují.",
+ "Sie sieht Computername, Betriebssystem, Modell, Seriennummer und Hardware (Prozessor, Arbeitsspeicher, Laufwerke, Grafikkarte).": "Vidí název počítače, operační systém, model, sériové číslo a hardware (procesor, paměť, disky, grafickou kartu).",
+ "Sie sieht nicht, welche Dateien und Programme auf dem Computer sind, und kann dort nichts löschen.": "Nevidí, jaké soubory a programy v počítači jsou, a nemůže v něm nic smazat.",
+ "Sie können das jederzeit ändern: im Konto-Menü oben rechts unter „Verwaltung dieses Computers“.": "Můžete to kdykoli změnit v nabídce účtu vpravo nahoře v části „Správa tohoto počítače“.",
+ "Verwaltung durch Ihre Organisation erlauben?": "Povolit správu vaší organizací?",
+ "„{0}“ ({1}) möchte Ondura auf diesem Computer verwalten. Dafür läuft ein kleiner Dienst im Hintergrund, auch wenn Ondura geschlossen ist. Das bedeutet für Ihre Organisation:": "„{0}“ ({1}) chce spravovat Onduru na tomto počítači. Na pozadí proto běží malá služba, i když je Ondura zavřená. Pro vaši organizaci to znamená:",
+ "Hier gibt es nichts zu verwalten: Ihr Server bietet es nicht an, oder Ondura wird auf diesem Gerät auf anderem Weg aktualisiert.": "Není tu co spravovat: váš server to nenabízí nebo se Ondura na tomto zařízení aktualizuje jinak.",
+ "Wenn Sie es erlauben, verwaltet Ihre Organisation Ondura auf diesem Computer. Das bedeutet:": "Pokud to povolíte, vaše organizace spravuje Onduru na tomto počítači. To znamená:",
+ "Verwaltung durch „{0}“ erlauben": "Povolit správu organizací „{0}“",
+ "Hier geht es nur um Updates: Der Dienst im Hintergrund ist auf diesem Gerät nicht verfügbar, Gerätedaten werden nicht gezeigt.": "Jde tu jen o aktualizace: služba na pozadí není na tomto zařízení dostupná a údaje o zařízení se nezobrazují.",
+ "Verwaltung dieses Computers": "Správa tohoto počítače"
 }

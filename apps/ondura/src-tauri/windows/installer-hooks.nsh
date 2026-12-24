@@ -377,6 +377,7 @@ FunctionEnd
 ; (update_helper.rs). Every user may start it; it only accepts installers
 ; signed with the Ondura update key.
 !define ONDURA_SERVICE "OnduraUpdate"
+!define ONDURA_AGENT "OnduraAgent"
 !define ONDURA_SC '"$SYSDIR\sc.exe"'
 
 ; What lies in the installation folder runs as the system: the service itself
@@ -422,8 +423,40 @@ FunctionEnd
 !macro ONDURA_SERVICE_INSTALL
   ${If} $OnduraInPrograms == 1
     !insertmacro ONDURA_SERVICE_CREATE
+    !insertmacro ONDURA_AGENT_CREATE
   ${Else}
     nsExec::Exec '${ONDURA_SC} delete ${ONDURA_SERVICE}'
+    Pop $0
+    nsExec::Exec '${ONDURA_SC} delete ${ONDURA_AGENT}'
+    Pop $0
+  ${EndIf}
+!macroend
+
+; "Ondura Agent" service (agent.rs): keeps a line to the organisation's Ondura
+; server. It is only registered here and stays off until somebody at this
+; computer allows their organisation to manage Ondura; the update service
+; switches it on then (agent_setup.rs). It runs under an account of its own
+; that has hardly any rights.
+!macro ONDURA_AGENT_CREATE
+  ; (An existing service keeps whether it starts with Windows.)
+  nsExec::Exec '${ONDURA_SC} create ${ONDURA_AGENT} binPath= "\"$INSTDIR\${MAINBINARYNAME}.exe\" --agent" start= demand obj= "NT SERVICE\${ONDURA_AGENT}" DisplayName= "Ondura Agent"'
+  Pop $0
+  nsExec::Exec '${ONDURA_SC} config ${ONDURA_AGENT} binPath= "\"$INSTDIR\${MAINBINARYNAME}.exe\" --agent" obj= "NT SERVICE\${ONDURA_AGENT}"'
+  Pop $0
+  nsExec::Exec '${ONDURA_SC} description ${ONDURA_AGENT} "Verbindet diesen Computer mit dem Ondura Server Ihrer Organisation (Updates und Gerätedaten). Läuft nur, wenn Sie der Verwaltung zugestimmt haben."'
+  Pop $0
+  nsExec::Exec '${ONDURA_SC} failure ${ONDURA_AGENT} reset= 86400 actions= restart/60000/restart/60000/restart/300000'
+  Pop $0
+  ; SYSTEM and administrators: full control; users: query only.
+  nsExec::Exec '${ONDURA_SC} sdset ${ONDURA_AGENT} D:(A;;CCLCSWRPWPDTLOCRRC;;;SY)(A;;CCDCLCSWRPWPDTLOCRSDRCWDWO;;;BA)(A;;CCLCSWLOCRRC;;;IU)(A;;CCLCSWLOCRRC;;;AU)'
+  Pop $0
+  ; The servers it talks to and its secrets: written by the system, read by
+  ; the agent, closed to everybody else.
+  CreateDirectory "$INSTDIR\agent"
+  nsExec::Exec '"$SYSDIR\icacls.exe" "$INSTDIR\agent" /inheritance:r /grant:r *S-1-5-18:(OI)(CI)F *S-1-5-32-544:(OI)(CI)F "NT SERVICE\${ONDURA_AGENT}:(OI)(CI)R"'
+  Pop $0
+  ${If} ${FileExists} "$INSTDIR\agent\agent.json"
+    nsExec::Exec '${ONDURA_SC} start ${ONDURA_AGENT}'
     Pop $0
   ${EndIf}
 !macroend
@@ -444,8 +477,11 @@ FunctionEnd
 !macro ONDURA_SERVICE_STOP
   nsExec::Exec '${ONDURA_SC} stop ${ONDURA_SERVICE}'
   Pop $0
-  ; The service stops itself right after starting an update; give it a
-  ; moment so ondura.exe is no longer in use.
+  ; The agent runs all the time; it starts again after the update.
+  nsExec::Exec '${ONDURA_SC} stop ${ONDURA_AGENT}'
+  Pop $0
+  ; The update service stops itself right after starting an update; give both
+  ; a moment so ondura.exe is no longer in use.
   Sleep 1500
 !macroend
 
@@ -535,14 +571,18 @@ FunctionEnd
   ${If} $UpdateMode <> 1
     nsExec::Exec '${ONDURA_SC} delete ${ONDURA_SERVICE}'
     Pop $0
-    ; What the service keeps in the program folder: its log and the folder
-    ; it starts installers from. It exists in Program Files only; elsewhere a
-    ; link of that name could lead the deletion to other files.
+    nsExec::Exec '${ONDURA_SC} delete ${ONDURA_AGENT}'
+    Pop $0
+    ; What the services keep in the program folder: the log, the folder
+    ; installers start from and the agent's list of servers. They exist in
+    ; Program Files only; elsewhere a link of that name could lead the
+    ; deletion to other files.
     Delete "$INSTDIR\update.log"
     StrLen $0 "$PROGRAMFILES64\"
     StrCpy $1 "$INSTDIR\" $0
     ${If} $1 == "$PROGRAMFILES64\"
       RMDir /r "$INSTDIR\update"
+      RMDir /r "$INSTDIR\agent"
     ${EndIf}
   ${EndIf}
   !insertmacro ONDURA_APP_REMOVE "Ondura Mail"

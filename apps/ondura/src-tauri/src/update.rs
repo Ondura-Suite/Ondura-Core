@@ -275,6 +275,23 @@ pub(crate) fn verify(pubkey_b64: &str, name: &str, data: &[u8], sig_b64: &str) -
 /// Progress is reported as `update-progress` events.
 #[tauri::command]
 pub async fn update_download(app: AppHandle, asset: Asset) -> CmdResult<String> {
+    let path = download_to(&download_dir(), asset, |downloaded, total| {
+        let _ = app.emit("update-progress", Progress { downloaded, total });
+    })
+    .await?;
+    Ok(path.display().to_string())
+}
+
+/// Downloads and verifies the installation file of the release `version`
+/// into `dir`, for the agent (`agent.rs`).
+#[cfg(any(windows, target_os = "linux"))]
+pub(crate) async fn fetch(version: &str, dir: &Path) -> CmdResult<PathBuf> {
+    let info = release(version).await?;
+    let asset = info.asset.ok_or_else(|| info.manual_reason.unwrap_or_else(|| "no installation file".into()))?;
+    download_to(dir, asset, |_, _| {}).await
+}
+
+async fn download_to(dir: &Path, asset: Asset, progress: impl Fn(u64, u64)) -> CmdResult<PathBuf> {
     // Only files from this repository's releases.
     let prefix = format!("https://github.com/{REPO}/releases/download/");
     if !asset.url.starts_with(&prefix) || !asset.sig_url.starts_with(&prefix) || asset.name.contains(['/', '\\']) {
@@ -286,14 +303,13 @@ pub async fn update_download(app: AppHandle, asset: Asset) -> CmdResult<String> 
     // Several windows may ask at once; download only once.
     static LOCK: tokio::sync::Mutex<()> = tokio::sync::Mutex::const_new(());
     let _guard = LOCK.lock().await;
-    let dir = download_dir();
     let path = dir.join(&asset.name);
     let sig_path = dir.join(format!("{}.sig", asset.name));
     if let (Ok(data), Ok(sig), Some(key)) = (tokio::fs::read(&path).await, tokio::fs::read_to_string(&sig_path).await, PUBKEY)
         && verify(key, &asset.name, &data, &sig).is_ok()
     {
-        let _ = app.emit("update-progress", Progress { downloaded: data.len() as u64, total: data.len() as u64 });
-        return Ok(path.display().to_string());
+        progress(data.len() as u64, data.len() as u64);
+        return Ok(path);
     }
     let http = client(None);
     let sig = http.get(&asset.sig_url).send().await.and_then(|r| r.error_for_status()).map_err(|e| ondura_i18n::tr!("Die Signatur konnte nicht geladen werden: {0}", e))?.text().await.map_err(|e| e.to_string())?;
@@ -309,13 +325,13 @@ pub async fn update_download(app: AppHandle, asset: Asset) -> CmdResult<String> 
         let done = data.len() as u64;
         if done - last >= 256 * 1024 || done == total {
             last = done;
-            let _ = app.emit("update-progress", Progress { downloaded: done, total });
+            progress(done, total);
         }
     }
     verify(PUBKEY.ok_or_else(|| ondura_i18n::tr!("Diese Version wurde ohne Update-Schlüssel gebaut."))?, &asset.name, &data, &sig)?;
-    tokio::fs::create_dir_all(&dir).await.map_err(|e| e.to_string())?;
+    tokio::fs::create_dir_all(dir).await.map_err(|e| e.to_string())?;
     // Packages of earlier versions go: nothing else clears this folder.
-    if let Ok(mut old) = tokio::fs::read_dir(&dir).await {
+    if let Ok(mut old) = tokio::fs::read_dir(dir).await {
         while let Ok(Some(entry)) = old.next_entry().await {
             let _ = tokio::fs::remove_file(entry.path()).await;
         }
@@ -323,7 +339,7 @@ pub async fn update_download(app: AppHandle, asset: Asset) -> CmdResult<String> 
     tokio::fs::write(&path, &data).await.map_err(|e| ondura_i18n::tr!("Das Update konnte nicht gespeichert werden: {0}", e))?;
     // The privileged helper checks the signature again.
     tokio::fs::write(&sig_path, &sig).await.map_err(|e| ondura_i18n::tr!("Das Update konnte nicht gespeichert werden: {0}", e))?;
-    Ok(path.display().to_string())
+    Ok(path)
 }
 
 /// A verified update waiting to be installed when Ondura is quit or its last
@@ -691,7 +707,7 @@ struct Seen {
     asset: Option<Asset>,
 }
 
-fn auto_dir() -> Option<PathBuf> {
+pub(crate) fn auto_dir() -> Option<PathBuf> {
     let dir = directories::ProjectDirs::from("de", "MirraNET", "Ondura")?.data_dir().join("update");
     std::fs::create_dir_all(&dir).ok()?;
     Some(dir)

@@ -55,6 +55,10 @@ notify = "8"
 reqwest.workspace = true
 url.workspace = true
 futures.workspace = true
+# The agent's line to the Ondura server (src/agent.rs), as in ondura-mail-ondura.
+rustls.workspace = true
+tokio-rustls.workspace = true
+tokio-tungstenite = { version = "0.30", default-features = false, features = ["handshake"] }
 quick-xml.workspace = true
 base64.workspace = true
 # Seals what the credential store doesn't take (src/secrets.rs); same version as rustls.
@@ -70,7 +74,7 @@ keyring = { version = "3", features = ["windows-native"] }
 tauri-winrt-notification = "0.8"
 webview2-com = "0.39"
 windows-service = "0.8"
-windows-sys = { version = "0.61", features = ["Win32_Foundation", "Win32_Graphics_Printing", "Win32_Media_Audio", "Win32_Storage_Packaging_Appx", "Win32_System_Pipes", "Win32_System_Registry", "Win32_System_RemoteDesktop", "Win32_System_SystemInformation", "Win32_UI_Input_KeyboardAndMouse", "Win32_UI_Shell", "Win32_UI_WindowsAndMessaging"] }
+windows-sys = { version = "0.61", features = ["Win32_Foundation", "Win32_Graphics_Printing", "Win32_Media_Audio", "Win32_Security", "Win32_Storage_FileSystem", "Win32_Storage_Packaging_Appx", "Win32_System_Diagnostics_ToolHelp", "Win32_System_IO", "Win32_System_Ioctl", "Win32_System_Pipes", "Win32_System_Registry", "Win32_System_RemoteDesktop", "Win32_System_SystemInformation", "Win32_UI_Input_KeyboardAndMouse", "Win32_UI_Shell", "Win32_UI_WindowsAndMessaging"] }
 # Release builds: `ondura.exe` starts the shared ondura_core.dll.
 ondura-launcher = { path = "../launcher" }
 # PDF export and the per-app taskbar identity (AppUserModelID).

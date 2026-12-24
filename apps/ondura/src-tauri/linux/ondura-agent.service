@@ -1,0 +1,31 @@
+# Keeps a line to the organisation's Ondura server (ondura --agent), for
+# updates and the data of this computer. Switched on only after somebody at
+# this computer allowed their organisation to manage Ondura (agent_setup.rs);
+# switched off again when they take it back.
+[Unit]
+Description=Ondura agent (managed by your organisation)
+ConditionPathExists=/var/lib/ondura/agent/agent.json
+Wants=network-online.target
+After=network-online.target
+
+[Service]
+ExecStart=/usr/bin/ondura --agent
+Restart=on-failure
+RestartSec=30
+Nice=10
+# Root only to read the serial number: without any capability, with a
+# read-only system and without the homes.
+CapabilityBoundingSet=
+NoNewPrivileges=true
+ProtectSystem=strict
+ProtectHome=true
+ReadWritePaths=/var/lib/ondura
+PrivateTmp=true
+ProtectKernelModules=true
+ProtectControlGroups=true
+RestrictAddressFamilies=AF_INET AF_INET6 AF_UNIX AF_NETLINK
+RestrictNamespaces=true
+LockPersonality=true
+
+[Install]
+WantedBy=multi-user.target

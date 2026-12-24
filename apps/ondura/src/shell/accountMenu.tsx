@@ -6,13 +6,14 @@
 import { useCallback, useEffect, useState } from "react";
 import { AccountAvatar } from "./accountAvatar";
 import { Avatar, Button, Divider, Popover, PopoverSurface, PopoverTrigger, Text, Tooltip, makeStyles, tokens } from "@fluentui/react-components";
-import { Add20Regular, Cloud20Regular, Open16Regular, PersonCircle20Regular, ShieldLock16Regular } from "@fluentui/react-icons";
+import { Add20Regular, Cloud20Regular, Desktop16Regular, Open16Regular, PersonCircle20Regular, ShieldLock16Regular } from "@fluentui/react-icons";
 import { accountsChanged, cloud, signOutLabel, type CloudAccount } from "../lib/cloud";
 import { api, errorMessage, isTauri } from "../lib/api";
 import { CloudSignInDialog } from "./cloud";
 import { onduraAccounts, type OnduraAccount } from "../lib/ondura";
 import { onduraDirectory } from "../lib/onduraPeople";
 import { SecurityDialog } from "./onduraSecurity";
+import { ManagementDialog } from "./managedUpdates";
 import { useNotify } from "./notify";
 import { tl } from "../lib/i18n";
 
@@ -74,6 +75,7 @@ export function AccountButton({ fallbackName }: { fallbackName?: string }) {
   const [open, setOpen] = useState(false);
   const [signIn, setSignIn] = useState(false);
   const [security, setSecurity] = useState<OnduraAccount | null>(null);
+  const [management, setManagement] = useState(false);
   useEffect(() => {
     void onduraAccounts().then((l) => setOnduraServers(Object.fromEntries(l.map((a) => [a.key, a.server]))));
   }, [accounts]);
@@ -164,6 +166,11 @@ export function AccountButton({ fallbackName }: { fallbackName?: string }) {
                       {tl("Profil und Sicherheit")}
                     </Button>
                   )}
+                  {current.ondura && isTauri && (
+                    <Button appearance="transparent" size="small" className={s.link} icon={<Desktop16Regular />} onClick={() => (setOpen(false), setManagement(true))}>
+                      {tl("Verwaltung dieses Computers")}
+                    </Button>
+                  )}
                 </div>
               </div>
             </>
@@ -199,6 +206,7 @@ export function AccountButton({ fallbackName }: { fallbackName?: string }) {
         </PopoverSurface>
       </Popover>
       {security && <SecurityDialog account={security} onClose={() => setSecurity(null)} />}
+      {management && <ManagementDialog onClose={() => setManagement(false)} />}
       <CloudSignInDialog
         open={signIn}
         onClose={() => setSignIn(false)}

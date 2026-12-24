@@ -5523,5 +5523,16 @@
  "Erlauben": "Permitir",
  "Nicht erlauben": "Não permitir",
  "Bild anpassen": "Ajustar imagem",
- "Zum Verschieben ziehen, mit Mausrad oder Regler die Größe ändern.": "Arraste para mover e use a roda do rato ou o controlo deslizante para alterar o tamanho."
+ "Zum Verschieben ziehen, mit Mausrad oder Regler die Größe ändern.": "Arraste para mover e use a roda do rato ou o controlo deslizante para alterar o tamanho.",
+ "Sie kann Ondura auf eine bestimmte Version aktualisieren. Updates kommen weiter direkt von Ondura und werden vor der Installation geprüft.": "Pode atualizar o Ondura para uma versão específica. As atualizações continuam a vir diretamente do Ondura e são verificadas antes da instalação.",
+ "Sie sieht Computername, Betriebssystem, Modell, Seriennummer und Hardware (Prozessor, Arbeitsspeicher, Laufwerke, Grafikkarte).": "Vê o nome do computador, o sistema operativo, o modelo, o número de série e o hardware (processador, memória, unidades, placa gráfica).",
+ "Sie sieht nicht, welche Dateien und Programme auf dem Computer sind, und kann dort nichts löschen.": "Não vê que ficheiros e programas estão no computador e não pode eliminar nada nele.",
+ "Sie können das jederzeit ändern: im Konto-Menü oben rechts unter „Verwaltung dieses Computers“.": "Pode alterar isto a qualquer momento no menu da conta, no canto superior direito, em “Gestão deste computador”.",
+ "Verwaltung durch Ihre Organisation erlauben?": "Permitir a gestão pela sua organização?",
+ "„{0}“ ({1}) möchte Ondura auf diesem Computer verwalten. Dafür läuft ein kleiner Dienst im Hintergrund, auch wenn Ondura geschlossen ist. Das bedeutet für Ihre Organisation:": "“{0}” ({1}) gostaria de gerir o Ondura neste computador. Para isso, um pequeno serviço é executado em segundo plano, mesmo com o Ondura fechado. Para a sua organização, isto significa:",
+ "Hier gibt es nichts zu verwalten: Ihr Server bietet es nicht an, oder Ondura wird auf diesem Gerät auf anderem Weg aktualisiert.": "Não há nada para gerir aqui: o seu servidor não o oferece ou o Ondura é atualizado de outra forma neste dispositivo.",
+ "Wenn Sie es erlauben, verwaltet Ihre Organisation Ondura auf diesem Computer. Das bedeutet:": "Se o permitir, a sua organização gere o Ondura neste computador. Isto significa:",
+ "Verwaltung durch „{0}“ erlauben": "Permitir a gestão por “{0}”",
+ "Hier geht es nur um Updates: Der Dienst im Hintergrund ist auf diesem Gerät nicht verfügbar, Gerätedaten werden nicht gezeigt.": "Trata-se apenas de atualizações: o serviço em segundo plano não está disponível neste dispositivo e os dados do dispositivo não são mostrados.",
+ "Verwaltung dieses Computers": "Gestão deste computador"
 }

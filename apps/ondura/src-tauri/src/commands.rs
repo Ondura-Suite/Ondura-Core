@@ -960,7 +960,7 @@ pub fn installed_apps() -> Vec<&'static str> {
 
 // ---- user-trusted server certificates -----------------------------------
 
-const TRUSTED_CERTS_KEY: &str = "trustedCertificates";
+pub(crate) const TRUSTED_CERTS_KEY: &str = "trustedCertificates";
 
 /// The trusted certificates, each for one server (`host|fingerprint`, see
 /// `net::trust_key`).

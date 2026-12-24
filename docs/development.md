@@ -149,6 +149,8 @@ The download runs in the background (`update_download`), `update_install` hands 
 - Windows: service `OnduraUpdate` (registered in `windows/installer-hooks.nsh`), entry point `ondura.exe --update-service`.
 - Linux: `linux/ondura-update.path` + `linux/ondura-update.service` (installed with `linux/postinst.sh`), entry point `ondura --apply-update`.
 
+The Ondura agent (`agent.rs`, entry point `ondura --agent`) is a second service for computers that an Ondura server manages: `managed_updates.rs` asks the person and enrolls the computer, `agent_setup.rs` keeps the list of servers, which only the update helper writes, `hardware.rs` collects what is reported. Windows: `OnduraAgent` in `windows/installer-hooks.nsh`; Linux: `linux/ondura-agent.service`.
+
 Fallbacks are a UAC prompt (Windows) and `pkexec` (Linux).
 
 One-time key setup:

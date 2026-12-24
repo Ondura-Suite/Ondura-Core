@@ -5523,5 +5523,16 @@
  "Erlauben": "Zezwól",
  "Nicht erlauben": "Nie zezwalaj",
  "Bild anpassen": "Dopasuj obraz",
- "Zum Verschieben ziehen, mit Mausrad oder Regler die Größe ändern.": "Przeciągnij, aby przesunąć; kółkiem myszy lub suwakiem zmień rozmiar."
+ "Zum Verschieben ziehen, mit Mausrad oder Regler die Größe ändern.": "Przeciągnij, aby przesunąć; kółkiem myszy lub suwakiem zmień rozmiar.",
+ "Sie kann Ondura auf eine bestimmte Version aktualisieren. Updates kommen weiter direkt von Ondura und werden vor der Installation geprüft.": "Może zaktualizować Ondurę do określonej wersji. Aktualizacje nadal pochodzą bezpośrednio od Ondury i są sprawdzane przed instalacją.",
+ "Sie sieht Computername, Betriebssystem, Modell, Seriennummer und Hardware (Prozessor, Arbeitsspeicher, Laufwerke, Grafikkarte).": "Widzi nazwę komputera, system operacyjny, model, numer seryjny i sprzęt (procesor, pamięć, dyski, kartę graficzną).",
+ "Sie sieht nicht, welche Dateien und Programme auf dem Computer sind, und kann dort nichts löschen.": "Nie widzi, jakie pliki i programy są na komputerze, i nie może niczego na nim usunąć.",
+ "Sie können das jederzeit ändern: im Konto-Menü oben rechts unter „Verwaltung dieses Computers“.": "Można to zmienić w każdej chwili w menu konta w prawym górnym rogu, w pozycji „Zarządzanie tym komputerem”.",
+ "Verwaltung durch Ihre Organisation erlauben?": "Zezwolić organizacji na zarządzanie?",
+ "„{0}“ ({1}) möchte Ondura auf diesem Computer verwalten. Dafür läuft ein kleiner Dienst im Hintergrund, auch wenn Ondura geschlossen ist. Das bedeutet für Ihre Organisation:": "„{0}” ({1}) chce zarządzać Ondurą na tym komputerze. W tym celu w tle działa mała usługa, także gdy Ondura jest zamknięta. Dla Twojej organizacji oznacza to:",
+ "Hier gibt es nichts zu verwalten: Ihr Server bietet es nicht an, oder Ondura wird auf diesem Gerät auf anderem Weg aktualisiert.": "Nie ma tu nic do zarządzania: Twój serwer tego nie oferuje albo Ondura jest na tym urządzeniu aktualizowana w inny sposób.",
+ "Wenn Sie es erlauben, verwaltet Ihre Organisation Ondura auf diesem Computer. Das bedeutet:": "Po wyrażeniu zgody organizacja zarządza Ondurą na tym komputerze. Oznacza to:",
+ "Verwaltung durch „{0}“ erlauben": "Zezwól na zarządzanie przez „{0}”",
+ "Hier geht es nur um Updates: Der Dienst im Hintergrund ist auf diesem Gerät nicht verfügbar, Gerätedaten werden nicht gezeigt.": "Chodzi tu tylko o aktualizacje: usługa działająca w tle nie jest dostępna na tym urządzeniu, a dane urządzenia nie są pokazywane.",
+ "Verwaltung dieses Computers": "Zarządzanie tym komputerem"
 }

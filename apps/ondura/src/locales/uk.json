@@ -5523,5 +5523,16 @@
  "Erlauben": "Дозволити",
  "Nicht erlauben": "Не дозволяти",
  "Bild anpassen": "Налаштувати зображення",
- "Zum Verschieben ziehen, mit Mausrad oder Regler die Größe ändern.": "Перетягніть, щоб перемістити; розмір змінюється коліщатком миші або повзунком."
+ "Zum Verschieben ziehen, mit Mausrad oder Regler die Größe ändern.": "Перетягніть, щоб перемістити; розмір змінюється коліщатком миші або повзунком.",
+ "Sie kann Ondura auf eine bestimmte Version aktualisieren. Updates kommen weiter direkt von Ondura und werden vor der Installation geprüft.": "Вона може оновити Ondura до певної версії. Оновлення й надалі надходять безпосередньо від Ondura та перевіряються перед встановленням.",
+ "Sie sieht Computername, Betriebssystem, Modell, Seriennummer und Hardware (Prozessor, Arbeitsspeicher, Laufwerke, Grafikkarte).": "Вона бачить ім'я комп'ютера, операційну систему, модель, серійний номер і обладнання (процесор, пам'ять, диски, відеокарту).",
+ "Sie sieht nicht, welche Dateien und Programme auf dem Computer sind, und kann dort nichts löschen.": "Вона не бачить, які файли та програми є на комп'ютері, і не може нічого на ньому видалити.",
+ "Sie können das jederzeit ändern: im Konto-Menü oben rechts unter „Verwaltung dieses Computers“.": "Це можна змінити будь-коли в меню облікового запису праворуч угорі, у пункті «Керування цим комп'ютером».",
+ "Verwaltung durch Ihre Organisation erlauben?": "Дозволити керування вашій організації?",
+ "„{0}“ ({1}) möchte Ondura auf diesem Computer verwalten. Dafür läuft ein kleiner Dienst im Hintergrund, auch wenn Ondura geschlossen ist. Das bedeutet für Ihre Organisation:": "«{0}» ({1}) хоче керувати Ondura на цьому комп'ютері. Для цього у фоні працює невелика служба, навіть коли Ondura закрита. Для вашої організації це означає:",
+ "Hier gibt es nichts zu verwalten: Ihr Server bietet es nicht an, oder Ondura wird auf diesem Gerät auf anderem Weg aktualisiert.": "Тут немає чим керувати: ваш сервер цього не пропонує або Ondura на цьому пристрої оновлюється іншим способом.",
+ "Wenn Sie es erlauben, verwaltet Ihre Organisation Ondura auf diesem Computer. Das bedeutet:": "Якщо ви дозволите, ваша організація керуватиме Ondura на цьому комп'ютері. Це означає:",
+ "Verwaltung durch „{0}“ erlauben": "Дозволити керування для «{0}»",
+ "Hier geht es nur um Updates: Der Dienst im Hintergrund ist auf diesem Gerät nicht verfügbar, Gerätedaten werden nicht gezeigt.": "Тут ідеться лише про оновлення: фонова служба на цьому пристрої недоступна, дані пристрою не показуються.",
+ "Verwaltung dieses Computers": "Керування цим комп'ютером"
 }

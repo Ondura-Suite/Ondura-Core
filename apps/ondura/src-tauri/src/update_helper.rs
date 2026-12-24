@@ -14,6 +14,9 @@
 //!   way, checks that it is newer than the installed version and installs
 //!   it with dpkg or rpm. The result is written to `status.json`.
 //!
+//! The helpers also write down which servers the Ondura agent keeps a line to
+//! and switch it on and off (`agent_setup.rs`).
+//!
 //! Only packages signed with the Ondura update key are ever installed, under
 //! the name they were signed with and only if they are newer than what is
 //! installed. So the helpers can't be used to run other code with elevated
@@ -147,6 +150,12 @@ pub(crate) fn version_in_name(name: &str) -> Option<String> {
     name.split(['_', '-']).find(|p| p.split('.').count() == 3 && p.split('.').all(|n| !n.is_empty() && n.chars().all(|c| c.is_ascii_digit()))).map(String::from)
 }
 
+/// A change of what the Ondura agent does (`agent_setup.rs`).
+#[cfg(any(windows, target_os = "linux"))]
+fn apply_agent(change: &str) -> Result<(), String> {
+    crate::agent_setup::apply(serde_json::from_str(change).map_err(|_| "invalid request".to_string())?)
+}
+
 // --------------------------------------------------------------- Windows --
 
 #[cfg(windows)]
@@ -168,12 +177,28 @@ fn log(line: &str) {
 /// Ask the update service to install `path`; waits until it accepted it.
 #[cfg(windows)]
 pub fn start_service(path: &Path) -> Result<(), String> {
+    call_service(&[path.as_os_str()])
+}
+
+/// Starts the update service with `args` (the installer's path, or `agent`
+/// and a change for `agent_setup::apply`); waits until it is done.
+#[cfg(windows)]
+pub fn call_service(args: &[&std::ffi::OsStr]) -> Result<(), String> {
     use std::time::Duration;
     use windows_service::service::{ServiceAccess, ServiceExitCode, ServiceState};
     use windows_service::service_manager::{ServiceManager, ServiceManagerAccess};
     let manager = ServiceManager::local_computer(None::<&str>, ServiceManagerAccess::CONNECT).map_err(|e| e.to_string())?;
     let service = manager.open_service(SERVICE, ServiceAccess::START | ServiceAccess::QUERY_STATUS).map_err(|e| e.to_string())?;
-    service.start(&[path.as_os_str()]).map_err(|e| e.to_string())?;
+    // Busy with another request for a moment.
+    const ALREADY_RUNNING: i32 = 1056;
+    let mut tries = 0;
+    while let Err(e) = service.start(args) {
+        tries += 1;
+        if tries > 40 || !matches!(&e, windows_service::Error::Winapi(e) if e.raw_os_error() == Some(ALREADY_RUNNING)) {
+            return Err(e.to_string());
+        }
+        std::thread::sleep(Duration::from_millis(250));
+    }
     for _ in 0..240 {
         std::thread::sleep(Duration::from_millis(250));
         let status = service.query_status().map_err(|e| e.to_string())?;
@@ -220,14 +245,15 @@ fn service_main(args: Vec<std::ffi::OsString>) {
     };
     let _ = handle.set_service_status(status(ServiceState::Running, ServiceExitCode::Win32(0)));
     // The first argument is the service name.
-    let result = match args.get(1) {
-        Some(path) => apply_windows(Path::new(path)),
-        None => Err("no installer given".into()),
+    let result = match (args.get(1), args.get(2)) {
+        (Some(what), Some(change)) if what == "agent" => apply_agent(&change.to_string_lossy()),
+        (Some(path), _) => apply_windows(Path::new(path)),
+        _ => Err("no installer given".into()),
     };
     let code = match result {
         Ok(()) => ServiceExitCode::Win32(0),
         Err(e) => {
-            log(&format!("update rejected: {e}"));
+            log(&format!("rejected: {e}"));
             ServiceExitCode::ServiceSpecific(1)
         }
     };
@@ -358,12 +384,26 @@ pub fn linux_helper_available() -> bool {
 
 #[cfg(target_os = "linux")]
 pub fn request_linux_update(package: &Path) -> std::io::Result<()> {
+    request_linux(&serde_json::json!({ "package": package })).map(|_| ())
+}
+
+/// Leaves a request for the root helper; its file, which the helper deletes
+/// when it takes it.
+#[cfg(target_os = "linux")]
+pub fn request_linux(request: &serde_json::Value) -> std::io::Result<std::path::PathBuf> {
+    use std::io::Write;
+    use std::os::unix::fs::OpenOptionsExt;
     let dir = Path::new(REQUEST_DIR);
     let id = random_suffix();
     let tmp = dir.join(format!(".tmp-{id}"));
-    std::fs::write(&tmp, serde_json::json!({ "package": package }).to_string())?;
+    // For the helper's eyes only: the agent's secret is in there.
+    let mut file = std::fs::OpenOptions::new().write(true).create_new(true).mode(0o600).open(&tmp)?;
+    file.write_all(request.to_string().as_bytes())?;
+    drop(file);
     // The rename makes the request visible to the path unit in one step.
-    std::fs::rename(&tmp, dir.join(format!("request-{id}")))
+    let path = dir.join(format!("request-{id}"));
+    std::fs::rename(&tmp, &path)?;
+    Ok(path)
 }
 
 /// Wait until the helper reports the result for `version`.
@@ -405,7 +445,17 @@ pub fn apply_linux_requests() -> i32 {
         if std::fs::remove_file(&path).is_err() {
             let _ = std::fs::remove_dir_all(&path);
         }
-        let package = serde_json::from_str::<serde_json::Value>(&text).ok().and_then(|v| v["package"].as_str().map(String::from));
+        let request = serde_json::from_str::<serde_json::Value>(&text).unwrap_or_default();
+        if !request["agent"].is_null() {
+            // Whoever asked looks whether the agent runs; `status.json` is
+            // for updates.
+            if let Err(e) = apply_agent(&request["agent"].to_string()) {
+                code = 1;
+                eprintln!("ondura agent: {}", log_line(&e));
+            }
+            continue;
+        }
+        let package = request["package"].as_str().map(String::from);
         let result = match package {
             Some(p) => apply_linux(Path::new(&p)),
             None => Err((String::new(), "invalid request".into())),

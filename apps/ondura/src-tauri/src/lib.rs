@@ -2,6 +2,11 @@
 //! executables (`ondura`, and on Windows `ondura-mail.exe`, `ondura-text.exe`,
 //! … loading this code from `ondura_core.dll`) only call it.
 
+#[cfg(any(windows, target_os = "linux"))]
+mod agent;
+mod agent_setup;
+#[cfg(any(windows, target_os = "linux"))]
+mod hardware;
 mod instance;
 mod notify;
 mod office;
@@ -70,6 +75,11 @@ pub fn run() -> i32 {
     #[cfg(target_os = "linux")]
     if std::env::args_os().any(|a| a == "--apply-update") {
         return update_helper::apply_linux_requests();
+    }
+    // The background service that keeps the line to the organisation's server.
+    #[cfg(any(windows, target_os = "linux"))]
+    if std::env::args_os().nth(1).is_some_and(|a| a == "--agent") {
+        return agent::run();
     }
     init_logging();
 
@@ -188,6 +198,7 @@ pub fn run() -> i32 {
             // Looks for updates shortly after the start and installs them
             // by itself (not for the Microsoft Store package).
             update::start_auto(app.handle());
+            managed_updates::start();
 
             // Accounts, background sync and the event bridge need the async
             // runtime. Only Ondura Mail syncs; the other apps read the shared
@@ -257,7 +268,7 @@ pub fn run() -> i32 {
             update::update_check,
             managed_updates::managed_updates_pending,
             managed_updates::managed_updates_answer,
-            managed_updates::managed_updates_choices,
+            managed_updates::managed_updates_overview,
             update::update_via_store,
             update::update_download,
             update::update_install,

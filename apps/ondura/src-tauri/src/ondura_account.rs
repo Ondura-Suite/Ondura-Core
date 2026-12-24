@@ -714,6 +714,7 @@ fn create_mail_account(state: &AppState, acc: &OnduraAccount, password: &str) ->
 /// (it is removed in Ondura Mail like any other).
 #[tauri::command]
 pub fn ondura_sign_out(key: String) -> CmdResult<()> {
+    crate::managed_updates::signing_out(&key);
     let mut list = accounts();
     list.retain(|a| a.key != key);
     save(&list)?;
