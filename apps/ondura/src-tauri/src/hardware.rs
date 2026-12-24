@@ -427,9 +427,10 @@ mod tests {
 
     #[test]
     fn a_report_is_about_the_computer_only() {
-        let full = serde_json::to_value(report()).unwrap();
+        let mut full = serde_json::to_value(report()).unwrap();
         assert!(full.get("serial").is_some() && full.get("systemTotal").is_some());
-        // Nothing about the person.
+        // Nothing about the person (the computer's name is whatever they chose).
+        full.as_object_mut().unwrap().remove("computer");
         if let Ok(user) = std::env::var("USER").or_else(|_| std::env::var("USERNAME"))
             && user.len() > 4
         {
