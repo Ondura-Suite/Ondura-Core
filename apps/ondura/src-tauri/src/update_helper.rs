@@ -526,7 +526,7 @@ fn apply_linux(package: &Path) -> Result<String, (String, String)> {
     } else {
         return Err(fail(format!("not an Ondura package: {name}")));
     };
-    let data = verified(package).map_err(&fail)?;
+    let data = verified(package).map_err(fail)?;
     let _ = std::fs::DirBuilder::new().recursive(true).mode(0o700).create(STAGING_DIR);
     let staged = Path::new(STAGING_DIR).join(format!("ondura-{}.{ext}", random_suffix()));
     let mut f = std::fs::OpenOptions::new().write(true).create_new(true).mode(0o600).open(&staged).map_err(|e| fail(e.to_string()))?;
