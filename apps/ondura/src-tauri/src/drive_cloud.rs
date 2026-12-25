@@ -319,7 +319,7 @@ mod imp {
 
     use windows::Win32::Foundation::{ERROR_NOT_A_CLOUD_FILE, HANDLE, NTSTATUS};
     use windows::Win32::Storage::CloudFilters::*;
-    use windows::Win32::Storage::FileSystem::{FILE_ATTRIBUTE_DIRECTORY, FILE_ATTRIBUTE_HIDDEN, FILE_ATTRIBUTE_NORMAL, FILE_BASIC_INFO, FILE_FLAG_BACKUP_SEMANTICS, FILE_FLAG_OPEN_REPARSE_POINT, FILE_READ_ATTRIBUTES, FILE_ATTRIBUTE_READONLY, FILE_ATTRIBUTE_SYSTEM, FILE_FLAGS_AND_ATTRIBUTES, FILE_WRITE_ATTRIBUTES, GetDiskFreeSpaceExW, MOVE_FILE_FLAGS, MoveFileExW, SetFileAttributesW};
+    use windows::Win32::Storage::FileSystem::{FILE_ATTRIBUTE_DIRECTORY, FILE_ATTRIBUTE_HIDDEN, FILE_ATTRIBUTE_NORMAL, FILE_BASIC_INFO, FILE_FLAG_BACKUP_SEMANTICS, FILE_FLAG_OPEN_REPARSE_POINT, FILE_READ_ATTRIBUTES, FILE_ATTRIBUTE_READONLY, FILE_FLAGS_AND_ATTRIBUTES, FILE_WRITE_ATTRIBUTES, GetDiskFreeSpaceExW, MOVE_FILE_FLAGS, MoveFileExW, SetFileAttributesW};
     use windows::core::{HSTRING, PCWSTR};
 
     const FILE_ATTRIBUTE_PINNED: u32 = 0x0008_0000;
@@ -868,33 +868,38 @@ mod imp {
     }
 
     /// Has the Explorer show a folder as one of `kind` ("Pictures": large
-    /// previews), as its properties do under "Optimize this folder for".
-    /// Whoever chose something there keeps it, and a view somebody picks in
-    /// the folder later counts more than this. Returns whether it was set.
+    /// previews), as "Optimize this folder for" in its properties does.
+    /// Windows remembers what it took a folder for when it was first opened,
+    /// so desktop.ini doesn't change it any more. Whoever chose something
+    /// there keeps it, and so does whoever picks another view in the folder
+    /// later. Returns whether it was set.
     pub fn show_as(folder: &Path, kind: &str) -> Result<bool, String> {
-        use windows::Win32::System::WindowsProgramming::{GetPrivateProfileStringW, WritePrivateProfileStringW};
-        let file = folder.join("desktop.ini");
-        let ini = HSTRING::from(file.as_os_str());
-        let (section, key) = (windows::core::w!("ViewState"), windows::core::w!("FolderType"));
-        let mut has = [0u16; 64];
-        if unsafe { GetPrivateProfileStringW(section, key, None, Some(&mut has), &ini) } > 0 {
-            return Ok(false);
-        }
-        // Windows writes neither read-only nor new files with the right marks.
-        let mark = |path: &Path, set: u32, clear: u32| {
-            let now = std::fs::symlink_metadata(path).map_err(|e| e.to_string())?.file_attributes() & 0x37;
-            unsafe { SetFileAttributesW(&HSTRING::from(path.as_os_str()), FILE_FLAGS_AND_ATTRIBUTES(now & !clear | set)) }.map_err(err)
+        use windows::Win32::System::Com::StructuredStorage::IPropertyBag;
+        use windows::Win32::System::Com::{COINIT_APARTMENTTHREADED, CoInitializeEx, CoTaskMemFree, CoUninitialize};
+        use windows::Win32::System::Variant::VARIANT;
+        use windows::Win32::UI::Shell::{SHGVSPB_PERFOLDER, SHGVSPB_PERUSER, SHGetViewStatePropertyBag, SHParseDisplayName};
+        let name = windows::core::w!("FolderType");
+        let set = || unsafe {
+            let mut id = std::ptr::null_mut();
+            SHParseDisplayName(&HSTRING::from(folder.as_os_str()), None, &mut id, 0, None)?;
+            let bag: windows::core::Result<IPropertyBag> = SHGetViewStatePropertyBag(Some(id), windows::core::w!("Shell"), (SHGVSPB_PERUSER | SHGVSPB_PERFOLDER) as u32);
+            CoTaskMemFree(Some(id as *const _));
+            let bag = bag?;
+            let mut chosen = VARIANT::default();
+            if bag.Read(name, &mut chosen, None).is_ok() && !chosen.to_string().is_empty() {
+                return Ok(false);
+            }
+            bag.Write(name, &VARIANT::from(kind)).map(|()| true)
         };
-        if file.exists() {
-            mark(&file, 0, FILE_ATTRIBUTE_READONLY.0)?;
+        // SAFETY: what is made in between is gone before COM is.
+        unsafe {
+            let started = CoInitializeEx(None, COINIT_APARTMENTTHREADED).is_ok();
+            let done = set();
+            if started {
+                CoUninitialize();
+            }
+            done.map_err(err)
         }
-        unsafe { WritePrivateProfileStringW(section, key, &HSTRING::from(kind), &ini) }.map_err(err)?;
-        mark(&file, FILE_ATTRIBUTE_HIDDEN.0 | FILE_ATTRIBUTE_SYSTEM.0, 0)?;
-        // Read only for folders with the read-only mark, see `copy_look`.
-        mark(folder, FILE_ATTRIBUTE_READONLY.0, 0)?;
-        let path = wide(folder.as_os_str());
-        unsafe { windows::Win32::UI::Shell::SHChangeNotify(windows::Win32::UI::Shell::SHCNE_UPDATEITEM, windows::Win32::UI::Shell::SHCNF_PATHW, Some(path.as_ptr() as *const _), None) };
-        Ok(true)
     }
 
     /// A link to the folder `to` (a junction, which needs no special rights
@@ -1119,27 +1124,32 @@ mod explorer {
     }
 
     /// How the Explorer opens a folder: view mode (1 icons, 4 details) and
-    /// size of the icons.
-    fn opened(folder: &Path) -> String {
+    /// size of the icons. `way`: the address it is opened with, its path if
+    /// empty. `choose`: the view somebody picks in it then.
+    fn opened(folder: &Path, way: &str, choose: &str) -> String {
         let script = r#"$s = New-Object -ComObject Shell.Application
-            $s.Open($env:FOLDER)
-            foreach ($i in 1..40) {
+            $s.Open($(if ($env:WAY) { $env:WAY } else { $env:FOLDER }))
+            foreach ($i in 1..80) {
                 Start-Sleep -Milliseconds 250
-                $w = $s.Windows() | Where-Object { $_.Document.Folder.Self.Path -eq $env:FOLDER } | Select-Object -First 1
+                $w = @($s.Windows() | Where-Object { $_.LocationURL -and ([uri]$_.LocationURL).LocalPath -eq $env:FOLDER })[0]
                 if ($w) { break }
             }
-            if (-not $w) { 'no window'; exit }
-            Start-Sleep -Milliseconds 700
+            if (-not $w) { 'no window, but ' + (@($s.Windows() | ForEach-Object { $_.LocationURL + ' ' + $_.LocationName }) -join ', '); exit }
+            Start-Sleep -Milliseconds 1500
             "$($w.Document.CurrentViewMode) $($w.Document.IconSize)"
-            $w.Quit()"#;
-        // Takes most of a minute there, and must not hold up everything.
-        let mut asked = std::process::Command::new("powershell").args(["-NoProfile", "-Command", script]).env("FOLDER", folder).stdout(std::process::Stdio::piped()).spawn().unwrap();
+            if ($env:CHOOSE) { $w.Document.CurrentViewMode = [int]$env:CHOOSE; Start-Sleep -Milliseconds 500 }
+            $w.Quit()
+            Start-Sleep -Milliseconds 800"#;
+        // A window that doesn't answer must not hold up everything.
+        let mut asked = std::process::Command::new("powershell").args(["-NoProfile", "-Command", script]).env("FOLDER", folder).env("WAY", way).env("CHOOSE", choose).stdout(std::process::Stdio::piped()).spawn().unwrap();
         let from = std::time::Instant::now();
-        while asked.try_wait().unwrap().is_none() && from.elapsed().as_secs() < 150 {
+        while asked.try_wait().unwrap().is_none() && from.elapsed().as_secs() < 90 {
             std::thread::sleep(std::time::Duration::from_millis(100));
         }
         let _ = asked.kill();
-        String::from_utf8_lossy(&asked.wait_with_output().unwrap().stdout).trim().to_string()
+        let view = String::from_utf8_lossy(&asked.wait_with_output().unwrap().stdout).trim().to_string();
+        println!("{} {way}: {view} ({} s)", folder.display(), from.elapsed().as_secs());
+        view
     }
 
     /// (Windows Server opens every folder with details.)
@@ -1157,29 +1167,33 @@ mod explorer {
             return;
         }
         // Folders in it, no pictures: nothing tells Windows what it is for.
-        for folder in ["Bilder", "Neu"] {
-            create_folder(&root, folder, 1, 1_700_000_000).unwrap();
-            create_folder(&root.join(folder), "Fotos", 1, 1_700_000_000).unwrap();
-            (0..5).for_each(|i| create_file(&root.join(folder).join("Fotos"), &format!("{i}.jpg"), 2, 1000, 1_700_000_000).unwrap());
+        let (used, new) = (root.join("Bilder"), root.join("Neu"));
+        for folder in [&used, &new] {
+            create_folder(&root, folder.file_name().unwrap().to_str().unwrap(), 1, 1_700_000_000).unwrap();
+            create_folder(folder, "Fotos", 1, 1_700_000_000).unwrap();
+            (0..5).for_each(|i| create_file(&folder.join("Fotos"), &format!("{i}.jpg"), 2, 1000, 1_700_000_000).unwrap());
         }
-        let look = |when: &str, path: &str| {
-            let from = std::time::Instant::now();
-            let view = opened(&root.join(path));
-            println!("{when}, {path}: {view} ({} s)", from.elapsed().as_secs());
-            view
-        };
-        // Opened before with details, like on computers that have it already.
-        look("as it is", "Bilder");
+        // From the navigation pane.
+        let pane = std::process::Command::new("reg").args(["query", &format!(r"HKLM\SOFTWARE\Microsoft\Windows\CurrentVersion\Explorer\SyncRootManager\{}", sync_root_id(&key)), "/v", "NamespaceCLSID"]).output().unwrap();
+        let pane = String::from_utf8_lossy(&pane.stdout).split_whitespace().last().unwrap().to_string();
+        let pane = format!(r"shell:::{pane}\Bilder");
+        // Opened with details before, like on computers that have it already.
+        let mut views = vec![opened(&used, "", ""), opened(&used, &pane, "")];
         let before = known_folder("pictures").unwrap();
-        set_known_folder("pictures", &root.join("Bilder")).unwrap();
-        for folder in ["Bilder", "Neu"] {
-            assert_eq!((show_as(&root.join(folder), "Pictures"), show_as(&root.join(folder), "Pictures")), (Ok(true), Ok(false)));
-        }
-        let views = [look("as pictures", "Bilder"), look("as pictures", "Neu")];
+        set_known_folder("pictures", &used).unwrap();
+        println!("known to Windows now");
+        opened(&used, "shell:My Pictures", "");
+        let set = [&used, &new].map(|f| (show_as(f, "Pictures"), show_as(f, "Pictures")));
+        println!("set: {set:?}");
+        views.extend([opened(&used, &pane, ""), opened(&used, "shell:My Pictures", ""), opened(&used, "", "4"), opened(&new, "", ""), opened(&new.join("Fotos"), "", "")]);
+        let again = show_as(&used, "Pictures");
+        views.push(opened(&used, "", ""));
         set_known_folder("pictures", &before).unwrap();
         unregister(&root, &key);
         let _ = std::fs::remove_dir_all(&root);
-        assert_eq!(views, ["1 96"; 2]);
+        assert_eq!(set, [(Ok(true), Ok(false)), (Ok(true), Ok(false))]);
+        assert_eq!(again, Ok(false));
+        assert_eq!(views, ["4 16", "4 16", "1 96", "1 96", "1 96", "1 96", "1 96", "4 16"], "the last one is what somebody chose");
     }
 
     #[test]
