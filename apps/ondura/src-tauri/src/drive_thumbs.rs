@@ -6,8 +6,8 @@
 //! it the small picture the server has made for the web app, the file itself
 //! stays online.
 //!
-//! The Explorer asks for files that are on this device too. Those get the
-//! preview Windows makes everywhere else, so nothing changes for them.
+//! It asks for synced files that are on this device too, and shows nothing for
+//! them otherwise: those get the preview Windows makes everywhere else.
 //!
 //! The class lives in a process of its own (`ondura-drive --thumbnails`),
 //! started by COM when a preview is wanted and gone a minute after the last
@@ -518,8 +518,10 @@ mod explorer {
         }
         assert_eq!(asked.lock().unwrap().len(), 0, "nothing is downloaded for a preview");
         assert_eq!(seen[1][0].1, Some((256, 192, RED)), "the server's picture");
-        // Everything on this device looks as it does without us.
-        assert_eq!(seen[0][3].1, Some((256, 128, GREEN)));
-        assert_eq!(seen[0][1..], seen[1][1..]);
+        // Windows shows nothing by itself for a synced file, even with its
+        // content here; everything else looks as it does without us.
+        let without: Vec<_> = seen[0].iter().filter(|(_, look)| look.is_some()).collect();
+        assert!(without.len() >= 3 && without.iter().all(|f| seen[1].contains(f)), "{without:?}");
+        assert!(seen[1].contains(&("Synchron.bmp", Some((256, 128, GREEN)))));
     }
 }
