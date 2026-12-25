@@ -1132,10 +1132,17 @@ mod explorer {
             Start-Sleep -Milliseconds 700
             "$($w.Document.CurrentViewMode) $($w.Document.IconSize)"
             $w.Quit()"#;
-        let out = std::process::Command::new("powershell").args(["-NoProfile", "-Command", script]).env("FOLDER", folder).output().unwrap();
-        format!("{}{}", String::from_utf8_lossy(&out.stdout).trim(), String::from_utf8_lossy(&out.stderr).trim())
+        // A window that doesn't answer must not hold up everything.
+        let mut asked = std::process::Command::new("powershell").args(["-NoProfile", "-Command", script]).env("FOLDER", folder).stdout(std::process::Stdio::piped()).spawn().unwrap();
+        let from = std::time::Instant::now();
+        while asked.try_wait().unwrap().is_none() && from.elapsed().as_secs() < 40 {
+            std::thread::sleep(std::time::Duration::from_millis(100));
+        }
+        let _ = asked.kill();
+        String::from_utf8_lossy(&asked.wait_with_output().unwrap().stdout).trim().to_string()
     }
 
+    /// (Windows Server opens every folder with details.)
     #[test]
     #[ignore]
     fn pictures_are_shown_large() {
@@ -1143,44 +1150,36 @@ mod explorer {
         let temp = std::env::temp_dir().canonicalize().unwrap();
         let temp = Path::new(temp.to_str().unwrap().trim_start_matches(r"\\?\")).to_path_buf();
         let root = temp.join(format!("ondura-views-{}", std::process::id()));
-        let plain = temp.join(format!("ondura-views-plain-{}", std::process::id()));
-        std::fs::create_dir_all(plain.join("Fotos")).unwrap();
         std::fs::create_dir_all(&root).unwrap();
-        (0..5).for_each(|i| std::fs::write(plain.join("Fotos").join(format!("{i}.jpg")), "x").unwrap());
-        println!("no sync root, pictures: {}", opened(&plain.join("Fotos")));
-        println!("no sync root, a folder: {}", opened(&plain));
         let key = format!("views-{}", std::process::id());
         if let Err(e) = register(&root, &key, "Ondura test", std::sync::Arc::new(|_, _| Err("nothing to fetch".into()))) {
             println!("no sync root here: {e}");
             return;
         }
-        for folder in ["Bilder", "Nur Fotos", "Neu", "Bekannt"] {
+        // Folders in it, no pictures: nothing tells Windows what it is for.
+        for folder in ["Bilder", "Neu"] {
             create_folder(&root, folder, 1, 1_700_000_000).unwrap();
-        }
-        for folder in ["Bilder", "Bekannt"] {
             create_folder(&root.join(folder), "Fotos", 1, 1_700_000_000).unwrap();
-            create_folder(&root.join(folder), "Leer", 1, 1_700_000_000).unwrap();
+            (0..5).for_each(|i| create_file(&root.join(folder).join("Fotos"), &format!("{i}.jpg"), 2, 1000, 1_700_000_000).unwrap());
         }
-        for folder in ["Nur Fotos", "Bilder/Fotos", "Bekannt/Fotos"] {
-            (0..5).for_each(|i| create_file(&root.join(folder), &format!("{i}.jpg"), 2, 1000, 1_700_000_000).unwrap());
-        }
-        let look = |when: &str, folders: &[&str]| folders.iter().for_each(|f| println!("{when}, {f}: {}", opened(&root.join(f.replace('/', "\\")))));
-        look("as it is", &["Bilder", "Bilder/Fotos", "Bilder/Leer", "Nur Fotos"]);
+        let look = |when: &str, path: &str| {
+            let view = opened(&root.join(path));
+            println!("{when}, {path}: {view}");
+            view
+        };
+        // Opened before with details, like on computers that have it already.
+        look("as it is", "Bilder");
+        let before = known_folder("pictures").unwrap();
+        set_known_folder("pictures", &root.join("Bilder")).unwrap();
+        look("known to Windows", "Bilder");
         for folder in ["Bilder", "Neu"] {
             assert_eq!((show_as(&root.join(folder), "Pictures"), show_as(&root.join(folder), "Pictures")), (Ok(true), Ok(false)));
         }
-        println!("{:?}", std::fs::read_to_string(root.join("Bilder").join("desktop.ini")));
-        look("as pictures", &["Bilder", "Bilder/Fotos", "Bilder/Leer", "Neu"]);
-        let before = known_folder("pictures").unwrap();
-        set_known_folder("pictures", &root.join("Bekannt")).unwrap();
-        look("known to Windows", &["Bekannt", "Bekannt/Fotos", "Bekannt/Leer"]);
+        let views = [look("as pictures", "Bilder"), look("as pictures", "Neu"), look("in it", r"Neu\Fotos")];
         set_known_folder("pictures", &before).unwrap();
-        println!("the usual one: {}", opened(&before));
-        let kept = std::process::Command::new("reg").args(["query", r"HKCU\Software\Classes\Local Settings\Software\Microsoft\Windows\Shell\Bags", "/s", "/f", "FolderType"]).output().unwrap();
-        println!("{}", String::from_utf8_lossy(&kept.stdout));
         unregister(&root, &key);
         let _ = std::fs::remove_dir_all(&root);
-        let _ = std::fs::remove_dir_all(&plain);
+        assert_eq!(views, ["1 96"; 3]);
     }
 
     #[test]
