@@ -71,6 +71,7 @@ jobs:
           "$tests" drive_sync
           "$tests" --ignored --exact drive_sync::moves::tests::a_profile_folder_moves_and_comes_back | tee moved.txt
           grep -q "1 passed" moved.txt
+          "$tests" --ignored --nocapture --exact drive_cloud::explorer::folders_are_shown_as_synced
 
   bundle:
     needs: [test, drive-windows]

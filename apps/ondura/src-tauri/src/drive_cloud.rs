@@ -84,6 +84,12 @@ mod other {
     pub fn mark_in_sync(_path: &Path, _id: i64) -> Result<(), String> {
         Ok(())
     }
+    pub fn settle(_path: &Path, _file: Option<(u64, i64)>) -> Result<bool, String> {
+        Ok(false)
+    }
+    pub fn leave_out(_path: &Path) -> Result<(), String> {
+        Ok(())
+    }
     pub fn replace_content(_path: &Path, _id: i64, _size: u64, _mtime: i64) -> Result<(), String> {
         Err("unsupported".into())
     }
@@ -137,6 +143,18 @@ mod other {
         }
     }
     pub fn copy_look(_from: &Path, _to: &Path) {}
+
+    /// A link to the folder `to`.
+    pub fn link(at: &Path, to: &Path) -> std::io::Result<()> {
+        std::os::unix::fs::symlink(to, at)
+    }
+    /// Takes a link away, not what is behind it.
+    pub fn unlink(at: &Path) -> std::io::Result<()> {
+        std::fs::remove_file(at)
+    }
+    pub fn is_system_link(_path: &Path) -> bool {
+        false
+    }
 
     /// Renames a file or folder, never over something.
     pub fn rename_new(from: &Path, to: &Path) -> std::io::Result<()> {
@@ -288,9 +306,9 @@ mod imp {
     use std::os::windows::fs::MetadataExt;
     use std::sync::{Arc, Mutex, OnceLock};
 
-    use windows::Win32::Foundation::{HANDLE, NTSTATUS};
+    use windows::Win32::Foundation::{ERROR_NOT_A_CLOUD_FILE, HANDLE, NTSTATUS};
     use windows::Win32::Storage::CloudFilters::*;
-    use windows::Win32::Storage::FileSystem::{FILE_ATTRIBUTE_DIRECTORY, FILE_ATTRIBUTE_HIDDEN, FILE_ATTRIBUTE_NORMAL, FILE_BASIC_INFO, FILE_FLAG_BACKUP_SEMANTICS, FILE_READ_ATTRIBUTES, FILE_ATTRIBUTE_READONLY, FILE_FLAGS_AND_ATTRIBUTES, FILE_WRITE_ATTRIBUTES, GetDiskFreeSpaceExW, MOVE_FILE_FLAGS, MoveFileExW, SetFileAttributesW};
+    use windows::Win32::Storage::FileSystem::{FILE_ATTRIBUTE_DIRECTORY, FILE_ATTRIBUTE_HIDDEN, FILE_ATTRIBUTE_NORMAL, FILE_BASIC_INFO, FILE_FLAG_BACKUP_SEMANTICS, FILE_FLAG_OPEN_REPARSE_POINT, FILE_READ_ATTRIBUTES, FILE_ATTRIBUTE_READONLY, FILE_FLAGS_AND_ATTRIBUTES, FILE_WRITE_ATTRIBUTES, GetDiskFreeSpaceExW, MOVE_FILE_FLAGS, MoveFileExW, SetFileAttributesW};
     use windows::core::{HSTRING, PCWSTR};
 
     const FILE_ATTRIBUTE_PINNED: u32 = 0x0008_0000;
@@ -299,6 +317,7 @@ mod imp {
     const FILE_ATTRIBUTE_RECALL_ON_DATA_ACCESS: u32 = 0x0040_0000;
     const FILE_ATTRIBUTE_REPARSE_POINT: u32 = 0x0000_0400;
     const FILE_ATTRIBUTE_OFFLINE: u32 = 0x0000_1000;
+    const IO_REPARSE_TAG_MOUNT_POINT: u32 = 0xA000_0003;
     const STATUS_SUCCESS: NTSTATUS = NTSTATUS(0);
     const STATUS_UNSUCCESSFUL: NTSTATUS = NTSTATUS(0xC000_0001_u32 as i32);
     /// Data is handed to Windows in pieces of this size (a multiple of 4 KiB).
@@ -372,7 +391,10 @@ mod imp {
             info.SetHydrationPolicy(StorageProviderHydrationPolicy::Full).map_err(err)?;
             info.SetHydrationPolicyModifier(StorageProviderHydrationPolicyModifier::AutoDehydrationAllowed).map_err(err)?;
             info.SetPopulationPolicy(StorageProviderPopulationPolicy::AlwaysFull).map_err(err)?;
-            info.SetInSyncPolicy(StorageProviderInSyncPolicy::FileLastWriteTime | StorageProviderInSyncPolicy::DirectoryLastWriteTime).map_err(err)?;
+            // Not DirectoryLastWriteTime: every file that comes or goes would
+            // mark its folder as changed, for good. The Explorer shows a
+            // folder by what is in it anyway.
+            info.SetInSyncPolicy(StorageProviderInSyncPolicy::FileLastWriteTime).map_err(err)?;
             info.SetHardlinkPolicy(StorageProviderHardlinkPolicy::None).map_err(err)?;
             info.SetShowSiblingsAsGroup(false).map_err(err)?;
             info.SetVersion(&HSTRING::from(env!("CARGO_PKG_VERSION"))).map_err(err)?;
@@ -600,6 +622,60 @@ mod imp {
         Ok(())
     }
 
+    /// A handle for the attributes only: that neither downloads the content
+    /// nor gets in the way of other programs.
+    pub(super) fn attributes_of(path: &Path) -> Result<std::fs::File, String> {
+        use std::os::windows::fs::OpenOptionsExt;
+        std::fs::OpenOptions::new().access_mode((FILE_READ_ATTRIBUTES | FILE_WRITE_ATTRIBUTES).0).custom_flags((FILE_FLAG_BACKUP_SEMANTICS | FILE_FLAG_OPEN_REPARSE_POINT).0).open(path).map_err(|e| e.to_string())
+    }
+
+    /// Pin state and whether it is in sync; `None` for what isn't a
+    /// placeholder.
+    pub(super) fn placeholder(f: &std::fs::File) -> Result<Option<(CF_PIN_STATE, bool)>, String> {
+        use std::os::windows::io::AsRawHandle;
+        // Room for our identity (8 bytes), aligned for the numbers in it.
+        let mut info = [0u64; 32];
+        match unsafe { CfGetPlaceholderInfo(HANDLE(f.as_raw_handle()), CF_PLACEHOLDER_INFO_BASIC, info.as_mut_ptr() as *mut _, std::mem::size_of_val(&info) as u32, None) } {
+            Ok(()) => {
+                // SAFETY: filled by the call, large enough and aligned.
+                let info = unsafe { &*(info.as_ptr() as *const CF_PLACEHOLDER_BASIC_INFO) };
+                Ok(Some((info.PinState, info.InSyncState == CF_IN_SYNC_STATE_IN_SYNC)))
+            }
+            Err(e) if e.code() == ERROR_NOT_A_CLOUD_FILE.to_hresult() => Ok(None),
+            Err(e) => Err(err(e)),
+        }
+    }
+
+    /// Marks what a pass found to be the same on both sides as in sync,
+    /// unless it is: the Explorer shows the arrows of a transfer on it
+    /// otherwise, and on every folder above. `file`: size and date the pass
+    /// saw. Returns whether something had to be done.
+    pub fn settle(path: &Path, file: Option<(u64, i64)>) -> Result<bool, String> {
+        use std::os::windows::io::AsRawHandle;
+        let f = attributes_of(path)?;
+        if !matches!(placeholder(&f)?, Some((_, false))) {
+            return Ok(false);
+        }
+        let set = |state| unsafe { CfSetInSyncState(HANDLE(f.as_raw_handle()), state, CF_SET_IN_SYNC_FLAG_NONE, None) }.map_err(err);
+        set(CF_IN_SYNC_STATE_IN_SYNC)?;
+        // Windows may drop the content of a file that is in sync: not when
+        // it was changed this moment.
+        let same = |m: std::fs::Metadata| file.is_none_or(|(size, date)| m.len() == size && m.modified().is_ok_and(|t| t.duration_since(std::time::UNIX_EPOCH).is_ok_and(|t| t.as_secs() as i64 == date)));
+        if !f.metadata().is_ok_and(same) {
+            set(CF_IN_SYNC_STATE_NOT_IN_SYNC)?;
+            return Ok(false);
+        }
+        Ok(true)
+    }
+
+    /// Tells the Explorer that a file is never synced. It would show it, and
+    /// every folder above, as waiting for its turn.
+    pub fn leave_out(path: &Path) -> Result<(), String> {
+        use std::os::windows::io::AsRawHandle;
+        let f = attributes_of(path)?;
+        unsafe { CfSetPinState(HANDLE(f.as_raw_handle()), CF_PIN_STATE_EXCLUDED, CF_SET_PIN_FLAG_NONE, None) }.map_err(err)
+    }
+
     /// Keeps a file out of sight in the Explorer.
     pub fn hide(path: &Path) {
         let p = wide(path.as_os_str());
@@ -645,6 +721,14 @@ mod imp {
             "music" => FOLDERID_Music,
             "videos" => FOLDERID_Videos,
             "downloads" => FOLDERID_Downloads,
+            // Inside of those, but with a place of their own in Windows.
+            "screenshots" => FOLDERID_Screenshots,
+            "camera-roll" => FOLDERID_CameraRoll,
+            "saved-pictures" => FOLDERID_SavedPictures,
+            "photo-albums" => FOLDERID_PhotoAlbums,
+            "playlists" => FOLDERID_Playlists,
+            "captures" => FOLDERID_AppCaptures,
+            "recorded-calls" => FOLDERID_RecordedCalls,
             _ => return None,
         })
     }
@@ -705,6 +789,57 @@ mod imp {
         let Ok(meta) = std::fs::symlink_metadata(to) else { return };
         let p = wide(to.as_os_str());
         let _ = unsafe { SetFileAttributesW(PCWSTR(p.as_ptr()), FILE_FLAGS_AND_ATTRIBUTES(meta.file_attributes() & 0x37 | FILE_ATTRIBUTE_READONLY.0)) };
+    }
+
+    /// A link to the folder `to` (a junction, which needs no special rights
+    /// and which every program follows). Not to the network: Windows has no
+    /// such links.
+    pub fn link(at: &Path, to: &Path) -> std::io::Result<()> {
+        use std::os::windows::fs::OpenOptionsExt;
+        use std::os::windows::io::AsRawHandle;
+        use std::path::{Component, Prefix};
+        let local = matches!(to.components().next(), Some(Component::Prefix(p)) if matches!(p.kind(), Prefix::Disk(_))) && to.is_absolute();
+        if !local || !to.is_dir() {
+            return Err(std::io::ErrorKind::Unsupported.into());
+        }
+        let shown: Vec<u16> = to.as_os_str().encode_wide().collect();
+        let target: Vec<u16> = r"\??\".encode_utf16().chain(shown.iter().copied()).collect();
+        // REPARSE_DATA_BUFFER for a mount point: where the two names are in
+        // what follows, in bytes, each with a zero at its end.
+        let (a, b) = (target.len() as u16 * 2, shown.len() as u16 * 2);
+        let mut data: Vec<u16> = vec![0, a, a + 2, b];
+        data.extend(target.into_iter().chain([0]).chain(shown).chain([0]));
+        let mut buffer: Vec<u8> = IO_REPARSE_TAG_MOUNT_POINT.to_le_bytes().to_vec();
+        buffer.extend((data.len() as u16 * 2).to_le_bytes());
+        buffer.extend([0, 0]);
+        buffer.extend(data.iter().flat_map(|c| c.to_le_bytes()));
+        std::fs::create_dir(at)?;
+        let set = || {
+            let f = std::fs::OpenOptions::new().write(true).custom_flags((FILE_FLAG_BACKUP_SEMANTICS | FILE_FLAG_OPEN_REPARSE_POINT).0).open(at)?;
+            let mut n = 0;
+            // SAFETY: an open handle, and a buffer of the length given.
+            let ok = unsafe { windows_sys::Win32::System::IO::DeviceIoControl(f.as_raw_handle(), windows_sys::Win32::System::Ioctl::FSCTL_SET_REPARSE_POINT, buffer.as_ptr() as *const _, buffer.len() as u32, std::ptr::null_mut(), 0, &mut n, std::ptr::null_mut()) };
+            if ok == 0 { Err(std::io::Error::last_os_error()) } else { Ok(()) }
+        };
+        set().inspect_err(|_| {
+            // Empty: just made.
+            let _ = std::fs::remove_dir(at);
+        })
+    }
+
+    /// Takes a link away, not what is behind it.
+    pub fn unlink(at: &Path) -> std::io::Result<()> {
+        if !std::fs::symlink_metadata(at)?.file_type().is_symlink() {
+            return Err(std::io::ErrorKind::InvalidInput.into());
+        }
+        std::fs::remove_dir(at)
+    }
+
+    /// The hidden "My Music", "My Pictures" and "My Videos" Windows has in
+    /// Documents for programs from before 2006.
+    pub fn is_system_link(path: &Path) -> bool {
+        let hidden = std::fs::symlink_metadata(path).is_ok_and(|m| m.file_type().is_symlink() && m.file_attributes() & FILE_ATTRIBUTE_HIDDEN.0 != 0);
+        hidden && std::fs::read_link(path).is_ok_and(|to| ["music", "pictures", "videos"].iter().filter_map(|id| default_folder(id)).any(|p| p.as_os_str().eq_ignore_ascii_case(to.as_os_str())))
     }
 
     /// Renames a file or folder, never over something.
@@ -815,6 +950,91 @@ mod imp {
         let mut c = std::process::Command::new(program);
         c.creation_flags(0x0800_0000);
         c
+    }
+}
+
+/// A sync root of its own, on a computer nobody works at.
+#[cfg(all(test, windows))]
+mod explorer {
+    use super::*;
+    use windows::Win32::Storage::CloudFilters::{CF_IN_SYNC_STATE_NOT_IN_SYNC, CF_SET_IN_SYNC_FLAG_NONE, CfSetInSyncState};
+    use windows::Win32::System::Com::{COINIT_APARTMENTTHREADED, CoInitializeEx};
+    use windows::Win32::UI::Shell::PropertiesSystem::{IPropertyStore, PSGetPropertyKeyFromName, SHGetPropertyStoreFromParsingName};
+    use windows::core::PCWSTR;
+
+    /// What the Explorer would show, as far as its properties say.
+    fn shown(path: &Path) -> String {
+        use std::os::windows::ffi::OsStrExt;
+        let p: Vec<u16> = path.as_os_str().encode_wide().chain([0]).collect();
+        let store: windows::core::Result<IPropertyStore> = unsafe { SHGetPropertyStoreFromParsingName(PCWSTR(p.as_ptr()), None, Default::default()) };
+        let Ok(store) = store else { return "?".into() };
+        ["System.StorageProviderState", "System.FilePlaceholderStatus", "System.StorageProviderUIStatus", "System.FileOfflineAvailabilityStatus"]
+            .map(|name| {
+                let n: Vec<u16> = name.encode_utf16().chain([0]).collect();
+                let mut key = Default::default();
+                let value = unsafe { PSGetPropertyKeyFromName(PCWSTR(n.as_ptr()), &mut key).and_then(|()| store.GetValue(&key)) };
+                format!("{}={}", &name[7..], value.map(|v| v.to_string()).unwrap_or_else(|e| e.message()))
+            })
+            .join(" ")
+    }
+
+    #[test]
+    #[ignore]
+    fn folders_are_shown_as_synced() {
+        let _ = unsafe { CoInitializeEx(None, COINIT_APARTMENTTHREADED) };
+        let root = std::env::temp_dir().join(format!("ondura-explorer-{}", std::process::id()));
+        std::fs::create_dir_all(&root).unwrap();
+        println!("supported: {}", supported());
+        let key = format!("test-{}", std::process::id());
+        if let Err(e) = register(&root, &key, "Ondura test", std::sync::Arc::new(|_, _| Err("nothing to fetch".into()))) {
+            println!("no sync root here: {e}");
+            return;
+        }
+        create_folder(&root, "Bilder", 1, 1_700_000_000).unwrap();
+        let folder = root.join("Bilder");
+        create_file(&folder, "online.jpg", 2, 1000, 1_700_000_000).unwrap();
+        let marked = |p: &Path| placeholder(&attributes_of(p).unwrap()).unwrap();
+        println!("new: {:?} {}", marked(&folder), shown(&folder));
+        assert!(marked(&folder).unwrap().1);
+
+        // Something comes into the folder.
+        let file = folder.join("neu.txt");
+        std::fs::write(&file, "neu").unwrap();
+        println!("with a new file: {:?} {}", marked(&folder), shown(&folder));
+        assert_eq!(marked(&file), None);
+        assert!(marked(&folder).unwrap().1, "a new file changes the folder, but it is as synced as before");
+        mark_in_sync(&file, 3).unwrap();
+        println!("uploaded: {:?} {}", marked(&folder), shown(&folder));
+        assert!(marked(&file).unwrap().1);
+
+        // Lost its mark, like all folders up to 1.1.111.
+        {
+            use std::os::windows::io::AsRawHandle;
+            let f = attributes_of(&folder).unwrap();
+            unsafe { CfSetInSyncState(windows::Win32::Foundation::HANDLE(f.as_raw_handle()), CF_IN_SYNC_STATE_NOT_IN_SYNC, CF_SET_IN_SYNC_FLAG_NONE, None) }.unwrap();
+        }
+        println!("without its mark: {:?} {}", marked(&folder), shown(&folder));
+        assert_eq!((settle(&folder, None), settle(&folder, None)), (Ok(true), Ok(false)));
+        assert!(marked(&folder).unwrap().1);
+
+        // A file that is changed is still to be uploaded.
+        std::fs::write(&file, "geändert").unwrap();
+        assert!(!marked(&file).unwrap().1);
+        assert_eq!(settle(&file, Some((3, 1))), Ok(false));
+        assert!(!marked(&file).unwrap().1);
+        println!("changed file: {:?} {}", marked(&folder), shown(&folder));
+        mark_in_sync(&file, 3).unwrap();
+
+        // What is never synced.
+        let own = folder.join("desktop.ini");
+        std::fs::write(&own, "[.ShellClassInfo]").unwrap();
+        println!("with a desktop.ini: {:?} {} / {}", marked(&own), shown(&own), shown(&folder));
+        leave_out(&own).unwrap();
+        println!("left out: {:?} {} / {}", marked(&own), shown(&own), shown(&folder));
+        assert_eq!(std::fs::read_to_string(&own).unwrap(), "[.ShellClassInfo]");
+
+        unregister(&root, &key);
+        let _ = std::fs::remove_dir_all(&root);
     }
 }
 

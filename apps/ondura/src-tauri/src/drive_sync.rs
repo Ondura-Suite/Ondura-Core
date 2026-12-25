@@ -50,6 +50,7 @@ use crate::ondura_account::{Request, query, request};
 mod dates;
 mod guard;
 mod moves;
+mod states;
 
 pub use guard::{Question, Side};
 pub use moves::Origin;
@@ -1353,6 +1354,13 @@ async fn sync_pair(remote: &Remote<'_>, pair: &Pair, skip: &HashSet<String>, dir
     save_state(dir, pair, &seen);
     std::mem::take(&mut pass.dates).finish(remote, pair, &l, &r, &mut seen).await;
     save_state(dir, pair, &seen);
+    if pair.virt && !halted {
+        let (root, l, seen) = (pair.local.clone(), l, seen.clone());
+        let marked = tokio::task::spawn_blocking(move || states::settle(&root, &l, &seen)).await.unwrap_or_default();
+        if marked > 0 {
+            tracing::debug!(marked, "marked as in sync");
+        }
+    }
     // Not reached in this pass (stopped after too many errors).
     let rest = planned.values().fold(Pending::default(), |mut t, p| {
         t.add(p);
@@ -3241,12 +3249,18 @@ pub fn drive_open(app: AppHandle, path: Option<String>) -> CmdResult<()> {
     app.opener().open_path(p.to_string_lossy(), None::<&str>).map_err(|e| e.to_string())
 }
 
+/// Where a file of the recent activity is. Those from before a profile folder
+/// moved into the Ondura folder are named from that folder on.
+fn find_synced(c: &Config, path: &str) -> Option<PathBuf> {
+    pairs(c).into_iter().map(|p| p.local).chain(profile_paths().into_iter().flatten().filter(|p| moves::inside(p, &root_of(c)))).map(|p| p.join(path)).find(|p| p.exists())
+}
+
 /// A file of the recent activity: opened, or shown in its folder.
 #[tauri::command]
 pub fn drive_open_activity(app: AppHandle, path: String, reveal: bool) -> CmdResult<()> {
     use tauri_plugin_opener::OpenerExt;
     let c = config();
-    let full = pairs(&c).into_iter().map(|p| p.local.join(&path)).find(|p| p.exists()).ok_or_else(|| ondura_i18n::tr!("„{0}“ gibt es auf diesem Computer nicht mehr.", name_of(&path)))?;
+    let full = find_synced(&c, &path).ok_or_else(|| ondura_i18n::tr!("„{0}“ gibt es auf diesem Computer nicht mehr.", name_of(&path)))?;
     // A program or script (of anyone in a shared library) isn't started
     // from the list: it is shown in its folder.
     if reveal || crate::names::runs_code(name_of(&path)) {
@@ -3261,7 +3275,7 @@ pub fn drive_open_activity(app: AppHandle, path: String, reveal: bool) -> CmdRes
 #[tauri::command]
 pub async fn drive_activity_tool(app: AppHandle, path: String, kind: String) -> CmdResult<()> {
     let c = config();
-    let full = pairs(&c).into_iter().map(|p| p.local.join(&path)).find(|p| p.exists()).ok_or_else(|| ondura_i18n::tr!("„{0}“ gibt es auf diesem Computer nicht mehr.", name_of(&path)))?;
+    let full = find_synced(&c, &path).ok_or_else(|| ondura_i18n::tr!("„{0}“ gibt es auf diesem Computer nicht mehr.", name_of(&path)))?;
     let full = full.to_string_lossy().into_owned();
     let r = if kind == "share" { crate::windows::open_drive_share(&app, &full) } else { crate::windows::open_drive_versions(&app, &full) };
     r.map_err(|e| e.to_string())

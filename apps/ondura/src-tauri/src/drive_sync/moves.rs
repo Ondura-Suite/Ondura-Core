@@ -17,6 +17,10 @@
 //! * no pass runs meanwhile, and what the last pass saw is taken over only
 //!   for files that have arrived ([`Move`] is on disk until then). Whatever
 //!   is missing after an interruption is merged again, never deleted.
+//!
+//! Some programs wrote down where a folder is instead of asking Windows. The
+//! old place becomes a link to the new one for them, and what they put there
+//! in the meantime comes along ([`old_places`]).
 
 use super::*;
 
@@ -30,6 +34,9 @@ pub struct Origin {
     /// The Ondura folder it moved into. Not in it any more: somebody took it
     /// out again, and it stays there.
     pub root: String,
+    /// Where the link leads that is at `path` now.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub link: Option<String>,
 }
 
 /// What happens to files that are only in the cloud.
@@ -60,6 +67,10 @@ pub(super) struct Move {
     pub(super) back: bool,
     /// What is still to be done, as far as it is known (paths below `from`).
     pub(super) left: Option<BTreeSet<String>>,
+    /// The folder is synced at its new place already: nothing there makes
+    /// room, not even files that are only online.
+    #[serde(default)]
+    pub(super) late: bool,
 }
 
 fn journal(dir: &Path, id: &str) -> PathBuf {
@@ -295,6 +306,7 @@ impl Carrier<'_> {
         if let Some(t) = there {
             let t = if t.file_type().is_symlink() { None } else { Some(node(t)) };
             match t {
+                Some(t) if self.m.late && t.cloud.dehydrated => to = free_name(&to)?,
                 // Only its name is there, the content is in the drive. The
                 // next pass compares the two.
                 Some(t) if t.cloud.dehydrated => std::fs::remove_file(&to)?,
@@ -421,7 +433,7 @@ fn wanted(dir: &Path, c: &Config) -> Vec<Move> {
         // be read any more, and comes from the drive.
         let ours = c.origins.get(id).is_some_and(|o| inside(&from, Path::new(&o.root)));
         let online = if ours { Online::Stay } else { Online::Read };
-        out.push(Move { id: id.into(), to: root_of(c).join(&name), name, from, copy, online, back: false, left: None });
+        out.push(Move { id: id.into(), to: root_of(c).join(&name), name, from, copy, online, back: false, left: None, late: false });
     }
     out.sort_by_key(|m| std::cmp::Reverse(m.from.components().count()));
     out
@@ -451,7 +463,7 @@ pub(super) fn run(dir: &Path) -> CmdResult<()> {
             FAILED.lock().unwrap().insert(id, now());
         }
     }
-    Ok(())
+    old_places(dir)
 }
 
 /// The backup of a folder begins or ends: what went wrong before doesn't
@@ -494,7 +506,8 @@ fn note_origin(m: &Move) -> CmdResult<()> {
         _ if m.copy => default_place(&m.id).to_string_lossy().into_owned(),
         _ => m.from.to_string_lossy().into_owned(),
     };
-    c.origins.insert(m.id.clone(), Origin { path, root: root.to_string_lossy().into_owned() });
+    let link = before.and_then(|o| o.link.clone());
+    c.origins.insert(m.id.clone(), Origin { path, root: root.to_string_lossy().into_owned(), link });
     save_config(&c)
 }
 
@@ -513,9 +526,13 @@ pub(super) fn stop(dir: &Path, c: &mut Config, id: &str, name: &str) -> CmdResul
     retry(id);
     let origin = c.origins.get(id).cloned();
     if let Some(from) = cloud::known_folder(id).filter(|_| moved_into_root(c, id)) {
-        let to = origin.map(|o| PathBuf::from(o.path)).filter(|p| !inside(p, &root_of(c))).unwrap_or_else(|| default_place(id));
+        let to = origin.as_ref().map(|o| PathBuf::from(&o.path)).filter(|p| !inside(p, &root_of(c))).unwrap_or_else(|| default_place(id));
+        // A real folder again, not the link to the one it leaves.
+        if leads_to(&to).is_some_and(|t| same_place(&t, &from) || origin.as_ref().is_some_and(|o| o.is_link(&t))) {
+            cloud::unlink(&to).map_err(|e| format!("{}: {e}", to.display()))?;
+        }
         std::fs::create_dir_all(&to).map_err(|e| format!("{}: {e}", to.display()))?;
-        let m = Move { id: id.into(), name: name.into(), from, to, copy: true, online: Online::Stay, back: true, left: None };
+        let m = Move { id: id.into(), name: name.into(), from, to, copy: true, online: Online::Stay, back: true, left: None, late: false };
         room(&m)?;
         end(dir, id);
         save(dir, &m)?;
@@ -569,6 +586,7 @@ fn go_on(dir: &Path, mut m: Move) -> CmdResult<()> {
         Err(_) => Carried::default(),
     };
     tracing::info!(folder = id, files = carried.files, left = carried.left.len(), online = carried.online, "profile folder moved");
+    follow(&m.from, &m.to);
     if first && !m.back {
         take_over(dir, &m)?;
     }
@@ -597,6 +615,182 @@ fn go_on(dir: &Path, mut m: Move) -> CmdResult<()> {
         save(dir, &m)?;
     }
     Ok(())
+}
+
+// ------------------------------------------------------ the old places --
+
+/// Folders inside of these that have a place of their own in Windows, once
+/// something set it: they would stay behind.
+const INNER: [&str; 7] = ["screenshots", "camera-roll", "saved-pictures", "photo-albums", "playlists", "captures", "recorded-calls"];
+
+/// Tells Windows that what it looks for in `from` is in `to` now.
+fn follow(from: &Path, to: &Path) {
+    for id in INNER {
+        let Some(old) = cloud::known_folder(id).filter(|p| inside(p, from) && !inside(p, to)) else { continue };
+        let new = to.join(old.components().skip(from.components().count()).collect::<PathBuf>());
+        if let Err(e) = std::fs::create_dir_all(&new).map_err(|e| e.to_string()).and_then(|()| cloud::set_known_folder(id, &new)) {
+            // The link leads there as well.
+            tracing::debug!(error = %e, folder = id, "a folder in a moved one keeps its old place");
+        }
+    }
+}
+
+fn same_place(a: &Path, b: &Path) -> bool {
+    inside(a, b) && inside(b, a)
+}
+
+/// Where a link leads; `None` for a folder, and where there is nothing.
+fn leads_to(path: &Path) -> Option<PathBuf> {
+    let link = std::fs::symlink_metadata(path).is_ok_and(|m| m.file_type().is_symlink());
+    let to = std::fs::read_link(path).ok().filter(|_| link)?;
+    Some(to.to_str().and_then(|t| t.strip_prefix(r"\\?\")).map(PathBuf::from).unwrap_or(to))
+}
+
+impl Origin {
+    fn is_link(&self, target: &Path) -> bool {
+        self.link.as_ref().is_some_and(|l| same_place(Path::new(l), target))
+    }
+}
+
+/// Sees to the places the folders had before: see the top. Between two
+/// passes only.
+fn old_places(dir: &Path) -> CmdResult<()> {
+    let c = config();
+    for (id, name) in profile_names() {
+        let (Some(origin), Some(new)) = (c.origins.get(id), cloud::known_folder(id)) else { continue };
+        let old = PathBuf::from(&origin.path);
+        let link = if !moved_into_root(&c, id) {
+            // Somebody put the folder elsewhere: programs find that one, and
+            // at the old place there may be a real folder again.
+            if leads_to(&old).is_some_and(|t| origin.is_link(&t)) {
+                if let Err(e) = cloud::unlink(&old) {
+                    tracing::warn!(error = %e, folder = id, "the link at the old place stays");
+                    continue;
+                }
+                if same_place(&old, &new) {
+                    std::fs::create_dir(&old).map_err(|e| format!("{}: {e}", old.display()))?;
+                }
+            }
+            None
+        } else if !profile_on(&c, id) || load(dir, id).is_some() || !new.is_dir() || inside(&old, &new) || inside(&new, &old) || inside(&old, &root_of(&c)) {
+            continue;
+        } else {
+            let name = c.names.get(id).cloned().unwrap_or(name);
+            match old_place(dir, id, &name, &old, &new, origin) {
+                Ok(true) => Some(new.to_string_lossy().into_owned()),
+                Ok(false) => continue,
+                Err(e) if e == guard::HALTED => return Err(e),
+                Err(e) => {
+                    tracing::debug!(error = %e, folder = id, "no link at the old place yet");
+                    continue;
+                }
+            }
+        };
+        if link != origin.link {
+            let mut c = config();
+            if let Some(o) = c.origins.get_mut(id) {
+                o.link = link;
+                save_config(&c)?;
+            }
+        }
+    }
+    Ok(())
+}
+
+/// Brings what is in `old` to `new` and makes it a link there. Whether it is
+/// one now.
+fn old_place(dir: &Path, id: &str, name: &str, old: &Path, new: &Path, origin: &Origin) -> CmdResult<bool> {
+    let io = |e: std::io::Error| format!("{}: {e}", old.display());
+    let missing = || std::fs::symlink_metadata(old).is_err_and(|e| e.kind() == std::io::ErrorKind::NotFound);
+    let aside = old.with_file_name(format!(".ondura-old-{}", old.file_name().unwrap_or_default().to_string_lossy()));
+    if !missing() && only_traces(&aside) {
+        drop_traces(&aside);
+    }
+    match leads_to(old) {
+        Some(t) if same_place(&t, new) => return Ok(true),
+        // Ours, to where the folder was up to now.
+        Some(t) if origin.is_link(&t) => cloud::unlink(old).map_err(io)?,
+        // Somebody else's.
+        Some(_) => return Ok(false),
+        // Cut off while it was replaced.
+        None if missing() && aside.is_dir() => cloud::rename_new(&aside, old).map_err(io)?,
+        None => {}
+    }
+    follow(old, new);
+    // Used for another of these folders meanwhile.
+    if ["desktop", "documents", "pictures", "music", "videos", "downloads"].into_iter().any(|o| cloud::known_folder(o).is_some_and(|p| inside(&p, old))) {
+        return Ok(false);
+    }
+    if !missing() && !only_traces(old) {
+        let m = Move { id: format!("{id}-late"), name: name.into(), from: old.into(), to: new.into(), copy: false, online: Online::Read, back: false, left: None, late: true };
+        room(&m)?;
+        let carried = carry(dir, &m, &HashMap::new())?;
+        if carried.files > 0 {
+            tracing::info!(folder = id, files = carried.files, "brought files from the old place");
+        }
+        let shown = Pair { id: id.into(), drive: None, base: None, local: old.into(), remote: None, virt: false, kept: Vec::new() };
+        for (path, why) in carried.left {
+            problem(&shown, &path, why);
+        }
+    }
+    // Not every disk can have links.
+    let key = format!("{id} link");
+    if FAILED.lock().unwrap().get(&key).is_some_and(|t| now() - t < AGAIN) {
+        return Ok(false);
+    }
+    let link = || {
+        cloud::link(old, new).map_err(|e| {
+            FAILED.lock().unwrap().insert(key.clone(), now());
+            io(e)
+        })
+    };
+    if missing() {
+        return link().map(|()| true);
+    }
+    if !only_traces(old) || std::fs::symlink_metadata(&aside).is_ok() {
+        return Ok(false);
+    }
+    // Out of the way first: a file somebody puts there this moment is never
+    // deleted.
+    cloud::rename_new(old, &aside).map_err(io)?;
+    let linked = if only_traces(&aside) { link().map(|()| true) } else { Ok(false) };
+    if linked != Ok(true) {
+        cloud::rename_new(&aside, old).map_err(io)?;
+        return linked;
+    }
+    drop_traces(&aside);
+    Ok(true)
+}
+
+/// What Windows and Ondura Drive put into such a folder themselves.
+fn trace(e: &std::fs::DirEntry) -> bool {
+    let name = e.file_name().to_string_lossy().to_ascii_lowercase();
+    match e.file_type() {
+        Ok(t) if t.is_symlink() => cloud::is_system_link(&e.path()),
+        Ok(t) => t.is_file() && (matches!(name.as_str(), "desktop.ini" | "thumbs.db") || name.starts_with(".ondura-folder-")),
+        Err(_) => false,
+    }
+}
+
+fn only_traces(folder: &Path) -> bool {
+    std::fs::read_dir(folder).is_ok_and(|mut all| all.all(|e| e.is_ok_and(|e| trace(&e))))
+}
+
+fn drop_traces(folder: &Path) {
+    for e in std::fs::read_dir(folder).into_iter().flatten().flatten().filter(trace) {
+        let link = e.file_type().is_ok_and(|t| t.is_symlink());
+        let _ = if link { cloud::unlink(&e.path()) } else { std::fs::remove_file(e.path()) };
+    }
+    // Such folders are marked read only.
+    #[cfg(windows)]
+    if let Ok(mut p) = std::fs::metadata(folder).map(|m| m.permissions()) {
+        #[allow(clippy::permissions_set_readonly_false)]
+        p.set_readonly(false);
+        let _ = std::fs::set_permissions(folder, p);
+    }
+    if let Err(e) = std::fs::remove_dir(folder) {
+        tracing::debug!(error = %e, folder = %folder.display(), "an emptied folder stays");
+    }
 }
 
 /// Our own files in a folder that isn't synced any more.
@@ -667,7 +861,7 @@ pub(super) fn tidy(dir: &Path, c: &Config, pair: &Pair) {
 }
 
 fn drop_copy(dir: &Path, name: &str, from: &Path, to: &Path) {
-    let m = Move { id: "copy".into(), name: name.into(), from: from.into(), to: to.into(), copy: false, online: Online::Drop, back: false, left: None };
+    let m = Move { id: "copy".into(), name: name.into(), from: from.into(), to: to.into(), copy: false, online: Online::Drop, back: false, left: None, late: false };
     match carry(dir, &m, &below_name(load_aside(dir), name)) {
         Ok(c) if c.left.is_empty() => {
             // What is never synced stays, and the folder with it.
@@ -695,7 +889,7 @@ mod tests {
             let (from, to) = (tmp.join("Dokumente"), to.map(|t| t.join(format!("ondura-moves-{}", std::process::id()))).unwrap_or_else(|| tmp.join("OnduraDrive")).join("Dokumente"));
             std::fs::create_dir_all(&from).unwrap();
             std::fs::create_dir_all(&to).unwrap();
-            Folders { m: Move { id: name.into(), name: "Dokumente".into(), from, to, copy: false, online: Online::Read, back: false, left: None }, tmp }
+            Folders { m: Move { id: name.into(), name: "Dokumente".into(), from, to, copy: false, online: Online::Read, back: false, left: None, late: false }, tmp }
         }
 
         fn write(folder: &Path, rel: &str, text: &str, date: i64) {
@@ -828,6 +1022,55 @@ mod tests {
         assert!(!real.join("Weg").exists());
     }
 
+    /// Programs that wrote down the old place: what they put there comes
+    /// along, and from then on they are in the new one.
+    #[test]
+    fn the_old_place_becomes_a_link() {
+        let f = Folders::new("place", None);
+        let (dir, old, new) = (f.tmp.join("state"), f.m.from.clone(), f.m.to.clone());
+        let place = |origin: &Origin| old_place(&dir, "place", "Dokumente", &old, &new, origin);
+        let mut origin = Origin { path: old.to_string_lossy().into_owned(), root: String::new(), link: None };
+        for (folder, rel, text, date) in [(&old, "Fotos/2.png", "zwei", 200), (&old, "a.txt", "später", 300), (&old, "desktop.ini", "[.ShellClassInfo]", 1), (&new, "Fotos/1.png", "eins", 100), (&new, "a.txt", "a", 100)] {
+            Folders::write(folder, rel, text, date);
+        }
+        // Somebody's own link isn't in the way of the files, but stays.
+        let own = f.tmp.join("anderswo");
+        std::fs::create_dir_all(&own).unwrap();
+        cloud::link(&old.join("Verweis"), &own).unwrap();
+        assert_eq!(place(&origin), Ok(false));
+        let files = all(&[("Fotos/1.png", "eins", 100), ("Fotos/2.png", "zwei", 200), ("a.txt", "a", 100), (&conflict_name("a.txt", &computer_name()), "später", 300)]);
+        assert_eq!(Folders::list(&new), files);
+        assert!(old.join("Verweis").is_dir() && leads_to(&old).is_none());
+        cloud::unlink(&old.join("Verweis")).unwrap();
+        assert!(own.is_dir());
+
+        assert_eq!(place(&origin), Ok(true));
+        assert!(same_place(&leads_to(&old).unwrap(), &new));
+        assert_eq!(std::fs::read_dir(&f.tmp).unwrap().flatten().filter(|e| e.file_name().to_string_lossy().starts_with(".ondura-old")).count(), 0);
+        std::fs::write(old.join("Fotos").join("3.png"), "drei").unwrap();
+        assert_eq!(std::fs::read_to_string(new.join("Fotos/3.png")).unwrap(), "drei");
+        std::fs::remove_file(new.join("Fotos/3.png")).unwrap();
+        assert_eq!((place(&origin), Folders::list(&new)), (Ok(true), files.clone()));
+
+        // The Ondura folder moves: only a link of ours follows.
+        let next = f.tmp.join("Neu");
+        std::fs::create_dir_all(&next).unwrap();
+        assert_eq!(old_place(&dir, "place", "Dokumente", &old, &next, &origin), Ok(false));
+        origin.link = Some(new.to_string_lossy().into_owned());
+        assert_eq!(old_place(&dir, "place", "Dokumente", &old, &next, &origin), Ok(true));
+        assert!(same_place(&leads_to(&old).unwrap(), &next));
+        assert_eq!(Folders::list(&new), files, "what is behind the link stays");
+
+        // Cut off after the folder was moved out of the way, with a file that
+        // came at that moment.
+        cloud::unlink(&old).unwrap();
+        Folders::write(&f.tmp.join(".ondura-old-Dokumente"), "eben.txt", "eben", 400);
+        assert_eq!(old_place(&dir, "place", "Dokumente", &old, &next, &origin), Ok(true));
+        assert_eq!(Folders::list(&next), all(&[("eben.txt", "eben", 400)]));
+        assert!(!f.tmp.join(".ondura-old-Dokumente").exists() && leads_to(&old).is_some());
+        cloud::unlink(&old).unwrap();
+    }
+
     /// There and back with the system's own idea of where Videos is. On
     /// Windows that is the real folder of the user: for build machines. In a
     /// process of its own.
@@ -846,6 +1089,10 @@ mod tests {
         std::fs::create_dir_all(old.join("Leer")).unwrap();
         cloud::set_known_folder("videos", &old).unwrap();
         assert_eq!(cloud::known_folder("videos"), Some(old.clone()));
+        // The recordings of games have a place of their own in it.
+        let recordings = cloud::known_folder("captures");
+        std::fs::create_dir_all(old.join("Aufnahmen")).unwrap();
+        cloud::set_known_folder("captures", &old.join("Aufnahmen")).unwrap();
 
         let hub = Hub { store: Arc::new(Store::open_in_memory().unwrap()), dir: dir.clone(), status: Mutex::new(Status::default()), wake: Notify::new(), app: Mutex::new(None) };
         assert!(HUB.set(Arc::new(hub)).is_ok(), "runs in a process of its own");
@@ -858,8 +1105,27 @@ mod tests {
         let files = all(&[("a.txt", "a", 100_000), ("Urlaub/b.txt", "b", 200_000)]);
         assert_eq!((cloud::known_folder("videos"), Folders::list(&new)), (Some(new.clone()), files.clone()));
         assert!(new.join("Leer").is_dir());
-        assert!(std::fs::read_dir(&old).map_or(true, |mut e| e.next().is_none()), "nothing stays behind");
         assert!(!waiting(&dir) && load(&dir, "videos").is_none());
+        assert_eq!(cloud::known_folder("captures"), Some(new.join("Aufnahmen")));
+        // The old place leads to the new one.
+        assert!(same_place(&leads_to(&old).unwrap(), &new));
+        assert_eq!(config().origins["videos"].link, Some(new.to_string_lossy().into_owned()));
+        assert_eq!(std::fs::read_to_string(old.join("Urlaub").join("b.txt")).unwrap(), "b");
+        // As up to 1.1.111: no link, and files that came since.
+        cloud::unlink(&old).unwrap();
+        let mut c = config();
+        c.origins.get_mut("videos").unwrap().link = None;
+        save_config(&c).unwrap();
+        Folders::write(&old, "Aufnahmen/c.txt", "c", 300_000);
+        run(&dir).unwrap();
+        let files = [files, all(&[("Aufnahmen/c.txt", "c", 300_000)])].concat();
+        let sorted = |mut l: Vec<(String, String, i64)>| {
+            l.sort();
+            l
+        };
+        let files = sorted(files);
+        assert_eq!(sorted(Folders::list(&new)), files);
+        assert!(leads_to(&old).is_some());
 
         // Its backup ends: back, and everything stays in the Ondura folder.
         let mut c = config();
@@ -868,8 +1134,13 @@ mod tests {
         c.videos = false;
         save_config(&c).unwrap();
         run(&dir).unwrap();
-        assert_eq!((cloud::known_folder("videos"), Folders::list(&old), Folders::list(&new)), (Some(old), files.clone(), files));
+        assert!(leads_to(&old).is_none(), "a real folder again");
+        assert_eq!((cloud::known_folder("videos"), cloud::known_folder("captures")), (Some(old.clone()), Some(old.join("Aufnahmen"))));
+        assert_eq!((sorted(Folders::list(&old)), sorted(Folders::list(&new))), (files.clone(), files));
 
+        if let Some(recordings) = recordings {
+            cloud::set_known_folder("captures", &recordings).unwrap();
+        }
         if let Some(before) = before {
             cloud::set_known_folder("videos", &before).unwrap();
         }
