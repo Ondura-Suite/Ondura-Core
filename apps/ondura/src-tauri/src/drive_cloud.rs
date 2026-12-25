@@ -151,6 +151,9 @@ mod other {
         }
     }
     pub fn copy_look(_from: &Path, _to: &Path) {}
+    pub fn show_as(_folder: &Path, _kind: &str) -> Result<bool, String> {
+        Ok(false)
+    }
 
     /// A link to the folder `to`.
     pub fn link(at: &Path, to: &Path) -> std::io::Result<()> {
@@ -1173,6 +1176,8 @@ mod explorer {
         look("known to Windows", &["Bekannt", "Bekannt/Fotos", "Bekannt/Leer"]);
         set_known_folder("pictures", &before).unwrap();
         println!("the usual one: {}", opened(&before));
+        let kept = std::process::Command::new("reg").args(["query", r"HKCU\Software\Classes\Local Settings\Software\Microsoft\Windows\Shell\Bags", "/s", "/f", "FolderType"]).output().unwrap();
+        println!("{}", String::from_utf8_lossy(&kept.stdout));
         unregister(&root, &key);
         let _ = std::fs::remove_dir_all(&root);
         let _ = std::fs::remove_dir_all(&plain);

@@ -2379,6 +2379,11 @@ fn integrate(c: &Config) {
             if root.is_dir() {
                 cloud::folder_icon(&root, true);
             }
+            for (id, _) in profile_names() {
+                if profile_on(c, id) && moved_into_root(c, id) && let Some(folder) = cloud::known_folder(id).filter(|f| f.is_dir()) {
+                    moves::show_large(id, &folder);
+                }
+            }
         }
         None => {
             cloud::context_menu(&[&root, &libs], false);

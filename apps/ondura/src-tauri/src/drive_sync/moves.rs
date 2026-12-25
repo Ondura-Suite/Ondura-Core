@@ -484,11 +484,24 @@ fn begin(dir: &Path, m: Move) -> CmdResult<()> {
     save_state(dir, &root, &seen);
     save(dir, &m)?;
     cloud::copy_look(&m.from, &m.to);
+    show_large(&m.id, &m.to);
     if let Err(e) = cloud::set_known_folder(&m.id, &m.to) {
         end(dir, &m.id);
         return Err(e);
     }
     go_on(dir, m)
+}
+
+/// Pictures and Videos open with large previews, as at their old places.
+pub(super) fn show_large(id: &str, folder: &Path) {
+    let kind = match id {
+        "pictures" => "Pictures",
+        "videos" => "Videos",
+        _ => return,
+    };
+    if let Err(e) = cloud::show_as(folder, kind) {
+        tracing::warn!(error = %e, folder = id, "could not set how the Explorer shows it");
+    }
 }
 
 /// Remembers where a folder was, for the day its backup ends.

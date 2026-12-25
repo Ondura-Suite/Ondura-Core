@@ -73,8 +73,32 @@ jobs:
           grep -q "1 passed" moved.txt
           "$tests" --ignored --nocapture --exact drive_cloud::explorer::folders_are_shown_as_synced
           "$tests" --ignored --nocapture --exact drive_cloud::explorer::files_are_downloaded_when_needed
-          timeout 300 "$tests" --ignored --nocapture --exact drive_cloud::explorer::pictures_are_shown_large
           timeout 180 "$tests" --ignored --nocapture --exact drive_thumbs::explorer::online_only_files_have_previews
+          mkdir explorer
+          cp "$tests" explorer/tests.exe
+          cp scripts/windows-tests.manifest explorer/tests.exe.manifest
+      - uses: actions/upload-artifact@v5
+        with:
+          name: explorer-tests
+          path: explorer
+          retention-days: 1
+
+  # The Explorer of Windows 11, which people have: the machines above run
+  # Windows Server, where every folder opens with details. No release waits
+  # for this.
+  drive-windows-11:
+    needs: drive-windows
+    runs-on: windows-11-arm
+    timeout-minutes: 15
+    steps:
+      - uses: actions/download-artifact@v6
+        with:
+          name: explorer-tests
+      - name: Ondura Drive in the Explorer
+        shell: bash
+        run: |
+          ./tests.exe --ignored --nocapture --exact drive_cloud::explorer::pictures_are_shown_large
+          ./tests.exe --ignored --nocapture --exact drive_thumbs::explorer::online_only_files_have_previews
 
   bundle:
     needs: [test, drive-windows]
