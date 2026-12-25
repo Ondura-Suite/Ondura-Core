@@ -56,6 +56,8 @@ reqwest.workspace = true
 # A request body that tells how much of it was sent (both are part of reqwest).
 bytes = "1"
 http-body = "1"
+# Tells a request the server did not take from one that failed (part of reqwest).
+h2 = "0.4"
 url.workspace = true
 futures.workspace = true
 # The agent's line to the Ondura server (src/agent.rs), as in ondura-mail-ondura.

@@ -3503,6 +3503,7 @@ dependencies = [
  "drag",
  "futures",
  "gtk",
+ "h2",
  "http-body",
  "keyring",
  "libc",

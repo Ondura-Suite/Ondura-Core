@@ -111,6 +111,7 @@
  "Die Standardsammlung kann nicht gelöscht werden": "Standardsamlingen kan ikke slettes",
  "Die Update-Prüfung ist fehlgeschlagen (HTTP {0}).": "Søgningen efter opdateringer mislykkedes (HTTP {0}).",
  "Die Update-Prüfung ist fehlgeschlagen: {0}": "Søgningen efter opdateringer mislykkedes: {0}",
+ "Die Verbindung zum Ondura Server wurde unterbrochen.": "Forbindelsen til Ondura Server blev afbrudt.",
  "Diese Funktion bietet der Ondura Server nicht an.": "Ondura Server tilbyder ikke dette.",
  "Diese Verschlüsselung (Version {0}.{1}) wird nicht unterstützt. Speichern Sie die Datei in Office erneut mit Kennwort.": "Denne kryptering (version {0}.{1}) understøttes ikke. Gem filen med adgangskode igen i Office.",
  "Diese Version ist bereits installiert.": "Denne version er allerede installeret.",

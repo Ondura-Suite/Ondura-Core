@@ -111,6 +111,7 @@
  "Die Standardsammlung kann nicht gelöscht werden": "Varsayılan koleksiyon silinemez",
  "Die Update-Prüfung ist fehlgeschlagen (HTTP {0}).": "Güncelleştirme denetimi başarısız (HTTP {0}).",
  "Die Update-Prüfung ist fehlgeschlagen: {0}": "Güncelleştirme denetimi başarısız: {0}",
+ "Die Verbindung zum Ondura Server wurde unterbrochen.": "Ondura Server bağlantısı kesildi.",
  "Diese Funktion bietet der Ondura Server nicht an.": "Ondura Server bunu sunmuyor.",
  "Diese Verschlüsselung (Version {0}.{1}) wird nicht unterstützt. Speichern Sie die Datei in Office erneut mit Kennwort.": "Bu şifreleme (sürüm {0}.{1}) desteklenmiyor. Dosyayı Office'te parolayla yeniden kaydedin.",
  "Diese Version ist bereits installiert.": "Bu sürüm zaten yüklü.",

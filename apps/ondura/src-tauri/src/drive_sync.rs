@@ -216,6 +216,22 @@ pub struct Status {
     pub jobs: Vec<transfers::Job>,
 }
 
+impl Status {
+    /// What was done last. A file tried again: only how it went this time.
+    fn log(&mut self, a: Activity) {
+        self.activity.retain(|b| b.kind != "error" || b.path != a.path);
+        self.activity.push_front(a);
+        self.activity.truncate(50);
+    }
+
+    /// The problems a pass left. What isn't one any more (synced in the
+    /// meantime, or gone) isn't listed as failed either.
+    fn passed(&mut self, problems: Vec<(String, String)>) {
+        self.activity.retain(|a| a.kind != "error" || problems.iter().any(|(p, _)| Path::new(p).ends_with(&a.path)));
+        self.problems = problems;
+    }
+}
+
 /// Problems of the running pass.
 static PROBLEMS: Mutex<Vec<(String, String)>> = Mutex::new(Vec::new());
 
@@ -420,8 +436,7 @@ fn note(path: &str, kind: &'static str) {
 /// `note` with the size of the file transferred.
 fn note_sized(path: &str, kind: &'static str, size: Option<u64>) {
     set_status(|s| {
-        s.activity.push_front(Activity { path: path.to_string(), kind, at: now(), size });
-        s.activity.truncate(50);
+        s.log(Activity { path: path.to_string(), kind, at: now(), size });
         // Something to transfer: the check becomes a sync.
         if s.state == "checking" && matches!(kind, "upload" | "download" | "delete-local" | "delete-remote") {
             s.state = "syncing";
@@ -2083,7 +2098,7 @@ async fn sync_all(dir: &Path) -> CmdResult<usize> {
     let n = newer.len();
     let mut asked = false;
     set_status(|s| {
-        s.problems = problems;
+        s.passed(problems);
         asked = !s.newer.is_empty();
         s.newer = newer;
     });
@@ -2604,6 +2619,15 @@ fn load_snapshot(store: &Store) -> Status {
     }
 }
 
+/// Until the next pass after `failed` ones in a row that couldn't sync
+/// everything: soon at first (a connection that broke off), then as usual.
+fn next_pass(failed: u32) -> Duration {
+    match failed {
+        0 => INTERVAL,
+        n => Duration::from_secs(10 * 3u64.pow((n - 1).min(4))).min(INTERVAL),
+    }
+}
+
 pub fn start(app: AppHandle, store: Arc<Store>, data_dir: PathBuf) {
     let status = load_snapshot(&store);
     let hub = Arc::new(Hub { store, dir: data_dir.join("drive"), status: Mutex::new(status), wake: Notify::new(), app: Mutex::new(Some(app)) });
@@ -2624,7 +2648,9 @@ pub fn start(app: AppHandle, store: Arc<Store>, data_dir: PathBuf) {
     watch_remote(Arc::clone(&hub));
     watch_notices();
     tauri::async_runtime::spawn(async move {
+        let mut failed = 0;
         loop {
+            let failed_before = std::mem::take(&mut failed);
             let c = config();
             let folders: Vec<(String, String)> = pairs(&c)
                 .iter()
@@ -2682,10 +2708,13 @@ pub fn start(app: AppHandle, store: Arc<Store>, data_dir: PathBuf) {
                     }
                     // Stopped for a change of the settings: once more with those.
                     Err(e) if e == guard::HALTED => continue,
-                    Err(e) => set_status(|s| {
-                        s.state = "error";
-                        s.error = Some(e.clone());
-                    }),
+                    Err(e) => {
+                        failed = failed_before + 1;
+                        set_status(|s| {
+                            s.state = "error";
+                            s.error = Some(e.clone());
+                        });
+                    }
                 }
                 // Profile folders that had to wait for this pass.
                 let dir = hub.dir.clone();
@@ -2693,7 +2722,7 @@ pub fn start(app: AppHandle, store: Arc<Store>, data_dir: PathBuf) {
                     continue;
                 }
             }
-            let _ = tokio::time::timeout(INTERVAL, hub.wake.notified()).await;
+            let _ = tokio::time::timeout(next_pass(failed), hub.wake.notified()).await;
         }
     });
 }
@@ -3279,6 +3308,29 @@ pub fn drive_open_online(app: AppHandle) -> CmdResult<()> {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn a_failed_file_is_tried_again_soon_and_forgotten_once_synced() {
+        assert_eq!([0, 1, 2, 3, 4, 5, 4000].map(|n| next_pass(n).as_secs()), [300, 10, 30, 90, 270, 300, 300]);
+
+        let entry = |path: &str, kind| Activity { path: path.into(), kind, at: 0, size: None };
+        let kinds = |s: &Status| s.activity.iter().map(|a| (a.path.clone(), a.kind)).collect::<Vec<_>>();
+        let root = std::env::temp_dir().join("Bilder");
+        let problem = |path: &str| (root.join(path).to_string_lossy().into_owned(), "why".to_string());
+        let mut s = Status::default();
+        s.log(entry("Screenshots/a.png", "error"));
+        s.log(entry("b.png", "error"));
+        s.passed(vec![problem("Screenshots/a.png"), problem("b.png")]);
+        // Failed once more: listed once.
+        s.log(entry("b.png", "error"));
+        assert_eq!(kinds(&s), [("b.png".into(), "error"), ("Screenshots/a.png".into(), "error")]);
+        s.log(entry("Screenshots/a.png", "upload"));
+        assert_eq!(kinds(&s), [("Screenshots/a.png".into(), "upload"), ("b.png".into(), "error")]);
+        // Deleted here in the meantime.
+        s.passed(Vec::new());
+        assert_eq!(kinds(&s), [("Screenshots/a.png".into(), "upload")]);
+        assert!(s.problems.is_empty());
+    }
 
     #[test]
     fn plans_what_a_pass_transfers() {

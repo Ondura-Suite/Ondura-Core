@@ -111,6 +111,7 @@
  "Die Standardsammlung kann nicht gelöscht werden": "La collection par défaut ne peut pas être supprimée",
  "Die Update-Prüfung ist fehlgeschlagen (HTTP {0}).": "La recherche de mises à jour a échoué (HTTP {0}).",
  "Die Update-Prüfung ist fehlgeschlagen: {0}": "La recherche de mises à jour a échoué : {0}",
+ "Die Verbindung zum Ondura Server wurde unterbrochen.": "La connexion à l'Ondura Server a été interrompue.",
  "Diese Funktion bietet der Ondura Server nicht an.": "L'Ondura Server ne propose pas cette fonction.",
  "Diese Verschlüsselung (Version {0}.{1}) wird nicht unterstützt. Speichern Sie die Datei in Office erneut mit Kennwort.": "Ce chiffrement (version {0}.{1}) n'est pas pris en charge. Enregistrez à nouveau le fichier avec un mot de passe dans Office.",
  "Diese Version ist bereits installiert.": "Cette version est déjà installée.",

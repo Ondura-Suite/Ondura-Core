@@ -111,6 +111,7 @@
  "Die Standardsammlung kann nicht gelöscht werden": "Oletuskokoelmaa ei voi poistaa",
  "Die Update-Prüfung ist fehlgeschlagen (HTTP {0}).": "Päivitysten haku epäonnistui (HTTP {0}).",
  "Die Update-Prüfung ist fehlgeschlagen: {0}": "Päivitysten haku epäonnistui: {0}",
+ "Die Verbindung zum Ondura Server wurde unterbrochen.": "Yhteys Ondura Serveriin katkesi.",
  "Diese Funktion bietet der Ondura Server nicht an.": "Ondura Server ei tarjoa tätä.",
  "Diese Verschlüsselung (Version {0}.{1}) wird nicht unterstützt. Speichern Sie die Datei in Office erneut mit Kennwort.": "Tätä salausta (versio {0}.{1}) ei tueta. Tallenna tiedosto salasanalla uudelleen Officessa.",
  "Diese Version ist bereits installiert.": "Tämä versio on jo asennettu.",

@@ -111,6 +111,7 @@
  "Die Standardsammlung kann nicht gelöscht werden": "Výchozí kolekci nelze odstranit",
  "Die Update-Prüfung ist fehlgeschlagen (HTTP {0}).": "Vyhledání aktualizací se nezdařilo (HTTP {0}).",
  "Die Update-Prüfung ist fehlgeschlagen: {0}": "Vyhledání aktualizací se nezdařilo: {0}",
+ "Die Verbindung zum Ondura Server wurde unterbrochen.": "Spojení s Ondura Serverem bylo přerušeno.",
  "Diese Funktion bietet der Ondura Server nicht an.": "Ondura Server tuto funkci nenabízí.",
  "Diese Verschlüsselung (Version {0}.{1}) wird nicht unterstützt. Speichern Sie die Datei in Office erneut mit Kennwort.": "Toto šifrování (verze {0}.{1}) není podporováno. Uložte soubor v Office znovu s heslem.",
  "Diese Version ist bereits installiert.": "Tato verze je už nainstalována.",

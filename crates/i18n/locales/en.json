@@ -111,6 +111,7 @@
  "Die Standardsammlung kann nicht gelöscht werden": "The default collection can't be deleted",
  "Die Update-Prüfung ist fehlgeschlagen (HTTP {0}).": "The update check failed (HTTP {0}).",
  "Die Update-Prüfung ist fehlgeschlagen: {0}": "The update check failed: {0}",
+ "Die Verbindung zum Ondura Server wurde unterbrochen.": "The connection to the Ondura Server was interrupted.",
  "Diese Funktion bietet der Ondura Server nicht an.": "The Ondura Server doesn't offer this.",
  "Diese Verschlüsselung (Version {0}.{1}) wird nicht unterstützt. Speichern Sie die Datei in Office erneut mit Kennwort.": "This encryption (version {0}.{1}) isn't supported. Save the file with a password again in Office.",
  "Diese Version ist bereits installiert.": "This version is already installed.",

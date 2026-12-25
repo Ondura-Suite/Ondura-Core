@@ -166,6 +166,47 @@ fn api_path(path: &str) -> CmdResult<&str> {
     Ok(path)
 }
 
+/// Why there is no (whole) answer, for the user: without the address, which
+/// reqwest puts into its own texts. Those go to the log.
+fn failed(e: reqwest::Error) -> String {
+    let e = e.without_url();
+    let causes = std::iter::successors(std::error::Error::source(&e), |c| c.source()).map(|c| format!(": {c}")).collect::<String>();
+    tracing::debug!("no answer from the Ondura Server: {e}{causes}");
+    if e.is_timeout() {
+        ondura_i18n::tr!("Der Ondura Server antwortet nicht.")
+    } else if e.is_connect() {
+        ondura_i18n::tr!("Der Ondura Server ist nicht erreichbar.")
+    } else if e.is_builder() || e.is_redirect() {
+        format!("{e}{causes}")
+    } else {
+        ondura_i18n::tr!("Die Verbindung zum Ondura Server wurde unterbrochen.")
+    }
+}
+
+/// Whether the server closed the connection without taking the request: a
+/// proxy does that with an HTTP/2 connection after an hour or a thousand
+/// requests, and what was on its way just then has to be sent again. reqwest
+/// does so itself (by the same rule), but only with a body it can copy. Any
+/// other failure may come after the server did what it was asked to.
+fn not_taken(e: &reqwest::Error) -> bool {
+    std::iter::successors(std::error::Error::source(e), |c| c.source()).filter_map(|c| c.downcast_ref::<h2::Error>()).any(|e| {
+        e.is_remote() && (e.is_go_away() && e.reason() == Some(h2::Reason::NO_ERROR) || e.is_reset() && e.reason() == Some(h2::Reason::REFUSED_STREAM))
+    })
+}
+
+/// Sends `data` with the request `post` makes of a body and tells `sent` how
+/// many more bytes were handed on.
+async fn send_told(post: impl Fn(reqwest::Body) -> CmdResult<reqwest::RequestBuilder>, data: bytes::Bytes, sent: impl Fn(u64) + Send + Sync + Unpin + 'static) -> CmdResult<reqwest::Response> {
+    let first = post(reqwest::Body::wrap(Told { data: data.clone(), sent }))?.send().await;
+    // Such a body goes out only once: not to where a redirect leads, and not
+    // over a new connection.
+    let again = match &first {
+        Ok(resp) => resp.status().is_redirection(),
+        Err(e) => not_taken(e),
+    };
+    if again { post(data.into())?.send().await } else { first }.map_err(failed)
+}
+
 /// One request against the account's server.
 pub struct Request<'a> {
     pub account: &'a OnduraAccount,
@@ -193,15 +234,7 @@ impl Request<'_> {
     }
 
     async fn ask(rb: reqwest::RequestBuilder) -> CmdResult<reqwest::Response> {
-        rb.send().await.map_err(|e| {
-            if e.is_timeout() {
-                ondura_i18n::tr!("Der Ondura Server antwortet nicht.")
-            } else if e.is_connect() {
-                ondura_i18n::tr!("Der Ondura Server ist nicht erreichbar.")
-            } else {
-                e.to_string()
-            }
-        })
+        rb.send().await.map_err(failed)
     }
 
     async fn answer(server: Option<&str>, resp: reqwest::Response) -> CmdResult<reqwest::Response> {
@@ -235,7 +268,7 @@ impl Request<'_> {
             rb = rb.json(body.unwrap_or(&json!({})));
         }
         let resp = Self::send_for(Some(&self.account.server), rb).await?;
-        let text = resp.text().await.map_err(|e| e.to_string())?;
+        let text = resp.text().await.map_err(failed)?;
         if text.trim().is_empty() {
             return Ok(Value::Null);
         }
@@ -246,7 +279,7 @@ impl Request<'_> {
     pub async fn bytes(&self, path: &str, query: &str) -> CmdResult<(String, Vec<u8>)> {
         let resp = Self::send_for(Some(&self.account.server), self.builder(reqwest::Method::GET, path, query)?).await?;
         let ct = resp.headers().get(reqwest::header::CONTENT_TYPE).and_then(|v| v.to_str().ok()).unwrap_or("application/octet-stream").to_string();
-        Ok((ct, resp.bytes().await.map_err(|e| e.to_string())?.to_vec()))
+        Ok((ct, resp.bytes().await.map_err(failed)?.to_vec()))
     }
 
     /// The server's small preview of a file in the drive, `None` if it has
@@ -268,7 +301,7 @@ impl Request<'_> {
         // A big file takes longer than the usual request timeout.
         let mut resp = Self::send_for(Some(&self.account.server), self.builder(reqwest::Method::GET, path, query)?.timeout(Duration::from_secs(6 * 3600))).await?;
         let mut total = 0u64;
-        while let Some(chunk) = resp.chunk().await.map_err(|e| ondura_i18n::tr!("Der Download wurde unterbrochen: {0}", e))? {
+        while let Some(chunk) = resp.chunk().await.map_err(|e| ondura_i18n::tr!("Der Download wurde unterbrochen: {0}", failed(e)))? {
             sink(&chunk)?;
             total += chunk.len() as u64;
         }
@@ -286,13 +319,8 @@ impl Request<'_> {
         let slow = Duration::from_secs(120 + (data.len() as u64 / (64 * 1024)));
         let data = bytes::Bytes::from(data);
         let post = |body: reqwest::Body| Ok::<_, String>(self.builder(reqwest::Method::POST, path, query)?.timeout(slow).header(reqwest::header::CONTENT_TYPE, content_type).body(body));
-        let mut resp = Self::ask(post(reqwest::Body::wrap(Told { data: data.clone(), sent }))?).await?;
-        // Such a body can't be sent a second time to where a redirect leads.
-        if resp.status().is_redirection() {
-            resp = Self::ask(post(data.into())?).await?;
-        }
-        let resp = Self::answer(Some(&self.account.server), resp).await?;
-        let text = resp.text().await.map_err(|e| e.to_string())?;
+        let resp = Self::answer(Some(&self.account.server), send_told(post, data, sent).await?).await?;
+        let text = resp.text().await.map_err(failed)?;
         Ok(serde_json::from_str(&text).unwrap_or(Value::Null))
     }
 }
@@ -548,7 +576,7 @@ pub async fn ondura_sign_in_browser(app: tauri::AppHandle, state: State<'_, AppS
         return Err(ondura_i18n::tr!("Bitte die E-Mail-Adresse oder den Server eingeben."));
     };
     let client = concat!("Ondura/", env!("CARGO_PKG_VERSION"));
-    let start: Value = http().post(format!("{origin}/api/v1/login/start")).header("X-Ondura-Client", client).send().await.map_err(|e| e.to_string())?.error_for_status().map_err(|_| ondura_i18n::tr!("Dieser Ondura Server bietet die Anmeldung im Browser noch nicht an."))?.json().await.map_err(|e| e.to_string())?;
+    let start: Value = http().post(format!("{origin}/api/v1/login/start")).header("X-Ondura-Client", client).send().await.map_err(failed)?.error_for_status().map_err(|_| ondura_i18n::tr!("Dieser Ondura Server bietet die Anmeldung im Browser noch nicht an."))?.json().await.map_err(failed)?;
     let (path, poll) = (start["path"].as_str().unwrap_or_default().to_string(), start["poll"].as_str().unwrap_or_default().to_string());
     if !path.starts_with("/app-login/") || poll.is_empty() {
         return Err("unexpected answer".into());
@@ -560,7 +588,7 @@ pub async fn ondura_sign_in_browser(app: tauri::AppHandle, state: State<'_, AppS
         let r = http().post(format!("{origin}/api/v1/login/poll")).header("X-Ondura-Client", client).json(&json!({ "poll": poll })).send().await;
         let Ok(r) = r else { continue };
         if r.status().is_success() {
-            let v: Value = r.json().await.map_err(|e| e.to_string())?;
+            let v: Value = r.json().await.map_err(failed)?;
             let (email, password) = (v["email"].as_str().unwrap_or_default().to_string(), v["appPassword"].as_str().unwrap_or_default().to_string());
             return sign_in(&state, origin, email, password, true).await;
         }
@@ -628,10 +656,10 @@ fn set_made_for_device(key: &str, made: bool) {
 async fn trade_for_app_password(acc: &OnduraAccount, password: &str) -> CmdResult<Option<String>> {
     let name = format!("Ondura ({})", crate::drive_sync::computer_name());
     let req = Request { account: acc, password: password.to_string() };
-    let resp = req.builder(reqwest::Method::POST, "/app-password", "")?.json(&json!({ "name": name })).timeout(Duration::from_secs(20)).send().await.map_err(|e| e.to_string())?;
+    let resp = req.builder(reqwest::Method::POST, "/app-password", "")?.json(&json!({ "name": name })).timeout(Duration::from_secs(20)).send().await.map_err(failed)?;
     match resp.status().as_u16() {
         200 => {
-            let v: Value = resp.json().await.map_err(|e| e.to_string())?;
+            let v: Value = resp.json().await.map_err(failed)?;
             Ok(v["password"].as_str().filter(|p| p.len() >= 16).map(str::to_string))
         }
         // An older server doesn't know the path.
@@ -856,7 +884,7 @@ pub async fn ondura_collab(key: String, method: String, path: String, body: Opti
         rb = rb.json(body.as_ref().unwrap_or(&json!({})));
     }
     let resp = Request::send(rb).await?;
-    let text = resp.text().await.map_err(|e| e.to_string())?;
+    let text = resp.text().await.map_err(failed)?;
     if text.trim().is_empty() {
         return Ok(Value::Null);
     }
@@ -869,7 +897,7 @@ pub async fn ondura_collab(key: String, method: String, path: String, body: Opti
 pub async fn ondura_collab_export(key: String, id: i64, format: String, target: String) -> CmdResult<()> {
     let (a, pw) = request(&key)?;
     let rb = collab_builder(&a, &pw, reqwest::Method::GET, &format!("/docs/{id}/export"), &query(&[("format", format)]))?;
-    let data = Request::send(rb).await?.bytes().await.map_err(|e| e.to_string())?;
+    let data = Request::send(rb).await?.bytes().await.map_err(failed)?;
     std::fs::write(&target, data).map_err(|e| e.to_string())
 }
 
@@ -927,6 +955,74 @@ mod tests {
         for p in ["/chats/5", "/files/a..b/...", "/x%2f..%2fy", "/%252e%252e/x"] {
             let url = reqwest::Url::parse(&format!("https://mail.example.com/api/v1{}", api_path(p).unwrap())).unwrap();
             assert!(url.path().starts_with("/api/v1/"), "{url}");
+        }
+    }
+
+    /// A server that speaks just enough HTTP/2: it closes the first
+    /// connection without taking the request (as a proxy does after an hour)
+    /// and answers on the next one. The bodies that came whole.
+    async fn closes_the_first_connection(listener: tokio::net::TcpListener, reason: u8) -> Vec<usize> {
+        use tokio::io::{AsyncReadExt, AsyncWriteExt};
+        let frame = |kind: u8, flags: u8, stream: u8, body: &[u8]| [&[0, 0, body.len() as u8, kind, flags, 0, 0, 0, stream][..], body].concat();
+        let mut whole = Vec::new();
+        for first in [true, false] {
+            let Ok(Ok((mut c, _))) = tokio::time::timeout(Duration::from_secs(2), listener.accept()).await else { break };
+            let mut preface = [0; 24];
+            c.read_exact(&mut preface).await.unwrap();
+            c.write_all(&frame(4, 0, 0, &[])).await.unwrap();
+            let mut size = 0;
+            loop {
+                let mut head = [0; 9];
+                c.read_exact(&mut head).await.unwrap();
+                let mut body = vec![0; u32::from_be_bytes([0, head[0], head[1], head[2]]) as usize];
+                c.read_exact(&mut body).await.unwrap();
+                match (head[3], head[4] & 1 == 1) {
+                    // The request: no stream was taken.
+                    (1, _) if first => {
+                        c.write_all(&frame(7, 0, 0, &[0, 0, 0, 0, 0, 0, 0, reason])).await.unwrap();
+                        break;
+                    }
+                    (0, end) => {
+                        size += body.len();
+                        if end {
+                            whole.push(size);
+                            // ":status: 200", then the answer.
+                            c.write_all(&[frame(1, 4, head[8], &[0x88]), frame(0, 1, head[8], b"{}")].concat()).await.unwrap();
+                            break;
+                        }
+                    }
+                    _ => {}
+                }
+            }
+            // Until the client is done with it.
+            let _ = tokio::time::timeout(Duration::from_secs(1), c.read_to_end(&mut Vec::new())).await;
+        }
+        whole
+    }
+
+    #[tokio::test]
+    async fn an_upload_the_server_did_not_take_is_sent_again() {
+        for (reason, taken) in [(0, true), (2, false)] {
+            let listener = tokio::net::TcpListener::bind("127.0.0.1:0").await.unwrap();
+            let url = format!("http://{}/upload?name=Geheim.png", listener.local_addr().unwrap());
+            let server = tokio::spawn(closes_the_first_connection(listener, reason));
+            let client = reqwest::Client::builder().tls_backend_preconfigured((*ondura_mail_core::net::tls_client_config()).clone()).no_proxy().http2_prior_knowledge().timeout(Duration::from_secs(10)).build().unwrap();
+            let told = Arc::new(std::sync::atomic::AtomicU64::new(0));
+            let count = Arc::clone(&told);
+            let answer = send_told(|body| Ok(client.post(&url).body(body)), vec![7; 40_000].into(), move |n| {
+                count.fetch_add(n, std::sync::atomic::Ordering::Relaxed);
+            })
+            .await;
+            if taken {
+                assert_eq!(answer.unwrap().text().await.unwrap(), "{}");
+                assert_eq!(told.load(std::sync::atomic::Ordering::Relaxed), 40_000);
+            } else {
+                // It may have been taken: not sent twice.
+                let e = answer.unwrap_err();
+                assert!(!e.contains("http") && !e.contains("Geheim"), "{e}");
+            }
+            drop(client);
+            assert_eq!(server.await.unwrap(), if taken { vec![40_000] } else { vec![] });
         }
     }
 

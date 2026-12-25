@@ -111,6 +111,7 @@
  "Die Standardsammlung kann nicht gelöscht werden": "Колекцію за замовчуванням не можна видалити",
  "Die Update-Prüfung ist fehlgeschlagen (HTTP {0}).": "Не вдалося перевірити наявність оновлень (HTTP {0}).",
  "Die Update-Prüfung ist fehlgeschlagen: {0}": "Не вдалося перевірити наявність оновлень: {0}",
+ "Die Verbindung zum Ondura Server wurde unterbrochen.": "З'єднання з Ondura Server перервано.",
  "Diese Funktion bietet der Ondura Server nicht an.": "Ondura Server цього не підтримує.",
  "Diese Verschlüsselung (Version {0}.{1}) wird nicht unterstützt. Speichern Sie die Datei in Office erneut mit Kennwort.": "Це шифрування (версія {0}.{1}) не підтримується. Збережіть файл в Office повторно з паролем.",
  "Diese Version ist bereits installiert.": "Цю версію вже встановлено.",

@@ -111,6 +111,7 @@
  "Die Standardsammlung kann nicht gelöscht werden": "De standaardverzameling kan niet worden verwijderd",
  "Die Update-Prüfung ist fehlgeschlagen (HTTP {0}).": "Controleren op updates mislukt (HTTP {0}).",
  "Die Update-Prüfung ist fehlgeschlagen: {0}": "Controleren op updates mislukt: {0}",
+ "Die Verbindung zum Ondura Server wurde unterbrochen.": "De verbinding met de Ondura Server is verbroken.",
  "Diese Funktion bietet der Ondura Server nicht an.": "De Ondura Server biedt deze functie niet.",
  "Diese Verschlüsselung (Version {0}.{1}) wird nicht unterstützt. Speichern Sie die Datei in Office erneut mit Kennwort.": "Deze versleuteling (versie {0}.{1}) wordt niet ondersteund. Sla het bestand opnieuw met een wachtwoord op in Office.",
  "Diese Version ist bereits installiert.": "Deze versie is al geïnstalleerd.",

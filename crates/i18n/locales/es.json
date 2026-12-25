@@ -111,6 +111,7 @@
  "Die Standardsammlung kann nicht gelöscht werden": "La colección predeterminada no se puede eliminar",
  "Die Update-Prüfung ist fehlgeschlagen (HTTP {0}).": "Error al buscar actualizaciones (HTTP {0}).",
  "Die Update-Prüfung ist fehlgeschlagen: {0}": "Error al buscar actualizaciones: {0}",
+ "Die Verbindung zum Ondura Server wurde unterbrochen.": "Se ha interrumpido la conexión con el Ondura Server.",
  "Diese Funktion bietet der Ondura Server nicht an.": "El servidor Ondura no ofrece esta función.",
  "Diese Verschlüsselung (Version {0}.{1}) wird nicht unterstützt. Speichern Sie die Datei in Office erneut mit Kennwort.": "Este cifrado (versión {0}.{1}) no es compatible. Vuelva a guardar el archivo con contraseña en Office.",
  "Diese Version ist bereits installiert.": "Esta versión ya está instalada.",
