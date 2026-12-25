@@ -97,8 +97,8 @@ jobs:
       - name: Ondura Drive in the Explorer
         shell: bash
         run: |
-          ./tests.exe --ignored --nocapture --exact drive_cloud::explorer::pictures_are_shown_large
           ./tests.exe --ignored --nocapture --exact drive_thumbs::explorer::online_only_files_have_previews
+          ./tests.exe --ignored --nocapture --exact drive_cloud::explorer::pictures_are_shown_large
 
   bundle:
     needs: [test, drive-windows]
