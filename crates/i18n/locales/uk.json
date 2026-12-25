@@ -348,5 +348,19 @@
  "Dieser Name ist auf diesem Computer nicht möglich. Bitte benennen Sie das Element im Ondura Drive um.": "Така назва неможлива на цьому комп’ютері. Перейменуйте елемент в Ondura Drive.",
  "Dieser Name ist im Ondura Drive nicht möglich. Bitte benennen Sie das Element um.": "Така назва неможлива в Ondura Drive. Перейменуйте елемент.",
  "Im Ondura Drive gibt es diesen Namen auch in anderer Groß- und Kleinschreibung. Auf diesem Computer ist nur einer davon möglich, bitte benennen Sie den anderen um.": "В Ondura Drive ця назва є також в іншому регістрі літер. На цьому комп’ютері можлива лише одна з них; перейменуйте іншу.",
- "Auf diesem Computer gibt es an dieser Stelle schon etwas anderes mit diesem Namen.": "На цьому комп’ютері в цьому місці вже є щось інше з такою назвою."
+ "Auf diesem Computer gibt es an dieser Stelle schon etwas anderes mit diesem Namen.": "На цьому комп’ютері в цьому місці вже є щось інше з такою назвою.",
+ "{0} Dateien im Ondura Drive gelöscht": "Видалено файлів в Ondura Drive: {0}",
+ "Sollen sie auch auf diesem Computer gelöscht werden? Bis Sie entscheiden, bleiben sie hier.": "Видалити їх і на цьому комп’ютері? Доки ви не вирішите, вони залишаються тут.",
+ "Welche Dateien möchten Sie behalten?": "Які файли ви хочете залишити?",
+ "1 Datei auf diesem Computer ist neuer als im Ondura Drive. Bis Sie entscheiden, bleiben beide, wie sie sind.": "1 файл на цьому комп’ютері новіший, ніж в Ondura Drive. Доки ви не вирішите, обидва залишаються без змін.",
+ "{0} Dateien auf diesem Computer sind neuer als im Ondura Drive. Bis Sie entscheiden, bleiben beide, wie sie sind.": "Файлів на цьому комп’ютері, новіших, ніж в Ondura Drive: {0}. Доки ви не вирішите, обидві версії залишаються без змін.",
+ "Auf dem Laufwerk von „{0}“ ist nicht genug Platz.": "На диску з «{0}» недостатньо місця.",
+ "Der Ordner darüber ist noch nicht im Ondura Drive.": "Папки рівнем вище ще немає в Ondura Drive.",
+ "Der Ordner „{0}“ fehlte oder ist ein anderer als bisher. Er wird neu abgeglichen, gelöscht wird dabei nichts.": "Папки «{0}» не було або це вже інша папка. Її буде порівняно заново, нічого не видаляється.",
+ "Der Ordner „{0}“ ist nicht erreichbar. Ondura Drive wartet, bis er wieder da ist.": "Папка «{0}» недоступна. Ondura Drive чекає, доки вона знову з’явиться.",
+ "Die Datei wird gerade geändert.": "Файл зараз змінюється.",
+ "Diese Datei liegt nur online bei einem anderen Cloudspeicher und lässt sich hier nicht lesen. Laden Sie sie dort herunter, dann wird sie synchronisiert.": "Цей файл є лише онлайн в іншому хмарному сховищі, і тут його не можна прочитати. Завантажте його там, і він синхронізується.",
+ "Diesen Ordner gibt es im Ondura Drive nicht mehr, oder Sie haben keinen Zugriff mehr darauf. Auf diesem Computer bleibt er, wie er ist.": "Цієї папки більше немає в Ondura Drive, або ви більше не маєте до неї доступу. На цьому комп’ютері вона залишається без змін.",
+ "Dieser Name ist nicht lesbar. Bitte verschieben Sie das Element selbst.": "Цю назву неможливо прочитати. Перемістіть елемент самостійно.",
+ "Dateien, die nur online sind, bleiben im Ondura-Ordner: {0} aus „{1}“.": "Файли, які є лише онлайн, залишаються в папці Ondura: {0} з «{1}»."
 }

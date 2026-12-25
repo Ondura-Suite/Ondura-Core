@@ -348,5 +348,19 @@
  "Dieser Name ist auf diesem Computer nicht möglich. Bitte benennen Sie das Element im Ondura Drive um.": "Tento název není v tomto počítači možný. Přejmenujte položku v Ondura Drive.",
  "Dieser Name ist im Ondura Drive nicht möglich. Bitte benennen Sie das Element um.": "Tento název není v Ondura Drive možný. Přejmenujte položku.",
  "Im Ondura Drive gibt es diesen Namen auch in anderer Groß- und Kleinschreibung. Auf diesem Computer ist nur einer davon möglich, bitte benennen Sie den anderen um.": "V Ondura Drive existuje tento název i s jinou velikostí písmen. V tomto počítači je možný jen jeden z nich; přejmenujte ten druhý.",
- "Auf diesem Computer gibt es an dieser Stelle schon etwas anderes mit diesem Namen.": "V tomto počítači už na tomto místě je něco jiného s tímto názvem."
+ "Auf diesem Computer gibt es an dieser Stelle schon etwas anderes mit diesem Namen.": "V tomto počítači už na tomto místě je něco jiného s tímto názvem.",
+ "{0} Dateien im Ondura Drive gelöscht": "Odstraněné soubory v Ondura Drive: {0}",
+ "Sollen sie auch auf diesem Computer gelöscht werden? Bis Sie entscheiden, bleiben sie hier.": "Odstranit je i v tomto počítači? Zůstanou tady, dokud nerozhodnete.",
+ "Welche Dateien möchten Sie behalten?": "Které soubory chcete zachovat?",
+ "1 Datei auf diesem Computer ist neuer als im Ondura Drive. Bis Sie entscheiden, bleiben beide, wie sie sind.": "1 soubor v tomto počítači je novější než v Ondura Drive. Dokud nerozhodnete, oba zůstanou, jak jsou.",
+ "{0} Dateien auf diesem Computer sind neuer als im Ondura Drive. Bis Sie entscheiden, bleiben beide, wie sie sind.": "Počet souborů v tomto počítači, které jsou novější než v Ondura Drive: {0}. Dokud nerozhodnete, zůstanou obě verze, jak jsou.",
+ "Auf dem Laufwerk von „{0}“ ist nicht genug Platz.": "Na jednotce s „{0}“ není dost místa.",
+ "Der Ordner darüber ist noch nicht im Ondura Drive.": "Nadřazená složka ještě není v Ondura Drive.",
+ "Der Ordner „{0}“ fehlte oder ist ein anderer als bisher. Er wird neu abgeglichen, gelöscht wird dabei nichts.": "Složka „{0}“ chyběla nebo je jiná než dosud. Porovná se znovu a nic se přitom neodstraní.",
+ "Der Ordner „{0}“ ist nicht erreichbar. Ondura Drive wartet, bis er wieder da ist.": "Složka „{0}“ není dostupná. Ondura Drive počká, až bude zase k dispozici.",
+ "Die Datei wird gerade geändert.": "Soubor se právě mění.",
+ "Diese Datei liegt nur online bei einem anderen Cloudspeicher und lässt sich hier nicht lesen. Laden Sie sie dort herunter, dann wird sie synchronisiert.": "Tento soubor je pouze online v jiném cloudovém úložišti a nelze ho zde přečíst. Stáhněte ho tam a pak se synchronizuje.",
+ "Diesen Ordner gibt es im Ondura Drive nicht mehr, oder Sie haben keinen Zugriff mehr darauf. Auf diesem Computer bleibt er, wie er ist.": "Tato složka už v Ondura Drive není, nebo k ní už nemáte přístup. V tomto počítači zůstane, jak je.",
+ "Dieser Name ist nicht lesbar. Bitte verschieben Sie das Element selbst.": "Tento název nelze přečíst. Přesuňte prosím položku sami.",
+ "Dateien, die nur online sind, bleiben im Ondura-Ordner: {0} aus „{1}“.": "Soubory, které jsou jen online, zůstanou ve složce Ondura: {0} z „{1}“."
 }

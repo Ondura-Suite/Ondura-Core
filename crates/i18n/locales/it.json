@@ -348,5 +348,19 @@
  "Dieser Name ist auf diesem Computer nicht möglich. Bitte benennen Sie das Element im Ondura Drive um.": "Questo nome non è possibile su questo computer. Rinomini l’elemento in Ondura Drive.",
  "Dieser Name ist im Ondura Drive nicht möglich. Bitte benennen Sie das Element um.": "Questo nome non è possibile in Ondura Drive. Rinomini l’elemento.",
  "Im Ondura Drive gibt es diesen Namen auch in anderer Groß- und Kleinschreibung. Auf diesem Computer ist nur einer davon möglich, bitte benennen Sie den anderen um.": "In Ondura Drive questo nome esiste anche con maiuscole e minuscole diverse. Su questo computer ne è possibile solo uno; rinomini l’altro.",
- "Auf diesem Computer gibt es an dieser Stelle schon etwas anderes mit diesem Namen.": "Su questo computer, in questa posizione, c’è già qualcos’altro con questo nome."
+ "Auf diesem Computer gibt es an dieser Stelle schon etwas anderes mit diesem Namen.": "Su questo computer, in questa posizione, c’è già qualcos’altro con questo nome.",
+ "{0} Dateien im Ondura Drive gelöscht": "{0} file eliminati in Ondura Drive",
+ "Sollen sie auch auf diesem Computer gelöscht werden? Bis Sie entscheiden, bleiben sie hier.": "Eliminarli anche su questo computer? Restano qui finché non decide.",
+ "Welche Dateien möchten Sie behalten?": "Quali file vuole conservare?",
+ "1 Datei auf diesem Computer ist neuer als im Ondura Drive. Bis Sie entscheiden, bleiben beide, wie sie sind.": "1 file su questo computer è più recente che in Ondura Drive. Finché non decide, entrambi restano come sono.",
+ "{0} Dateien auf diesem Computer sind neuer als im Ondura Drive. Bis Sie entscheiden, bleiben beide, wie sie sind.": "{0} file su questo computer sono più recenti che in Ondura Drive. Finché non decide, entrambi restano come sono.",
+ "Auf dem Laufwerk von „{0}“ ist nicht genug Platz.": "Non c’è abbastanza spazio sull’unità di \"{0}\".",
+ "Der Ordner darüber ist noch nicht im Ondura Drive.": "La cartella superiore non è ancora in Ondura Drive.",
+ "Der Ordner „{0}“ fehlte oder ist ein anderer als bisher. Er wird neu abgeglichen, gelöscht wird dabei nichts.": "La cartella \"{0}\" mancava o è diversa da prima. Viene confrontata di nuovo e non viene eliminato nulla.",
+ "Der Ordner „{0}“ ist nicht erreichbar. Ondura Drive wartet, bis er wieder da ist.": "La cartella \"{0}\" non è raggiungibile. Ondura Drive attende che torni disponibile.",
+ "Die Datei wird gerade geändert.": "Il file è in corso di modifica.",
+ "Diese Datei liegt nur online bei einem anderen Cloudspeicher und lässt sich hier nicht lesen. Laden Sie sie dort herunter, dann wird sie synchronisiert.": "Questo file è solo online in un altro spazio cloud e qui non può essere letto. Lo scarichi lì e verrà sincronizzato.",
+ "Diesen Ordner gibt es im Ondura Drive nicht mehr, oder Sie haben keinen Zugriff mehr darauf. Auf diesem Computer bleibt er, wie er ist.": "Questa cartella non è più in Ondura Drive o Lei non vi ha più accesso. Su questo computer resta com’è.",
+ "Dieser Name ist nicht lesbar. Bitte verschieben Sie das Element selbst.": "Questo nome non è leggibile. Sposti l’elemento manualmente.",
+ "Dateien, die nur online sind, bleiben im Ondura-Ordner: {0} aus „{1}“.": "I file solo online restano nella cartella Ondura: {0} da \"{1}\"."
 }

@@ -348,5 +348,19 @@
  "Dieser Name ist auf diesem Computer nicht möglich. Bitte benennen Sie das Element im Ondura Drive um.": "Tämä nimi ei ole mahdollinen tässä tietokoneessa. Nimeä kohde uudelleen Ondura Drivessa.",
  "Dieser Name ist im Ondura Drive nicht möglich. Bitte benennen Sie das Element um.": "Tämä nimi ei ole mahdollinen Ondura Drivessa. Nimeä kohde uudelleen.",
  "Im Ondura Drive gibt es diesen Namen auch in anderer Groß- und Kleinschreibung. Auf diesem Computer ist nur einer davon möglich, bitte benennen Sie den anderen um.": "Ondura Drivessa sama nimi on myös eri kirjainkoolla. Tässä tietokoneessa vain toinen niistä on mahdollinen; nimeä toinen uudelleen.",
- "Auf diesem Computer gibt es an dieser Stelle schon etwas anderes mit diesem Namen.": "Tässä tietokoneessa on samassa paikassa jo jotain muuta tällä nimellä."
+ "Auf diesem Computer gibt es an dieser Stelle schon etwas anderes mit diesem Namen.": "Tässä tietokoneessa on samassa paikassa jo jotain muuta tällä nimellä.",
+ "{0} Dateien im Ondura Drive gelöscht": "{0} tiedostoa poistettu Ondura Drivesta",
+ "Sollen sie auch auf diesem Computer gelöscht werden? Bis Sie entscheiden, bleiben sie hier.": "Poistetaanko ne myös tältä tietokoneelta? Ne pysyvät täällä, kunnes päätät.",
+ "Welche Dateien möchten Sie behalten?": "Mitkä tiedostot haluat säilyttää?",
+ "1 Datei auf diesem Computer ist neuer als im Ondura Drive. Bis Sie entscheiden, bleiben beide, wie sie sind.": "1 tiedosto tällä tietokoneella on uudempi kuin Ondura Drivessa. Kunnes päätät, molemmat pysyvät ennallaan.",
+ "{0} Dateien auf diesem Computer sind neuer als im Ondura Drive. Bis Sie entscheiden, bleiben beide, wie sie sind.": "{0} tiedostoa tällä tietokoneella on uudempia kuin Ondura Drivessa. Kunnes päätät, molemmat pysyvät ennallaan.",
+ "Auf dem Laufwerk von „{0}“ ist nicht genug Platz.": "Kohteen ”{0}” asemalla ei ole tarpeeksi tilaa.",
+ "Der Ordner darüber ist noch nicht im Ondura Drive.": "Yläpuolinen kansio ei ole vielä Ondura Drivessa.",
+ "Der Ordner „{0}“ fehlte oder ist ein anderer als bisher. Er wird neu abgeglichen, gelöscht wird dabei nichts.": "Kansio ”{0}” puuttui tai on eri kuin ennen. Se verrataan uudelleen, eikä mitään poisteta.",
+ "Der Ordner „{0}“ ist nicht erreichbar. Ondura Drive wartet, bis er wieder da ist.": "Kansioon ”{0}” ei saada yhteyttä. Ondura Drive odottaa, kunnes se on taas käytettävissä.",
+ "Die Datei wird gerade geändert.": "Tiedostoa muutetaan parhaillaan.",
+ "Diese Datei liegt nur online bei einem anderen Cloudspeicher und lässt sich hier nicht lesen. Laden Sie sie dort herunter, dann wird sie synchronisiert.": "Tämä tiedosto on vain verkossa toisessa pilvitallennustilassa, eikä sitä voi lukea täällä. Lataa se sieltä, niin se synkronoidaan.",
+ "Diesen Ordner gibt es im Ondura Drive nicht mehr, oder Sie haben keinen Zugriff mehr darauf. Auf diesem Computer bleibt er, wie er ist.": "Tätä kansiota ei enää ole Ondura Drivessa, tai sinulla ei ole enää pääsyä siihen. Tällä tietokoneella se pysyy ennallaan.",
+ "Dieser Name ist nicht lesbar. Bitte verschieben Sie das Element selbst.": "Tätä nimeä ei voi lukea. Siirrä kohde itse.",
+ "Dateien, die nur online sind, bleiben im Ondura-Ordner: {0} aus „{1}“.": "Vain verkossa olevat tiedostot jäävät Ondura-kansioon: {0} kohteesta ”{1}”."
 }

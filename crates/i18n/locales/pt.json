@@ -348,5 +348,19 @@
  "Dieser Name ist auf diesem Computer nicht möglich. Bitte benennen Sie das Element im Ondura Drive um.": "Este nome não é possível neste computador. Mude o nome do item no Ondura Drive.",
  "Dieser Name ist im Ondura Drive nicht möglich. Bitte benennen Sie das Element um.": "Este nome não é possível no Ondura Drive. Mude o nome do item.",
  "Im Ondura Drive gibt es diesen Namen auch in anderer Groß- und Kleinschreibung. Auf diesem Computer ist nur einer davon möglich, bitte benennen Sie den anderen um.": "No Ondura Drive, este nome também existe com outras maiúsculas e minúsculas. Neste computador só um deles é possível; mude o nome do outro.",
- "Auf diesem Computer gibt es an dieser Stelle schon etwas anderes mit diesem Namen.": "Neste computador já existe outra coisa com este nome neste local."
+ "Auf diesem Computer gibt es an dieser Stelle schon etwas anderes mit diesem Namen.": "Neste computador já existe outra coisa com este nome neste local.",
+ "{0} Dateien im Ondura Drive gelöscht": "{0} ficheiros eliminados no Ondura Drive",
+ "Sollen sie auch auf diesem Computer gelöscht werden? Bis Sie entscheiden, bleiben sie hier.": "Eliminá-los também neste computador? Ficam aqui até decidir.",
+ "Welche Dateien möchten Sie behalten?": "Que ficheiros pretende manter?",
+ "1 Datei auf diesem Computer ist neuer als im Ondura Drive. Bis Sie entscheiden, bleiben beide, wie sie sind.": "1 ficheiro neste computador é mais recente do que no Ondura Drive. Até decidir, ambos ficam como estão.",
+ "{0} Dateien auf diesem Computer sind neuer als im Ondura Drive. Bis Sie entscheiden, bleiben beide, wie sie sind.": "{0} ficheiros neste computador são mais recentes do que no Ondura Drive. Até decidir, ambos ficam como estão.",
+ "Auf dem Laufwerk von „{0}“ ist nicht genug Platz.": "Não há espaço suficiente na unidade de «{0}».",
+ "Der Ordner darüber ist noch nicht im Ondura Drive.": "A pasta superior ainda não está no Ondura Drive.",
+ "Der Ordner „{0}“ fehlte oder ist ein anderer als bisher. Er wird neu abgeglichen, gelöscht wird dabei nichts.": "A pasta «{0}» estava em falta ou é diferente da anterior. É comparada de novo e nada é eliminado.",
+ "Der Ordner „{0}“ ist nicht erreichbar. Ondura Drive wartet, bis er wieder da ist.": "A pasta «{0}» não está acessível. O Ondura Drive espera até que volte a estar disponível.",
+ "Die Datei wird gerade geändert.": "O ficheiro está a ser alterado neste momento.",
+ "Diese Datei liegt nur online bei einem anderen Cloudspeicher und lässt sich hier nicht lesen. Laden Sie sie dort herunter, dann wird sie synchronisiert.": "Este ficheiro está apenas online noutro armazenamento na nuvem e não pode ser lido aqui. Transfira-o lá e será sincronizado.",
+ "Diesen Ordner gibt es im Ondura Drive nicht mehr, oder Sie haben keinen Zugriff mehr darauf. Auf diesem Computer bleibt er, wie er ist.": "Esta pasta já não está no Ondura Drive ou já não tem acesso a ela. Neste computador fica como está.",
+ "Dieser Name ist nicht lesbar. Bitte verschieben Sie das Element selbst.": "Este nome não é legível. Mova o item manualmente.",
+ "Dateien, die nur online sind, bleiben im Ondura-Ordner: {0} aus „{1}“.": "Os ficheiros que estão apenas online ficam na pasta Ondura: {0} de «{1}»."
 }

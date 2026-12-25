@@ -348,5 +348,19 @@
  "Dieser Name ist auf diesem Computer nicht möglich. Bitte benennen Sie das Element im Ondura Drive um.": "Такое имя невозможно на этом компьютере. Переименуйте элемент в Ondura Drive.",
  "Dieser Name ist im Ondura Drive nicht möglich. Bitte benennen Sie das Element um.": "Такое имя невозможно в Ondura Drive. Переименуйте элемент.",
  "Im Ondura Drive gibt es diesen Namen auch in anderer Groß- und Kleinschreibung. Auf diesem Computer ist nur einer davon möglich, bitte benennen Sie den anderen um.": "В Ondura Drive это имя есть и в другом регистре букв. На этом компьютере возможно только одно из них; переименуйте другое.",
- "Auf diesem Computer gibt es an dieser Stelle schon etwas anderes mit diesem Namen.": "На этом компьютере в этом месте уже есть что-то другое с таким именем."
+ "Auf diesem Computer gibt es an dieser Stelle schon etwas anderes mit diesem Namen.": "На этом компьютере в этом месте уже есть что-то другое с таким именем.",
+ "{0} Dateien im Ondura Drive gelöscht": "Удалено файлов в Ondura Drive: {0}",
+ "Sollen sie auch auf diesem Computer gelöscht werden? Bis Sie entscheiden, bleiben sie hier.": "Удалить их и на этом компьютере? Они останутся здесь, пока вы не решите.",
+ "Welche Dateien möchten Sie behalten?": "Какие файлы вы хотите сохранить?",
+ "1 Datei auf diesem Computer ist neuer als im Ondura Drive. Bis Sie entscheiden, bleiben beide, wie sie sind.": "1 файл на этом компьютере новее, чем в Ondura Drive. Пока вы не решите, оба останутся как есть.",
+ "{0} Dateien auf diesem Computer sind neuer als im Ondura Drive. Bis Sie entscheiden, bleiben beide, wie sie sind.": "Файлов на этом компьютере новее, чем в Ondura Drive: {0}. Пока вы не решите, обе версии останутся как есть.",
+ "Auf dem Laufwerk von „{0}“ ist nicht genug Platz.": "На диске с «{0}» недостаточно места.",
+ "Der Ordner darüber ist noch nicht im Ondura Drive.": "Папки уровнем выше ещё нет в Ondura Drive.",
+ "Der Ordner „{0}“ fehlte oder ist ein anderer als bisher. Er wird neu abgeglichen, gelöscht wird dabei nichts.": "Папка «{0}» отсутствовала или это уже другая папка. Она сравнивается заново, ничего не удаляется.",
+ "Der Ordner „{0}“ ist nicht erreichbar. Ondura Drive wartet, bis er wieder da ist.": "Папка «{0}» недоступна. Ondura Drive ждёт, пока она снова появится.",
+ "Die Datei wird gerade geändert.": "Файл сейчас изменяется.",
+ "Diese Datei liegt nur online bei einem anderen Cloudspeicher und lässt sich hier nicht lesen. Laden Sie sie dort herunter, dann wird sie synchronisiert.": "Этот файл есть только онлайн в другом облачном хранилище, и здесь его нельзя прочитать. Скачайте его там, и он синхронизируется.",
+ "Diesen Ordner gibt es im Ondura Drive nicht mehr, oder Sie haben keinen Zugriff mehr darauf. Auf diesem Computer bleibt er, wie er ist.": "Этой папки больше нет в Ondura Drive, или у вас больше нет к ней доступа. На этом компьютере она остаётся как есть.",
+ "Dieser Name ist nicht lesbar. Bitte verschieben Sie das Element selbst.": "Это имя невозможно прочитать. Переместите элемент вручную.",
+ "Dateien, die nur online sind, bleiben im Ondura-Ordner: {0} aus „{1}“.": "Файлы, которые есть только онлайн, остаются в папке Ondura: {0} из «{1}»."
 }

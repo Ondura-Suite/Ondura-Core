@@ -33,6 +33,10 @@ pub struct LocalState {
     pub unpinned: bool,
 }
 
+fn time_of(mtime: i64) -> std::time::SystemTime {
+    std::time::UNIX_EPOCH + std::time::Duration::from_secs(mtime.max(0) as u64)
+}
+
 /// Downloads the content of drive item `id` (for a file opened while only in
 /// the cloud). Set by drive_sync.
 /// Downloads an item, handing its bytes to the sink piece by piece.
@@ -64,8 +68,18 @@ mod other {
     pub fn create_file(_dir: &Path, _name: &str, _id: i64, _size: u64, _mtime: i64) -> Result<(), String> {
         Err("unsupported".into())
     }
-    pub fn create_folder(_dir: &Path, _name: &str, _id: i64) -> Result<(), String> {
+    pub fn create_folder(_dir: &Path, _name: &str, _id: i64, _mtime: i64) -> Result<(), String> {
         Err("unsupported".into())
+    }
+    /// Files that begin with a dot are hidden already.
+    pub fn hide(_path: &Path) {}
+    pub fn disconnect(_root: &Path) {}
+    pub fn connected(_root: &Path) -> bool {
+        true
+    }
+    /// Gives a file or folder another date.
+    pub fn set_date(path: &Path, mtime: i64) -> Result<(), String> {
+        std::fs::File::open(path).and_then(|f| f.set_modified(time_of(mtime))).map_err(|e| e.to_string())
     }
     pub fn mark_in_sync(_path: &Path, _id: i64) -> Result<(), String> {
         Ok(())
@@ -79,11 +93,69 @@ mod other {
     pub fn dehydrate(_path: &Path) -> Result<(), String> {
         Ok(())
     }
-    pub fn restore_known_folder(_id: &str) -> Result<(), String> {
+    /// The tests' profile folders, and a folder of another cloud storage.
+    #[cfg(test)]
+    pub static FOLDERS: std::sync::Mutex<std::collections::BTreeMap<String, std::path::PathBuf>> = std::sync::Mutex::new(std::collections::BTreeMap::new());
+    #[cfg(test)]
+    pub static FOREIGN: std::sync::Mutex<Option<std::path::PathBuf>> = std::sync::Mutex::new(None);
+
+    #[cfg(test)]
+    pub static MOVES: std::sync::atomic::AtomicBool = std::sync::atomic::AtomicBool::new(false);
+
+    /// Only Windows lets a program say where Documents, Pictures … are.
+    pub fn folders_move() -> bool {
+        #[cfg(test)]
+        return MOVES.load(std::sync::atomic::Ordering::Relaxed);
+        #[cfg(not(test))]
+        false
+    }
+    pub fn known_folder(id: &str) -> Option<std::path::PathBuf> {
+        #[cfg(test)]
+        return FOLDERS.lock().unwrap().get(id).cloned();
+        #[cfg(not(test))]
+        {
+            let _ = id;
+            None
+        }
+    }
+    pub fn default_folder(_id: &str) -> Option<std::path::PathBuf> {
+        None
+    }
+    pub fn set_known_folder(id: &str, path: &Path) -> Result<(), String> {
+        #[cfg(test)]
+        FOLDERS.lock().unwrap().insert(id.into(), path.into());
+        let _ = (id, path);
         Ok(())
     }
-    pub fn known_folder_redirected(_id: &str, _root: &Path) -> bool {
-        false
+    pub fn of_another_cloud(path: &Path) -> bool {
+        #[cfg(test)]
+        return FOREIGN.lock().unwrap().as_ref().is_some_and(|f| path.starts_with(f));
+        #[cfg(not(test))]
+        {
+            let _ = path;
+            false
+        }
+    }
+    pub fn copy_look(_from: &Path, _to: &Path) {}
+
+    /// Renames a file or folder, never over something.
+    pub fn rename_new(from: &Path, to: &Path) -> std::io::Result<()> {
+        if std::fs::symlink_metadata(to).is_ok() {
+            return Err(std::io::ErrorKind::AlreadyExists.into());
+        }
+        std::fs::rename(from, to)
+    }
+
+    pub fn free_space(path: &Path) -> Option<u64> {
+        use std::os::unix::ffi::OsStrExt;
+        let path = std::ffi::CString::new(path.as_os_str().as_bytes()).ok()?;
+        // SAFETY: a path that ends with a zero, and room for the answer.
+        let s = unsafe {
+            let mut s: libc::statvfs = std::mem::zeroed();
+            (libc::statvfs(path.as_ptr(), &mut s) == 0).then_some(s)?
+        };
+        #[allow(clippy::unnecessary_cast)]
+        Some(s.f_bavail as u64 * s.f_frsize as u64)
     }
 
     /// The Ondura folder in the sidebar of the file managers (GTK
@@ -218,7 +290,7 @@ mod imp {
 
     use windows::Win32::Foundation::{HANDLE, NTSTATUS};
     use windows::Win32::Storage::CloudFilters::*;
-    use windows::Win32::Storage::FileSystem::{FILE_ATTRIBUTE_DIRECTORY, FILE_ATTRIBUTE_NORMAL, FILE_BASIC_INFO};
+    use windows::Win32::Storage::FileSystem::{FILE_ATTRIBUTE_DIRECTORY, FILE_ATTRIBUTE_HIDDEN, FILE_ATTRIBUTE_NORMAL, FILE_BASIC_INFO, FILE_FLAG_BACKUP_SEMANTICS, FILE_READ_ATTRIBUTES, FILE_ATTRIBUTE_READONLY, FILE_FLAGS_AND_ATTRIBUTES, FILE_WRITE_ATTRIBUTES, GetDiskFreeSpaceExW, MOVE_FILE_FLAGS, MoveFileExW, SetFileAttributesW};
     use windows::core::{HSTRING, PCWSTR};
 
     const FILE_ATTRIBUTE_PINNED: u32 = 0x0008_0000;
@@ -281,10 +353,10 @@ mod imp {
 
     /// Registers a folder (the Ondura folder, a synced site library) as a
     /// sync root (navigation pane entry, state icons) and connects to it for
-    /// downloads on demand. `key` makes the root's id unique.
+    /// downloads on demand. `key` makes the root's id unique. The folder has
+    /// to be there: made here it would hide that it was missing.
     pub fn register(root: &Path, key: &str, display: &str, fetch: Arc<Fetcher>) -> Result<(), String> {
         use windows::Storage::Provider::*;
-        std::fs::create_dir_all(root).map_err(|e| e.to_string())?;
         *FETCH.get_or_init(|| Mutex::new(None)).lock().unwrap() = Some(fetch);
         let id = HSTRING::from(sync_root_id(key));
         // Registering again updates the entry (name, icon, version).
@@ -326,16 +398,24 @@ mod imp {
         Ok(())
     }
 
-    pub fn unregister(root: &Path, key: &str) {
-        {
-            let mut conns = CONNECTIONS.lock().unwrap();
-            if let Some(i) = conns.iter().position(|c| c.root == root) {
-                let c = conns.remove(i);
-                unsafe {
-                    let _ = CfDisconnectSyncRoot(c.key);
-                }
+    pub fn connected(root: &Path) -> bool {
+        CONNECTIONS.lock().unwrap().iter().any(|c| c.root == root)
+    }
+
+    /// Ends the connection to a sync root, for one that was made again: the
+    /// connection belongs to the folder that is gone.
+    pub fn disconnect(root: &Path) {
+        let mut conns = CONNECTIONS.lock().unwrap();
+        if let Some(i) = conns.iter().position(|c| c.root == root) {
+            let c = conns.remove(i);
+            unsafe {
+                let _ = CfDisconnectSyncRoot(c.key);
             }
         }
+    }
+
+    pub fn unregister(root: &Path, key: &str) {
+        disconnect(root);
         // Files that are only in the cloud can't stay behind as empty
         // placeholders: they are dropped (they are in the drive).
         drop_cloud_only(root);
@@ -472,8 +552,8 @@ mod imp {
         create(dir, name, id, metadata(size, mtime, false), CF_PLACEHOLDER_CREATE_FLAG_MARK_IN_SYNC)
     }
 
-    pub fn create_folder(dir: &Path, name: &str, id: i64) -> Result<(), String> {
-        create(dir, name, id, metadata(0, crate::drive_sync::unix_now(), true), CF_PLACEHOLDER_CREATE_FLAG_MARK_IN_SYNC | CF_PLACEHOLDER_CREATE_FLAG_DISABLE_ON_DEMAND_POPULATION)
+    pub fn create_folder(dir: &Path, name: &str, id: i64, mtime: i64) -> Result<(), String> {
+        create(dir, name, id, metadata(0, mtime, true), CF_PLACEHOLDER_CREATE_FLAG_MARK_IN_SYNC | CF_PLACEHOLDER_CREATE_FLAG_DISABLE_ON_DEMAND_POPULATION)
     }
 
     struct Handle(HANDLE);
@@ -500,6 +580,31 @@ mod imp {
             unsafe { CfUpdatePlaceholder(win, None, Some(identity.as_ptr() as *const _), identity.len() as u32, None, CF_UPDATE_FLAG_MARK_IN_SYNC, None, None) }.map_err(err)
         } else {
             unsafe { CfConvertToPlaceholder(win, Some(identity.as_ptr() as *const _), identity.len() as u32, CF_CONVERT_FLAG_MARK_IN_SYNC, None, None) }.map_err(err)
+        }
+    }
+
+    /// Gives a file or folder another date. A placeholder keeps its content
+    /// where it is and stays in sync.
+    pub fn set_date(path: &Path, mtime: i64) -> Result<(), String> {
+        use std::os::windows::fs::OpenOptionsExt;
+        use std::os::windows::io::AsRawHandle;
+        let placeholder = state(&std::fs::symlink_metadata(path).map_err(|e| e.to_string())?).placeholder;
+        // Only the attributes: that neither downloads the content nor needs
+        // the right to change it. The flag is what opens a folder.
+        let f = std::fs::OpenOptions::new().access_mode((FILE_READ_ATTRIBUTES | FILE_WRITE_ATTRIBUTES).0).custom_flags(FILE_FLAG_BACKUP_SEMANTICS.0).open(path).map_err(|e| e.to_string())?;
+        f.set_modified(time_of(mtime)).map_err(|e| e.to_string())?;
+        // Windows takes the new date for a change of the user.
+        if placeholder && let Err(e) = unsafe { CfSetInSyncState(HANDLE(f.as_raw_handle()), CF_IN_SYNC_STATE_IN_SYNC, CF_SET_IN_SYNC_FLAG_NONE, None) } {
+            tracing::debug!(error = %e, path = %path.display(), "could not mark as in sync");
+        }
+        Ok(())
+    }
+
+    /// Keeps a file out of sight in the Explorer.
+    pub fn hide(path: &Path) {
+        let p = wide(path.as_os_str());
+        if let Err(e) = unsafe { SetFileAttributesW(PCWSTR(p.as_ptr()), FILE_ATTRIBUTE_HIDDEN) } {
+            tracing::debug!(error = %e, path = %path.display(), "could not hide a file");
         }
     }
 
@@ -537,42 +642,86 @@ mod imp {
             "desktop" => FOLDERID_Desktop,
             "documents" => FOLDERID_Documents,
             "pictures" => FOLDERID_Pictures,
+            "music" => FOLDERID_Music,
+            "videos" => FOLDERID_Videos,
+            "downloads" => FOLDERID_Downloads,
             _ => return None,
         })
     }
 
+    /// Whether this program can say where Windows has Documents, Pictures …
+    /// (what the Store package writes stays in the package).
+    pub fn folders_move() -> bool {
+        !crate::package::is_packaged()
+    }
+
     pub fn known_folder(id: &str) -> Option<std::path::PathBuf> {
+        folder_path(id, windows::Win32::UI::Shell::KF_FLAG_DONT_VERIFY)
+    }
+
+    /// Where Windows has the folder unless somebody moves it.
+    pub fn default_folder(id: &str) -> Option<std::path::PathBuf> {
+        use windows::Win32::UI::Shell::*;
+        folder_path(id, KF_FLAG_DEFAULT_PATH | KF_FLAG_DONT_VERIFY)
+    }
+
+    fn folder_path(id: &str, flags: windows::Win32::UI::Shell::KNOWN_FOLDER_FLAG) -> Option<std::path::PathBuf> {
         use windows::Win32::UI::Shell::*;
         let guid = folder_id(id)?;
         unsafe {
-            let p = SHGetKnownFolderPath(&guid, KF_FLAG_DONT_VERIFY, None).ok()?;
+            let p = SHGetKnownFolderPath(&guid, flags, None).ok()?;
             let path = p.to_string().ok();
             windows::Win32::System::Com::CoTaskMemFree(Some(p.0 as *const _));
             path.map(std::path::PathBuf::from)
         }
     }
 
-    pub fn known_folder_redirected(id: &str, root: &Path) -> bool {
-        known_folder(id).is_some_and(|p| p.starts_with(root))
-    }
-
-    /// Windows uses the folder in the user profile again (for a folder an
-    /// earlier release moved into the Ondura folder).
-    pub fn restore_known_folder(id: &str) -> Result<(), String> {
+    /// Tells Windows, and with it all programs, where one of these folders is.
+    pub fn set_known_folder(id: &str, path: &Path) -> Result<(), String> {
         use windows::Win32::UI::Shell::*;
         let guid = folder_id(id).ok_or("unknown folder")?;
-        let home = directories::UserDirs::new().map(|d| d.home_dir().to_path_buf()).ok_or("no home folder")?;
-        let name = match id {
-            "desktop" => "Desktop",
-            "documents" => "Documents",
-            _ => "Pictures",
-        };
-        let original = home.join(name);
-        std::fs::create_dir_all(&original).map_err(|e| e.to_string())?;
-        let t = wide(original.as_os_str());
+        let t = wide(path.as_os_str());
         unsafe { SHSetKnownFolderPath(&guid, 0, None, PCWSTR(t.as_ptr())) }.map_err(err)?;
         notify_shell();
         Ok(())
+    }
+
+    /// Whether another program (a cloud storage used before) keeps this
+    /// folder in sync.
+    pub fn of_another_cloud(path: &Path) -> bool {
+        let named = ["OneDrive", "OneDriveConsumer", "OneDriveCommercial"].iter().filter_map(std::env::var_os).any(|dir| !dir.is_empty() && path.starts_with(&dir));
+        let (p, mut info, mut len) = (wide(path.as_os_str()), CF_SYNC_ROOT_BASIC_INFO::default(), 0);
+        named || unsafe { CfGetSyncRootInfoByPath(PCWSTR(p.as_ptr()), CF_SYNC_ROOT_INFO_BASIC, &mut info as *mut _ as *mut _, std::mem::size_of::<CF_SYNC_ROOT_BASIC_INFO>() as u32, Some(&mut len)) }.is_ok()
+    }
+
+    /// The name and icon Windows shows for a folder (its desktop.ini).
+    pub fn copy_look(from: &Path, to: &Path) {
+        let (old, new) = (from.join("desktop.ini"), to.join("desktop.ini"));
+        if new.exists() || std::fs::copy(&old, &new).is_err() {
+            return;
+        }
+        // Read only for folders with the read-only mark, which means nothing
+        // else for a folder.
+        let Ok(meta) = std::fs::symlink_metadata(to) else { return };
+        let p = wide(to.as_os_str());
+        let _ = unsafe { SetFileAttributesW(PCWSTR(p.as_ptr()), FILE_FLAGS_AND_ATTRIBUTES(meta.file_attributes() & 0x37 | FILE_ATTRIBUTE_READONLY.0)) };
+    }
+
+    /// Renames a file or folder, never over something.
+    pub fn rename_new(from: &Path, to: &Path) -> std::io::Result<()> {
+        // Long paths only in this spelling.
+        let long = |p: &Path| {
+            let p = p.to_string_lossy();
+            if p.len() > 240 && !p.starts_with(r"\\") { wide(std::ffi::OsStr::new(&format!(r"\\?\{p}"))) } else { wide(std::ffi::OsStr::new(&*p)) }
+        };
+        let (a, b) = (long(from), long(to));
+        unsafe { MoveFileExW(PCWSTR(a.as_ptr()), PCWSTR(b.as_ptr()), MOVE_FILE_FLAGS(0)) }.map_err(|_| std::io::Error::last_os_error())
+    }
+
+    pub fn free_space(path: &Path) -> Option<u64> {
+        let (p, mut free) = (wide(path.as_os_str()), 0u64);
+        unsafe { GetDiskFreeSpaceExW(PCWSTR(p.as_ptr()), Some(&mut free), None, None) }.ok()?;
+        Some(free)
     }
 
     fn notify_shell() {

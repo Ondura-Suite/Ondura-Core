@@ -5,7 +5,7 @@
 // window shows its status and settings. On Windows it is the panel above the
 // tray icon (`__ONDURA_PANEL__`).
 
-import { useEffect, useState, type ReactNode } from "react";
+import { useEffect, useState, type ReactElement, type ReactNode } from "react";
 import { AppearancePicker } from "../../shell/appearance";
 import {
   Button,
@@ -135,6 +135,18 @@ export interface DrivePending {
   downBytes: number;
 }
 
+type Side = "here" | "drive";
+
+/** A file that differs from the drive's and is newer. */
+export interface DriveNewer {
+  /** The file on this computer. */
+  path: string;
+  size: number;
+  modified: number;
+  driveSize: number;
+  driveModified: number;
+}
+
 export interface DriveStatus {
   /** `checking`: a pass that has found nothing to do (yet) – up to date. */
   state: "off" | "idle" | "checking" | "syncing" | "paused" | "error";
@@ -145,8 +157,10 @@ export interface DriveStatus {
   files: number;
   used?: number | null;
   quota?: number | null;
-  /** Files deleted here in bulk, waiting for a decision. */
-  pendingDeletes?: number | null;
+  /** Files deleted in bulk, waiting for a decision: here or in the drive. */
+  pendingDeletes?: { side: Side; files: number }[];
+  /** Files that are newer here than in the drive, waiting for a decision. */
+  newer?: DriveNewer[];
   /** Paused because the connection is metered. */
   metered?: boolean;
   /** Files the last pass couldn't sync: `[local path, why]`. */
@@ -164,6 +178,8 @@ export interface DriveInfo {
   onDemandSupported: boolean;
   /** Metered connections are recognised (Windows). */
   meteredSupported: boolean;
+  /** Backed-up profile folders move into the Ondura folder (Windows). */
+  foldersMove: boolean;
   /** `[id, name in the drive, local path]` */
   profile: [string, string, string][];
   /** `[drive, folder name, local path]` of the synced site libraries. */
@@ -228,6 +244,7 @@ let demo: DriveInfo = {
   autostartSupported: true,
   onDemandSupported: true,
   meteredSupported: true,
+  foldersMove: true,
   profile: [
     ["desktop", "Desktop", "C:\\Users\\Niklas\\Desktop"],
     ["documents", "Dokumente", "C:\\Users\\Niklas\\Documents"],
@@ -240,14 +257,17 @@ let demo: DriveInfo = {
 };
 
 const driveInfo = (): Promise<DriveInfo> => (isTauri ? invoke<DriveInfo>("drive_info") : Promise.resolve(structuredClone(demo)));
-async function configure(config: DriveConfig) {
-  if (isTauri) await invoke("drive_configure", { config });
-  else
-    demo = {
-      ...demo,
-      config,
-      libraries: demo.libraries.filter(([d]) => config.libraries.some((l) => l.drive === d)),
-    };
+/** Settings to change; the others stay as they are now, not as this window last saw them. */
+type Change = Partial<DriveConfig>;
+type Save = (change: Change) => Promise<void>;
+async function configure(change: Change) {
+  if (isTauri) return void (await invoke("drive_configure", { change }));
+  const config = { ...demo.config, ...change };
+  demo = {
+    ...demo,
+    config,
+    libraries: demo.libraries.filter(([d]) => config.libraries.some((l) => l.drive === d)),
+  };
 }
 const syncNow = () => (isTauri ? invoke("drive_sync_now") : Promise.resolve());
 const openFolder = (path?: string) => (isTauri ? invoke("drive_open", { path: path ?? null }) : Promise.resolve());
@@ -450,6 +470,8 @@ const useStyles = makeStyles({
     flexDirection: "column",
     gap: "4px",
     minWidth: 0,
+    // Longer than the window: scroll, don't squeeze.
+    "& > *": { flexShrink: 0 },
   },
   pageTitle: {
     fontSize: tokens.fontSizeBase600,
@@ -504,6 +526,14 @@ const useStyles = makeStyles({
     borderRadius: tokens.borderRadiusLarge,
     textAlign: "center",
   },
+  // Which of two files to keep.
+  newerAll: { display: "flex", flexWrap: "wrap", columnGap: "16px" },
+  newerList: { display: "flex", flexDirection: "column", gap: "8px", maxHeight: "46vh", overflowY: "auto" },
+  newerItem: { display: "flex", flexDirection: "column", padding: "8px 4px 4px 12px", border: `1px solid ${tokens.colorNeutralStroke2}`, borderRadius: tokens.borderRadiusLarge },
+  newerName: { display: "flex", alignItems: "center", gap: "8px", minWidth: 0 },
+  why: { display: "-webkit-box", WebkitLineClamp: 3, WebkitBoxOrient: "vertical", overflow: "hidden", overflowWrap: "anywhere" },
+  more: { padding: "4px 10px", fontSize: tokens.fontSizeBase200, color: tokens.colorNeutralForeground2 },
+  applying: { justifyContent: "flex-start", padding: "4px 2px" },
   // Shared by the setup and the dialogs.
   card: {
     background: tokens.colorNeutralBackground1,
@@ -522,6 +552,7 @@ const useStyles = makeStyles({
     display: "flex",
     flexDirection: "column",
     gap: "14px",
+    "& > *": { flexShrink: 0 },
   },
   hero: { display: "flex", alignItems: "center", gap: "14px" },
   heroText: {
@@ -532,6 +563,7 @@ const useStyles = makeStyles({
   },
   ok: { color: tokens.colorPaletteGreenForeground1 },
   busy: { color: tokens.colorBrandForeground1 },
+  warn: { color: tokens.colorPaletteYellowForeground2 },
   bad: { color: tokens.colorPaletteRedForeground1 },
   muted: { color: tokens.colorNeutralForeground3 },
   actions: { display: "flex", gap: "8px", flexWrap: "wrap" },
@@ -698,23 +730,30 @@ function DriveMain() {
     return () => clearInterval(t);
   }, []);
 
-  const massDelete = async (yes: boolean) => {
+  const massDelete = async (side: Side, yes: boolean) => {
     try {
-      if (isTauri) await invoke("drive_mass_delete", { delete: yes });
-      setInfo((i) => (i ? { ...i, status: { ...i.status, pendingDeletes: null } } : i));
+      if (isTauri) await invoke("drive_mass_delete", { delete: yes, side });
+      setInfo((i) => (i ? { ...i, status: { ...i.status, pendingDeletes: i.status.pendingDeletes?.filter((q) => q.side !== side) } } : i));
     } catch (e) {
       setError(errorMessage(e));
     }
   };
 
-  const save = async (config: DriveConfig) => {
+  // A change shows at once. Applying it can take a while: the running pass
+  // stops first, and what isn't uploaded yet still is.
+  const [saving, setSaving] = useState(0);
+  const save: Save = async (change) => {
+    setError(null);
+    setInfo((i) => (i ? { ...i, config: { ...i.config, ...change } } : i));
+    setSaving((n) => n + 1);
     try {
-      await configure(config);
-      setInfo(await driveInfo());
-      setError(null);
+      await configure(change);
     } catch (e) {
       setError(errorMessage(e));
+    } finally {
+      setSaving((n) => n - 1);
     }
+    await driveInfo().then(setInfo, (e) => setError(errorMessage(e)));
   };
   const run = (p: Promise<unknown>) => void p.catch((e) => setError(errorMessage(e)));
   const openSettings = () => {
@@ -730,22 +769,31 @@ function DriveMain() {
           <MessageBarBody>{error}</MessageBarBody>
         </MessageBar>
       )}
-      {!!info?.status.pendingDeletes && (
+      {saving > 0 && <Applying />}
+      {info?.status.state === "error" && info.status.error && (
         <MessageBar intent="warning" layout="multiline">
+          <MessageBarBody>{info.status.error}</MessageBarBody>
+        </MessageBar>
+      )}
+      {info?.status.pendingDeletes?.map(({ side, files }) => (
+        <MessageBar key={side} intent="warning" layout="multiline">
           <MessageBarBody>
-            <MessageBarTitle>{tl("{0} Dateien gelöscht", info.status.pendingDeletes)}</MessageBarTitle>
-            {tl("Sie haben auf diesem Computer viele Dateien gelöscht. Sollen sie auch im Ondura Drive gelöscht werden? Bis Sie entscheiden, bleiben sie dort.")}
+            <MessageBarTitle>{side === "here" ? tl("{0} Dateien gelöscht", files) : tl("{0} Dateien im Ondura Drive gelöscht", files)}</MessageBarTitle>
+            {side === "here"
+              ? tl("Sie haben auf diesem Computer viele Dateien gelöscht. Sollen sie auch im Ondura Drive gelöscht werden? Bis Sie entscheiden, bleiben sie dort.")
+              : tl("Sollen sie auch auf diesem Computer gelöscht werden? Bis Sie entscheiden, bleiben sie hier.")}
           </MessageBarBody>
           <MessageBarActions>
-            <Button size="small" onClick={() => void massDelete(false)}>
-              {tl("Dateien wiederherstellen")}
+            <Button size="small" onClick={() => void massDelete(side, true)}>
+              {side === "here" ? tl("Löschen") : tl("Auch hier löschen")}
             </Button>
-            <Button size="small" appearance="primary" onClick={() => void massDelete(true)}>
-              {tl("Löschen")}
+            <Button size="small" appearance="primary" onClick={() => void massDelete(side, false)}>
+              {side === "here" ? tl("Dateien wiederherstellen") : tl("Dateien behalten")}
             </Button>
           </MessageBarActions>
         </MessageBar>
-      )}
+      ))}
+      {!!info?.status.newer?.length && <NewerFiles list={info.status.newer} onError={setError} />}
     </>
   );
 
@@ -854,7 +902,7 @@ function DriveMain() {
         {page === "account" && <AccountPage info={info} account={account} onSave={save} onError={setError} />}
         {page === "notices" && (
           <SettingRow icon={<Alert20Regular />} title={tl("Benachrichtigungen")} description={tl("Benachrichtigen, wenn etwas mit mir geteilt wird, ich erwähnt werde oder eine Aufgabe bekomme")}>
-            <Switch checked={config.notices ?? true} aria-label={tl("Benachrichtigungen")} onChange={(_, d) => void save({ ...config, notices: d.checked })} />
+            <Switch checked={config.notices ?? true} aria-label={tl("Benachrichtigungen")} onChange={(_, d) => void save({ notices: d.checked })} />
           </SettingRow>
         )}
         {page === "look" && (
@@ -878,7 +926,7 @@ const PAUSES: [number, () => string][] = [
 ];
 
 /** The gear of the panel: settings, recycle bin, pausing, quitting. */
-function GearMenu({ config, onSave, onSettings, onError }: { config: DriveConfig; onSave: (c: DriveConfig) => Promise<void>; onSettings: () => void; onError: (e: string) => void }) {
+function GearMenu({ config, onSave, onSettings, onError }: { config: DriveConfig; onSave: Save; onSettings: () => void; onError: (e: string) => void }) {
   return (
     <Menu positioning="below-end">
       <MenuTrigger disableButtonEnhancement>
@@ -899,7 +947,7 @@ function GearMenu({ config, onSave, onSettings, onError }: { config: DriveConfig
           </MenuItem>
           <MenuDivider />
           {config.paused ? (
-            <MenuItem icon={<Play20Regular />} onClick={() => void onSave({ ...config, paused: false, pausedUntil: null })}>
+            <MenuItem icon={<Play20Regular />} onClick={() => void onSave({ paused: false, pausedUntil: null })}>
               {tl("Synchronisierung fortsetzen")}
             </MenuItem>
           ) : (
@@ -914,7 +962,6 @@ function GearMenu({ config, onSave, onSettings, onError }: { config: DriveConfig
                       key={hours}
                       onClick={() =>
                         void onSave({
-                          ...config,
                           paused: true,
                           pausedUntil: Math.floor(Date.now() / 1000) + hours * 3600,
                         })
@@ -956,24 +1003,148 @@ function StatusLine({ info }: { info: DriveInfo }) {
           minute: "2-digit",
         })
       : null;
+  const problems = status.problems?.length ?? 0;
+  const asked = !!status.pendingDeletes?.length || !!status.newer?.length;
   const up = leftText(status.pending, true);
   const down = leftText(status.pending, false);
-  const [icon, text] =
-    status.state === "syncing"
-      ? [<Spinner key="i" size="extra-tiny" />, up ?? down ?? tl("Wird synchronisiert …")]
-      : status.state === "paused"
-        ? [<PauseCircle16Regular key="i" className={s.statusIcon} />, status.metered ? tl("Angehalten: getaktete Verbindung") : until ? tl("Angehalten bis {0}", until) : tl("Synchronisierung angehalten")]
-        : status.state === "error"
-          ? [<ErrorCircle16Filled key="i" className={mergeClasses(s.statusIcon, s.bad)} />, tl("Nicht alles konnte synchronisiert werden")]
-          : status.state === "off"
-            ? [<Spinner key="i" size="extra-tiny" />, tl("Synchronisierung startet …")]
-            : [<CheckmarkCircle16Filled key="i" className={mergeClasses(s.statusIcon, s.ok)} />, tl("Auf dem neuesten Stand")];
+  const [icon, text] = (() => {
+    const waiting = <Spinner size="extra-tiny" />;
+    const failed = <ErrorCircle16Filled className={mergeClasses(s.statusIcon, s.bad)} />;
+    if (status.state === "syncing") return [waiting, up ?? down ?? tl("Wird synchronisiert …")];
+    if (status.state === "paused") return [<PauseCircle16Regular className={s.statusIcon} />, status.metered ? tl("Angehalten: getaktete Verbindung") : until ? tl("Angehalten bis {0}", until) : tl("Synchronisierung angehalten")];
+    if (asked) return [<Warning16Regular className={mergeClasses(s.statusIcon, s.warn)} />, tl("Ihre Entscheidung ist nötig")];
+    if (problems) return [failed, problems === 1 ? tl("1 Synchronisierungsproblem") : tl("{0} Synchronisierungsprobleme", problems)];
+    if (status.state === "error") return [failed, tl("Nicht alles konnte synchronisiert werden")];
+    if (status.state === "off") return [waiting, tl("Synchronisierung startet …")];
+    return [<CheckmarkCircle16Filled className={mergeClasses(s.statusIcon, s.ok)} />, tl("Auf dem neuesten Stand")];
+  })();
   const detail = [status.state === "error" ? status.error : null, status.state === "syncing" ? up : null, status.state === "syncing" ? down : null, status.files ? tl("{0} Dateien", status.files) : "", status.lastSync ? tl("Zuletzt synchronisiert {0}", ago(status.lastSync)) : ""].filter(Boolean).join(" · ");
   return (
     <span className={s.status} title={detail}>
       {icon}
       <span className={s.ellipsis}>{text}</span>
     </span>
+  );
+}
+
+/** A change of the settings is being applied; only when it takes a moment. */
+function Applying() {
+  const s = useStyles();
+  const [show, setShow] = useState(false);
+  useEffect(() => {
+    const t = setTimeout(() => setShow(true), 700);
+    return () => clearTimeout(t);
+  }, []);
+  return show ? <Spinner size="extra-tiny" className={s.applying} label={tl("Einstellungen werden übernommen …")} /> : null;
+}
+
+/** More rows than this say nothing anymore: the answer for all does. */
+const NEWER_ROWS = 200;
+
+/** Files that were on this computer already and are newer than the drive's: which to keep. */
+function NewerFiles({ list, onError }: { list: DriveNewer[]; onError: (e: string) => void }) {
+  const [open, setOpen] = useState(false);
+  return (
+    <MessageBar intent="warning" layout="multiline">
+      <MessageBarBody>
+        <MessageBarTitle>{tl("Welche Dateien möchten Sie behalten?")}</MessageBarTitle>
+        {list.length === 1 ? tl("1 Datei auf diesem Computer ist neuer als im Ondura Drive. Bis Sie entscheiden, bleiben beide, wie sie sind.") : tl("{0} Dateien auf diesem Computer sind neuer als im Ondura Drive. Bis Sie entscheiden, bleiben beide, wie sie sind.", list.length)}
+      </MessageBarBody>
+      <MessageBarActions>
+        <Button size="small" appearance="primary" onClick={() => setOpen(true)}>
+          {tl("Auswählen …")}
+        </Button>
+      </MessageBarActions>
+      {open && <NewerDialog list={list} onClose={() => setOpen(false)} onError={onError} />}
+    </MessageBar>
+  );
+}
+
+function NewerDialog({ list, onClose, onError }: { list: DriveNewer[]; onClose: () => void; onError: (e: string) => void }) {
+  const s = useStyles();
+  // What was asked when the dialog opened: the list goes on changing.
+  const [files] = useState(list);
+  // Unticked files, for either side. The newer ones are ticked to begin with.
+  const [off, setOff] = useState<Record<Side, Set<string>>>(() => ({ here: new Set(), drive: new Set(files.map((f) => f.path)) }));
+  const tick = (side: Side, paths: string[], on: boolean) =>
+    setOff((o) => {
+      const set = new Set(o[side]);
+      for (const p of paths) if (on) set.delete(p);
+      else set.add(p);
+      return { ...o, [side]: set };
+    });
+  const all = files.map((f) => f.path);
+  const box = (side: Side, paths: string[], label: string | ReactElement) => {
+    const n = paths.filter((p) => !off[side].has(p)).length;
+    return <Checkbox checked={n === paths.length ? true : n ? "mixed" : false} label={label} onChange={(_, d) => tick(side, paths, d.checked !== false)} />;
+  };
+  const open = all.some((p) => off.here.has(p) && off.drive.has(p));
+  const apply = async () => {
+    const keep = (p: string) => (off.drive.has(p) ? "here" : off.here.has(p) ? "drive" : "both");
+    try {
+      for (const k of ["here", "drive", "both"]) {
+        const paths = all.filter((p) => keep(p) === k);
+        if (paths.length && isTauri) await invoke("drive_keep", { keep: k, paths });
+      }
+      onClose();
+    } catch (e) {
+      onError(errorMessage(e));
+    }
+  };
+  const when = (t: number) => new Date(t * 1000).toLocaleString(LOCALE, { dateStyle: "medium", timeStyle: "short" });
+  const version = (label: string, modified: number, bytes: number) => (
+    <span>
+      {label}{" "}
+      <Text size={200} className={s.muted}>
+        {when(modified)} · {formatSize(bytes)}
+      </Text>
+    </span>
+  );
+  return (
+    <Dialog open onOpenChange={(_, d) => !d.open && onClose()}>
+      <DialogSurface style={{ maxWidth: 560 }}>
+        <DialogBody>
+          <DialogTitle>{tl("Welche Dateien möchten Sie behalten?")}</DialogTitle>
+          <DialogContent style={{ display: "flex", flexDirection: "column", gap: 10 }}>
+            <Text>{tl("Wählen Sie beide aus, um beide Dateien zu behalten. Die auf diesem Computer bekommt dann einen anderen Namen.")}</Text>
+            {files.length > 1 && (
+              <div className={s.newerAll}>
+                {box("here", all, tl("Alle von diesem Computer"))}
+                {box("drive", all, tl("Alle aus dem Ondura Drive"))}
+              </div>
+            )}
+            <div className={s.newerList}>
+              {files.slice(0, NEWER_ROWS).map((f) => {
+                const name = f.path.split(/[\\/]/).pop() ?? f.path;
+                return (
+                  <div key={f.path} className={s.newerItem}>
+                    <Tooltip content={f.path} relationship="description">
+                      <span className={s.newerName}>
+                        <FileIcon name={name} size={20} />
+                        <Text weight="semibold" className={s.ellipsis}>
+                          {name}
+                        </Text>
+                      </span>
+                    </Tooltip>
+                    {box("here", [f.path], version(tl("Dieser Computer"), f.modified, f.size))}
+                    {box("drive", [f.path], version(tl("Ondura Drive"), f.driveModified, f.driveSize))}
+                  </div>
+                );
+              })}
+              {files.length > NEWER_ROWS && <Text className={s.muted}>{tl("und {0} weitere", files.length - NEWER_ROWS)}</Text>}
+            </div>
+          </DialogContent>
+          <DialogActions>
+            <Button appearance="primary" disabled={open} onClick={() => void apply()}>
+              {tl("Übernehmen")}
+            </Button>
+            <Button onClick={onClose} style={{ whiteSpace: "nowrap" }}>
+              {tl("Später entscheiden")}
+            </Button>
+          </DialogActions>
+        </DialogBody>
+      </DialogSurface>
+    </Dialog>
   );
 }
 
@@ -995,7 +1166,7 @@ function ProblemsList({ info }: { info: DriveInfo }) {
               <Tooltip content={path} relationship="description">
                 <span className={s.ellipsis}>{name}</span>
               </Tooltip>
-              <Text size={200} className={mergeClasses(s.bad, s.ellipsis)} title={why}>
+              <Text size={200} className={mergeClasses(s.bad, s.why)} title={why}>
                 {why}
               </Text>
             </div>
@@ -1005,6 +1176,7 @@ function ProblemsList({ info }: { info: DriveInfo }) {
           </div>
         );
       })}
+      {list.length > 20 && <div className={s.more}>{tl("und {0} weitere", list.length - 20)}</div>}
       <div className={s.section}>{tl("Letzte Aktivität")}</div>
     </>
   );
@@ -1112,7 +1284,7 @@ function SettingRow({ icon, title, description, children, onClick, sub }: { icon
 }
 
 /** Overview of the window (not the panel): state, problems and recent activity. */
-function Overview({ info, account, onSave, onError }: { info: DriveInfo; account: OnduraAccount; onSave: (c: DriveConfig) => Promise<void>; onError: (e: string) => void }) {
+function Overview({ info, account, onSave, onError }: { info: DriveInfo; account: OnduraAccount; onSave: Save; onError: (e: string) => void }) {
   const s = useStyles();
   const { config, status } = info;
   return (
@@ -1136,7 +1308,6 @@ function Overview({ info, account, onSave, onError }: { info: DriveInfo; account
             icon={config.paused ? <Play20Regular /> : <Pause20Regular />}
             onClick={() =>
               void onSave({
-                ...config,
                 paused: !config.paused,
                 pausedUntil: null,
               })
@@ -1175,7 +1346,7 @@ function Overview({ info, account, onSave, onError }: { info: DriveInfo; account
 }
 
 /** "Sync and back up": the backed-up folders, what comes to this computer, preferences. */
-function SyncPage({ info, onSave }: { info: DriveInfo; onSave: (c: DriveConfig) => Promise<void> }) {
+function SyncPage({ info, onSave }: { info: DriveInfo; onSave: Save }) {
   const s = useStyles();
   const { config } = info;
   const [choose, setChoose] = useState(false);
@@ -1188,7 +1359,7 @@ function SyncPage({ info, onSave }: { info: DriveInfo; onSave: (c: DriveConfig) 
       <SettingRow
         icon={<CloudArrowUp20Regular />}
         title={tl("Wichtige Ordner auf diesem Computer sichern")}
-        description={backedUp ? tl("{0} von {1} Ordnern werden in Ihrem Ondura Drive gesichert und sind auf Ihren anderen Computern verfügbar.", backedUp, info.profile.length) : tl("Ihre Ordner wie Desktop, Dokumente und Bilder bleiben, wo sie sind, und werden zusätzlich in Ihrem Ondura Drive gespeichert.")}
+        description={backedUp ? tl("{0} von {1} Ordnern werden in Ihrem Ondura Drive gesichert und sind auf Ihren anderen Computern verfügbar.", backedUp, info.profile.length) : info.foldersMove ? tl("Ihre Ordner wie Desktop, Dokumente und Bilder ziehen in den Ondura-Ordner um und sind auf Ihren anderen Computern verfügbar.") : tl("Ihre Ordner wie Desktop, Dokumente und Bilder bleiben, wo sie sind, und werden zusätzlich in Ihrem Ondura Drive gespeichert.")}
       >
         <Button onClick={() => setBackup(true)}>{tl("Sicherung verwalten")}</Button>
       </SettingRow>
@@ -1217,12 +1388,11 @@ function SyncPage({ info, onSave }: { info: DriveInfo; onSave: (c: DriveConfig) 
             <Button
               appearance="subtle"
               icon={<Dismiss16Regular />}
-              onClick={() =>
-                void onSave({
-                  ...config,
-                  libraries: (config.libraries ?? []).filter((l) => l.drive !== drive),
-                })
-              }
+              onClick={async () => {
+                // One may have been added elsewhere meanwhile.
+                const { libraries } = (await driveInfo()).config;
+                await onSave({ libraries: (libraries ?? []).filter((l) => l.drive !== drive) });
+              }}
             />
           </Tooltip>
         </SettingRow>
@@ -1233,12 +1403,10 @@ function SyncPage({ info, onSave }: { info: DriveInfo; onSave: (c: DriveConfig) 
             <Button
               appearance="subtle"
               icon={<Dismiss16Regular />}
-              onClick={() =>
-                void onSave({
-                  ...config,
-                  shortcuts: (config.shortcuts ?? []).filter((x) => x.folder !== folder),
-                })
-              }
+              onClick={async () => {
+                const { shortcuts } = (await driveInfo()).config;
+                await onSave({ shortcuts: (shortcuts ?? []).filter((x) => x.folder !== folder) });
+              }}
             />
           </Tooltip>
         </SettingRow>
@@ -1246,12 +1414,12 @@ function SyncPage({ info, onSave }: { info: DriveInfo; onSave: (c: DriveConfig) 
       {(info.meteredSupported || info.autostartSupported) && <Text className={s.groupTitle}>{tl("Voreinstellungen")}</Text>}
       {info.meteredSupported && (
         <SettingRow icon={<Wifi120Regular />} title={tl("Synchronisierung bei getakteter Verbindung anhalten")} description={tl("Zum Beispiel am Hotspot des Handys")}>
-          <Switch checked={config.pauseMetered ?? true} aria-label={tl("Synchronisierung bei getakteter Verbindung anhalten")} onChange={(_, d) => void onSave({ ...config, pauseMetered: d.checked })} />
+          <Switch checked={config.pauseMetered ?? true} aria-label={tl("Synchronisierung bei getakteter Verbindung anhalten")} onChange={(_, d) => void onSave({ pauseMetered: d.checked })} />
         </SettingRow>
       )}
       {info.autostartSupported && (
         <SettingRow icon={<Rocket20Regular />} title={tl("Ondura Drive bei der Anmeldung am Computer starten")}>
-          <Switch checked={config.autostart} aria-label={tl("Ondura Drive bei der Anmeldung am Computer starten")} onChange={(_, d) => void onSave({ ...config, autostart: d.checked })} />
+          <Switch checked={config.autostart} aria-label={tl("Ondura Drive bei der Anmeldung am Computer starten")} onChange={(_, d) => void onSave({ autostart: d.checked })} />
         </SettingRow>
       )}
       <Text className={s.groupTitle} />
@@ -1260,7 +1428,7 @@ function SyncPage({ info, onSave }: { info: DriveInfo; onSave: (c: DriveConfig) 
       </SettingRow>
       {advanced && info.onDemandSupported && (
         <SettingRow sub title={tl("Dateien bei Bedarf")} description={tl("Dateien werden erst geladen, wenn Sie sie öffnen, und brauchen bis dahin keinen Platz. Im Explorer: Rechtsklick → „Immer auf diesem Gerät beibehalten“ oder „Speicherplatz freigeben“.")}>
-          <Switch checked={config.onDemand} aria-label={tl("Dateien bei Bedarf")} onChange={(_, d) => void onSave({ ...config, onDemand: d.checked })} />
+          <Switch checked={config.onDemand} aria-label={tl("Dateien bei Bedarf")} onChange={(_, d) => void onSave({ onDemand: d.checked })} />
         </SettingRow>
       )}
       {advanced && (
@@ -1269,7 +1437,7 @@ function SyncPage({ info, onSave }: { info: DriveInfo; onSave: (c: DriveConfig) 
             disabled={!isTauri}
             onClick={async () => {
               const folder = await chooseFolder();
-              if (folder && folder !== root) await onSave({ ...config, root: folder });
+              if (folder && folder !== root) await onSave({ root: folder });
             }}
           >
             {tl("Speicherort ändern …")}
@@ -1283,7 +1451,7 @@ function SyncPage({ info, onSave }: { info: DriveInfo; onSave: (c: DriveConfig) 
 }
 
 /** "Manage backup": one tile per profile folder, switched on and off. */
-function BackupDialog({ info, onClose, onSave }: { info: DriveInfo; onClose: () => void; onSave: (c: DriveConfig) => Promise<void> }) {
+function BackupDialog({ info, onClose, onSave }: { info: DriveInfo; onClose: () => void; onSave: Save }) {
   const s = useStyles();
   const { config } = info;
   return (
@@ -1292,7 +1460,8 @@ function BackupDialog({ info, onClose, onSave }: { info: DriveInfo; onClose: () 
         <DialogBody>
           <DialogTitle>{tl("Ordner auf diesem Computer sichern")}</DialogTitle>
           <DialogContent style={{ display: "flex", flexDirection: "column", gap: 14 }}>
-            <Text>{tl("Die gewählten Ordner bleiben, wo sie sind, und werden in Ihrem Ondura Drive gespeichert. So sind sie geschützt und auf Ihren anderen Computern verfügbar.")}</Text>
+            <Text>{info.foldersMove ? tl("Die gewählten Ordner ziehen in den Ondura-Ordner um, und Windows verwendet sie dort. So sind sie geschützt und auf Ihren anderen Computern verfügbar.") : tl("Die gewählten Ordner bleiben, wo sie sind, und werden in Ihrem Ondura Drive gespeichert. So sind sie geschützt und auf Ihren anderen Computern verfügbar.")}</Text>
+            {info.foldersMove && <Text className={s.muted}>{tl("Schalten Sie einen Ordner wieder aus, verwendet Windows den alten Speicherort, und die Dateien von diesem Gerät liegen auch dort. Gelöscht wird dabei nichts.")}</Text>}
             <div style={{ display: "flex", gap: 10, flexWrap: "wrap" }}>
               {info.profile.map(([id, name, path]) => {
                 const Icon = PROFILE_ICONS[id as ProfileId];
@@ -1304,7 +1473,7 @@ function BackupDialog({ info, onClose, onSave }: { info: DriveInfo; onClose: () 
                     <Text size={200} className={on ? s.ok : s.muted} title={on ? tl("{0} ↔ Ondura Drive/{1}", path, name) : path}>
                       {on ? tl("Gesichert") : tl("Nicht gesichert")}
                     </Text>
-                    <Switch checked={on} aria-label={PROFILE_LABELS[id as ProfileId]()} onChange={(_, d) => void onSave({ ...config, [id]: d.checked })} />
+                    <Switch checked={on} style={{ textAlign: "start" }} aria-label={PROFILE_LABELS[id as ProfileId]()} onChange={(_, d) => void onSave({ [id]: d.checked })} />
                   </div>
                 );
               })}
@@ -1321,9 +1490,9 @@ function BackupDialog({ info, onClose, onSave }: { info: DriveInfo; onClose: () 
   );
 }
 
-function AccountPage({ info, account, onSave, onError }: { info: DriveInfo; account: OnduraAccount; onSave: (c: DriveConfig) => Promise<void>; onError: (e: string) => void }) {
+function AccountPage({ info, account, onSave, onError }: { info: DriveInfo; account: OnduraAccount; onSave: Save; onError: (e: string) => void }) {
   const s = useStyles();
-  const { config, status } = info;
+  const { status } = info;
   return (
     <>
       <SettingRow icon={<Person20Regular />} title={account.email} description={account.server.replace(/^https?:\/\//, "")}>
@@ -1339,7 +1508,7 @@ function AccountPage({ info, account, onSave, onError }: { info: DriveInfo; acco
       )}
       <Text className={s.groupTitle} />
       <SettingRow icon={<PlugDisconnected20Regular />} title={tl("Synchronisierung auf diesem Computer beenden")} description={tl("Beim Beenden der Synchronisierung bleiben die Dateien auf diesem Computer und im Ondura Drive erhalten.")}>
-        <Button onClick={() => void onSave({ ...config, account: null })}>{tl("Synchronisierung beenden")}</Button>
+        <Button onClick={() => void onSave({ account: null })}>{tl("Synchronisierung beenden")}</Button>
       </SettingRow>
     </>
   );
@@ -1454,7 +1623,7 @@ function StorageBar({ used, quota }: { used: number; quota: number }) {
 }
 
 /** "Choose folders": folders at the top of the drive that come to this computer. */
-function ChooseFolders({ info, onClose, onSave }: { info: DriveInfo; onClose: () => void; onSave: (c: DriveConfig) => Promise<void> }) {
+function ChooseFolders({ info, onClose, onSave }: { info: DriveInfo; onClose: () => void; onSave: Save }) {
   const s = useStyles();
   const [folders, setFolders] = useState<string[] | null>(null);
   const [excluded, setExcluded] = useState<string[]>(info.config.excluded);
@@ -1498,7 +1667,7 @@ function ChooseFolders({ info, onClose, onSave }: { info: DriveInfo; onClose: ()
             <Button
               appearance="primary"
               onClick={async () => {
-                await onSave({ ...info.config, excluded });
+                await onSave({ excluded });
                 onClose();
               }}
             >
@@ -1513,7 +1682,7 @@ function ChooseFolders({ info, onClose, onSave }: { info: DriveInfo; onClose: ()
 }
 
 /** First start: which account, where the Ondura folder goes, which profile folders are backed up. */
-function Setup({ info, accounts, onStart }: { info: DriveInfo; accounts: OnduraAccount[]; onStart: (c: DriveConfig) => Promise<void> }) {
+function Setup({ info, accounts, onStart }: { info: DriveInfo; accounts: OnduraAccount[]; onStart: Save }) {
   const s = useStyles();
   const [root, setRoot] = useState(info.config.root ?? info.defaultRoot);
   const [folders, setFolders] = useState<Record<ProfileId, boolean>>({
@@ -1560,7 +1729,7 @@ function Setup({ info, accounts, onStart }: { info: DriveInfo; accounts: OnduraA
       <section className={mergeClasses(s.card, PANEL && s.flat)}>
         <Text className={s.heading}>{tl("Ordner auf diesem Computer sichern")}</Text>
         <Text className={s.muted} size={200}>
-          {tl("Die gewählten Ordner bleiben, wo sie sind, und werden in Ihrem Ondura Drive gespeichert. So sind sie geschützt und auf Ihren anderen Computern verfügbar.")}
+          {info.foldersMove ? tl("Die gewählten Ordner ziehen in den Ondura-Ordner um, und Windows verwendet sie dort. So sind sie geschützt und auf Ihren anderen Computern verfügbar.") : tl("Die gewählten Ordner bleiben, wo sie sind, und werden in Ihrem Ondura Drive gespeichert. So sind sie geschützt und auf Ihren anderen Computern verfügbar.")}
         </Text>
         <div className={s.setup}>
           {info.profile.map(([id, name, path]) => (
@@ -1570,7 +1739,7 @@ function Setup({ info, accounts, onStart }: { info: DriveInfo; accounts: OnduraA
               onChange={(_, d) => setFolders((f) => ({ ...f, [id]: !!d.checked }))}
               label={
                 <span>
-                  {PROFILE_LABELS[id as ProfileId]()} <span className={s.path}>({tl("{0} ↔ Ondura Drive/{1}", path, name)})</span>
+                  {PROFILE_LABELS[id as ProfileId]()} <span className={s.path}>({info.foldersMove ? `${path} → ${root.replace(/[\\/]+$/, "")}\\${name}` : tl("{0} ↔ Ondura Drive/{1}", path, name)})</span>
                 </span>
               }
             />
@@ -1583,7 +1752,6 @@ function Setup({ info, accounts, onStart }: { info: DriveInfo; accounts: OnduraA
             onClick={async () => {
               setBusy(true);
               await onStart({
-                ...info.config,
                 account: account.key,
                 root,
                 ...folders,

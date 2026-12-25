@@ -348,5 +348,19 @@
  "Dieser Name ist auf diesem Computer nicht möglich. Bitte benennen Sie das Element im Ondura Drive um.": "Ce nom n’est pas possible sur cet ordinateur. Veuillez renommer l’élément dans Ondura Drive.",
  "Dieser Name ist im Ondura Drive nicht möglich. Bitte benennen Sie das Element um.": "Ce nom n’est pas possible dans Ondura Drive. Veuillez renommer l’élément.",
  "Im Ondura Drive gibt es diesen Namen auch in anderer Groß- und Kleinschreibung. Auf diesem Computer ist nur einer davon möglich, bitte benennen Sie den anderen um.": "Dans Ondura Drive, ce nom existe aussi avec d’autres majuscules et minuscules. Cet ordinateur ne peut en contenir qu’un seul ; veuillez renommer l’autre.",
- "Auf diesem Computer gibt es an dieser Stelle schon etwas anderes mit diesem Namen.": "Cet ordinateur contient déjà autre chose sous ce nom à cet emplacement."
+ "Auf diesem Computer gibt es an dieser Stelle schon etwas anderes mit diesem Namen.": "Cet ordinateur contient déjà autre chose sous ce nom à cet emplacement.",
+ "{0} Dateien im Ondura Drive gelöscht": "{0} fichiers supprimés dans Ondura Drive",
+ "Sollen sie auch auf diesem Computer gelöscht werden? Bis Sie entscheiden, bleiben sie hier.": "Faut-il aussi les supprimer sur cet ordinateur ? Ils restent ici jusqu’à votre décision.",
+ "Welche Dateien möchten Sie behalten?": "Quels fichiers voulez-vous conserver ?",
+ "1 Datei auf diesem Computer ist neuer als im Ondura Drive. Bis Sie entscheiden, bleiben beide, wie sie sind.": "1 fichier sur cet ordinateur est plus récent que dans Ondura Drive. Jusqu’à votre décision, les deux restent tels quels.",
+ "{0} Dateien auf diesem Computer sind neuer als im Ondura Drive. Bis Sie entscheiden, bleiben beide, wie sie sind.": "{0} fichiers sur cet ordinateur sont plus récents que dans Ondura Drive. Jusqu’à votre décision, les deux restent tels quels.",
+ "Auf dem Laufwerk von „{0}“ ist nicht genug Platz.": "Il n’y a pas assez de place sur le lecteur de « {0} ».",
+ "Der Ordner darüber ist noch nicht im Ondura Drive.": "Le dossier parent n’est pas encore dans Ondura Drive.",
+ "Der Ordner „{0}“ fehlte oder ist ein anderer als bisher. Er wird neu abgeglichen, gelöscht wird dabei nichts.": "Le dossier « {0} » manquait ou n’est plus le même. Il est comparé à nouveau, et rien n’est supprimé.",
+ "Der Ordner „{0}“ ist nicht erreichbar. Ondura Drive wartet, bis er wieder da ist.": "Le dossier « {0} » est inaccessible. Ondura Drive attend qu’il soit de nouveau là.",
+ "Die Datei wird gerade geändert.": "Le fichier est en cours de modification.",
+ "Diese Datei liegt nur online bei einem anderen Cloudspeicher und lässt sich hier nicht lesen. Laden Sie sie dort herunter, dann wird sie synchronisiert.": "Ce fichier est uniquement en ligne dans un autre espace cloud et ne peut pas être lu ici. Téléchargez-le là-bas, il sera alors synchronisé.",
+ "Diesen Ordner gibt es im Ondura Drive nicht mehr, oder Sie haben keinen Zugriff mehr darauf. Auf diesem Computer bleibt er, wie er ist.": "Ce dossier n’est plus dans Ondura Drive, ou vous n’y avez plus accès. Sur cet ordinateur, il reste tel quel.",
+ "Dieser Name ist nicht lesbar. Bitte verschieben Sie das Element selbst.": "Ce nom est illisible. Veuillez déplacer l’élément vous-même.",
+ "Dateien, die nur online sind, bleiben im Ondura-Ordner: {0} aus „{1}“.": "Les fichiers uniquement en ligne restent dans le dossier Ondura : {0} de « {1} »."
 }

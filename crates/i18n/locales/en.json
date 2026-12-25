@@ -348,5 +348,19 @@
  "Dieser Name ist auf diesem Computer nicht möglich. Bitte benennen Sie das Element im Ondura Drive um.": "This name isn’t possible on this computer. Please rename the item in Ondura Drive.",
  "Dieser Name ist im Ondura Drive nicht möglich. Bitte benennen Sie das Element um.": "This name isn’t possible in Ondura Drive. Please rename the item.",
  "Im Ondura Drive gibt es diesen Namen auch in anderer Groß- und Kleinschreibung. Auf diesem Computer ist nur einer davon möglich, bitte benennen Sie den anderen um.": "Ondura Drive also has this name in different upper and lower case. This computer can only hold one of them; please rename the other.",
- "Auf diesem Computer gibt es an dieser Stelle schon etwas anderes mit diesem Namen.": "There is already something else with this name in this place on this computer."
+ "Auf diesem Computer gibt es an dieser Stelle schon etwas anderes mit diesem Namen.": "There is already something else with this name in this place on this computer.",
+ "{0} Dateien im Ondura Drive gelöscht": "{0} files deleted in Ondura Drive",
+ "Sollen sie auch auf diesem Computer gelöscht werden? Bis Sie entscheiden, bleiben sie hier.": "Delete them on this computer too? They stay here until you decide.",
+ "Welche Dateien möchten Sie behalten?": "Which files do you want to keep?",
+ "1 Datei auf diesem Computer ist neuer als im Ondura Drive. Bis Sie entscheiden, bleiben beide, wie sie sind.": "1 file on this computer is newer than in Ondura Drive. Until you decide, both stay as they are.",
+ "{0} Dateien auf diesem Computer sind neuer als im Ondura Drive. Bis Sie entscheiden, bleiben beide, wie sie sind.": "{0} files on this computer are newer than in Ondura Drive. Until you decide, both stay as they are.",
+ "Auf dem Laufwerk von „{0}“ ist nicht genug Platz.": "There isn't enough space on the drive of “{0}”.",
+ "Der Ordner darüber ist noch nicht im Ondura Drive.": "The folder above it isn't in Ondura Drive yet.",
+ "Der Ordner „{0}“ fehlte oder ist ein anderer als bisher. Er wird neu abgeglichen, gelöscht wird dabei nichts.": "The folder “{0}” was missing or isn't the same one as before. It is compared anew, and nothing is deleted.",
+ "Der Ordner „{0}“ ist nicht erreichbar. Ondura Drive wartet, bis er wieder da ist.": "The folder “{0}” can't be reached. Ondura Drive waits until it is back.",
+ "Die Datei wird gerade geändert.": "The file is being changed right now.",
+ "Diese Datei liegt nur online bei einem anderen Cloudspeicher und lässt sich hier nicht lesen. Laden Sie sie dort herunter, dann wird sie synchronisiert.": "This file is only online with another cloud storage and can't be read here. Download it there, then it is synced.",
+ "Diesen Ordner gibt es im Ondura Drive nicht mehr, oder Sie haben keinen Zugriff mehr darauf. Auf diesem Computer bleibt er, wie er ist.": "This folder is no longer in Ondura Drive, or you no longer have access to it. On this computer it stays as it is.",
+ "Dieser Name ist nicht lesbar. Bitte verschieben Sie das Element selbst.": "This name can't be read. Please move the item yourself.",
+ "Dateien, die nur online sind, bleiben im Ondura-Ordner: {0} aus „{1}“.": "Files that are only online stay in the Ondura folder: {0} from “{1}”."
 }

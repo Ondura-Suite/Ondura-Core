@@ -49,8 +49,31 @@ jobs:
           python3 scripts/third-party-notices.py
           git diff --exit-code -- THIRD-PARTY-NOTICES.txt
 
+  # Ondura Drive works with the user's own files, and much of it is different on
+  # Windows: its tests there, and moving a profile folder for real.
+  drive-windows:
+    runs-on: windows-latest
+    steps:
+      - uses: actions/checkout@v5
+        with:
+          persist-credentials: false
+      - name: Rust
+        run: rustup toolchain install stable --profile minimal --no-self-update && rustup default stable
+        shell: bash
+      - uses: Swatinem/rust-cache@d1527c8f67ef9af357290475d4af4b0fab8f12e0 # v2
+      - name: Tests of Ondura Drive
+        shell: bash
+        run: |
+          cargo test -p ondura --lib --locked --no-run
+          tests="$(cargo test -p ondura --lib --locked --no-run --message-format=json 2>/dev/null | jq -r 'select(.executable != null and .profile.test) | .executable' | tail -n 1)"
+          tests="$(cygpath -u "$tests")"
+          cp scripts/windows-tests.manifest "$tests.manifest"
+          "$tests" drive_sync
+          "$tests" --ignored --exact drive_sync::moves::tests::a_profile_folder_moves_and_comes_back | tee moved.txt
+          grep -q "1 passed" moved.txt
+
   bundle:
-    needs: test
+    needs: [test, drive-windows]
     strategy:
       fail-fast: false
       matrix:

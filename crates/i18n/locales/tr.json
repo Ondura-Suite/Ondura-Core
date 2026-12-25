@@ -348,5 +348,19 @@
  "Dieser Name ist auf diesem Computer nicht möglich. Bitte benennen Sie das Element im Ondura Drive um.": "Bu ad bu bilgisayarda kullanılamaz. Lütfen öğeyi Ondura Drive'da yeniden adlandırın.",
  "Dieser Name ist im Ondura Drive nicht möglich. Bitte benennen Sie das Element um.": "Bu ad Ondura Drive'da kullanılamaz. Lütfen öğeyi yeniden adlandırın.",
  "Im Ondura Drive gibt es diesen Namen auch in anderer Groß- und Kleinschreibung. Auf diesem Computer ist nur einer davon möglich, bitte benennen Sie den anderen um.": "Ondura Drive'da bu ad farklı büyük/küçük harflerle de var. Bu bilgisayarda bunlardan yalnızca biri olabilir; lütfen diğerini yeniden adlandırın.",
- "Auf diesem Computer gibt es an dieser Stelle schon etwas anderes mit diesem Namen.": "Bu bilgisayarda bu konumda bu adla zaten başka bir şey var."
+ "Auf diesem Computer gibt es an dieser Stelle schon etwas anderes mit diesem Namen.": "Bu bilgisayarda bu konumda bu adla zaten başka bir şey var.",
+ "{0} Dateien im Ondura Drive gelöscht": "Ondura Drive'da {0} dosya silindi",
+ "Sollen sie auch auf diesem Computer gelöscht werden? Bis Sie entscheiden, bleiben sie hier.": "Bu bilgisayarda da silinsinler mi? Siz karar verene kadar burada kalırlar.",
+ "Welche Dateien möchten Sie behalten?": "Hangi dosyaları saklamak istiyorsunuz?",
+ "1 Datei auf diesem Computer ist neuer als im Ondura Drive. Bis Sie entscheiden, bleiben beide, wie sie sind.": "Bu bilgisayardaki 1 dosya Ondura Drive'dakinden daha yeni. Siz karar verene kadar ikisi de olduğu gibi kalır.",
+ "{0} Dateien auf diesem Computer sind neuer als im Ondura Drive. Bis Sie entscheiden, bleiben beide, wie sie sind.": "Bu bilgisayardaki {0} dosya Ondura Drive'dakilerden daha yeni. Siz karar verene kadar ikisi de olduğu gibi kalır.",
+ "Auf dem Laufwerk von „{0}“ ist nicht genug Platz.": "“{0}” sürücüsünde yeterli yer yok.",
+ "Der Ordner darüber ist noch nicht im Ondura Drive.": "Üst klasör henüz Ondura Drive'da değil.",
+ "Der Ordner „{0}“ fehlte oder ist ein anderer als bisher. Er wird neu abgeglichen, gelöscht wird dabei nichts.": "“{0}” klasörü yoktu veya öncekinden farklı. Yeniden karşılaştırılır ve hiçbir şey silinmez.",
+ "Der Ordner „{0}“ ist nicht erreichbar. Ondura Drive wartet, bis er wieder da ist.": "“{0}” klasörüne ulaşılamıyor. Ondura Drive, klasör geri gelene kadar bekler.",
+ "Die Datei wird gerade geändert.": "Dosya şu anda değiştiriliyor.",
+ "Diese Datei liegt nur online bei einem anderen Cloudspeicher und lässt sich hier nicht lesen. Laden Sie sie dort herunter, dann wird sie synchronisiert.": "Bu dosya yalnızca başka bir bulut depolamada çevrimiçi ve burada okunamıyor. Orada indirin, ardından eşitlenir.",
+ "Diesen Ordner gibt es im Ondura Drive nicht mehr, oder Sie haben keinen Zugriff mehr darauf. Auf diesem Computer bleibt er, wie er ist.": "Bu klasör artık Ondura Drive'da yok veya artık erişiminiz yok. Bu bilgisayarda olduğu gibi kalır.",
+ "Dieser Name ist nicht lesbar. Bitte verschieben Sie das Element selbst.": "Bu ad okunamıyor. Lütfen öğeyi kendiniz taşıyın.",
+ "Dateien, die nur online sind, bleiben im Ondura-Ordner: {0} aus „{1}“.": "Yalnızca çevrimiçi olan dosyalar Ondura klasöründe kalır: “{1}” içinden {0}."
 }

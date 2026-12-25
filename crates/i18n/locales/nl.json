@@ -348,5 +348,19 @@
  "Dieser Name ist auf diesem Computer nicht möglich. Bitte benennen Sie das Element im Ondura Drive um.": "Deze naam is op deze computer niet mogelijk. Wijzig de naam van het item in Ondura Drive.",
  "Dieser Name ist im Ondura Drive nicht möglich. Bitte benennen Sie das Element um.": "Deze naam is in Ondura Drive niet mogelijk. Wijzig de naam van het item.",
  "Im Ondura Drive gibt es diesen Namen auch in anderer Groß- und Kleinschreibung. Auf diesem Computer ist nur einer davon möglich, bitte benennen Sie den anderen um.": "In Ondura Drive bestaat deze naam ook met andere hoofdletters en kleine letters. Op deze computer is er maar één mogelijk; wijzig de naam van de andere.",
- "Auf diesem Computer gibt es an dieser Stelle schon etwas anderes mit diesem Namen.": "Op deze computer staat op deze plaats al iets anders met deze naam."
+ "Auf diesem Computer gibt es an dieser Stelle schon etwas anderes mit diesem Namen.": "Op deze computer staat op deze plaats al iets anders met deze naam.",
+ "{0} Dateien im Ondura Drive gelöscht": "{0} bestanden verwijderd in Ondura Drive",
+ "Sollen sie auch auf diesem Computer gelöscht werden? Bis Sie entscheiden, bleiben sie hier.": "Ook op deze computer verwijderen? Ze blijven hier tot u beslist.",
+ "Welche Dateien möchten Sie behalten?": "Welke bestanden wilt u behouden?",
+ "1 Datei auf diesem Computer ist neuer als im Ondura Drive. Bis Sie entscheiden, bleiben beide, wie sie sind.": "1 bestand op deze computer is nieuwer dan in Ondura Drive. Tot u beslist, blijven beide zoals ze zijn.",
+ "{0} Dateien auf diesem Computer sind neuer als im Ondura Drive. Bis Sie entscheiden, bleiben beide, wie sie sind.": "{0} bestanden op deze computer zijn nieuwer dan in Ondura Drive. Tot u beslist, blijven beide zoals ze zijn.",
+ "Auf dem Laufwerk von „{0}“ ist nicht genug Platz.": "Er is niet genoeg ruimte op het station van \"{0}\".",
+ "Der Ordner darüber ist noch nicht im Ondura Drive.": "De bovenliggende map staat nog niet in Ondura Drive.",
+ "Der Ordner „{0}“ fehlte oder ist ein anderer als bisher. Er wird neu abgeglichen, gelöscht wird dabei nichts.": "De map \"{0}\" ontbrak of is een andere dan voorheen. Ze wordt opnieuw vergeleken en er wordt niets verwijderd.",
+ "Der Ordner „{0}“ ist nicht erreichbar. Ondura Drive wartet, bis er wieder da ist.": "De map \"{0}\" is niet bereikbaar. Ondura Drive wacht tot ze er weer is.",
+ "Die Datei wird gerade geändert.": "Het bestand wordt op dit moment gewijzigd.",
+ "Diese Datei liegt nur online bei einem anderen Cloudspeicher und lässt sich hier nicht lesen. Laden Sie sie dort herunter, dann wird sie synchronisiert.": "Dit bestand staat alleen online bij een andere cloudopslag en kan hier niet worden gelezen. Download het daar, dan wordt het gesynchroniseerd.",
+ "Diesen Ordner gibt es im Ondura Drive nicht mehr, oder Sie haben keinen Zugriff mehr darauf. Auf diesem Computer bleibt er, wie er ist.": "Deze map staat niet meer in Ondura Drive, of u hebt er geen toegang meer toe. Op deze computer blijft ze zoals ze is.",
+ "Dieser Name ist nicht lesbar. Bitte verschieben Sie das Element selbst.": "Deze naam is niet leesbaar. Verplaats het item zelf.",
+ "Dateien, die nur online sind, bleiben im Ondura-Ordner: {0} aus „{1}“.": "Bestanden die alleen online staan, blijven in de Ondura-map: {0} uit \"{1}\"."
 }

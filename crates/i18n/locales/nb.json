@@ -348,5 +348,19 @@
  "Dieser Name ist auf diesem Computer nicht möglich. Bitte benennen Sie das Element im Ondura Drive um.": "Dette navnet kan ikke brukes på denne datamaskinen. Gi elementet nytt navn i Ondura Drive.",
  "Dieser Name ist im Ondura Drive nicht möglich. Bitte benennen Sie das Element um.": "Dette navnet kan ikke brukes i Ondura Drive. Gi elementet nytt navn.",
  "Im Ondura Drive gibt es diesen Namen auch in anderer Groß- und Kleinschreibung. Auf diesem Computer ist nur einer davon möglich, bitte benennen Sie den anderen um.": "I Ondura Drive finnes navnet også med andre store og små bokstaver. På denne datamaskinen er bare ett av dem mulig; gi det andre nytt navn.",
- "Auf diesem Computer gibt es an dieser Stelle schon etwas anderes mit diesem Namen.": "På denne datamaskinen finnes det allerede noe annet med dette navnet på samme sted."
+ "Auf diesem Computer gibt es an dieser Stelle schon etwas anderes mit diesem Namen.": "På denne datamaskinen finnes det allerede noe annet med dette navnet på samme sted.",
+ "{0} Dateien im Ondura Drive gelöscht": "{0} filer slettet i Ondura Drive",
+ "Sollen sie auch auf diesem Computer gelöscht werden? Bis Sie entscheiden, bleiben sie hier.": "Skal de også slettes på denne datamaskinen? De blir værende her til du bestemmer deg.",
+ "Welche Dateien möchten Sie behalten?": "Hvilke filer vil du beholde?",
+ "1 Datei auf diesem Computer ist neuer als im Ondura Drive. Bis Sie entscheiden, bleiben beide, wie sie sind.": "1 fil på denne datamaskinen er nyere enn i Ondura Drive. Til du bestemmer deg, forblir begge som de er.",
+ "{0} Dateien auf diesem Computer sind neuer als im Ondura Drive. Bis Sie entscheiden, bleiben beide, wie sie sind.": "{0} filer på denne datamaskinen er nyere enn i Ondura Drive. Til du bestemmer deg, forblir begge som de er.",
+ "Auf dem Laufwerk von „{0}“ ist nicht genug Platz.": "Det er ikke nok plass på stasjonen til «{0}».",
+ "Der Ordner darüber ist noch nicht im Ondura Drive.": "Mappen over er ikke i Ondura Drive ennå.",
+ "Der Ordner „{0}“ fehlte oder ist ein anderer als bisher. Er wird neu abgeglichen, gelöscht wird dabei nichts.": "Mappen «{0}» manglet eller er en annen enn før. Den sammenlignes på nytt, og ingenting blir slettet.",
+ "Der Ordner „{0}“ ist nicht erreichbar. Ondura Drive wartet, bis er wieder da ist.": "Mappen «{0}» kan ikke nås. Ondura Drive venter til den er tilbake.",
+ "Die Datei wird gerade geändert.": "Filen endres akkurat nå.",
+ "Diese Datei liegt nur online bei einem anderen Cloudspeicher und lässt sich hier nicht lesen. Laden Sie sie dort herunter, dann wird sie synchronisiert.": "Denne filen ligger bare på nett hos en annen skylagring og kan ikke leses her. Last den ned der, så blir den synkronisert.",
+ "Diesen Ordner gibt es im Ondura Drive nicht mehr, oder Sie haben keinen Zugriff mehr darauf. Auf diesem Computer bleibt er, wie er ist.": "Denne mappen finnes ikke lenger i Ondura Drive, eller du har ikke lenger tilgang til den. På denne datamaskinen forblir den som den er.",
+ "Dieser Name ist nicht lesbar. Bitte verschieben Sie das Element selbst.": "Dette navnet kan ikke leses. Flytt elementet selv.",
+ "Dateien, die nur online sind, bleiben im Ondura-Ordner: {0} aus „{1}“.": "Filer som bare er på nett, blir i Ondura-mappen: {0} fra «{1}»."
 }

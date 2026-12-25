@@ -348,5 +348,19 @@
  "Dieser Name ist auf diesem Computer nicht möglich. Bitte benennen Sie das Element im Ondura Drive um.": "Det här namnet går inte att använda på den här datorn. Byt namn på objektet i Ondura Drive.",
  "Dieser Name ist im Ondura Drive nicht möglich. Bitte benennen Sie das Element um.": "Det här namnet går inte att använda i Ondura Drive. Byt namn på objektet.",
  "Im Ondura Drive gibt es diesen Namen auch in anderer Groß- und Kleinschreibung. Auf diesem Computer ist nur einer davon möglich, bitte benennen Sie den anderen um.": "I Ondura Drive finns namnet också med andra stora och små bokstäver. På den här datorn kan bara ett av dem finnas; byt namn på det andra.",
- "Auf diesem Computer gibt es an dieser Stelle schon etwas anderes mit diesem Namen.": "På den här datorn finns det redan något annat med det här namnet på samma plats."
+ "Auf diesem Computer gibt es an dieser Stelle schon etwas anderes mit diesem Namen.": "På den här datorn finns det redan något annat med det här namnet på samma plats.",
+ "{0} Dateien im Ondura Drive gelöscht": "{0} filer borttagna i Ondura Drive",
+ "Sollen sie auch auf diesem Computer gelöscht werden? Bis Sie entscheiden, bleiben sie hier.": "Ta bort dem på den här datorn också? De finns kvar här tills du bestämmer dig.",
+ "Welche Dateien möchten Sie behalten?": "Vilka filer vill du behålla?",
+ "1 Datei auf diesem Computer ist neuer als im Ondura Drive. Bis Sie entscheiden, bleiben beide, wie sie sind.": "1 fil på den här datorn är nyare än i Ondura Drive. Tills du bestämmer dig förblir båda som de är.",
+ "{0} Dateien auf diesem Computer sind neuer als im Ondura Drive. Bis Sie entscheiden, bleiben beide, wie sie sind.": "{0} filer på den här datorn är nyare än i Ondura Drive. Tills du bestämmer dig förblir båda som de är.",
+ "Auf dem Laufwerk von „{0}“ ist nicht genug Platz.": "Det finns inte tillräckligt med utrymme på enheten för ”{0}”.",
+ "Der Ordner darüber ist noch nicht im Ondura Drive.": "Mappen ovanför finns inte i Ondura Drive ännu.",
+ "Der Ordner „{0}“ fehlte oder ist ein anderer als bisher. Er wird neu abgeglichen, gelöscht wird dabei nichts.": "Mappen ”{0}” saknades eller är en annan än tidigare. Den jämförs på nytt och inget tas bort.",
+ "Der Ordner „{0}“ ist nicht erreichbar. Ondura Drive wartet, bis er wieder da ist.": "Mappen ”{0}” går inte att nå. Ondura Drive väntar tills den är tillbaka.",
+ "Die Datei wird gerade geändert.": "Filen ändras just nu.",
+ "Diese Datei liegt nur online bei einem anderen Cloudspeicher und lässt sich hier nicht lesen. Laden Sie sie dort herunter, dann wird sie synchronisiert.": "Den här filen finns bara online i en annan molnlagring och kan inte läsas här. Ladda ned den där, så synkroniseras den.",
+ "Diesen Ordner gibt es im Ondura Drive nicht mehr, oder Sie haben keinen Zugriff mehr darauf. Auf diesem Computer bleibt er, wie er ist.": "Den här mappen finns inte längre i Ondura Drive, eller så har du inte längre åtkomst till den. På den här datorn förblir den som den är.",
+ "Dieser Name ist nicht lesbar. Bitte verschieben Sie das Element selbst.": "Det här namnet går inte att läsa. Flytta objektet själv.",
+ "Dateien, die nur online sind, bleiben im Ondura-Ordner: {0} aus „{1}“.": "Filer som bara finns online stannar i Ondura-mappen: {0} från ”{1}”."
 }

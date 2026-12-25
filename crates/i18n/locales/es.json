@@ -348,5 +348,19 @@
  "Dieser Name ist auf diesem Computer nicht möglich. Bitte benennen Sie das Element im Ondura Drive um.": "Este nombre no es posible en este equipo. Cambie el nombre del elemento en Ondura Drive.",
  "Dieser Name ist im Ondura Drive nicht möglich. Bitte benennen Sie das Element um.": "Este nombre no es posible en Ondura Drive. Cambie el nombre del elemento.",
  "Im Ondura Drive gibt es diesen Namen auch in anderer Groß- und Kleinschreibung. Auf diesem Computer ist nur einer davon möglich, bitte benennen Sie den anderen um.": "En Ondura Drive existe también este nombre con otras mayúsculas y minúsculas. En este equipo solo es posible uno de ellos; cambie el nombre del otro.",
- "Auf diesem Computer gibt es an dieser Stelle schon etwas anderes mit diesem Namen.": "En este equipo ya hay otra cosa con este nombre en ese lugar."
+ "Auf diesem Computer gibt es an dieser Stelle schon etwas anderes mit diesem Namen.": "En este equipo ya hay otra cosa con este nombre en ese lugar.",
+ "{0} Dateien im Ondura Drive gelöscht": "{0} archivos eliminados en Ondura Drive",
+ "Sollen sie auch auf diesem Computer gelöscht werden? Bis Sie entscheiden, bleiben sie hier.": "¿Eliminarlos también en este equipo? Se quedan aquí hasta que decida.",
+ "Welche Dateien möchten Sie behalten?": "¿Qué archivos desea conservar?",
+ "1 Datei auf diesem Computer ist neuer als im Ondura Drive. Bis Sie entscheiden, bleiben beide, wie sie sind.": "1 archivo de este equipo es más reciente que en Ondura Drive. Hasta que decida, ambos se quedan como están.",
+ "{0} Dateien auf diesem Computer sind neuer als im Ondura Drive. Bis Sie entscheiden, bleiben beide, wie sie sind.": "{0} archivos de este equipo son más recientes que en Ondura Drive. Hasta que decida, ambos se quedan como están.",
+ "Auf dem Laufwerk von „{0}“ ist nicht genug Platz.": "No hay suficiente espacio en la unidad de «{0}».",
+ "Der Ordner darüber ist noch nicht im Ondura Drive.": "La carpeta superior todavía no está en Ondura Drive.",
+ "Der Ordner „{0}“ fehlte oder ist ein anderer als bisher. Er wird neu abgeglichen, gelöscht wird dabei nichts.": "La carpeta «{0}» faltaba o es otra distinta. Se compara de nuevo y no se elimina nada.",
+ "Der Ordner „{0}“ ist nicht erreichbar. Ondura Drive wartet, bis er wieder da ist.": "No se puede acceder a la carpeta «{0}». Ondura Drive espera hasta que vuelva a estar disponible.",
+ "Die Datei wird gerade geändert.": "El archivo se está modificando en este momento.",
+ "Diese Datei liegt nur online bei einem anderen Cloudspeicher und lässt sich hier nicht lesen. Laden Sie sie dort herunter, dann wird sie synchronisiert.": "Este archivo solo está en línea en otro almacenamiento en la nube y no se puede leer aquí. Descárguelo allí y se sincronizará.",
+ "Diesen Ordner gibt es im Ondura Drive nicht mehr, oder Sie haben keinen Zugriff mehr darauf. Auf diesem Computer bleibt er, wie er ist.": "Esta carpeta ya no está en Ondura Drive o ya no tiene acceso a ella. En este equipo se queda como está.",
+ "Dieser Name ist nicht lesbar. Bitte verschieben Sie das Element selbst.": "Este nombre no se puede leer. Mueva el elemento usted mismo, por favor.",
+ "Dateien, die nur online sind, bleiben im Ondura-Ordner: {0} aus „{1}“.": "Los archivos que solo están en línea se quedan en la carpeta de Ondura: {0} de «{1}»."
 }

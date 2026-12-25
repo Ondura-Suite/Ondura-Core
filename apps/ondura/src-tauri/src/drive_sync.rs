@@ -6,11 +6,10 @@
 //!   are placeholders that are downloaded when opened, the Explorer shows
 //!   their state and offers "Always keep on this device" / "Free up space".
 //! * **Folder backup**: Desktop, Documents and Pictures, and (off by default)
-//!   Music and Videos. On Windows they are
-//!   moved into the Ondura folder. Elsewhere they are synced
-//!   where they are, each with a folder of the same name at the top of the
-//!   drive, and the Ondura folder leaves those out.
-//!   The server is told which folders of the drive these are
+//!   Music and Videos. On Windows they move into the Ondura folder (see
+//!   moves.rs). Elsewhere they are synced where they are, each with a folder
+//!   of the same name at the top of the drive, and the Ondura folder leaves
+//!   those out. The server is told which folders of the drive these are
 //!   (`/cloud/profile-folder`): the web app marks them and keeps them from
 //!   being deleted, renamed or moved there. Should one disappear from the
 //!   drive anyway, it is made again and filled from this computer instead of
@@ -20,7 +19,12 @@
 //! saw (`drive/<pair>.json` in the data folder): a change on one side is
 //! carried to the other; a change on both sides keeps both (the local file
 //! gets the computer's name added); a file deleted on one side is deleted
-//! on the other (into the recycle bin on both sides).
+//! on the other (into the recycle bin on both sides). guard.rs sees to it
+//! that a folder that is gone, moved or set up differently isn't taken for
+//! deleted files.
+//!
+//! Files keep the date they have where they come from: it goes up with them
+//! (`modified`), and what comes down gets it.
 //!
 //! Like OneDrive, a pass runs when something changed, not on a timer: the
 //! file system reports changes in the synced folders (ReadDirectoryChangesW,
@@ -28,7 +32,7 @@
 //! changes in the drive (`/cloud/wait`, a long poll). A pass every few
 //! minutes only catches what both may have missed.
 
-use std::collections::{BTreeMap, HashMap, HashSet, VecDeque};
+use std::collections::{BTreeMap, BTreeSet, HashMap, HashSet, VecDeque};
 use std::path::{Path, PathBuf};
 use std::sync::atomic::{AtomicU64, Ordering};
 use std::sync::{Arc, Mutex, OnceLock};
@@ -42,6 +46,13 @@ use tokio::sync::Notify;
 
 use crate::drive_cloud::{self as cloud, LocalState};
 use crate::ondura_account::{Request, query, request};
+
+mod dates;
+mod guard;
+mod moves;
+
+pub use guard::{Question, Side};
+pub use moves::Origin;
 
 type CmdResult<T> = Result<T, String>;
 
@@ -87,6 +98,9 @@ pub struct Config {
     /// Names of the profile folders in the drive, fixed when their backup
     /// is turned on (a later change of the UI language keeps them).
     pub names: BTreeMap<String, String>,
+    /// Windows: profile folders that moved into the Ondura folder, and where
+    /// they were before.
+    pub origins: BTreeMap<String, Origin>,
     /// Files On-Demand (Windows): files are downloaded when opened.
     pub on_demand: bool,
     /// Folders at the top of the drive that stay online only ("Choose
@@ -124,7 +138,7 @@ pub struct SyncedLibrary {
 
 impl Default for Config {
     fn default() -> Self {
-        Config { account: None, root: None, desktop: false, documents: false, pictures: false, music: false, videos: false, paused: false, autostart: true, names: BTreeMap::new(), on_demand: true, excluded: Vec::new(), libraries: Vec::new(), shortcuts: Vec::new(), pause_metered: true, paused_until: None, notices: true }
+        Config { account: None, root: None, desktop: false, documents: false, pictures: false, music: false, videos: false, paused: false, autostart: true, names: BTreeMap::new(), origins: BTreeMap::new(), on_demand: true, excluded: Vec::new(), libraries: Vec::new(), shortcuts: Vec::new(), pause_metered: true, paused_until: None, notices: true }
     }
 }
 
@@ -204,9 +218,12 @@ pub struct Status {
     /// Bytes in the drive and the quota (`0`: unlimited), when known.
     pub used: Option<u64>,
     pub quota: Option<u64>,
-    /// Many files deleted on the computer at once: how many, while they
-    /// wait for the user to confirm ("You deleted many files").
-    pub pending_deletes: Option<usize>,
+    /// Many files deleted at once, while they wait for the user to confirm
+    /// ("You deleted many files").
+    pub pending_deletes: Vec<Question>,
+    /// Files that were on this computer already and are newer than the
+    /// drive's: waiting for the user to choose.
+    pub newer: Vec<Newer>,
     /// Paused because the connection is metered.
     pub metered: bool,
     /// Files the last pass couldn't sync: `(local path, why)`.
@@ -220,53 +237,127 @@ pub struct Status {
 /// Problems of the running pass.
 static PROBLEMS: Mutex<Vec<(String, String)>> = Mutex::new(Vec::new());
 
+/// `path` of a pair for the user, with the separators of the system.
+fn shown(pair: &Pair, path: &str) -> String {
+    path.split('/').fold(pair.local.clone(), |p, name| p.join(name)).to_string_lossy().into_owned()
+}
+
 /// `path` of a pair isn't synced, and why.
 fn problem(pair: &Pair, path: &str, why: String) {
     let mut list = PROBLEMS.lock().unwrap();
     if list.len() < 200 {
-        list.push((pair.local.join(path).to_string_lossy().into_owned(), why));
+        list.push((shown(pair, path), why));
     }
 }
 
-/// Deleting this many files in the drive at once (and at least a fifth of
-/// the folder) needs a confirmation.
-const MASS_DELETE: usize = 50;
-
-/// Deletions held back until the user decides.
-#[derive(Debug, Clone)]
-struct MassDelete {
-    pair: String,
-    paths: Vec<String>,
-    allowed: bool,
+/// A file that differs from the drive's and is newer, found when a folder is
+/// synced for the first time.
+#[derive(Debug, Clone, Serialize, PartialEq)]
+#[serde(rename_all = "camelCase")]
+pub struct Newer {
+    /// The file on this computer.
+    pub path: String,
+    pub size: u64,
+    pub modified: i64,
+    pub drive_size: u64,
+    pub drive_modified: i64,
 }
 
-static MASS: Mutex<Option<MassDelete>> = Mutex::new(None);
+/// Those of the running pass.
+static NEWER: Mutex<Vec<Newer>> = Mutex::new(Vec::new());
+/// Asked about in one go.
+const MOST_NEWER: usize = 1000;
 
-fn holding_deletes(pair: &str) -> bool {
-    MASS.lock().unwrap().as_ref().is_some_and(|m| m.pair == pair && !m.allowed)
+/// What to do with a file that is newer here than in the drive.
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Deserialize)]
+#[serde(rename_all = "camelCase")]
+pub enum Keep {
+    /// This computer's; the drive's becomes an earlier version.
+    Here,
+    /// The drive's; this computer's goes to the recycle bin.
+    Drive,
+    Both,
 }
 
-/// "Delete them" or "Restore them" for files deleted on the computer in bulk.
+/// The user's answers, by the file on this computer.
+static ANSWERS: Mutex<BTreeMap<String, Keep>> = Mutex::new(BTreeMap::new());
+
+/// Answers the question about newer files (`paths`: those of the question it
+/// is for).
 #[tauri::command]
-pub fn drive_mass_delete(delete: bool) -> CmdResult<()> {
+pub fn drive_keep(keep: Keep, paths: Vec<String>) -> CmdResult<()> {
     let h = hub()?;
-    let Some(mut m) = MASS.lock().unwrap().take() else { return Ok(()) };
+    let paths: HashSet<String> = paths.into_iter().collect();
+    ANSWERS.lock().unwrap().extend(paths.iter().map(|p| (p.clone(), keep)));
+    set_status(|s| s.newer.retain(|n| !paths.contains(&n.path)));
+    h.wake.notify_one();
+    Ok(())
+}
+
+/// "Delete them" or "Restore them" for files deleted in bulk.
+#[tauri::command]
+pub async fn drive_mass_delete(delete: bool, side: Side) -> CmdResult<()> {
+    let h = hub()?;
     if delete {
-        m.allowed = true;
-        *MASS.lock().unwrap() = Some(m);
+        guard::allow(side);
     } else {
-        // Forgetting them makes the next pass download them again.
+        // Not while a pass writes what it has seen.
+        let _turn = guard::halt().await;
         let c = config();
-        if let Some(pair) = pairs(&c).into_iter().find(|p| p.id == m.pair) {
-            let mut seen = load_state(&h.dir, &pair);
-            for p in &m.paths {
-                seen.remove(p);
+        let held = guard::held(side);
+        for pair in pairs(&c).into_iter().filter(|p| held.contains(&p.id)) {
+            match side {
+                Side::Here => bring_back_here(&h.dir, &pair),
+                Side::Drive => bring_back_there(&h.dir, &c, &pair).await?,
             }
-            save_state(&h.dir, &pair, &seen);
+            guard::release(&pair.id, side);
         }
     }
-    set_status(|s| s.pending_deletes = None);
     h.wake.notify_one();
+    Ok(())
+}
+
+/// Forgets what is missing on this computer: the next pass takes it for new
+/// in the drive. Folders too, or those without files would still go there.
+fn bring_back_here(dir: &Path, pair: &Pair) {
+    let mut seen = load_state(dir, pair);
+    seen.retain(|p, _| std::fs::symlink_metadata(pair.local.join(p)).is_ok());
+    save_state(dir, pair, &seen);
+}
+
+/// Takes what is missing in the drive out of its recycle bin. What isn't
+/// there any more is forgotten, so the next pass uploads it again.
+async fn bring_back_there(dir: &Path, c: &Config, pair: &Pair) -> CmdResult<()> {
+    let key = c.account.clone().ok_or("not signed in")?;
+    let (account, password) = request(&key)?;
+    let req = Request { account: &account, password };
+    let drive = match pair.drive {
+        Some(d) => d,
+        None => personal_drive(&req).await?,
+    };
+    let remote = Remote { req, drive };
+    let base = match &pair.remote {
+        None => pair.base,
+        Some(name) => Some(remote.top_folder(name).await?.ok_or("no such folder")?),
+    };
+    let nodes = remote.walk(base, &HashSet::new()).await?.nodes;
+    let mut seen = load_state(dir, pair);
+    let mut missing: Vec<(String, i64)> = seen.iter().filter(|(p, _)| !nodes.contains_key(*p)).map(|(p, s)| (p.clone(), s.id)).collect();
+    missing.sort();
+    let mut back: Vec<String> = Vec::new();
+    for (path, id) in &missing {
+        // With its folder.
+        if back.iter().any(|b| path.starts_with(&format!("{b}/"))) {
+            continue;
+        }
+        wrote();
+        if remote.req.json("POST", "/cloud/trash/restore", "", Some(&json!({ "item": id }))).await.is_ok() {
+            back.push(path.clone());
+        } else {
+            seen.remove(path);
+        }
+    }
+    save_state(dir, pair, &seen);
     Ok(())
 }
 
@@ -390,6 +481,10 @@ struct Pair {
     remote: Option<String>,
     /// Files On-Demand: placeholders instead of downloads (Windows).
     virt: bool,
+    /// Folders at the top that are Desktop, Documents … of this computer
+    /// (`documents`, its name): when one is missing on one side, something
+    /// else happened than the user deleting it.
+    kept: Vec<(&'static str, String)>,
 }
 
 /// Names of the profile folders in the drive, in the language of the user.
@@ -400,9 +495,10 @@ fn profile_names() -> [(&'static str, String); 5] {
 
 /// Where the profile folders are on this computer, in the order of
 /// [`profile_names`].
-fn profile_paths(dirs: Option<&directories::UserDirs>) -> [Option<PathBuf>; 5] {
-    let p = |f: fn(&directories::UserDirs) -> Option<&Path>| dirs.and_then(f).map(Path::to_path_buf);
-    [p(|d| d.desktop_dir()), p(|d| d.document_dir()), p(|d| d.picture_dir()), p(|d| d.audio_dir()), p(|d| d.video_dir())]
+fn profile_paths() -> [Option<PathBuf>; 5] {
+    let dirs = directories::UserDirs::new();
+    let p = |id: &str, f: fn(&directories::UserDirs) -> Option<&Path>| cloud::known_folder(id).or_else(|| dirs.as_ref().and_then(f).map(Path::to_path_buf));
+    [p("desktop", |d| d.desktop_dir()), p("documents", |d| d.document_dir()), p("pictures", |d| d.picture_dir()), p("music", |d| d.audio_dir()), p("videos", |d| d.video_dir())]
 }
 
 fn home() -> PathBuf {
@@ -447,12 +543,10 @@ fn virtualized(c: &Config) -> bool {
     c.on_demand && cloud::supported()
 }
 
-/// Windows: whether a profile folder still sits in the Ondura folder, where
-/// releases up to 1.0.5 moved it. It then syncs as part of the Ondura folder
-/// until [`unmove_profiles`] puts it back; profile folders now sync where
-/// they are, on every system.
+/// Windows: whether a profile folder is in the Ondura folder (see
+/// [`moves`]). It is synced as a part of that then.
 fn moved_into_root(c: &Config, id: &str) -> bool {
-    cloud::known_folder_redirected(id, &root_of(c))
+    cloud::known_folder(id).is_some_and(|p| moves::inside(&p, &root_of(c)))
 }
 
 fn profile_on(c: &Config, id: &str) -> bool {
@@ -467,24 +561,23 @@ fn profile_on(c: &Config, id: &str) -> bool {
 }
 
 fn pairs(c: &Config) -> Vec<Pair> {
-    let mut out = vec![Pair { id: "root".into(), drive: None, base: None, local: root_of(c), remote: None, virt: virtualized(c) }];
     let root = root_of(c);
+    let kept = profile_names().into_iter().filter(|(id, _)| profile_on(c, id)).filter_map(|(id, _)| cloud::known_folder(id).filter(|p| p.parent().is_some_and(|p| moves::inside(p, &root) && moves::inside(&root, p))).and_then(|p| Some((id, p.file_name()?.to_str()?.to_string())))).collect();
+    let mut out = vec![Pair { id: "root".into(), drive: None, base: None, local: root.clone(), remote: None, virt: virtualized(c), kept }];
     for sc in &c.shortcuts {
-        out.push(Pair { id: format!("sc-{}", sc.folder), drive: Some(sc.drive), base: Some(sc.folder), local: root.join(safe_name(&sc.name)), remote: None, virt: virtualized(c) });
+        out.push(Pair { id: format!("sc-{}", sc.folder), drive: Some(sc.drive), base: Some(sc.folder), local: root.join(safe_name(&sc.name)), remote: None, virt: virtualized(c), kept: Vec::new() });
     }
     let libs = libraries_root(c);
     for l in &c.libraries {
-        out.push(Pair { id: format!("lib-{}", l.drive), drive: Some(l.drive), base: None, local: libs.join(safe_name(&l.name)), remote: None, virt: virtualized(c) });
+        out.push(Pair { id: format!("lib-{}", l.drive), drive: Some(l.drive), base: None, local: libs.join(safe_name(&l.name)), remote: None, virt: virtualized(c), kept: Vec::new() });
     }
-    let Some(dirs) = directories::UserDirs::new() else { return out };
-    let paths = profile_paths(Some(&dirs));
-    for ((id, name), path) in profile_names().into_iter().zip(paths) {
+    for ((id, name), path) in profile_names().into_iter().zip(profile_paths()) {
         if profile_on(c, id)
             && !moved_into_root(c, id)
             && let Some(p) = path
         {
             let name = c.names.get(id).cloned().unwrap_or(name);
-            out.push(Pair { id: id.to_string(), drive: None, base: None, local: p, remote: Some(name), virt: false });
+            out.push(Pair { id: id.to_string(), drive: None, base: None, local: p, remote: Some(name), virt: false, kept: Vec::new() });
         }
     }
     out
@@ -521,6 +614,10 @@ struct RemoteNode {
     folder: bool,
     size: u64,
     updated: i64,
+    /// Another number whenever a file gets new contents, and only then. For
+    /// a folder 1 when `updated` is the date it has on a computer. `None`
+    /// from servers that don't tell.
+    contents: Option<i64>,
 }
 
 #[derive(Debug, Clone)]
@@ -528,6 +625,8 @@ struct LocalNode {
     folder: bool,
     size: u64,
     mtime: i64,
+    /// When a folder was made on this disk (0: the disk doesn't tell).
+    born: i64,
     cloud: LocalState,
 }
 
@@ -541,6 +640,15 @@ struct Seen {
     r: i64,
     /// Local modification time.
     l: i64,
+    /// Remote `contents`.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    c: Option<i64>,
+}
+
+impl Seen {
+    fn folder(n: &RemoteNode) -> Seen {
+        Seen { id: n.id, folder: true, size: 0, r: n.updated, l: 0, c: n.contents }
+    }
 }
 
 /// Files that are not synced: Office lock and temp files, system files.
@@ -560,7 +668,11 @@ fn below(folders: &HashSet<String>, path: &str) -> bool {
 }
 
 fn mtime(meta: &std::fs::Metadata) -> i64 {
-    meta.modified().ok().and_then(|t| t.duration_since(UNIX_EPOCH).ok()).map(|d| d.as_secs() as i64).unwrap_or(0)
+    seconds(meta.modified())
+}
+
+fn seconds(time: std::io::Result<SystemTime>) -> i64 {
+    time.ok().and_then(|t| t.duration_since(UNIX_EPOCH).ok()).map(|d| d.as_secs() as i64).unwrap_or(0)
 }
 
 /// The local tree (only metadata: reading would download placeholders).
@@ -579,7 +691,7 @@ fn walk_local(root: &Path, unfit: &mut Vec<String>) -> BTreeMap<String, LocalNod
             // Links (and Windows junctions in the profile) are not followed.
             let Ok(meta) = std::fs::symlink_metadata(e.path()) else { continue };
             let state = cloud::state(&meta);
-            if meta.file_type().is_symlink() && !state.placeholder {
+            if meta.file_type().is_symlink() {
                 continue;
             }
             let path = join(&rel, &name);
@@ -588,10 +700,10 @@ fn walk_local(root: &Path, unfit: &mut Vec<String>) -> BTreeMap<String, LocalNod
                 continue;
             }
             if meta.is_dir() {
-                out.insert(path.clone(), LocalNode { folder: true, size: 0, mtime: 0, cloud: state });
+                out.insert(path.clone(), LocalNode { folder: true, size: 0, mtime: mtime(&meta), born: seconds(meta.created()), cloud: state });
                 stack.push((e.path(), path));
             } else {
-                out.insert(path, LocalNode { folder: false, size: meta.len(), mtime: mtime(&meta), cloud: state });
+                out.insert(path, LocalNode { folder: false, size: meta.len(), mtime: mtime(&meta), born: 0, cloud: state });
             }
         }
     }
@@ -646,6 +758,11 @@ impl Remote<'_> {
     /// older servers.
     async fn walk(&self, parent: Option<i64>, skip: &HashSet<String>) -> CmdResult<RemoteTree> {
         if let Some(items) = self.tree().await {
+            // Not an empty folder: one that was deleted, or isn't shared any
+            // more.
+            if parent.is_some_and(|p| !items.iter().any(|i| i["id"].as_i64() == Some(p))) {
+                return Err(ondura_i18n::tr!("Diesen Ordner gibt es im Ondura Drive nicht mehr, oder Sie haben keinen Zugriff mehr darauf. Auf diesem Computer bleibt er, wie er ist."));
+            }
             return Ok(RemoteTree::of(&items, parent, skip));
         }
         let mut tree = RemoteTree::default();
@@ -682,33 +799,47 @@ impl Remote<'_> {
         Ok(wait_drives(&self.req, &[self.drive], &known).await?.and_then(|m| m.get(&self.drive).copied()))
     }
 
-    async fn folder(&self, parent: Option<i64>, name: &str) -> CmdResult<i64> {
+    /// The folder of that name at the top of the drive.
+    async fn top_folder(&self, name: &str) -> CmdResult<Option<i64>> {
+        Ok(self.items(None).await?.iter().find(|i| i["name"].as_str() == Some(name) && i["kind"].as_str() == Some("folder")).and_then(|i| i["id"].as_i64()))
+    }
+
+    async fn folder(&self, parent: Option<i64>, name: &str, modified: Option<i64>) -> CmdResult<i64> {
         wrote();
-        let v = self.req.json("POST", "/cloud/folder", "", Some(&json!({ "drive": self.drive, "parent": parent, "name": name }))).await?;
+        let v = self.req.json("POST", "/cloud/folder", "", Some(&json!({ "drive": self.drive, "parent": parent, "name": name, "modified": modified }))).await?;
         v["id"].as_i64().ok_or_else(|| "no id".into())
     }
 
-    async fn upload(&self, parent: Option<i64>, name: &str, data: Vec<u8>) -> CmdResult<i64> {
+    /// The new item and its `contents`; `modified`: the date of the file.
+    async fn upload(&self, parent: Option<i64>, name: &str, data: Vec<u8>, modified: i64) -> CmdResult<(i64, Option<i64>)> {
         wrote();
         let mut q = vec![("drive", self.drive.to_string()), ("name", name.to_string())];
         if let Some(p) = parent {
             q.push(("parent", p.to_string()));
         }
-        let v = self.req.upload("/cloud/upload", &query(&q), "application/octet-stream", data).await?;
-        v["id"].as_i64().ok_or_else(|| server_error(v["error"].as_str().unwrap_or("upload failed")))
+        self.send(q, data, modified).await
+    }
+
+    async fn send(&self, mut q: Vec<(&str, String)>, data: Vec<u8>, modified: i64) -> CmdResult<(i64, Option<i64>)> {
+        if modified > 0 {
+            q.push(("modified", modified.to_string()));
+        }
+        let v = guard::unless_halted(self.req.upload("/cloud/upload", &query(&q), "application/octet-stream", data)).await?;
+        let id = v["id"].as_i64().ok_or_else(|| server_error(v["error"].as_str().unwrap_or("upload failed")))?;
+        Ok((id, v["contents"].as_i64()))
     }
 
     /// Adds `data` to the end of one's own file (big files go in pieces).
-    async fn append(&self, id: i64, data: Vec<u8>) -> CmdResult<()> {
+    async fn append(&self, id: i64, data: Vec<u8>, modified: i64) -> CmdResult<Option<i64>> {
         wrote();
-        let v = self.req.upload("/cloud/upload", &query(&[("append", id.to_string())]), "application/octet-stream", data).await?;
-        if v["id"].as_i64().is_some() { Ok(()) } else { Err(server_error(v["error"].as_str().unwrap_or("upload failed"))) }
+        Ok(self.send(vec![("append", id.to_string())], data, modified).await?.1)
     }
 
     /// Downloads into `path` (through a hidden partial file, so the file is
-    /// never seen half written); its size and modification time. `None`:
-    /// what is at `path` is no longer what the pass found there (`old`).
-    async fn download_file(&self, id: i64, path: &Path, old: Option<&LocalNode>) -> CmdResult<Option<(u64, i64)>> {
+    /// never seen half written) with the date it has in the drive; its size
+    /// and modification time. `None`: what is at `path` is no longer what the
+    /// pass found there (`old`).
+    async fn download_file(&self, id: i64, path: &Path, old: Option<&LocalNode>, date: i64) -> CmdResult<Option<(u64, i64)>> {
         use std::io::Write;
         if let Some(p) = path.parent() {
             std::fs::create_dir_all(p).map_err(|e| e.to_string())?;
@@ -717,13 +848,11 @@ impl Remote<'_> {
         let tmp = path.with_file_name(format!(".ondura-{id}.partial"));
         let mut file = std::io::BufWriter::with_capacity(1 << 20, std::fs::File::create(&tmp).map_err(|e| e.to_string())?);
         let mut came = 0;
-        let got = self
-            .req
-            .download_to(&format!("/cloud/download/{id}"), "", |chunk| {
-                came += chunk.len() as u64;
-                file.write_all(chunk).map_err(|e| e.to_string())
-            })
-            .await;
+        let got = guard::unless_halted(self.req.download_to(&format!("/cloud/download/{id}"), "", |chunk| {
+            came += chunk.len() as u64;
+            file.write_all(chunk).map_err(|e| e.to_string())
+        }))
+        .await;
         let done = got.and_then(|n| file.flush().map(|_| n).map_err(|e| e.to_string()));
         drop(file);
         let size = match done {
@@ -737,6 +866,9 @@ impl Remote<'_> {
         if !as_found(path, old) {
             let _ = std::fs::remove_file(&tmp);
             return Ok(None);
+        }
+        if date > 0 {
+            let _ = cloud::set_date(&tmp, date);
         }
         std::fs::rename(&tmp, path).map_err(|e| e.to_string())?;
         Ok(Some((size, std::fs::metadata(path).map(|m| mtime(&m)).unwrap_or(0))))
@@ -824,7 +956,7 @@ impl RemoteTree {
         }
         let id = it["id"].as_i64().filter(|id| self.ids.insert(*id))?;
         let folder = kind == "folder";
-        self.nodes.insert(path.clone(), RemoteNode { id, folder, size: it["size"].as_u64().unwrap_or(0), updated: it["updated"].as_i64().unwrap_or(0) });
+        self.nodes.insert(path.clone(), RemoteNode { id, folder, size: it["size"].as_u64().unwrap_or(0), updated: it["updated"].as_i64().unwrap_or(0), contents: it["contents"].as_i64() });
         folder.then_some((Some(id), path))
     }
 }
@@ -987,19 +1119,29 @@ async fn blocking(f: impl FnOnce() -> CmdResult<()> + Send + 'static) -> CmdResu
     tokio::task::spawn_blocking(f).await.map_err(|e| e.to_string())?
 }
 
+/// What a pass over a pair knows and finds out on its way.
+struct Pass {
+    mark: guard::Mark,
+    /// Many files were deleted here (in the drive): none is deleted on the
+    /// other side until the user has decided.
+    hold_here: bool,
+    hold_drive: bool,
+    dates: dates::Dates,
+}
+
 /// One pass over a pair.
 async fn sync_pair(remote: &Remote<'_>, pair: &Pair, skip: &HashSet<String>, dir: &Path) -> CmdResult<usize> {
-    std::fs::create_dir_all(&pair.local).map_err(|e| format!("{}: {e}", pair.local.display()))?;
     // The pair's folder in the drive.
     let base = match (&pair.remote, pair.base) {
         (_, Some(folder)) => Some(folder),
         (None, None) => None,
         (Some(name), None) => {
-            let top = remote.items(None).await?;
-            let id = match top.iter().find(|i| i["name"].as_str() == Some(name) && i["kind"].as_str() == Some("folder")).and_then(|i| i["id"].as_i64()) {
+            let id = match remote.top_folder(name).await? {
                 Some(id) => id,
                 None => {
-                    let id = remote.folder(None, name).await?;
+                    // Not on a disk that isn't there.
+                    guard::make_folder(&pair.local, guard::known(dir, &pair.id))?;
+                    let id = remote.folder(None, name, None).await?;
                     // The folder was deleted, renamed or moved online: start
                     // afresh instead of taking every file for deleted there
                     // (which would delete them on this computer).
@@ -1016,6 +1158,18 @@ async fn sync_pair(remote: &Remote<'_>, pair: &Pair, skip: &HashSet<String>, dir
             Some(id)
         }
     };
+    let renewed = guard::RENEWED.load(Ordering::Relaxed);
+    let guard::Opened { mut seen, mark, old } = guard::open(dir, pair, &remote.req.account.key, remote.drive, base)?;
+    // Another folder than before at this place, or a disk that is back.
+    if pair.virt && (guard::RENEWED.load(Ordering::Relaxed) != renewed || !cloud::connected(&pair.local)) {
+        let local = pair.local.clone();
+        blocking(move || {
+            cloud::disconnect(&local);
+            register_roots(&config());
+            Ok(())
+        })
+        .await?;
+    }
     let mut tree = remote.walk(base, skip).await?;
     // Left out at the top: on both sides.
     let wanted = |p: &String| !skip.contains(p.split('/').next().unwrap_or(p));
@@ -1027,7 +1181,9 @@ async fn sync_pair(remote: &Remote<'_>, pair: &Pair, skip: &HashSet<String>, dir
         (l, unfit)
     };
     let (mut l, mut unfit) = local_tree();
-    let mut seen = load_state(dir, pair);
+    // Also what was synced here until a setting changed: it is neither
+    // missing nor deleted.
+    moves::set_aside(dir, &mut seen, |p| skip.contains(p.split('/').next().unwrap_or(p)));
     let folds = folds_case(&pair.local, &l);
     let mut twice = if folds { one_spelling(&l, &mut tree.nodes, &mut seen) } else { Vec::new() };
     // Renamed or moved on one side: the same on the other (instead of a
@@ -1063,39 +1219,48 @@ async fn sync_pair(remote: &Remote<'_>, pair: &Pair, skip: &HashSet<String>, dir
         }
     }
     let r = tree.nodes;
+    if old {
+        // Nothing counts as deleted by what an earlier release wrote down:
+        // what is on one side only comes back on the other, once.
+        let both = |p: &String, s: &Seen| r.get(p).is_some_and(|n| n.id == s.id) && l.get(p).is_some_and(|n| n.folder || n.mtime >= s.l);
+        seen.retain(|p, s| both(p, s));
+        save_state(dir, pair, &seen);
+        guard::settled(dir, &pair.id)?;
+    }
+    for (kind, name) in &pair.kept {
+        if let Some(there) = r.get(name) {
+            report_profile_folder(remote, kind, there.id, true).await;
+        }
+        if !(l.contains_key(name) && r.contains_key(name)) && seen.remove(name).is_some() {
+            tracing::warn!(folder = %name, "a profile folder is missing on one side: it comes back");
+            forget_below(&mut seen, name);
+        }
+    }
     let mut ids: HashMap<String, i64> = r.iter().map(|(p, n)| (p.clone(), n.id)).collect();
     let mut paths: Vec<String> = r.keys().chain(l.keys()).chain(seen.keys()).cloned().collect::<HashSet<_>>().into_iter().collect();
     // Parents before their contents.
     paths.sort();
-    // Files deleted here that are still in the drive: many at once wait for
-    // a confirmation (a folder moved away or deleted by mistake).
-    let doomed: Vec<String> = seen.iter().filter(|(p, s)| !s.folder && !l.contains_key(*p) && r.get(*p).is_some_and(|n| !n.folder) && as_found(&pair.local.join(p), None)).map(|(p, _)| p.clone()).collect();
+    // Files deleted on one side since the last pass: many at once wait for a
+    // confirmation (a folder moved away or deleted by mistake).
     let files = seen.values().filter(|s| !s.folder).count();
-    if doomed.len() >= MASS_DELETE && doomed.len() * 5 >= files {
-        let mut mass = MASS.lock().unwrap();
-        match mass.as_ref() {
-            Some(m) if m.pair == pair.id && m.allowed => *mass = None,
-            Some(m) if m.pair == pair.id => {}
-            _ => {
-                *mass = Some(MassDelete { pair: pair.id.clone(), paths: doomed.clone(), allowed: false });
-                drop(mass);
-                let n = doomed.len();
-                set_status(|s| s.pending_deletes = Some(n));
-                if let Some(app) = HUB.get().and_then(|h| h.app.lock().unwrap().clone()) {
-                    use ondura_i18n::tr;
-                    crate::notify::show(&app, &tr!("{0} Dateien gelöscht", n), &tr!("Sollen sie auch im Ondura Drive gelöscht werden? Bis Sie entscheiden, bleiben sie dort."), crate::notify::Target::App("drive"));
-                }
-            }
-        }
-    } else if MASS.lock().unwrap().as_ref().is_some_and(|m| m.pair == pair.id) {
-        // Restored on the computer meanwhile.
-        *MASS.lock().unwrap() = None;
-        set_status(|s| s.pending_deletes = None);
-    }
+    let deleted_in = |side: Side| -> Vec<String> {
+        let gone = |p: &String, s: &Seen| match side {
+            Side::Here => !l.contains_key(p) && r.get(p).is_some_and(|n| !n.folder) && as_found(&pair.local.join(p), None),
+            Side::Drive => !r.contains_key(p) && l.get(p).is_some_and(|n| !n.folder && !local_changed(n, s)),
+        };
+        seen.iter().filter(|(p, s)| !s.folder && gone(p, s)).map(|(p, _)| p.clone()).collect()
+    };
+    let mut pass = Pass {
+        mark,
+        hold_here: !guard::may_delete(&pair.id, Side::Here, &deleted_in(Side::Here), files),
+        hold_drive: !guard::may_delete(&pair.id, Side::Drive, &deleted_in(Side::Drive), files),
+        dates: dates::Dates::default(),
+    };
     // Folders that went in this pass, and those left alone: with everything in them.
     let (mut gone, mut left): (HashSet<String>, HashSet<String>) = Default::default();
     let now = now();
     let mut errors: Vec<String> = Vec::new();
+    let mut halted = false;
     let mut failed_up = 0;
     LOST.store(0, Ordering::Relaxed);
     // What is left to transfer, for the window.
@@ -1113,6 +1278,11 @@ async fn sync_pair(remote: &Remote<'_>, pair: &Pair, skip: &HashSet<String>, dir
         });
     }
     for path in paths {
+        // The settings are about to change: the next pass goes on.
+        if guard::halting() {
+            halted = true;
+            break;
+        }
         if below(&gone, &path) {
             seen.remove(&path);
             continue;
@@ -1126,11 +1296,13 @@ async fn sync_pair(remote: &Remote<'_>, pair: &Pair, skip: &HashSet<String>, dir
             continue;
         }
         let before = seen.get(&path).cloned();
-        let step = sync_path(remote, pair, &path, &l, &r, &mut seen, &mut ids, base, now).await;
+        let step = sync_path(remote, pair, &path, &l, &r, &mut seen, &mut ids, base, now, &mut pass).await;
         // Done (or failed): off the list either way; a big upload already
         // took off what it sent.
         if let Some(mut done) = planned.remove(&path) {
-            if step.is_err() {
+            // A file that can't be read (in use, only at another cloud
+            // storage) says nothing about the next one.
+            if step.is_err() && l.get(&path).is_some_and(|n| !foreign(pair, n)) && std::fs::File::open(pair.local.join(&path)).is_ok() {
                 failed_up += done.up_files;
             }
             done.up_bytes = done.up_bytes.saturating_sub(SENT.swap(0, Ordering::Relaxed));
@@ -1140,11 +1312,21 @@ async fn sync_pair(remote: &Remote<'_>, pair: &Pair, skip: &HashSet<String>, dir
         match step {
             Ok(Step::Done) => {}
             Ok(Step::Deleted) => {
+                // At once: what a pass that is cut off now left behind would
+                // look like a deletion when the folder is there again.
+                forget_below(&mut seen, &path);
                 gone.insert(path.clone());
             }
             Ok(Step::Occupied) => {
                 problem(pair, &path, ondura_i18n::tr!("Auf diesem Computer gibt es an dieser Stelle schon etwas anderes mit diesem Namen."));
                 left.insert(path.clone());
+            }
+            Ok(Step::Left) => {
+                left.insert(path.clone());
+            }
+            Err(e) if e == guard::HALTED => {
+                halted = true;
+                break;
             }
             // One file that can't be synced (locked, too large for the
             // quota, in use) doesn't stop the others.
@@ -1169,12 +1351,17 @@ async fn sync_pair(remote: &Remote<'_>, pair: &Pair, skip: &HashSet<String>, dir
         }
     }
     save_state(dir, pair, &seen);
+    std::mem::take(&mut pass.dates).finish(remote, pair, &l, &r, &mut seen).await;
+    save_state(dir, pair, &seen);
     // Not reached in this pass (stopped after too many errors).
     let rest = planned.values().fold(Pending::default(), |mut t, p| {
         t.add(p);
         t
     });
     transferred(&rest);
+    if halted {
+        return Err(guard::HALTED.into());
+    }
     if let Some(e) = errors.first() {
         return Err(e.clone());
     }
@@ -1297,8 +1484,6 @@ async fn follow_moves(remote: &Remote<'_>, pair: &Pair, base: Option<i64>, l: &B
     (up, down)
 }
 
-/// Whether anything below `folder` on one side is new or changed since
-/// the last pass (then a folder deleted on the other side is kept).
 /// What a pass over these trees will transfer, by path: an estimate for
 /// the window ("340 MB left to upload"), made before the pass. It follows
 /// `sync_path` for the paths whose content moves; placeholders (Files
@@ -1373,9 +1558,11 @@ fn same_entry(a: &Path, b: &Path) -> bool {
 /// Whether a folder on the way to `path` is a link: what is behind it isn't
 /// synced, and an item of the drive must not get there by its name.
 fn behind_link(root: &Path, path: &str) -> bool {
-    path.match_indices('/').any(|(i, _)| std::fs::symlink_metadata(root.join(&path[..i])).is_ok_and(|m| m.file_type().is_symlink() && !cloud::state(&m).placeholder))
+    path.match_indices('/').any(|(i, _)| std::fs::symlink_metadata(root.join(&path[..i])).is_ok_and(|m| m.file_type().is_symlink()))
 }
 
+/// Whether anything below `folder` on one side is new or changed since
+/// the last pass (then a folder deleted on the other side is kept).
 fn changed_below<N>(folder: &str, nodes: &BTreeMap<String, N>, seen: &HashMap<String, Seen>, changed: impl Fn(&N, &Seen) -> bool) -> bool {
     let prefix = format!("{folder}/");
     nodes.range(prefix.clone()..).take_while(|(p, _)| p.starts_with(&prefix)).any(|(p, n)| seen.get(p).is_none_or(|s| changed(n, s)))
@@ -1385,10 +1572,24 @@ fn local_changed(n: &LocalNode, s: &Seen) -> bool {
     !n.folder && (s.size != n.size || s.l != n.mtime)
 }
 
-/// Remote `updated` of an upload isn't known until the next listing
-/// (`r == 0`): then only a different size counts as a change.
+/// By the number of its contents, which a new name or date leaves. For what
+/// was seen before the server had such numbers, and with servers that have
+/// none, by date and size; `updated` of an upload isn't known until the next
+/// listing (`r == 0`): then only a different size counts.
 fn remote_changed(n: &RemoteNode, s: &Seen) -> bool {
-    !n.folder && (s.id != n.id || if s.r == 0 { s.size != n.size } else { s.r != n.updated || s.size != n.size })
+    if n.folder {
+        return false;
+    }
+    if s.id != n.id {
+        return true;
+    }
+    match (s.c, n.contents) {
+        (Some(before), Some(now)) => before != now,
+        // Unchanged since the server has them; an earlier date is the
+        // original one, told by another computer.
+        (None, Some(0)) => s.size != n.size || (s.r != 0 && n.updated > s.r),
+        _ => s.size != n.size || (s.r != 0 && s.r != n.updated),
+    }
 }
 
 /// Brings a drive file to this computer: a placeholder (Files On-Demand)
@@ -1398,6 +1599,7 @@ async fn bring_down(remote: &Remote<'_>, pair: &Pair, full: &Path, rn: &RemoteNo
     if !as_found(full, exists) {
         return Ok(None);
     }
+    let new = |size: u64, l: i64| Seen { id: rn.id, folder: false, size, r: rn.updated, l, c: rn.contents };
     if pair.virt {
         let (dir, name, full2) = (full.parent().unwrap_or(&pair.local).to_path_buf(), full.file_name().map(|n| n.to_string_lossy().into_owned()).unwrap_or_default(), full.to_path_buf());
         let (id, size, updated) = (rn.id, rn.size, rn.updated);
@@ -1405,9 +1607,15 @@ async fn bring_down(remote: &Remote<'_>, pair: &Pair, full: &Path, rn: &RemoteNo
         match exists {
             Some(n) if n.cloud.placeholder => blocking(move || cloud::replace_content(&full2, id, size, updated)).await?,
             Some(_) => {
-                // A plain file (from before Files On-Demand): replaced by the placeholder.
-                std::fs::remove_file(full).map_err(|e| e.to_string())?;
-                blocking(move || cloud::create_file(&dir, &name, id, size, updated)).await?
+                // A plain file (from before Files On-Demand): replaced by the
+                // placeholder, and kept until that is there.
+                let old = full.with_file_name(format!(".ondura-{id}.partial"));
+                std::fs::rename(full, &old).map_err(|e| e.to_string())?;
+                if let Err(e) = blocking(move || cloud::create_file(&dir, &name, id, size, updated)).await {
+                    let _ = std::fs::rename(&old, full);
+                    return Err(e);
+                }
+                let _ = std::fs::remove_file(&old);
             }
             None => blocking(move || cloud::create_file(&dir, &name, id, size, updated)).await?,
         }
@@ -1416,10 +1624,10 @@ async fn bring_down(remote: &Remote<'_>, pair: &Pair, full: &Path, rn: &RemoteNo
             let _ = blocking(move || cloud::hydrate(&f)).await;
         }
         let m = std::fs::symlink_metadata(full).map(|m| mtime(&m)).unwrap_or(rn.updated);
-        return Ok(Some(Seen { id: rn.id, folder: false, size: rn.size, r: rn.updated, l: m }));
+        return Ok(Some(new(rn.size, m)));
     }
-    let got = remote.download_file(rn.id, full, exists).await?;
-    Ok(got.map(|(size, m)| Seen { id: rn.id, folder: false, size, r: rn.updated, l: m }))
+    let got = remote.download_file(rn.id, full, exists, rn.updated).await?;
+    Ok(got.map(|(size, m)| new(size, m)))
 }
 
 /// Sends a local file to the drive; on a sync root it becomes the in-sync
@@ -1427,27 +1635,30 @@ async fn bring_down(remote: &Remote<'_>, pair: &Pair, full: &Path, rn: &RemoteNo
 /// `replace`: the drive's item of the same name (a big file takes its place).
 #[allow(clippy::too_many_arguments)]
 async fn send_up(remote: &Remote<'_>, pair: &Pair, full: &Path, name: &str, parent: Option<i64>, ln: &LocalNode, replace: Option<i64>) -> CmdResult<Seen> {
-    let id = if ln.size > MAX_FILE {
-        send_big(remote, full, name, parent, replace).await?
+    let unreadable = |e: std::io::Error| if foreign(pair, ln) { ondura_i18n::tr!("Diese Datei liegt nur online bei einem anderen Cloudspeicher und lässt sich hier nicht lesen. Laden Sie sie dort herunter, dann wird sie synchronisiert.") } else { e.to_string() };
+    let (id, contents) = if ln.size > MAX_FILE {
+        send_big(remote, full, name, parent, replace, ln.mtime).await?
     } else {
-        let data = std::fs::read(full).map_err(|e| e.to_string())?;
-        remote.upload(parent, name, data).await?
+        let data = std::fs::read(full).map_err(unreadable)?;
+        remote.upload(parent, name, data, ln.mtime).await?
     };
-    if pair.virt {
+    // Saved again while it was sent: a change for the next pass.
+    let same = std::fs::symlink_metadata(full).is_ok_and(|m| m.len() == ln.size && mtime(&m) == ln.mtime);
+    if pair.virt && same {
         let f = full.to_path_buf();
         if let Err(e) = blocking(move || cloud::mark_in_sync(&f, id)).await {
             tracing::warn!(error = %e, path = %full.display(), "could not mark as in sync");
         }
     }
-    let m = std::fs::symlink_metadata(full).map(|m| mtime(&m)).unwrap_or(ln.mtime);
-    Ok(Seen { id, folder: false, size: ln.size, r: 0, l: m })
+    let m = std::fs::symlink_metadata(full).ok().filter(|_| same).map(|m| mtime(&m)).unwrap_or(ln.mtime);
+    Ok(Seen { id, folder: false, size: ln.size, r: 0, l: m, c: contents })
 }
 
 /// A file over the server's request size: sent in pieces under a hidden
 /// name (which sync clients leave out), then put in place, so nobody sees
 /// it half written. An older drive item of the same name goes to the
 /// recycle bin.
-async fn send_big(remote: &Remote<'_>, full: &Path, name: &str, parent: Option<i64>, replace: Option<i64>) -> CmdResult<i64> {
+async fn send_big(remote: &Remote<'_>, full: &Path, name: &str, parent: Option<i64>, replace: Option<i64>, modified: i64) -> CmdResult<(i64, Option<i64>)> {
     use std::io::Read;
     let mut file = std::fs::File::open(full).map_err(|e| e.to_string())?;
     let piece = |file: &mut std::fs::File| -> CmdResult<Vec<u8>> {
@@ -1463,7 +1674,7 @@ async fn send_big(remote: &Remote<'_>, full: &Path, name: &str, parent: Option<i
     };
     let first = piece(&mut file)?;
     let len = first.len();
-    let id = remote.upload(parent, &format!(".ondura-upload-{name}"), first).await?;
+    let (id, mut contents) = remote.upload(parent, &format!(".ondura-upload-{name}"), first, modified).await?;
     progress(len);
     let rest = async {
         loop {
@@ -1472,7 +1683,7 @@ async fn send_big(remote: &Remote<'_>, full: &Path, name: &str, parent: Option<i
                 break;
             }
             let len = next.len();
-            remote.append(id, next).await?;
+            contents = remote.append(id, next, modified).await?;
             progress(len);
         }
         if let Some(old) = replace {
@@ -1485,7 +1696,13 @@ async fn send_big(remote: &Remote<'_>, full: &Path, name: &str, parent: Option<i
         let _ = remote.delete(id).await;
         return Err(e);
     }
-    Ok(id)
+    Ok((id, contents))
+}
+
+/// A file another cloud storage (one used before) keeps online only: it can
+/// only be read while that is still running.
+fn foreign(pair: &Pair, n: &LocalNode) -> bool {
+    n.cloud.dehydrated && !pair.virt
 }
 
 /// What became of a path in a pass.
@@ -1496,13 +1713,113 @@ enum Step {
     Deleted,
     /// Something else is in its place on this computer.
     Occupied,
+    /// Left alone in this pass, with everything in it.
+    Left,
+}
+
+/// Whether a file that is on both sides without having been synced yet is
+/// the same one, down to the last byte: taken for the same, one of them
+/// would go with the next change of the other.
+async fn same_file(remote: &Remote<'_>, full: &Path, ln: &LocalNode, rn: &RemoteNode) -> CmdResult<bool> {
+    if ln.size != rn.size {
+        return Ok(false);
+    }
+    // Reading one that is only online would download it.
+    if ln.size == 0 || ln.cloud.dehydrated || (ln.mtime - rn.updated).abs() <= 2 {
+        return Ok(true);
+    }
+    if rn.contents.is_some() {
+        // Not as JSON: the server reads all of a big file for it.
+        let mut answer = Vec::new();
+        guard::unless_halted(remote.req.download_to(&format!("/cloud/digest/{}", rn.id), "", |chunk| {
+            answer.extend_from_slice(chunk);
+            Ok(())
+        }))
+        .await?;
+        let there: Value = serde_json::from_slice(&answer).map_err(|e| e.to_string())?;
+        let file = full.to_path_buf();
+        let here = tokio::task::spawn_blocking(move || digest(&file)).await.map_err(|e| e.to_string())?.map_err(|e| e.to_string())?;
+        return Ok(there["sha256"].as_str() == Some(here.as_str()));
+    }
+    // An older server: the contents themselves, as far as they are alike.
+    use std::io::Read;
+    let mut here = std::io::BufReader::with_capacity(1 << 20, std::fs::File::open(full).map_err(|e| e.to_string())?);
+    let mut part = Vec::new();
+    const OTHER: &str = "another file";
+    let got = guard::unless_halted(remote.req.download_to(&format!("/cloud/download/{}", rn.id), "", |chunk| {
+        part.resize(chunk.len(), 0);
+        here.read_exact(&mut part).map_err(|e| e.to_string())?;
+        if part == chunk { Ok(()) } else { Err(OTHER.into()) }
+    }))
+    .await;
+    match got {
+        Err(e) if e == OTHER => Ok(false),
+        other => other.map(|_| true),
+    }
+}
+
+/// The SHA-256 of a file.
+fn digest(file: &Path) -> std::io::Result<String> {
+    use std::io::Read;
+    let (mut file, mut hash, mut part) = (std::fs::File::open(file)?, ring::digest::Context::new(&ring::digest::SHA256), vec![0; 1 << 20]);
+    loop {
+        match file.read(&mut part)? {
+            0 => return Ok(hash.finish().as_ref().iter().map(|b| format!("{b:02x}")).collect()),
+            n => hash.update(&part[..n]),
+        }
+    }
+}
+
+/// Files that are on both sides at the first pass and differ: the newer one
+/// isn't replaced or renamed without asking.
+#[allow(clippy::too_many_arguments)]
+async fn first_meeting(remote: &Remote<'_>, pair: &Pair, path: &str, full: &Path, ln: &LocalNode, rn: &RemoteNode, parent: Option<i64>, l: &BTreeMap<String, LocalNode>, r: &BTreeMap<String, RemoteNode>, seen: &mut HashMap<String, Seen>, pass: &mut Pass) -> CmdResult<()> {
+    if ln.cloud.dehydrated && pair.virt {
+        // Nothing of it is on this computer but its name.
+        if let Some(new) = bring_down(remote, pair, full, rn, Some(ln)).await? {
+            seen.insert(path.into(), new);
+        }
+        return Ok(());
+    }
+    let shown = shown(pair, path);
+    let keep = if ln.mtime <= rn.updated + 2 {
+        Keep::Both
+    } else if let Some(answer) = ANSWERS.lock().unwrap().remove(&shown) {
+        answer
+    } else {
+        let mut newer = NEWER.lock().unwrap();
+        if newer.len() < MOST_NEWER {
+            newer.push(Newer { path: shown, size: ln.size, modified: ln.mtime, drive_size: rn.size, drive_modified: rn.updated });
+        }
+        return Ok(());
+    };
+    match keep {
+        Keep::Both => keep_both(remote, pair, path, full, ln, rn, parent, l, r, seen, pass).await?,
+        Keep::Here => {
+            let new = send_up(remote, pair, full, name_of(path), parent, ln, Some(rn.id)).await?;
+            note_sized(path, "upload", Some(ln.size));
+            seen.insert(path.into(), new);
+        }
+        Keep::Drive => {
+            if as_found(full, Some(ln)) {
+                trash::delete(full).map_err(|e| e.to_string())?;
+                pass.dates.touch(path, rn.updated);
+                if let Some(new) = bring_down(remote, pair, full, rn, None).await? {
+                    note_sized(path, "download", Some(rn.size));
+                    seen.insert(path.into(), new);
+                }
+            }
+        }
+    }
+    Ok(())
 }
 
 /// Syncs one path.
 #[allow(clippy::too_many_arguments)]
-async fn sync_path(remote: &Remote<'_>, pair: &Pair, path: &str, l: &BTreeMap<String, LocalNode>, r: &BTreeMap<String, RemoteNode>, seen: &mut HashMap<String, Seen>, ids: &mut HashMap<String, i64>, base: Option<i64>, now: i64) -> CmdResult<Step> {
+async fn sync_path(remote: &Remote<'_>, pair: &Pair, path: &str, l: &BTreeMap<String, LocalNode>, r: &BTreeMap<String, RemoteNode>, seen: &mut HashMap<String, Seen>, ids: &mut HashMap<String, i64>, base: Option<i64>, now: i64, pass: &mut Pass) -> CmdResult<Step> {
     let full = pair.local.join(path);
-    let parent = parent_of(path).map_or(Ok(base), |p| ids.get(p).copied().map(Some).ok_or_else(|| "parent folder missing".to_string()))?;
+    // Of what is on one side at least, so its folder is there as well.
+    let parent = |ids: &HashMap<String, i64>| parent_of(path).map_or(Ok(base), |p| ids.get(p).copied().map(Some).ok_or_else(|| ondura_i18n::tr!("Der Ordner darüber ist noch nicht im Ondura Drive.")));
     let s = seen.get(path).cloned();
     let io = |e: std::io::Error| e.to_string();
     match (l.get(path), r.get(path)) {
@@ -1511,34 +1828,45 @@ async fn sync_path(remote: &Remote<'_>, pair: &Pair, path: &str, l: &BTreeMap<St
                 let (f, id) = (full.clone(), rn.id);
                 let _ = blocking(move || cloud::mark_in_sync(&f, id)).await;
             }
-            seen.insert(path.into(), Seen { id: rn.id, folder: true, size: 0, r: 0, l: 0 });
+            if s.as_ref().is_some_and(|s| !s.folder || s.id != rn.id) {
+                // Another one than the last pass saw, made anew under the same
+                // name: what it hasn't got was not deleted from it.
+                forget_below(seen, path);
+            }
+            if s.is_none_or(|s| (s.r, s.c) != (rn.updated, rn.contents)) {
+                pass.dates.folder(path, ln, rn);
+            }
+            seen.insert(path.into(), Seen::folder(rn));
         }
         (Some(ln), Some(rn)) if !ln.folder && !rn.folder => {
             if now - ln.mtime < SETTLE_SECS && !ln.cloud.dehydrated {
                 return Ok(Step::Done);
             }
-            let Some(s) = s else {
-                if ln.size == rn.size {
-                    // First pass: the same file on both sides.
-                    if pair.virt && !ln.cloud.placeholder {
-                        let (f, id) = (full.clone(), rn.id);
-                        let _ = blocking(move || cloud::mark_in_sync(&f, id)).await;
-                    }
-                    let m = std::fs::symlink_metadata(&full).map(|m| mtime(&m)).unwrap_or(ln.mtime);
-                    seen.insert(path.into(), Seen { id: rn.id, folder: false, size: ln.size, r: rn.updated, l: m });
-                    return Ok(Step::Done);
+            let parent = parent(ids)?;
+            let both = |l: i64| Seen { id: rn.id, folder: false, size: ln.size, r: rn.updated, l, c: rn.contents };
+            // On a sync root every file is a placeholder (a plain one is from
+            // before Files On-Demand).
+            let mark = async || {
+                if pair.virt && !ln.cloud.placeholder {
+                    let (f, id) = (full.clone(), rn.id);
+                    let _ = blocking(move || cloud::mark_in_sync(&f, id)).await;
                 }
-                return keep_both(remote, pair, path, &full, ln, rn, parent, l, r, seen).await.map(|()| Step::Done);
+            };
+            let Some(s) = s else {
+                if !same_file(remote, &full, ln, rn).await? {
+                    return first_meeting(remote, pair, path, &full, ln, rn, parent, l, r, seen, pass).await.map(|()| Step::Done);
+                }
+                mark().await;
+                seen.insert(path.into(), both(pass.dates.file(pair, &full, ln, rn, true)));
+                return Ok(Step::Done);
             };
             match (local_changed(ln, &s), remote_changed(rn, &s)) {
                 (false, false) => {
-                    if s.r == 0 {
-                        seen.insert(path.into(), Seen { r: rn.updated, ..s });
-                    }
-                    if pair.virt && !ln.cloud.placeholder {
-                        // Plain file from before Files On-Demand.
-                        let (f, id) = (full.clone(), rn.id);
-                        let _ = blocking(move || cloud::mark_in_sync(&f, id)).await;
+                    mark().await;
+                    let news = (s.r, s.c) != (rn.updated, rn.contents);
+                    let date = pass.dates.file(pair, &full, ln, rn, news);
+                    if news || date != s.l {
+                        seen.insert(path.into(), both(date));
                     }
                 }
                 (true, false) => {
@@ -1553,10 +1881,17 @@ async fn sync_path(remote: &Remote<'_>, pair: &Pair, path: &str, l: &BTreeMap<St
                 (false, true) => {
                     if let Some(new) = bring_down(remote, pair, &full, rn, Some(ln)).await? {
                         note_sized(path, "download", Some(rn.size));
+                        pass.dates.touch(path, rn.updated);
                         seen.insert(path.into(), new);
                     }
                 }
-                (true, true) => keep_both(remote, pair, path, &full, ln, rn, parent, l, r, seen).await?,
+                // The same change on both sides (an upload that was cut off
+                // after it arrived) is none.
+                (true, true) if same_file(remote, &full, ln, rn).await? => {
+                    mark().await;
+                    seen.insert(path.into(), both(ln.mtime));
+                }
+                (true, true) => keep_both(remote, pair, path, &full, ln, rn, parent, l, r, seen, pass).await?,
             }
         }
         (Some(ln), None) => {
@@ -1565,17 +1900,24 @@ async fn sync_path(remote: &Remote<'_>, pair: &Pair, path: &str, l: &BTreeMap<St
                 Some(s) if ln.folder => !changed_below(path, l, seen, local_changed) && s.folder,
                 Some(s) => !local_changed(ln, s),
             };
-            if deleted {
+            // Only its name is here, and there is nothing of it in the drive.
+            let empty = s.is_none() && !ln.folder && ln.cloud.dehydrated && pair.virt;
+            if deleted && pass.hold_drive {
+                return Ok(Step::Done);
+            }
+            if deleted || empty {
                 // Changed since the pass began: the next one uploads it.
                 if !as_found(&full, Some(ln)) {
                     return Ok(Step::Done);
                 }
+                pass.mark.still_there()?;
                 // Deleted in the drive: into the computer's recycle bin (a
                 // file that is only in the cloud just goes).
-                if ln.cloud.dehydrated || trash::delete(&full).is_err() {
+                if (ln.cloud.dehydrated && pair.virt) || trash::delete(&full).is_err() {
                     if ln.folder { remove_known(&pair.local, path, l) } else { std::fs::remove_file(&full) }.map_err(io)?;
                 }
                 note(path, "delete-local");
+                pass.dates.touch(path, 0);
                 seen.remove(path);
                 return Ok(if ln.folder { Step::Deleted } else { Step::Done });
             }
@@ -1589,13 +1931,18 @@ async fn sync_path(remote: &Remote<'_>, pair: &Pair, path: &str, l: &BTreeMap<St
                 }
             }
             if ln.folder {
-                let id = remote.folder(parent, name_of(path)).await?;
+                // Deleted there while something in it changed here: all of it
+                // stays, not only that.
+                if s.is_some() {
+                    forget_below(seen, path);
+                }
+                let id = remote.folder(parent(ids)?, name_of(path), Some(ln.mtime).filter(|t| *t > 0)).await?;
                 ids.insert(path.into(), id);
                 if pair.virt {
                     let f = full.clone();
                     let _ = blocking(move || cloud::mark_in_sync(&f, id)).await;
                 }
-                seen.insert(path.into(), Seen { id, folder: true, size: 0, r: 0, l: 0 });
+                seen.insert(path.into(), Seen { id, folder: true, size: 0, r: 0, l: 0, c: None });
             } else {
                 if now - ln.mtime < SETTLE_SECS {
                     return Ok(Step::Done);
@@ -1604,7 +1951,7 @@ async fn sync_path(remote: &Remote<'_>, pair: &Pair, path: &str, l: &BTreeMap<St
                     note(path, "skipped");
                     return Ok(Step::Done);
                 }
-                let new = send_up(remote, pair, &full, name_of(path), parent, ln, None).await?;
+                let new = send_up(remote, pair, &full, name_of(path), parent(ids)?, ln, None).await?;
                 note_sized(path, "upload", Some(ln.size));
                 seen.insert(path.into(), new);
             }
@@ -1621,31 +1968,51 @@ async fn sync_path(remote: &Remote<'_>, pair: &Pair, path: &str, l: &BTreeMap<St
             }
             let deleted = match &s {
                 None => false,
-                Some(s) if rn.folder => !changed_below(path, r, seen, remote_changed) && s.folder,
+                // Made anew under the same name since: not the one that was
+                // deleted here.
+                Some(s) if rn.folder => s.folder && s.id == rn.id && !changed_below(path, r, seen, remote_changed),
                 Some(s) => !remote_changed(rn, s),
             };
-            if deleted && holding_deletes(&pair.id) {
+            if deleted && pass.hold_here {
                 return Ok(Step::Done);
             }
             if deleted {
+                pass.mark.still_there()?;
                 // Deleted on the computer: into the drive's recycle bin.
-                remote.delete(rn.id).await?;
+                match remote.delete(rn.id).await {
+                    Ok(()) => {}
+                    // Another computer backs up a profile folder into it: it
+                    // comes back here instead of being emptied file by file.
+                    Err(e) if rn.folder && e.contains("profile folder") => {
+                        seen.remove(path);
+                        forget_below(seen, path);
+                        return Ok(Step::Left);
+                    }
+                    Err(e) => return Err(e),
+                }
                 note(path, "delete-remote");
                 seen.remove(path);
                 return Ok(if rn.folder { Step::Deleted } else { Step::Done });
             }
             if rn.folder {
+                // Deleted here while something in it changed there: all of it
+                // comes back, not only that.
+                if s.is_some() {
+                    forget_below(seen, path);
+                }
                 if pair.virt {
-                    let (dir, name, id) = (full.parent().unwrap_or(&pair.local).to_path_buf(), name_of(path).to_string(), rn.id);
-                    blocking(move || cloud::create_folder(&dir, &name, id)).await?;
+                    let (dir, name, id, date) = (full.parent().unwrap_or(&pair.local).to_path_buf(), name_of(path).to_string(), rn.id, rn.updated);
+                    blocking(move || cloud::create_folder(&dir, &name, id, date)).await?;
                 } else {
                     std::fs::create_dir_all(&full).map_err(io)?;
                 }
-                seen.insert(path.into(), Seen { id: rn.id, folder: true, size: 0, r: 0, l: 0 });
+                pass.dates.made(path);
+                seen.insert(path.into(), Seen { id: rn.id, folder: true, size: 0, r: 0, l: 0, c: None });
             } else if let Some(new) = bring_down(remote, pair, &full, rn, None).await? {
                 if !pair.virt {
                     note_sized(path, "download", Some(rn.size));
                 }
+                pass.dates.touch(path, rn.updated);
                 seen.insert(path.into(), new);
             }
         }
@@ -1656,6 +2023,12 @@ async fn sync_path(remote: &Remote<'_>, pair: &Pair, path: &str, l: &BTreeMap<St
         (Some(_), Some(_)) => return Ok(Step::Occupied),
     }
     Ok(Step::Done)
+}
+
+/// Forgets what was seen in `folder`.
+fn forget_below(seen: &mut HashMap<String, Seen>, folder: &str) {
+    let inside = format!("{folder}/");
+    seen.retain(|p, _| !p.starts_with(&inside));
 }
 
 /// A folder that was deleted in the drive, on a disk without a recycle bin:
@@ -1680,7 +2053,7 @@ fn remove_known(root: &Path, folder: &str, l: &BTreeMap<String, LocalNode>) -> s
 /// A file changed on both sides: the local version is renamed (computer
 /// name added) and uploaded too, the drive's version takes its place.
 #[allow(clippy::too_many_arguments)]
-async fn keep_both(remote: &Remote<'_>, pair: &Pair, path: &str, full: &Path, ln: &LocalNode, rn: &RemoteNode, parent: Option<i64>, l: &BTreeMap<String, LocalNode>, r: &BTreeMap<String, RemoteNode>, seen: &mut HashMap<String, Seen>) -> CmdResult<()> {
+async fn keep_both(remote: &Remote<'_>, pair: &Pair, path: &str, full: &Path, ln: &LocalNode, rn: &RemoteNode, parent: Option<i64>, l: &BTreeMap<String, LocalNode>, r: &BTreeMap<String, RemoteNode>, seen: &mut HashMap<String, Seen>, pass: &mut Pass) -> CmdResult<()> {
     let folder = parent_of(path).unwrap_or_default();
     // Not over the copy of an earlier conflict.
     let computer = computer_name();
@@ -1691,6 +2064,7 @@ async fn keep_both(remote: &Remote<'_>, pair: &Pair, path: &str, full: &Path, ln
     let other = std::iter::once(conflict_name(name_of(path), &computer)).chain((2..1000).map(|n| conflict_name(name_of(path), &format!("{computer} {n}")))).find(free).ok_or("no free name for the copy")?;
     let moved = full.with_file_name(&other);
     std::fs::rename(full, &moved).map_err(|e| e.to_string())?;
+    pass.dates.touch(path, ln.mtime);
     if ln.size <= LARGEST {
         let new = send_up(remote, pair, &moved, &other, parent, ln, None).await?;
         seen.insert(join(folder, &other), new);
@@ -1710,21 +2084,53 @@ async fn personal_drive(req: &Request<'_>) -> CmdResult<i64> {
 
 /// One pass over every pair of the configuration.
 async fn sync_all(dir: &Path) -> CmdResult<usize> {
+    let _turn = guard::turn().await;
     PROBLEMS.lock().unwrap().clear();
+    NEWER.lock().unwrap().clear();
     SENT.store(0, Ordering::Relaxed);
     set_status(|s| s.pending = None);
-    let result = sync_all_pairs(dir).await;
+    let state = dir.to_path_buf();
+    let result = match blocking(move || moves::run(&state)).await {
+        Ok(()) => sync_all_pairs(dir).await,
+        Err(e) => Err(e),
+    };
     let problems = std::mem::take(&mut *PROBLEMS.lock().unwrap());
+    let mut newer = std::mem::take(&mut *NEWER.lock().unwrap());
+    if result.as_ref().is_err_and(|e| e == guard::HALTED) {
+        // Not all of it was looked at.
+        set_status(|s| s.pending = None);
+        return result;
+    }
+    {
+        // Answered while the pass ran: for the next one.
+        let mut answers = ANSWERS.lock().unwrap();
+        if result.is_ok() {
+            answers.retain(|path, _| newer.iter().any(|n| n.path == *path));
+        }
+        newer.retain(|n| !answers.contains_key(&n.path));
+    }
+    let n = newer.len();
+    let mut asked = false;
     set_status(|s| {
         s.problems = problems;
         s.pending = None;
+        asked = !s.newer.is_empty();
+        s.newer = newer;
     });
+    if n > 0
+        && !asked
+        && let Some(app) = app()
+    {
+        use ondura_i18n::tr;
+        let text = if n == 1 { tr!("1 Datei auf diesem Computer ist neuer als im Ondura Drive. Bis Sie entscheiden, bleiben beide, wie sie sind.") } else { tr!("{0} Dateien auf diesem Computer sind neuer als im Ondura Drive. Bis Sie entscheiden, bleiben beide, wie sie sind.", n) };
+        crate::notify::show(&app, &tr!("Welche Dateien möchten Sie behalten?"), &text, crate::notify::Target::App("drive"));
+    }
     result
 }
 
 async fn sync_all_pairs(dir: &Path) -> CmdResult<usize> {
     let c = config();
-    let Some(key) = c.account.clone() else { return Ok(0) };
+    let Some(key) = c.account.clone().filter(|_| !c.paused) else { return Err(guard::HALTED.into()) };
     let (account, password) = request(&key)?;
     let req = Request { account: &account, password };
     let drive = personal_drive(&req).await?;
@@ -1732,7 +2138,7 @@ async fn sync_all_pairs(dir: &Path) -> CmdResult<usize> {
     let list = pairs(&c);
     // The Ondura folder leaves out the folders that are synced elsewhere and
     // those kept online only.
-    let skip: HashSet<String> = list.iter().filter(|p| p.drive.is_none()).filter_map(|p| p.remote.clone()).chain(c.excluded.iter().cloned()).chain(c.shortcuts.iter().map(|s| safe_name(&s.name))).collect();
+    let skip: HashSet<String> = list.iter().filter(|p| p.drive.is_none()).filter_map(|p| p.remote.clone()).chain(c.excluded.iter().filter(|n| !list[0].kept.iter().any(|(_, k)| k == *n)).cloned()).chain(c.shortcuts.iter().map(|s| safe_name(&s.name))).collect();
     let mut files = 0;
     let mut error = None;
     for pair in &list {
@@ -1747,7 +2153,18 @@ async fn sync_all_pairs(dir: &Path) -> CmdResult<usize> {
             }
         };
         match result {
-            Ok(n) => files += n,
+            Ok(n) => {
+                files += n;
+                if pair.remote.is_some() {
+                    let (dir, c, pair) = (dir.to_path_buf(), c.clone(), pair.clone());
+                    blocking(move || {
+                        moves::tidy(&dir, &c, &pair);
+                        Ok(())
+                    })
+                    .await?;
+                }
+            }
+            Err(_) if guard::halting() => return Err(guard::HALTED.into()),
             Err(e) => error = error.or(Some(e)),
         }
     }
@@ -1933,49 +2350,6 @@ fn all_uploaded(seen: &HashMap<String, Seen>, prefix: &str, root: &Path, name: &
     Ok(())
 }
 
-/// Windows: puts the profile folders that releases up to 1.0.5 moved into
-/// the Ondura folder back where Windows keeps them, after a successful sync
-/// (so everything in them is on the server). Windows uses the folder in the
-/// profile again, the copy in the Ondura folder goes, and from the next pass
-/// the folder syncs where it is (its files come down from the server), like
-/// on the other systems. Returns whether anything changed.
-async fn unmove_profiles(dir: &Path) -> bool {
-    let c = config();
-    if !cfg!(windows) || c.account.is_none() {
-        return false;
-    }
-    let root = root_of(&c);
-    let state = Pair { id: "root".into(), drive: None, base: None, local: root.clone(), remote: None, virt: false };
-    let mut changed = false;
-    for (id, name) in profile_names() {
-        if !profile_on(&c, id) {
-            continue;
-        }
-        let name = c.names.get(id).cloned().unwrap_or(name);
-        if moved_into_root(&c, id) {
-            if let Err(e) = all_uploaded(&load_state(dir, &state), &name, &root, &name) {
-                tracing::warn!(error = %e, folder = %name, "profile folder not moved back yet");
-                continue;
-            }
-            let id2 = id.to_string();
-            if let Err(e) = blocking(move || cloud::restore_known_folder(&id2)).await {
-                tracing::warn!(error = %e, folder = %name, "could not move the profile folder back");
-                continue;
-            }
-            changed = true;
-        }
-        // The copy in the Ondura folder; tried again on the next pass when
-        // a file in it was in use.
-        if !moved_into_root(&c, id) && root.join(&name).exists() {
-            match drop_local_folder(dir, &root, &name) {
-                Ok(()) => changed = true,
-                Err(e) => tracing::warn!(error = %e, folder = %name, "could not remove the old copy of the profile folder"),
-            }
-        }
-    }
-    changed
-}
-
 /// A folder that is to stay online only: its local copy goes, unless
 /// something in it hasn't been uploaded yet.
 fn drop_local_folder(dir: &Path, root: &Path, name: &str) -> CmdResult<()> {
@@ -1983,14 +2357,14 @@ fn drop_local_folder(dir: &Path, root: &Path, name: &str) -> CmdResult<()> {
     if !local.exists() {
         return Ok(());
     }
-    let pair = Pair { id: "root".into(), drive: None, base: None, local: root.to_path_buf(), remote: None, virt: false };
+    let pair = Pair { id: "root".into(), drive: None, base: None, local: root.to_path_buf(), remote: None, virt: false, kept: Vec::new() };
     let mut seen = load_state(dir, &pair);
     all_uploaded(&seen, name, root, name)?;
     let prefix = format!("{name}/");
-    std::fs::remove_dir_all(&local).map_err(|e| e.to_string())?;
+    // Forgotten first: cut off in between, the folder would look deleted.
     seen.retain(|p, _| p != name && !p.starts_with(&prefix));
     save_state(dir, &pair, &seen);
-    Ok(())
+    std::fs::remove_dir_all(&local).map_err(|e| e.to_string())
 }
 
 /// Downloads a file opened while only in the cloud (Windows callback thread).
@@ -2015,30 +2389,38 @@ fn fetch_on_demand(id: i64, sink: &mut dyn FnMut(&[u8]) -> CmdResult<()>) -> Cmd
 fn integrate(c: &Config) {
     let root = root_of(c);
     let libs = libraries_root(c);
-    let _ = std::fs::create_dir_all(&root);
     match &c.account {
-        Some(key) => {
-            if virtualized(c) {
-                let email = crate::ondura_account::account(key).map(|a| a.email).unwrap_or_default();
-                if let Err(e) = cloud::register(&root, key, &format!("Ondura - {email}"), Arc::new(fetch_on_demand)) {
-                    tracing::warn!(error = %e, "could not register the Ondura folder as sync root");
-                }
-                // Each synced library is a sync root of its own.
-                for l in &c.libraries {
-                    let path = libs.join(safe_name(&l.name));
-                    if let Err(e) = cloud::register(&path, &library_root_key(key, l.drive), &format!("Ondura - {}", l.name), Arc::new(fetch_on_demand)) {
-                        tracing::warn!(error = %e, library = l.drive, "could not register the library as sync root");
-                    }
-                }
-            }
+        Some(_) => {
+            register_roots(c);
             cloud::context_menu(&[&root, &libs], true);
             cloud::sidebar(&root, true);
-            cloud::folder_icon(&root, true);
+            if root.is_dir() {
+                cloud::folder_icon(&root, true);
+            }
         }
         None => {
             cloud::context_menu(&[&root, &libs], false);
             cloud::sidebar(&root, false);
             cloud::folder_icon(&root, false);
+        }
+    }
+}
+
+/// Makes the Ondura folder and those of the libraries, and sync roots of
+/// them (Windows).
+fn register_roots(c: &Config) {
+    let Some(key) = &c.account else { return };
+    let dir = state_dir().unwrap_or_default();
+    let email = crate::ondura_account::account(key).map(|a| a.email).unwrap_or_default();
+    let mut roots = vec![(root_of(c), "root".to_string(), key.clone(), format!("Ondura - {email}"))];
+    // Each synced library is a sync root of its own.
+    roots.extend(c.libraries.iter().map(|l| (libraries_root(c).join(safe_name(&l.name)), format!("lib-{}", l.drive), library_root_key(key, l.drive), format!("Ondura - {}", l.name))));
+    for (path, id, key, name) in roots {
+        // Not on a disk that isn't there.
+        let made = guard::make_folder(&path, guard::known(&dir, &id));
+        let done = made.and_then(|()| if virtualized(c) { cloud::register(&path, &key, &name, Arc::new(fetch_on_demand)) } else { Ok(()) });
+        if let Err(e) = done {
+            tracing::warn!(error = %e, folder = %path.display(), "could not set up a folder of the Ondura Drive");
         }
     }
 }
@@ -2103,21 +2485,29 @@ fn watch_local(hub: Arc<Hub>) {
             }
         };
         let mut watching: Vec<PathBuf> = Vec::new();
+        let mut renewed = 0;
         let mut pending = false;
         loop {
-            // The synced folders change with the configuration.
-            let want = watched_folders();
-            if want != watching {
+            // The synced folders change with the configuration. Those that
+            // are missing are for the pass: it knows whether they were here.
+            let mut want = watched_folders();
+            want.retain(|p| p.is_dir());
+            // Another folder at the same place isn't the one watched.
+            let made = guard::RENEWED.load(Ordering::Relaxed);
+            if want != watching || made != renewed {
                 for p in &watching {
                     let _ = watcher.unwatch(p);
                 }
                 for p in &want {
-                    let _ = std::fs::create_dir_all(p);
                     if let Err(e) = watcher.watch(p, RecursiveMode::Recursive) {
                         tracing::warn!(error = %e, path = %p.display(), "can't watch folder");
                     }
                 }
-                watching = want;
+                // One that went, or is back.
+                if want != watching {
+                    hub.wake.notify_one();
+                }
+                (watching, renewed) = (want, made);
             }
             match rx.recv_timeout(if pending { QUIET } else { Duration::from_secs(2) }) {
                 Ok(Ok(event)) => {
@@ -2255,6 +2645,7 @@ pub fn start(app: AppHandle, store: Arc<Store>, data_dir: PathBuf) {
     {
         tracing::warn!(error = %e, "could not keep the Ondura folder of an earlier release");
     }
+    guard::show_held();
     integrate(&config());
     watch_pins();
     watch_local(Arc::clone(&hub));
@@ -2280,8 +2671,12 @@ pub fn start(app: AppHandle, store: Arc<Store>, data_dir: PathBuf) {
                     s.folders = folders.clone();
                 });
             } else if c.paused && c.paused_until.is_some_and(|t| now() >= t) {
-                // The pause is over.
-                let _ = save_config(&Config { paused: false, paused_until: None, ..c.clone() });
+                // The pause is over. Not over a change made this moment.
+                let _turn = guard::turn().await;
+                let c = config();
+                if c.paused && c.paused_until.is_some_and(|t| now() >= t) {
+                    let _ = save_config(&Config { paused: false, paused_until: None, ..c });
+                }
                 continue;
             } else if c.paused {
                 set_status(|s| {
@@ -2312,16 +2707,18 @@ pub fn start(app: AppHandle, store: Arc<Store>, data_dir: PathBuf) {
                             s.files = n;
                         });
                         save_snapshot(&hub.store, &hub.status.lock().unwrap());
-                        // Everything is on the server now: profile folders an
-                        // earlier release moved can go back.
-                        if unmove_profiles(&hub.dir).await {
-                            hub.wake.notify_one();
-                        }
                     }
+                    // Stopped for a change of the settings: once more with those.
+                    Err(e) if e == guard::HALTED => continue,
                     Err(e) => set_status(|s| {
                         s.state = "error";
                         s.error = Some(e.clone());
                     }),
+                }
+                // Profile folders that had to wait for this pass.
+                let dir = hub.dir.clone();
+                if tokio::task::spawn_blocking(move || moves::waiting(&dir)).await.unwrap_or(false) {
+                    continue;
                 }
             }
             let _ = tokio::time::timeout(INTERVAL, hub.wake.notified()).await;
@@ -2472,7 +2869,7 @@ fn add_library(key: &str, drive: i64, name: &str) -> CmdResult<PathBuf> {
     }
     let lib = c.libraries.iter().find(|l| l.drive == drive).ok_or("no library")?;
     let path = libraries_root(&c).join(safe_name(&lib.name));
-    std::fs::create_dir_all(&path).map_err(|e| e.to_string())?;
+    guard::make_folder(&path, guard::known(&state_dir()?, &format!("lib-{drive}")))?;
     Ok(path)
 }
 
@@ -2502,7 +2899,7 @@ fn add_shortcut(key: &str, drive: i64, folder: i64, name: &str) -> CmdResult<Pat
     }
     let sc = c.shortcuts.iter().find(|s| s.folder == folder).ok_or("no shortcut")?;
     let path = root.join(safe_name(&sc.name));
-    std::fs::create_dir_all(&path).map_err(|e| e.to_string())?;
+    guard::make_folder(&path, guard::known(&state_dir()?, &format!("sc-{folder}")))?;
     Ok(path)
 }
 
@@ -2523,13 +2920,14 @@ pub fn drive_add_shortcut(app: AppHandle, key: String, drive: i64, folder: i64, 
 /// uploaded into the own drive), unless something in it isn't uploaded.
 fn drop_shortcut(dir: &Path, c: &Config, sc: &Shortcut) -> CmdResult<()> {
     let (root, name) = (root_of(c), safe_name(&sc.name));
-    let pair = Pair { id: format!("sc-{}", sc.folder), drive: Some(sc.drive), base: Some(sc.folder), local: root.join(&name), remote: None, virt: false };
-    if pair.local.exists() {
-        all_uploaded(&load_state(dir, &pair), "", &root, &name)?;
-        std::fs::remove_dir_all(&pair.local).map_err(|e| e.to_string())?;
+    let pair = Pair { id: format!("sc-{}", sc.folder), drive: Some(sc.drive), base: Some(sc.folder), local: root.join(&name), remote: None, virt: false, kept: Vec::new() };
+    if !pair.local.exists() {
+        guard::forget(dir, &pair.id);
+        return Ok(());
     }
-    let _ = std::fs::remove_file(state_path(dir, &pair));
-    Ok(())
+    all_uploaded(&load_state(dir, &pair), "", &root, &name)?;
+    guard::forget(dir, &pair.id);
+    std::fs::remove_dir_all(&pair.local).map_err(|e| e.to_string())
 }
 
 /// A name other people chose, for a command line: in one piece with its
@@ -2594,7 +2992,9 @@ pub fn handle_args(app: &AppHandle, args: &[String]) -> bool {
         tauri::async_runtime::spawn(async move {
             use ondura_i18n::tr;
             let (k, n) = (key.clone(), name.clone());
+            let turn = guard::halt().await;
             let added = tokio::task::spawn_blocking(move || add_shortcut(&k, drive, folder, &n)).await.unwrap_or_else(|e| Err(e.to_string()));
+            drop(turn);
             match added {
                 Ok(path) => {
                     crate::notify::show(&app, &tr!("Ondura Drive"), &tr!("„{0}“ ist jetzt im Ondura-Ordner.", name), crate::notify::Target::App("drive"));
@@ -2615,7 +3015,9 @@ pub fn handle_args(app: &AppHandle, args: &[String]) -> bool {
             use ondura_i18n::tr;
             // Registering the sync root (Windows) blocks: off the async threads.
             let (k, n) = (key.clone(), name.clone());
+            let turn = guard::halt().await;
             let added = tokio::task::spawn_blocking(move || add_library(&k, drive, &n)).await.unwrap_or_else(|e| Err(e.to_string()));
+            drop(turn);
             match added {
                 Ok(path) => {
                     crate::notify::show(&app, &tr!("Ondura Drive"), &tr!("„{0}“ wird jetzt mit diesem Computer synchronisiert.", name), crate::notify::Target::App("drive"));
@@ -2668,6 +3070,8 @@ pub struct DriveInfo {
     on_demand_supported: bool,
     /// Metered connections are recognised (Windows).
     metered_supported: bool,
+    /// Backed-up profile folders move into the Ondura folder (Windows).
+    folders_move: bool,
     /// The profile folders of this computer: `(id, name in the drive, local path)`.
     profile: Vec<(String, String, String)>,
     /// Synced site libraries: `(drive, folder name, local path)`.
@@ -2680,15 +3084,14 @@ pub struct DriveInfo {
 pub fn drive_info() -> CmdResult<DriveInfo> {
     let h = hub()?;
     let c = config();
-    let dirs = directories::UserDirs::new();
-    let paths = profile_paths(dirs.as_ref());
-    let profile = profile_names().into_iter().zip(paths).filter_map(|((id, name), p)| p.map(|p| (id.to_string(), c.names.get(id).cloned().unwrap_or(name), p.to_string_lossy().into_owned()))).collect();
+    let profile = profile_names().into_iter().zip(profile_paths()).filter_map(|((id, name), p)| p.map(|p| (id.to_string(), c.names.get(id).cloned().unwrap_or(name), p.to_string_lossy().into_owned()))).collect();
     Ok(DriveInfo {
         status: h.status.lock().unwrap().clone(),
         default_root: default_root().to_string_lossy().into_owned(),
         autostart_supported: !cfg!(windows) || !crate::package::is_packaged(),
         on_demand_supported: cloud::supported(),
         metered_supported: cfg!(windows),
+        folders_move: cloud::folders_move(),
         profile,
         libraries: library_folders(&c),
         shortcuts: c.shortcuts.iter().map(|s| (s.folder, s.name.clone(), root_of(&c).join(safe_name(&s.name)).to_string_lossy().into_owned())).collect(),
@@ -2696,13 +3099,40 @@ pub fn drive_info() -> CmdResult<DriveInfo> {
     })
 }
 
-/// Changes the configuration and starts a pass. Turning the sync on for an
-/// account (or for another folder) starts fresh: what was seen before
-/// belongs to the old setup.
+/// The configuration with the settings of `change` (the names of
+/// [`Config`]), all others as they are.
+fn with_change(old: &Config, change: serde_json::Map<String, Value>) -> CmdResult<Config> {
+    let mut all = serde_json::to_value(old).map_err(|e| e.to_string())?;
+    for (name, value) in change {
+        match all.get_mut(&name) {
+            Some(v) => *v = value,
+            None => return Err(format!("no setting \"{name}\"")),
+        }
+    }
+    serde_json::from_value(all).map_err(|e| e.to_string())
+}
+
+/// Runs `f`, which refuses while something isn't uploaded: then once more
+/// after a pass that uploads it.
+async fn once_uploaded(dir: &Path, f: impl Fn() -> CmdResult<()>) -> CmdResult<()> {
+    if f().is_ok() {
+        return Ok(());
+    }
+    // Not longer than somebody waits for a button.
+    let _ = tokio::time::timeout(Duration::from_secs(60), sync_all_pairs(dir)).await;
+    f()
+}
+
+/// Changes settings (only those in `change`: the window may show older ones
+/// than there are) and starts a pass with them. No pass runs meanwhile. What
+/// a setting takes away is forgotten before it goes, so that it never looks
+/// deleted; another account or folder starts fresh.
 #[tauri::command]
-pub async fn drive_configure(mut config: Config) -> CmdResult<()> {
+pub async fn drive_configure(change: serde_json::Map<String, Value>) -> CmdResult<()> {
     let h = hub()?;
+    let _turn = guard::halt().await;
     let old = self::config();
+    let mut config = with_change(&old, change)?;
     for (id, name) in profile_names() {
         if profile_on(&config, id) {
             config.names.entry(id.to_string()).or_insert(name);
@@ -2722,48 +3152,59 @@ pub async fn drive_configure(mut config: Config) -> CmdResult<()> {
         config.libraries.clear();
         config.shortcuts.clear();
     }
-    // Shortcuts taken away: their folders leave the Ondura folder.
-    if !moved {
+    if moved {
+        // What was seen belongs to the old setup.
+        guard::forget_all(&h.dir);
+    } else {
+        // Shortcuts taken away: their folders leave the Ondura folder.
         for sc in old.shortcuts.iter().filter(|s| !config.shortcuts.iter().any(|n| n.folder == s.folder)) {
-            drop_shortcut(&h.dir, &old, sc)?;
+            once_uploaded(&h.dir, || drop_shortcut(&h.dir, &old, sc)).await?;
+        }
+        // Folders now kept online only lose their local copy.
+        if config.account.is_some() {
+            for name in config.excluded.iter().filter(|n| !old.excluded.contains(n)) {
+                once_uploaded(&h.dir, || drop_local_folder(&h.dir, &root, name)).await?;
+            }
         }
     }
     let gone: Vec<SyncedLibrary> = old.libraries.iter().filter(|l| moved || !config.libraries.iter().any(|n| n.drive == l.drive)).cloned().collect();
     for l in &gone {
-        let _ = std::fs::remove_file(h.dir.join(format!("lib-{}.json", l.drive)));
+        guard::forget(&h.dir, &format!("lib-{}", l.drive));
         if let Some(key) = old.account.clone().filter(|_| virtualized(&old)) {
             let (r, k) = (libraries_root(&old).join(safe_name(&l.name)), library_root_key(&key, l.drive));
             let _ = tokio::task::spawn_blocking(move || cloud::unregister(&r, &k)).await;
         }
     }
-    if moved && let Some(key) = &old.account {
-        if virtualized(&old) {
-            let (r, k) = (old_root.clone(), key.clone());
-            let _ = tokio::task::spawn_blocking(move || cloud::unregister(&r, &k)).await;
-        }
-        let _ = std::fs::remove_dir_all(&h.dir);
+    if moved
+        && let Some(key) = &old.account
+        && virtualized(&old)
+    {
+        let (r, k) = (old_root.clone(), key.clone());
+        let _ = tokio::task::spawn_blocking(move || cloud::unregister(&r, &k)).await;
     }
-    // Folders now kept online only lose their local copy.
-    if !moved && config.account.is_some() {
-        for name in config.excluded.iter().filter(|n| !old.excluded.contains(n)) {
-            drop_local_folder(&h.dir, &root, name)?;
+    for (id, name) in profile_names() {
+        if profile_on(&old, id) == profile_on(&config, id) {
+            continue;
+        }
+        // A backup that begins or ends: nothing of an earlier one counts.
+        guard::forget(&h.dir, id);
+        if profile_on(&config, id) {
+            moves::retry(id);
+        } else if !moved {
+            // Windows: back to where it was.
+            let (dir, mut c, name) = (h.dir.clone(), config.clone(), old.names.get(id).cloned().unwrap_or(name));
+            config = tokio::task::spawn_blocking(move || moves::stop(&dir, &mut c, id, &name).map(|()| c)).await.map_err(|e| e.to_string())??;
         }
     }
-    // Windows: a profile folder an earlier release moved into the Ondura
-    // folder goes back to the profile when its backup ends (the files stay
-    // in the Ondura folder).
-    for (id, _) in profile_names() {
-        if profile_on(&old, id) && !profile_on(&config, id) && moved_into_root(&old, id) {
-            let id2 = id.to_string();
-            tokio::task::spawn_blocking(move || cloud::restore_known_folder(&id2)).await.map_err(|e| e.to_string())??;
-        }
-    }
+    // A folder that is backed up can't be kept online only.
+    let backed_up: Vec<String> = profile_names().into_iter().filter(|(id, _)| profile_on(&config, id)).map(|(id, name)| config.names.get(id).cloned().unwrap_or(name)).collect();
+    config.excluded.retain(|n| !backed_up.contains(n));
     // Profile folders no longer backed up from here (or the account signed
     // out or changed): no longer marked as this computer's in the web app.
     if let Some(acc) = old.account.clone() {
         let gone: Vec<String> = profile_names()
             .into_iter()
-            .filter(|(id, _)| profile_on(&old, id) && (config.account.as_ref() != Some(&acc) || !profile_on(&config, id)) && !moved_into_root(&old, id))
+            .filter(|(id, _)| profile_on(&old, id) && (config.account.as_ref() != Some(&acc) || !profile_on(&config, id)))
             .map(|(id, name)| format!("{id}\t{}", old.names.get(id).cloned().unwrap_or(name)))
             .collect();
         if !gone.is_empty() {
@@ -2777,7 +3218,7 @@ pub async fn drive_configure(mut config: Config) -> CmdResult<()> {
         let _ = set_autostart(false);
     }
     save_config(&config)?;
-    if moved || old.account.is_some() != config.account.is_some() || old.libraries != config.libraries {
+    if moved || old.libraries != config.libraries {
         let c = config.clone();
         let _ = tokio::task::spawn_blocking(move || integrate(&c)).await;
     }
@@ -2796,7 +3237,7 @@ pub fn drive_sync_now() -> CmdResult<()> {
 pub fn drive_open(app: AppHandle, path: Option<String>) -> CmdResult<()> {
     use tauri_plugin_opener::OpenerExt;
     let p = path.map(PathBuf::from).unwrap_or_else(|| root_of(&config()));
-    std::fs::create_dir_all(&p).map_err(|e| e.to_string())?;
+    guard::make_folder(&p, config().account.is_some())?;
     app.opener().open_path(p.to_string_lossy(), None::<&str>).map_err(|e| e.to_string())
 }
 
@@ -2862,10 +3303,10 @@ mod tests {
 
     #[test]
     fn plans_what_a_pass_transfers() {
-        let pair = Pair { id: "root".into(), drive: None, base: None, local: PathBuf::from("/tmp/x"), remote: None, virt: false };
-        let file = |size: u64, mtime: i64| LocalNode { folder: false, size, mtime, cloud: LocalState::default() };
-        let rfile = |id: i64, size: u64, updated: i64| RemoteNode { id, folder: false, size, updated };
-        let seen_of = |id: i64, size: u64| Seen { id, folder: false, size, r: 10, l: 10 };
+        let pair = Pair { id: "root".into(), drive: None, base: None, local: PathBuf::from("/tmp/x"), remote: None, virt: false, kept: Vec::new() };
+        let file = |size: u64, mtime: i64| LocalNode { folder: false, size, mtime, born: 0, cloud: LocalState::default() };
+        let rfile = |id: i64, size: u64, updated: i64| RemoteNode { id, folder: false, size, updated, contents: None };
+        let seen_of = |id: i64, size: u64| Seen { id, folder: false, size, r: 10, l: 10, c: None };
         let now = 1000;
         let l: BTreeMap<String, LocalNode> = [
             ("neu.txt".to_string(), file(100, 10)),
@@ -2971,6 +3412,13 @@ mod live {
         (base, remote.walk(base, &HashSet::new()).await.unwrap().nodes)
     }
 
+    /// Tells this run from others in the names of folders, also from one that
+    /// left something behind.
+    fn run() -> u128 {
+        static RUN: OnceLock<u128> = OnceLock::new();
+        *RUN.get_or_init(|| SystemTime::now().duration_since(UNIX_EPOCH).unwrap().as_millis())
+    }
+
     /// The account of `ONDURA_SERVER_TEST`.
     fn signed_in() -> Option<(crate::ondura_account::OnduraAccount, String)> {
         let spec = std::env::var("ONDURA_SERVER_TEST").ok()?;
@@ -2991,24 +3439,24 @@ mod live {
         let req = Request { account: &account, password };
         let drive = personal_drive(&req).await.unwrap();
         let remote = Remote { req, drive };
-        let tmp = std::env::temp_dir().join(format!("ondura-drive-names-{}", std::process::id()));
+        let tmp = std::env::temp_dir().join(format!("ondura-drive-names-{}", run()));
         let (local, state, away) = (tmp.join("Sync"), tmp.join("state"), tmp.join("Woanders"));
         std::fs::create_dir_all(&local).unwrap();
         std::fs::create_dir_all(&away).unwrap();
         std::os::unix::fs::symlink(&away, local.join("Verweis")).unwrap();
-        let base = remote.folder(None, &format!("NamesTest {}", std::process::id())).await.unwrap();
+        let base = remote.folder(None, &format!("NamesTest {}", run()), None).await.unwrap();
         // A folder with the name of the link, a program for behind it, and
         // files that can't be written, before one that can.
-        let there = remote.folder(Some(base), "Verweis").await.unwrap();
-        remote.upload(Some(there), "start.sh", b"echo".to_vec()).await.unwrap();
-        let deep = remote.folder(Some(base), "A").await.unwrap();
+        let there = remote.folder(Some(base), "Verweis", None).await.unwrap();
+        remote.upload(Some(there), "start.sh", b"echo".to_vec(), now()).await.unwrap();
+        let deep = remote.folder(Some(base), "A", None).await.unwrap();
         for i in 0..7 {
-            remote.upload(Some(deep), &format!("{i}.txt"), b"x".to_vec()).await.unwrap();
+            remote.upload(Some(deep), &format!("{i}.txt"), b"x".to_vec(), now()).await.unwrap();
         }
-        remote.upload(Some(base), "zuletzt.txt", b"da".to_vec()).await.unwrap();
+        remote.upload(Some(base), "zuletzt.txt", b"da".to_vec(), now()).await.unwrap();
         std::fs::write(local.join("A"), b"eine Datei").unwrap();
         age(&local.join("A"));
-        let pair = Pair { id: format!("sc-{base}"), drive: None, base: Some(base), local: local.clone(), remote: None, virt: false };
+        let pair = Pair { id: format!("sc-{base}"), drive: None, base: Some(base), local: local.clone(), remote: None, virt: false, kept: Vec::new() };
         for _ in 0..2 {
             sync_pair(&remote, &pair, &HashSet::new(), &state).await.unwrap();
             assert_eq!(std::fs::read_dir(&away).unwrap().count(), 0, "written through the link");
@@ -3031,7 +3479,7 @@ mod live {
     #[ignore]
     async fn two_spellings_of_a_name() {
         let Some((account, password)) = signed_in() else { return };
-        let tmp = std::env::var("ONDURA_FOLD_TEST").map(PathBuf::from).unwrap_or_else(|_| std::env::temp_dir()).join(format!("ondura-drive-fold-{}", std::process::id()));
+        let tmp = std::env::var("ONDURA_FOLD_TEST").map(PathBuf::from).unwrap_or_else(|_| std::env::temp_dir()).join(format!("ondura-drive-fold-{}", run()));
         let (local, state) = (tmp.join("sync"), tmp.join("state"));
         std::fs::create_dir_all(&local).unwrap();
         if !folds_case(&local, &BTreeMap::new()) {
@@ -3041,21 +3489,21 @@ mod live {
         let req = Request { account: &account, password };
         let drive = personal_drive(&req).await.unwrap();
         let remote = Remote { req, drive };
-        let base = remote.folder(None, &format!("FoldTest {}", std::process::id())).await.unwrap();
-        let pair = Pair { id: format!("sc-{base}"), drive: None, base: Some(base), local: local.clone(), remote: None, virt: false };
+        let base = remote.folder(None, &format!("FoldTest {}", run()), None).await.unwrap();
+        let pair = Pair { id: format!("sc-{base}"), drive: None, base: Some(base), local: local.clone(), remote: None, virt: false, kept: Vec::new() };
         let none = HashSet::new();
         let names = async || remote.walk(Some(base), &HashSet::new()).await.unwrap().nodes.into_keys().collect::<Vec<_>>();
 
         // New here and never sent, while others have it in capitals.
         std::fs::write(local.join("notiz.txt"), b"von hier").unwrap();
         age(&local.join("notiz.txt"));
-        remote.upload(Some(base), "NOTIZ.txt", b"von dort, laenger".to_vec()).await.unwrap();
+        remote.upload(Some(base), "NOTIZ.txt", b"von dort, laenger".to_vec(), now()).await.unwrap();
         // Two files and two folders that only differ in case.
-        remote.upload(Some(base), "PLAN.txt", b"gross".to_vec()).await.unwrap();
-        remote.upload(Some(base), "plan.txt", b"klein".to_vec()).await.unwrap();
+        remote.upload(Some(base), "PLAN.txt", b"gross".to_vec(), now()).await.unwrap();
+        remote.upload(Some(base), "plan.txt", b"klein".to_vec(), now()).await.unwrap();
         for (folder, file) in [("Docs", "a.txt"), ("docs", "b.txt")] {
-            let id = remote.folder(Some(base), folder).await.unwrap();
-            remote.upload(Some(id), file, folder.as_bytes().to_vec()).await.unwrap();
+            let id = remote.folder(Some(base), folder, None).await.unwrap();
+            remote.upload(Some(id), file, folder.as_bytes().to_vec(), now()).await.unwrap();
         }
         let before = names().await;
         for _ in 0..3 {
@@ -3064,7 +3512,7 @@ mod live {
         // Nothing of theirs is gone, and ours is kept beside it.
         let after = names().await;
         assert!(before.iter().all(|n| after.contains(n)), "{before:?} {after:?}");
-        let mut files: Vec<Vec<u8>> = std::fs::read_dir(&local).unwrap().flatten().filter(|e| e.path().is_file()).map(|e| std::fs::read(e.path()).unwrap()).collect();
+        let mut files: Vec<Vec<u8>> = std::fs::read_dir(&local).unwrap().flatten().filter(|e| e.path().is_file() && !ignored(&e.file_name().to_string_lossy())).map(|e| std::fs::read(e.path()).unwrap()).collect();
         files.sort();
         assert_eq!(files.iter().filter(|f| f.starts_with(b"von ")).collect::<Vec<_>>(), [&b"von dort, laenger".to_vec(), &b"von hier".to_vec()]);
         assert_eq!(files.len(), 3, "one of the plans");
@@ -3122,14 +3570,14 @@ mod live {
         let personal = personal_drive(&req).await.unwrap();
         let remote = Remote { req, drive: lib };
 
-        let tmp = std::env::temp_dir().join(format!("ondura-drive-lib-{}", std::process::id()));
+        let tmp = std::env::temp_dir().join(format!("ondura-drive-lib-{}", run()));
         let local = tmp.join("Team - Dokumente");
         let state = tmp.join("state");
-        let name = format!("LibTest {}.txt", std::process::id());
+        let name = format!("LibTest {}.txt", run());
         std::fs::create_dir_all(&local).unwrap();
         std::fs::write(local.join(&name), b"team").unwrap();
         age(&local.join(&name));
-        let pair = Pair { id: format!("lib-{lib}"), drive: Some(lib), base: None, local: local.clone(), remote: None, virt: false };
+        let pair = Pair { id: format!("lib-{lib}"), drive: Some(lib), base: None, local: local.clone(), remote: None, virt: false, kept: Vec::new() };
         sync_pair(&remote, &pair, &HashSet::new(), &state).await.unwrap();
         let t = remote.walk(None, &HashSet::new()).await.unwrap().nodes;
         assert_eq!(t[&name].size, 4);
@@ -3138,7 +3586,7 @@ mod live {
         let known = wait_drives(&remote.req, &[personal, lib], &BTreeMap::new()).await.unwrap().unwrap();
         assert!(known.contains_key(&lib) && known.contains_key(&personal));
         tokio::time::sleep(Duration::from_millis(1100)).await;
-        remote.upload(None, &name, b"changed".to_vec()).await.unwrap();
+        remote.upload(None, &name, b"changed".to_vec(), now()).await.unwrap();
         let now = wait_drives(&remote.req, &[personal, lib], &known).await.unwrap().unwrap();
         assert_ne!(now[&lib], known[&lib]);
         assert_eq!(now[&personal], known[&personal]);
@@ -3146,6 +3594,295 @@ mod live {
         assert_eq!(std::fs::read(local.join(&name)).unwrap(), b"changed");
 
         remote.delete(t[&name].id).await.unwrap();
+        let _ = std::fs::remove_dir_all(&tmp);
+    }
+
+    /// A synced folder that is gone, or somewhere else, isn't "everything
+    /// deleted": nothing goes in the drive, and the files come back.
+    #[tokio::test]
+    #[ignore]
+    async fn a_missing_folder_deletes_nothing() {
+        let Some((account, password)) = signed_in() else { return };
+        let req = Request { account: &account, password };
+        let drive = personal_drive(&req).await.unwrap();
+        let remote = Remote { req, drive };
+        let tmp = std::env::temp_dir().join(format!("ondura-drive-gone-{}", run()));
+        let (local, state) = (tmp.join("Ordner"), tmp.join("state"));
+        std::fs::create_dir_all(local.join("Unter")).unwrap();
+        for f in ["a.txt", "Unter/b.txt", "Unter/c.txt"] {
+            std::fs::write(local.join(f), f.as_bytes()).unwrap();
+            age(&local.join(f));
+        }
+        let name = format!("GoneTest {}", run());
+        let pair = Pair { id: format!("gone-{}", run()), drive: None, base: None, local: local.clone(), remote: Some(name.clone()), virt: false, kept: Vec::new() };
+        let none = HashSet::new();
+        sync_pair(&remote, &pair, &none, &state).await.unwrap();
+        let all = tree(&remote, &name).await.1;
+        assert_eq!(all.len(), 4);
+        let ids = |t: &BTreeMap<String, RemoteNode>| t.iter().map(|(p, n)| (p.clone(), n.id)).collect::<Vec<_>>();
+
+        // The whole folder is gone.
+        std::fs::remove_dir_all(&local).unwrap();
+        for _ in 0..2 {
+            sync_pair(&remote, &pair, &none, &state).await.unwrap();
+        }
+        assert_eq!(ids(&tree(&remote, &name).await.1), ids(&all));
+        assert_eq!(std::fs::read(local.join("Unter/b.txt")).unwrap(), b"Unter/b.txt");
+
+        // Another folder in its place (Documents moved by another program).
+        let other = Pair { local: tmp.join("Woanders"), ..pair.clone() };
+        std::fs::create_dir_all(&other.local).unwrap();
+        std::fs::write(other.local.join("neu.txt"), b"neu").unwrap();
+        age(&other.local.join("neu.txt"));
+        for _ in 0..2 {
+            sync_pair(&remote, &other, &none, &state).await.unwrap();
+        }
+        let t = tree(&remote, &name).await.1;
+        assert_eq!(t.len(), 5);
+        assert!(other.local.join("Unter/c.txt").exists());
+
+        let (base, _) = tree(&remote, &name).await;
+        remote.delete(base.unwrap()).await.unwrap();
+        let _ = std::fs::remove_dir_all(&tmp);
+    }
+
+    /// "Restore" after many files were deleted here brings back everything,
+    /// folders without files too (`.git/refs`).
+    #[tokio::test]
+    #[ignore]
+    async fn restoring_keeps_empty_folders() {
+        let Some((account, password)) = signed_in() else { return };
+        let req = Request { account: &account, password };
+        let drive = personal_drive(&req).await.unwrap();
+        let remote = Remote { req, drive };
+        let tmp = std::env::temp_dir().join(format!("ondura-drive-empty-{}", run()));
+        let (local, state) = (tmp.join("Ordner"), tmp.join("state"));
+        std::fs::create_dir_all(local.join("P/.git/refs/heads")).unwrap();
+        std::fs::create_dir_all(local.join("P/.git/objects/info")).unwrap();
+        std::fs::create_dir_all(local.join("Leer")).unwrap();
+        for i in 0..60 {
+            let f = local.join(format!("P/.git/objects/{i}"));
+            std::fs::write(&f, b"x").unwrap();
+            age(&f);
+        }
+        let name = format!("EmptyTest {}", run());
+        let pair = Pair { id: format!("empty-{}", run()), drive: None, base: None, local: local.clone(), remote: Some(name.clone()), virt: false, kept: Vec::new() };
+        let none = HashSet::new();
+        sync_pair(&remote, &pair, &none, &state).await.unwrap();
+        let all = tree(&remote, &name).await.1;
+        for f in ["P", "Leer"] {
+            std::fs::remove_dir_all(local.join(f)).unwrap();
+        }
+        sync_pair(&remote, &pair, &none, &state).await.unwrap();
+        assert_eq!(guard::held_files(&pair.id, Side::Here), Some(60));
+        bring_back_here(&state, &pair);
+        guard::release(&pair.id, Side::Here);
+        for _ in 0..2 {
+            sync_pair(&remote, &pair, &none, &state).await.unwrap();
+        }
+        let now = tree(&remote, &name).await.1;
+        let lost: Vec<&String> = all.keys().filter(|p| !now.contains_key(*p)).collect();
+        assert!(lost.is_empty(), "deleted in the drive: {lost:?}");
+        assert!(local.join("P/.git/refs/heads").is_dir() && local.join("Leer").is_dir());
+
+        let (base, _) = tree(&remote, &name).await;
+        remote.delete(base.unwrap()).await.unwrap();
+        let _ = std::fs::remove_dir_all(&tmp);
+    }
+
+    /// A folder that went on two computers and is made again on one of them:
+    /// the other must not take what it remembers of it for a deletion. Up to
+    /// 1.1.110 folders without files (`.git/refs`) went to the recycle bin.
+    #[tokio::test]
+    #[ignore]
+    async fn a_folder_made_again_is_not_deleted() {
+        let Some((account, password)) = signed_in() else { return };
+        let req = Request { account: &account, password };
+        let drive = personal_drive(&req).await.unwrap();
+        let remote = Remote { req, drive };
+        let tmp = std::env::temp_dir().join(format!("ondura-drive-again-{}", run()));
+        let name = format!("AgainTest {}", run());
+        let pc = |n: usize| (Pair { id: format!("again-{}-{n}", run()), drive: None, base: None, local: tmp.join(format!("pc{n}/Ordner")), remote: Some(name.clone()), virt: false, kept: Vec::new() }, tmp.join(format!("pc{n}/state")));
+        let (one, two) = (pc(1), pc(2));
+        let make = |pair: &Pair| {
+            for d in ["P/.git/refs/heads", "P/.git/refs/tags", "P/.git/objects/info"] {
+                std::fs::create_dir_all(pair.local.join(d)).unwrap();
+            }
+            for f in ["P/.git/config", "P/.git/refs/heads/main", "P/a.txt"] {
+                std::fs::write(pair.local.join(f), f).unwrap();
+                age(&pair.local.join(f));
+            }
+        };
+        let none = HashSet::new();
+        let sync = async |(pair, state): &(Pair, PathBuf)| sync_pair(&remote, pair, &none, state).await.unwrap();
+        // Something else, so that few of all files go.
+        for i in 0..30 {
+            std::fs::create_dir_all(&one.0.local).unwrap();
+            std::fs::write(one.0.local.join(format!("{i}.txt")), b"x").unwrap();
+            age(&one.0.local.join(format!("{i}.txt")));
+        }
+        make(&one.0);
+        sync(&one).await;
+        sync(&two).await;
+        let all: Vec<String> = tree(&remote, &name).await.1.into_keys().collect();
+        std::fs::remove_dir_all(one.0.local.join("P")).unwrap();
+        std::fs::remove_dir_all(two.0.local.join("P")).unwrap();
+        sync(&one).await;
+        sync(&two).await;
+        assert!(!tree(&remote, &name).await.1.contains_key("P"), "deleted on purpose");
+        make(&one.0);
+        for pc in [&one, &two, &one, &two] {
+            sync(pc).await;
+        }
+        assert_eq!(tree(&remote, &name).await.1.into_keys().collect::<Vec<_>>(), all);
+        assert!(two.0.local.join("P/.git/refs/tags").is_dir() && two.0.local.join("P/.git/objects/info").is_dir());
+
+        // Deleted here while a file in it changed there: all of it is back,
+        // not only that file.
+        std::fs::remove_dir_all(two.0.local.join("P")).unwrap();
+        std::fs::write(one.0.local.join("P/a.txt"), b"changed there").unwrap();
+        age(&one.0.local.join("P/a.txt"));
+        for pc in [&one, &two, &one] {
+            sync(pc).await;
+        }
+        assert_eq!(tree(&remote, &name).await.1.into_keys().collect::<Vec<_>>(), all);
+        assert_eq!(std::fs::read(two.0.local.join("P/a.txt")).unwrap(), b"changed there");
+        // The other way round.
+        std::fs::remove_dir_all(one.0.local.join("P")).unwrap();
+        sync(&one).await;
+        std::fs::write(two.0.local.join("P/a.txt"), b"once more").unwrap();
+        age(&two.0.local.join("P/a.txt"));
+        for wait in [0, SETTLE_SECS as u64 + 1] {
+            // Files from an older server are as old as their download, and
+            // go up once they are settled.
+            tokio::time::sleep(Duration::from_secs(wait)).await;
+            for pc in [&two, &one] {
+                sync(pc).await;
+            }
+        }
+        assert_eq!(tree(&remote, &name).await.1.into_keys().collect::<Vec<_>>(), all);
+        assert!(one.0.local.join("P/.git/refs/heads/main").exists() && two.0.local.join("P/.git/config").exists());
+
+        let (base, _) = tree(&remote, &name).await;
+        remote.delete(base.unwrap()).await.unwrap();
+        let _ = std::fs::remove_dir_all(&tmp);
+    }
+
+    /// Files and folders have the same date on every computer, and in the
+    /// drive the one from where they come. What an earlier release uploaded
+    /// without it gets it afterwards.
+    #[tokio::test]
+    #[ignore]
+    async fn dates_stay() {
+        let Some((account, password)) = signed_in() else { return };
+        let req = Request { account: &account, password };
+        let drive = personal_drive(&req).await.unwrap();
+        let remote = Remote { req, drive };
+        let tmp = std::env::temp_dir().join(format!("ondura-drive-dates-{}", run()));
+        let name = format!("DatesTest {}", run());
+        let pc = |n: usize| (Pair { id: format!("dates-{}-{n}", run()), drive: None, base: None, local: tmp.join(format!("pc{n}")), remote: Some(name.clone()), virt: false, kept: Vec::new() }, tmp.join(format!("state{n}")));
+        let (one, two) = (pc(1), pc(2));
+        let none = HashSet::new();
+        let sync = async |(pair, state): &(Pair, PathBuf)| sync_pair(&remote, pair, &none, state).await.unwrap();
+        let date = |(pair, _): &(Pair, PathBuf), rel: &str| mtime(&std::fs::metadata(pair.local.join(rel)).unwrap());
+        let base = remote.folder(None, &name, None).await.unwrap();
+        // Uploaded by an earlier release: with the time of the upload.
+        let album = remote.folder(Some(base), "Album", None).await.unwrap();
+        remote.req.upload("/cloud/upload", &query(&[("drive", drive.to_string()), ("parent", album.to_string()), ("name", "alt.jpg".into())]), "application/octet-stream", b"alt".to_vec()).await.unwrap();
+        if tree(&remote, &name).await.1["Album/alt.jpg"].contents.is_none() {
+            remote.delete(base).await.unwrap();
+            return;
+        }
+        // The other computer had it from there: with today's date.
+        sync(&two).await;
+        assert!(date(&two, "Album/alt.jpg") > now() - 100);
+        tokio::time::sleep(Duration::from_secs(SETTLE_SECS as u64 + 1)).await;
+        // The one it comes from.
+        let (photo, folder) = (1_300_000_000, 1_400_000_000);
+        std::fs::create_dir_all(one.0.local.join("Album/2011")).unwrap();
+        for (rel, text) in [("Album/alt.jpg", "alt"), ("Album/2011/neu.jpg", "neu")] {
+            std::fs::write(one.0.local.join(rel), text).unwrap();
+            cloud::set_date(&one.0.local.join(rel), photo).unwrap();
+        }
+        for rel in ["Album/2011", "Album"] {
+            cloud::set_date(&one.0.local.join(rel), folder).unwrap();
+        }
+        for _ in 0..2 {
+            sync(&one).await;
+            sync(&two).await;
+        }
+        let t = tree(&remote, &name).await.1;
+        for pc in [&one, &two] {
+            let dates = ["Album/alt.jpg", "Album/2011/neu.jpg", "Album/2011"].map(|p| date(pc, p));
+            assert_eq!(dates, [photo, photo, folder], "{}", pc.0.local.display());
+        }
+        assert_eq!(["Album/alt.jpg", "Album/2011/neu.jpg", "Album/2011"].map(|p| t[p].updated), [photo, photo, folder]);
+        // Nothing to do after that: a date alone isn't a change.
+        let (before, changes) = (tree(&remote, &name).await.1.into_values().map(|n| (n.id, n.updated, n.contents)).collect::<Vec<_>>(), WRITES.load(Ordering::Relaxed));
+        sync(&one).await;
+        sync(&two).await;
+        assert_eq!(before, tree(&remote, &name).await.1.into_values().map(|n| (n.id, n.updated, n.contents)).collect::<Vec<_>>());
+        assert_eq!(changes, WRITES.load(Ordering::Relaxed));
+        // Something new in a folder: the folder is as new, everywhere.
+        std::fs::write(one.0.local.join("Album/2011/dazu.jpg"), b"dazu").unwrap();
+        age(&one.0.local.join("Album/2011/dazu.jpg"));
+        sync(&one).await;
+        sync(&two).await;
+        assert_eq!((date(&two, "Album/2011/neu.jpg"), date(&two, "Album/2011/dazu.jpg")), (photo, date(&one, "Album/2011/dazu.jpg")));
+        assert!(date(&two, "Album/2011") >= date(&two, "Album/2011/dazu.jpg"));
+        remote.delete(base).await.unwrap();
+        let _ = std::fs::remove_dir_all(&tmp);
+    }
+
+    /// Files of the same size aren't the same file, and one that is newer
+    /// here than in the drive waits for an answer.
+    #[tokio::test]
+    #[ignore]
+    async fn asks_about_newer_files() {
+        let Some((account, password)) = signed_in() else { return };
+        let req = Request { account: &account, password };
+        let drive = personal_drive(&req).await.unwrap();
+        let remote = Remote { req, drive };
+        let tmp = std::env::temp_dir().join(format!("ondura-drive-newer-{}", run()));
+        let (local, state) = (tmp.join("Ordner"), tmp.join("state"));
+        std::fs::create_dir_all(&local).unwrap();
+        let name = format!("NewerTest {}", run());
+        let base = remote.folder(None, &name, None).await.unwrap();
+        let old = now() - 1000;
+        for f in ["here.txt", "there.txt", "both.txt", "older.txt", "same.txt"] {
+            remote.upload(Some(base), f, b"drive".to_vec(), if f == "older.txt" { now() } else { old }).await.unwrap();
+            std::fs::write(local.join(f), if f == "same.txt" { b"drive" } else { b"local" }).unwrap();
+            age(&local.join(f));
+        }
+        if tree(&remote, &name).await.1["same.txt"].contents.is_none() {
+            // An older server gives every file the time of the upload.
+            remote.delete(base).await.unwrap();
+            return;
+        }
+        let pair = Pair { id: format!("newer-{}", run()), drive: None, base: None, local: local.clone(), remote: Some(name.clone()), virt: false, kept: Vec::new() };
+        let none = HashSet::new();
+        NEWER.lock().unwrap().clear();
+        sync_pair(&remote, &pair, &none, &state).await.unwrap();
+        let mut asked: Vec<String> = std::mem::take(&mut *NEWER.lock().unwrap()).into_iter().map(|n| n.path).collect();
+        asked.sort();
+        let at = |f: &str| local.join(f).to_string_lossy().into_owned();
+        assert_eq!(asked, [at("both.txt"), at("here.txt"), at("there.txt")]);
+        let read = |f: &str| std::fs::read_to_string(local.join(f)).unwrap();
+        assert_eq!(read("here.txt"), "local");
+        // The drive's is newer: it takes the place, the other one stays too.
+        assert_eq!(read("older.txt"), "drive");
+        assert_eq!(read(&conflict_name("older.txt", &computer_name())), "local");
+
+        ANSWERS.lock().unwrap().extend([(at("here.txt"), Keep::Here), (at("there.txt"), Keep::Drive), (at("both.txt"), Keep::Both)]);
+        sync_pair(&remote, &pair, &none, &state).await.unwrap();
+        assert!(NEWER.lock().unwrap().is_empty());
+        let t = tree(&remote, &name).await.1;
+        let there = async |f: &str| String::from_utf8(remote.download(t[f].id).await.unwrap()).unwrap();
+        assert_eq!((read("here.txt"), there("here.txt").await), ("local".into(), "local".into()));
+        assert_eq!((read("there.txt"), there("there.txt").await), ("drive".into(), "drive".into()));
+        assert_eq!((read("both.txt"), there("both.txt").await), ("drive".into(), "drive".into()));
+        assert_eq!(there(&conflict_name("both.txt", &computer_name())).await, "local");
+        remote.delete(base).await.unwrap();
         let _ = std::fs::remove_dir_all(&tmp);
     }
 
@@ -3163,7 +3900,7 @@ mod live {
         let req = Request { account: &account, password };
         let drive = personal_drive(&req).await.unwrap();
         let remote = Remote { req, drive };
-        let tmp = std::env::temp_dir().join(format!("ondura-drive-mass-{}", std::process::id()));
+        let tmp = std::env::temp_dir().join(format!("ondura-drive-mass-{}", run()));
         let local = tmp.join("Ordner");
         let state = tmp.join("state");
         std::fs::create_dir_all(local.join("Viele")).unwrap();
@@ -3172,8 +3909,8 @@ mod live {
             std::fs::write(&f, b"x").unwrap();
             age(&f);
         }
-        let name = format!("MassTest {}", std::process::id());
-        let pair = Pair { id: format!("mass-{}", std::process::id()), drive: None, base: None, local: local.clone(), remote: Some(name.clone()), virt: false };
+        let name = format!("MassTest {}", run());
+        let pair = Pair { id: format!("mass-{}", run()), drive: None, base: None, local: local.clone(), remote: Some(name.clone()), virt: false, kept: Vec::new() };
         let none = HashSet::new();
         sync_pair(&remote, &pair, &none, &state).await.unwrap();
         assert_eq!(tree(&remote, &name).await.1.len(), 61);
@@ -3182,13 +3919,13 @@ mod live {
         std::fs::remove_dir_all(local.join("Viele")).unwrap();
         sync_pair(&remote, &pair, &none, &state).await.unwrap();
         assert_eq!(tree(&remote, &name).await.1.len(), 61);
-        assert_eq!(MASS.lock().unwrap().as_ref().map(|m| m.paths.len()), Some(60));
+        assert_eq!(guard::held_files(&pair.id, Side::Here), Some(60));
 
         // Confirmed: deleted.
-        MASS.lock().unwrap().as_mut().unwrap().allowed = true;
+        guard::allow(Side::Here);
         sync_pair(&remote, &pair, &none, &state).await.unwrap();
         assert_eq!(tree(&remote, &name).await.1.len(), 0);
-        assert!(MASS.lock().unwrap().is_none());
+        assert_eq!(guard::held_files(&pair.id, Side::Here), None);
         let (base, _) = tree(&remote, &name).await;
         if let Some(b) = base {
             remote.delete(b).await.unwrap();
@@ -3211,16 +3948,17 @@ mod live {
         let drives = req.json("GET", "/cloud/drives", "", None).await.unwrap();
         let lib = drives["drives"].as_array().unwrap().iter().find(|d| d["kind"] == "library" && d["role"] != "viewer").and_then(|d| d["id"].as_i64()).expect("a library");
         let remote = Remote { req, drive: lib };
-        let folder = remote.folder(None, &format!("Geteilt {}", std::process::id())).await.unwrap();
-        remote.upload(Some(folder), "Liste.txt", b"eins".to_vec()).await.unwrap();
-        remote.upload(None, &format!("Daneben {}.txt", std::process::id()), b"x".to_vec()).await.unwrap();
-        let tmp = std::env::temp_dir().join(format!("ondura-drive-sc-{}", std::process::id()));
+        let folder = remote.folder(None, &format!("Geteilt {}", run()), None).await.unwrap();
+        remote.upload(Some(folder), "Liste.txt", b"eins".to_vec(), now()).await.unwrap();
+        remote.upload(None, &format!("Daneben {}.txt", run()), b"x".to_vec(), now()).await.unwrap();
+        let tmp = std::env::temp_dir().join(format!("ondura-drive-sc-{}", run()));
         let local = tmp.join("Geteilt");
         let state = tmp.join("state");
-        let pair = Pair { id: format!("sc-{folder}"), drive: Some(lib), base: Some(folder), local: local.clone(), remote: None, virt: false };
+        let pair = Pair { id: format!("sc-{folder}"), drive: Some(lib), base: Some(folder), local: local.clone(), remote: None, virt: false, kept: Vec::new() };
         sync_pair(&remote, &pair, &HashSet::new(), &state).await.unwrap();
         // Only the folder's contents come down.
-        let names: Vec<String> = std::fs::read_dir(&local).unwrap().map(|e| e.unwrap().file_name().to_string_lossy().into_owned()).collect();
+        let mut names: Vec<String> = std::fs::read_dir(&local).unwrap().map(|e| e.unwrap().file_name().to_string_lossy().into_owned()).collect();
+        names.retain(|n| !ignored(n));
         assert_eq!(names, vec!["Liste.txt".to_string()]);
         std::fs::write(local.join("Neu.txt"), b"neu").unwrap();
         age(&local.join("Neu.txt"));
@@ -3245,7 +3983,7 @@ mod live {
         let req = Request { account: &account, password };
         let drive = personal_drive(&req).await.unwrap();
         let remote = Remote { req, drive };
-        let tmp = std::env::temp_dir().join(format!("ondura-drive-mv-{}", std::process::id()));
+        let tmp = std::env::temp_dir().join(format!("ondura-drive-mv-{}", run()));
         let local = tmp.join("Ordner");
         let state = tmp.join("state");
         std::fs::create_dir_all(local.join("Alt")).unwrap();
@@ -3253,8 +3991,8 @@ mod live {
             std::fs::write(local.join(f), f.as_bytes()).unwrap();
             age(&local.join(f));
         }
-        let name = format!("MoveTest {}", std::process::id());
-        let pair = Pair { id: format!("mv-{}", std::process::id()), drive: None, base: None, local: local.clone(), remote: Some(name.clone()), virt: false };
+        let name = format!("MoveTest {}", run());
+        let pair = Pair { id: format!("mv-{}", run()), drive: None, base: None, local: local.clone(), remote: Some(name.clone()), virt: false, kept: Vec::new() };
         let none = HashSet::new();
         sync_pair(&remote, &pair, &none, &state).await.unwrap();
         let t0 = tree(&remote, &name).await.1;
@@ -3294,7 +4032,7 @@ mod live {
         let req = Request { account: &account, password };
         let drive = personal_drive(&req).await.unwrap();
         let remote = Remote { req, drive };
-        let tmp = std::env::temp_dir().join(format!("ondura-drive-pf-{}", std::process::id()));
+        let tmp = std::env::temp_dir().join(format!("ondura-drive-pf-{}", run()));
         let local = tmp.join("Bilder");
         let state = tmp.join("state");
         std::fs::create_dir_all(&local).unwrap();
@@ -3302,8 +4040,8 @@ mod live {
             std::fs::write(local.join(f), f.as_bytes()).unwrap();
             age(&local.join(f));
         }
-        let name = format!("ProfilTest {}", std::process::id());
-        let pair = Pair { id: "pictures".into(), drive: None, base: None, local: local.clone(), remote: Some(name.clone()), virt: false };
+        let name = format!("ProfilTest {}", run());
+        let pair = Pair { id: "pictures".into(), drive: None, base: None, local: local.clone(), remote: Some(name.clone()), virt: false, kept: Vec::new() };
         let none = HashSet::new();
         sync_pair(&remote, &pair, &none, &state).await.unwrap();
         let (base, t0) = tree(&remote, &name).await;
@@ -3381,15 +4119,15 @@ mod live {
     }
 
     fn here(names: &[&str]) -> BTreeMap<String, LocalNode> {
-        names.iter().map(|n| (n.to_string(), LocalNode { folder: !n.contains('.'), size: 1, mtime: 1, cloud: LocalState::default() })).collect()
+        names.iter().map(|n| (n.to_string(), LocalNode { folder: !n.contains('.'), size: 1, mtime: 1, born: 0, cloud: LocalState::default() })).collect()
     }
 
     fn there(names: &[&str]) -> BTreeMap<String, RemoteNode> {
-        names.iter().enumerate().map(|(i, n)| (n.to_string(), RemoteNode { id: i as i64 + 1, folder: !n.contains('.'), size: 1, updated: 1 })).collect()
+        names.iter().enumerate().map(|(i, n)| (n.to_string(), RemoteNode { id: i as i64 + 1, folder: !n.contains('.'), size: 1, updated: 1, contents: None })).collect()
     }
 
     fn known(names: &[&str]) -> HashMap<String, Seen> {
-        names.iter().map(|n| (n.to_string(), Seen { id: 1, folder: !n.contains('.'), size: 1, r: 1, l: 1 })).collect()
+        names.iter().map(|n| (n.to_string(), Seen { id: 1, folder: !n.contains('.'), size: 1, r: 1, l: 1, c: None })).collect()
     }
 
     #[test]
@@ -3427,7 +4165,7 @@ mod live {
 
     #[test]
     fn asks_the_disk_before_it_writes_or_deletes() {
-        let dir = std::env::temp_dir().join(format!("ondura-drive-found-{}", std::process::id()));
+        let dir = std::env::temp_dir().join(format!("ondura-drive-found-{}", run()));
         std::fs::create_dir_all(dir.join("Projekte/Alt")).unwrap();
         std::fs::write(dir.join("Projekte/Plan.txt"), b"eins").unwrap();
         let l = walk_local(&dir, &mut Vec::new());
@@ -3450,7 +4188,7 @@ mod live {
     #[cfg(unix)]
     #[test]
     fn links_lead_nowhere() {
-        let dir = std::env::temp_dir().join(format!("ondura-drive-link-{}", std::process::id()));
+        let dir = std::env::temp_dir().join(format!("ondura-drive-link-{}", run()));
         std::fs::create_dir_all(dir.join("Sync/Ordner")).unwrap();
         std::fs::create_dir_all(dir.join("Woanders")).unwrap();
         std::os::unix::fs::symlink(dir.join("Woanders"), dir.join("Sync/Verweis")).unwrap();
@@ -3466,7 +4204,7 @@ mod live {
     #[test]
     fn names_the_drive_cannot_hold_stay_here() {
         use std::os::unix::ffi::OsStrExt;
-        let dir = std::env::temp_dir().join(format!("ondura-drive-unfit-{}", std::process::id()));
+        let dir = std::env::temp_dir().join(format!("ondura-drive-unfit-{}", run()));
         std::fs::create_dir_all(dir.join("Ordner")).unwrap();
         for name in [&b"gut.txt"[..], b"a\\b.txt", b"zeile\n.txt", b"latin-\xfc.txt"] {
             std::fs::write(dir.join("Ordner").join(std::ffi::OsStr::from_bytes(name)), b"x").unwrap();
@@ -3505,7 +4243,7 @@ mod live {
         let drive = personal_drive(&req).await.unwrap();
         let remote = Remote { req, drive };
 
-        let tmp = std::env::temp_dir().join(format!("ondura-drive-big-{}", std::process::id()));
+        let tmp = std::env::temp_dir().join(format!("ondura-drive-big-{}", run()));
         let local = tmp.join("Videos");
         let state = tmp.join("state");
         std::fs::create_dir_all(&local).unwrap();
@@ -3514,8 +4252,8 @@ mod live {
         let data: Vec<u8> = (0..size).map(|i| (i % 251) as u8).collect();
         std::fs::write(local.join("Film.mp4"), &data).unwrap();
         age(&local.join("Film.mp4"));
-        let name = format!("BigTest {}", std::process::id());
-        let pair = Pair { id: "documents".into(), drive: None, base: None, local: local.clone(), remote: Some(name.clone()), virt: false };
+        let name = format!("BigTest {}", run());
+        let pair = Pair { id: "documents".into(), drive: None, base: None, local: local.clone(), remote: Some(name.clone()), virt: false, kept: Vec::new() };
         let none = HashSet::new();
         assert_eq!(sync_pair(&remote, &pair, &none, &state).await.unwrap(), 1);
         let (_, t) = tree(&remote, &name).await;
@@ -3523,7 +4261,7 @@ mod live {
         assert!(!t.keys().any(|k| k.contains(".ondura-upload")), "no hidden piece left");
         assert_eq!(remote.download(t["Film.mp4"].id).await.unwrap(), data);
         // Another computer gets it written straight to disk.
-        let other = Pair { id: "documents".into(), drive: None, base: None, local: tmp.join("Anderer"), remote: Some(name.clone()), virt: false };
+        let other = Pair { id: "documents".into(), drive: None, base: None, local: tmp.join("Anderer"), remote: Some(name.clone()), virt: false, kept: Vec::new() };
         sync_pair(&remote, &other, &none, &tmp.join("state2")).await.unwrap();
         assert!(std::fs::read(tmp.join("Anderer/Film.mp4")).unwrap() == data, "downloaded intact");
         assert!(!std::fs::read_dir(tmp.join("Anderer")).unwrap().any(|e| e.unwrap().file_name().to_string_lossy().ends_with(".partial")));
@@ -3555,7 +4293,7 @@ mod live {
         let drive = personal_drive(&req).await.unwrap();
         let remote = Remote { req, drive };
 
-        let tmp = std::env::temp_dir().join(format!("ondura-drive-live-{}", std::process::id()));
+        let tmp = std::env::temp_dir().join(format!("ondura-drive-live-{}", run()));
         let local = tmp.join("Dokumente");
         let state = tmp.join("state");
         std::fs::create_dir_all(local.join("Projekt")).unwrap();
@@ -3563,8 +4301,8 @@ mod live {
         std::fs::write(local.join("Projekt/Notiz.txt"), b"notiz").unwrap();
         age(&local.join("Plan.txt"));
         age(&local.join("Projekt/Notiz.txt"));
-        let name = format!("SyncTest {}", std::process::id());
-        let pair = Pair { id: "documents".into(), drive: None, base: None, local: local.clone(), remote: Some(name.clone()), virt: false };
+        let name = format!("SyncTest {}", run());
+        let pair = Pair { id: "documents".into(), drive: None, base: None, local: local.clone(), remote: Some(name.clone()), virt: false, kept: Vec::new() };
         let none = HashSet::new();
 
         // 1. Local files go up.
@@ -3580,12 +4318,12 @@ mod live {
         // reports the change at once).
         let seq = remote.wait(None).await.unwrap().unwrap();
         tokio::time::sleep(Duration::from_millis(1100)).await;
-        remote.upload(base, "Plan.txt", b"zwei!".to_vec()).await.unwrap();
+        remote.upload(base, "Plan.txt", b"zwei!".to_vec(), now()).await.unwrap();
         let t0 = std::time::Instant::now();
         assert_ne!(remote.wait(Some(seq)).await.unwrap(), Some(seq));
         assert!(t0.elapsed() < Duration::from_secs(5));
         remote.delete(t["Projekt/Notiz.txt"].id).await.unwrap();
-        remote.upload(t.get("Projekt").map(|n| n.id), "Neu.txt", b"neu".to_vec()).await.unwrap();
+        remote.upload(t.get("Projekt").map(|n| n.id), "Neu.txt", b"neu".to_vec(), now()).await.unwrap();
         sync_pair(&remote, &pair, &none, &state).await.unwrap();
         assert_eq!(std::fs::read(local.join("Plan.txt")).unwrap(), b"zwei!");
         assert!(!local.join("Projekt/Notiz.txt").exists());
@@ -3593,7 +4331,7 @@ mod live {
 
         // 3. Changed on both sides: both are kept.
         tokio::time::sleep(Duration::from_millis(1100)).await;
-        remote.upload(base, "Plan.txt", b"im Drive".to_vec()).await.unwrap();
+        remote.upload(base, "Plan.txt", b"im Drive".to_vec(), now()).await.unwrap();
         std::fs::write(local.join("Plan.txt"), b"am Computer").unwrap();
         age(&local.join("Plan.txt"));
         sync_pair(&remote, &pair, &none, &state).await.unwrap();
@@ -3613,5 +4351,409 @@ mod live {
         remote.req.json("POST", "/cloud/profile-folder", "", Some(&json!({ "item": base, "device": computer_name(), "on": false }))).await.unwrap();
         remote.delete(base.unwrap()).await.unwrap();
         std::fs::remove_dir_all(tmp).unwrap();
+    }
+}
+
+/// The life of one computer: settings, profile folders and the Ondura
+/// folder change, and nothing may get lost by it. A process of its own
+/// (`cargo test … settings_delete_nothing -- --ignored`), it sets up Ondura
+/// Drive as the program does.
+#[cfg(all(test, not(windows)))]
+mod life {
+    use super::*;
+
+    struct Pc {
+        tmp: PathBuf,
+        hub: Arc<Hub>,
+        account: crate::ondura_account::OnduraAccount,
+        password: String,
+        drive: i64,
+    }
+
+    impl Pc {
+        async fn pass(&self) {
+            for _ in 0..3 {
+                sync_all(&self.hub.dir).await.unwrap();
+                if !moves::waiting(&self.hub.dir) {
+                    return;
+                }
+            }
+            panic!("folders wait for ever");
+        }
+
+        async fn set(&self, change: Value) {
+            drive_configure(change.as_object().unwrap().clone()).await.unwrap();
+        }
+
+        fn remote(&self) -> Remote<'_> {
+            Remote { req: Request { account: &self.account, password: self.password.clone() }, drive: self.drive }
+        }
+
+        /// Everything in the drive; what is in the recycle bin.
+        async fn there(&self) -> (Vec<String>, Vec<String>) {
+            let r = self.remote();
+            let bin = r.req.json("GET", "/cloud/trash", &query(&[("drive", self.drive.to_string())]), None).await.unwrap();
+            (r.walk(None, &HashSet::new()).await.unwrap().nodes.into_keys().collect(), bin["items"].as_array().unwrap().iter().map(|i| i["name"].as_str().unwrap().to_string()).collect())
+        }
+
+        fn write(&self, rel: &str, text: &str) {
+            let p = self.tmp.join(rel);
+            std::fs::create_dir_all(p.parent().unwrap()).unwrap();
+            std::fs::write(&p, text).unwrap();
+            std::fs::File::options().write(true).open(&p).unwrap().set_modified(SystemTime::now() - Duration::from_secs(3600)).unwrap();
+        }
+
+        fn read(&self, rel: &str) -> String {
+            std::fs::read_to_string(self.tmp.join(rel)).unwrap_or_else(|e| panic!("{rel}: {e}"))
+        }
+
+        fn documents(&self) -> PathBuf {
+            cloud::known_folder("documents").unwrap()
+        }
+
+        async fn nothing_lost(&self, all: &[String], when: &str) {
+            let (there, bin) = self.there().await;
+            let lost: Vec<&String> = all.iter().filter(|p| !there.contains(p)).collect();
+            assert!(lost.is_empty() && bin.is_empty(), "{when}: gone {lost:?}, in the recycle bin {bin:?}");
+        }
+    }
+
+    #[tokio::test(flavor = "multi_thread")]
+    #[ignore]
+    async fn settings_delete_nothing() {
+        let Ok(spec) = std::env::var("ONDURA_SERVER_TEST") else { return };
+        let (rest, password) = spec.rsplit_once(':').unwrap();
+        let (server, email) = rest.rsplit_once(':').unwrap();
+        let tmp = std::env::temp_dir().join(format!("ondura-life-{}", std::process::id()));
+        // Bookmarks, menus and autostart go there as well.
+        // SAFETY: nothing else runs in this process.
+        unsafe {
+            for name in ["HOME", "XDG_CONFIG_HOME", "XDG_DATA_HOME"] {
+                std::env::set_var(name, tmp.join("home"));
+            }
+        }
+        let store = Arc::new(Store::open_in_memory().unwrap());
+        let secrets: Arc<dyn ondura_mail_core::SecretStore> = Arc::new(ondura_mail_core::secrets::MemorySecretStore::default());
+        crate::ondura_account::init(Arc::clone(&store), secrets);
+        let key = crate::ondura_account::test_account(server, email, password);
+        let (account, password) = request(&key).unwrap();
+        let drive = personal_drive(&Request { account: &account, password: password.clone() }).await.unwrap();
+        let hub = Arc::new(Hub { store, dir: tmp.join("state"), status: Mutex::new(Status::default()), wake: Notify::new(), app: Mutex::new(None) });
+        assert!(HUB.set(Arc::clone(&hub)).is_ok(), "runs in a process of its own");
+        let pc = Pc { tmp: tmp.clone(), hub, account, password, drive };
+        // An empty drive to begin with.
+        let r = pc.remote();
+        for i in r.items(None).await.unwrap() {
+            // Of a run before this one: backed-up folders can't be deleted.
+            for (kind, _) in profile_names() {
+                report_profile_folder(&r, kind, i["id"].as_i64().unwrap(), false).await;
+            }
+            r.delete(i["id"].as_i64().unwrap()).await.unwrap();
+        }
+        r.req.json("POST", "/cloud/trash/empty", "", Some(&json!({ "drive": drive }))).await.unwrap();
+
+        for (id, name) in [("desktop", "Desktop"), ("documents", "Documents"), ("pictures", "Pictures"), ("music", "Music"), ("videos", "Videos")] {
+            std::fs::create_dir_all(tmp.join("home").join(name)).unwrap();
+            cloud::set_known_folder(id, &tmp.join("home").join(name)).unwrap();
+        }
+        let names: BTreeMap<&str, String> = profile_names().into_iter().collect();
+        let docs = names["documents"].clone();
+        // Another computer backed up its documents before.
+        let up = r.folder(None, &docs, None).await.unwrap();
+        for i in 0..30 {
+            r.upload(Some(up), &format!("alt {i}.txt"), format!("alt {i}").into_bytes(), now() - 9000).await.unwrap();
+        }
+        r.folder(Some(up), "Leer", None).await.unwrap();
+
+        // Set up without a backup: the folder comes into the Ondura folder.
+        let root = tmp.join("disk/OnduraDrive");
+        pc.set(json!({ "account": key, "root": root, "autostart": false })).await;
+        pc.pass().await;
+        assert_eq!(pc.read(&format!("disk/OnduraDrive/{docs}/alt 3.txt")), "alt 3");
+
+        // Backed up where it is, as up to 1.1.110. The copy in the Ondura
+        // folder goes, and is no problem either.
+        for i in 0..30 {
+            pc.write(&format!("home/Documents/P/{i}.txt"), &format!("hier {i}"));
+        }
+        std::fs::create_dir_all(tmp.join("home/Documents/P/.git/refs/heads")).unwrap();
+        pc.write("home/Documents/alt 1.txt", "alt 1 von hier");
+        pc.set(json!({ "documents": true })).await;
+        pc.pass().await;
+        pc.pass().await;
+        assert_eq!(pc.hub.status.lock().unwrap().problems, []);
+        // An older server gives files the time of their upload: newer than here.
+        let dates = r.items(Some(up)).await.unwrap()[0]["contents"].is_i64();
+        assert_eq!(pc.hub.status.lock().unwrap().newer.len(), usize::from(dates));
+        drive_keep(Keep::Here, vec![tmp.join("home/Documents/alt 1.txt").to_string_lossy().into_owned()]).unwrap();
+        pc.pass().await;
+        pc.pass().await;
+        assert!(!root.join(&docs).exists());
+        assert_eq!(pc.read("home/Documents/alt 7.txt"), "alt 7");
+        let all = pc.there().await.0;
+        assert!(all.contains(&format!("{docs}/P/.git/refs/heads")) && all.len() >= 66, "{all:?}");
+        pc.nothing_lost(&all, "backed up in place").await;
+
+        // The update: what was written down has no place yet.
+        for id in ["root", "documents"] {
+            std::fs::remove_file(tmp.join(format!("state/{id}.place.json"))).unwrap();
+        }
+        cloud::MOVES.store(true, Ordering::Relaxed);
+        pc.write("home/Documents/offline.txt", "geschrieben, als Ondura aus war");
+        pc.pass().await;
+        assert_eq!(pc.documents(), root.join(&docs));
+        assert_eq!(pc.read(&format!("disk/OnduraDrive/{docs}/P/3.txt")), "hier 3");
+        assert_eq!(pc.read(&format!("disk/OnduraDrive/{docs}/offline.txt")), "geschrieben, als Ondura aus war");
+        assert!(walk_local(&tmp.join("home/Documents"), &mut Vec::new()).is_empty());
+        let moved = tree_ids(&pc).await;
+        pc.pass().await;
+        assert_eq!(moved, tree_ids(&pc).await, "nothing was uploaded again");
+        let all = pc.there().await.0;
+        assert!(all.contains(&format!("{docs}/offline.txt")));
+        pc.nothing_lost(&all, "moved").await;
+
+        // The moved folder is gone: it comes back.
+        std::fs::remove_dir_all(root.join(&docs)).unwrap();
+        pc.pass().await;
+        assert_eq!(pc.read(&format!("disk/OnduraDrive/{docs}/P/3.txt")), "hier 3");
+        pc.nothing_lost(&all, "moved folder missing").await;
+
+        // Another program takes it: stays there, and is synced there.
+        let taken = tmp.join("home/Anderer Speicher/Dokumente");
+        std::fs::create_dir_all(taken.parent().unwrap()).unwrap();
+        std::fs::rename(root.join(&docs), &taken).unwrap();
+        cloud::set_known_folder("documents", &taken).unwrap();
+        pc.pass().await;
+        pc.pass().await;
+        assert_eq!(pc.documents(), taken);
+        pc.write("home/Anderer Speicher/Dokumente/dort.txt", "dort");
+        pc.pass().await;
+        let all = pc.there().await.0;
+        assert!(all.contains(&format!("{docs}/dort.txt")));
+        pc.nothing_lost(&all, "taken by another program").await;
+
+        // Off and on again: it moves once more, now from a folder another
+        // cloud storage keeps, whose originals stay.
+        *cloud::FOREIGN.lock().unwrap() = Some(tmp.join("home/Anderer Speicher"));
+        pc.set(json!({ "documents": false })).await;
+        pc.pass().await;
+        assert_eq!(pc.documents(), taken);
+        pc.set(json!({ "documents": true })).await;
+        pc.pass().await;
+        assert_eq!(pc.documents(), root.join(&docs));
+        assert_eq!((pc.read("home/Anderer Speicher/Dokumente/dort.txt"), pc.read(&format!("disk/OnduraDrive/{docs}/dort.txt"))), ("dort".into(), "dort".into()));
+        pc.pass().await;
+        pc.nothing_lost(&all, "off and on").await;
+
+        // Settings that change while a pass runs.
+        for (i, change) in [json!({ "documents": false }), json!({ "excluded": [docs] }), json!({ "excluded": [] }), json!({ "documents": true }), json!({ "pictures": true }), json!({ "onDemand": false }), json!({ "paused": true }), json!({ "paused": false }), json!({ "root": tmp.join("disk2/OnduraDrive") }), json!({ "root": root }), json!({ "account": null }), json!({ "account": key, "documents": true })].into_iter().enumerate() {
+            for f in 0..5 {
+                pc.write(&format!("home/Pictures/{i} {f}.png"), "bild");
+            }
+            let dir = pc.hub.dir.clone();
+            let running = tokio::spawn(async move { sync_all(&dir).await });
+            tokio::time::sleep(Duration::from_millis(15 * i as u64)).await;
+            pc.set(change.clone()).await;
+            let _ = running.await;
+            if !config().paused && config().account.is_some() {
+                pc.pass().await;
+                pc.pass().await;
+            }
+            pc.nothing_lost(&all, &format!("{change}")).await;
+        }
+        assert_eq!(pc.read(&format!("disk/OnduraDrive/{docs}/P/3.txt")), "hier 3");
+
+        // The disk is away, and back.
+        std::fs::rename(tmp.join("disk"), tmp.join("away")).unwrap();
+        assert!(sync_all(&pc.hub.dir).await.is_err());
+        assert!(!tmp.join("disk").exists());
+        std::fs::rename(tmp.join("away"), tmp.join("disk")).unwrap();
+        pc.pass().await;
+        pc.nothing_lost(&all, "disk away").await;
+
+        // The backup ends: the folder is where it was, with what is in it,
+        // and the drive keeps everything.
+        pc.set(json!({ "documents": false, "pictures": false })).await;
+        pc.pass().await;
+        assert!(pc.documents().starts_with(tmp.join("home")), "{:?}", pc.documents());
+        assert_eq!(std::fs::read_to_string(pc.documents().join("P/3.txt")).unwrap(), "hier 3");
+        assert_eq!(pc.read(&format!("disk/OnduraDrive/{docs}/P/3.txt")), "hier 3");
+        pc.nothing_lost(&all, "backup ended").await;
+        assert_eq!(pc.hub.status.lock().unwrap().problems, []);
+        let _ = std::fs::remove_dir_all(&tmp);
+    }
+
+    async fn tree_ids(pc: &Pc) -> Vec<(String, i64, Option<i64>)> {
+        pc.remote().walk(None, &HashSet::new()).await.unwrap().nodes.into_iter().filter(|(_, n)| !n.folder).map(|(p, n)| (p, n.id, n.contents)).collect()
+    }
+}
+
+/// Two computers on one account, doing this and that at random: files change,
+/// folders are deleted, restored, renamed, lost with their disk, and passes
+/// are cut off. What nobody deleted must not end up in the drive's recycle
+/// bin. `ROUNDS` lives, from the number `SEED` on. Needs an account for
+/// itself: it empties the recycle bin.
+#[cfg(test)]
+mod several {
+    use super::*;
+
+    struct Rng(u64);
+    impl Rng {
+        fn next(&mut self, n: u64) -> u64 {
+            self.0 = self.0.wrapping_mul(6364136223846793005).wrapping_add(1442695040888963407);
+            (self.0 >> 33) % n
+        }
+    }
+
+    fn account() -> Option<(crate::ondura_account::OnduraAccount, String)> {
+        let spec = std::env::var("ONDURA_SERVER_TEST").ok()?;
+        let (rest, password) = spec.rsplit_once(':')?;
+        let (server, email) = rest.rsplit_once(':')?;
+        let secrets: Arc<dyn ondura_mail_core::SecretStore> = Arc::new(ondura_mail_core::secrets::MemorySecretStore::default());
+        crate::ondura_account::init(Arc::new(Store::open_in_memory().unwrap()), secrets);
+        request(&crate::ondura_account::test_account(server, email, password)).ok()
+    }
+
+    fn old(path: &Path) {
+        let _ = std::fs::File::options().write(true).open(path).unwrap().set_modified(SystemTime::now() - Duration::from_secs(60));
+    }
+
+    async fn bin(remote: &Remote<'_>) -> Vec<Value> {
+        remote.req.json("GET", "/cloud/trash", &query(&[("drive", remote.drive.to_string())]), None).await.unwrap()["items"].as_array().cloned().unwrap()
+    }
+
+    #[tokio::test(flavor = "multi_thread")]
+    #[ignore]
+    async fn nothing_goes_that_nobody_deleted() {
+        let Some((account, password)) = account() else { return };
+        let req = Request { account: &account, password: password.clone() };
+        let drive = personal_drive(&req).await.unwrap();
+        let rounds: u64 = std::env::var("ROUNDS").ok().and_then(|v| v.parse().ok()).unwrap_or(10);
+        let first: u64 = std::env::var("SEED").ok().and_then(|v| v.parse().ok()).unwrap_or(1);
+        for seed in first..first + rounds {
+            let mut rng = Rng(seed * 7919);
+            let mut log: Vec<String> = Vec::new();
+            let remote = Remote { req: Request { account: &account, password: password.clone() }, drive };
+            let _ = remote.req.json("POST", "/cloud/trash/empty", "", Some(&json!({ "drive": drive }))).await;
+            let tmp = std::env::temp_dir().join(format!("ondura-fuzz-{}-{seed}", std::process::id()));
+            let name = format!("Fuzz {} {seed}", std::process::id());
+            let base = remote.req.json("POST", "/cloud/folder", "", Some(&json!({ "drive": drive, "parent": null, "name": name }))).await.unwrap()["id"].as_i64().unwrap();
+            let pcs: Vec<(Pair, PathBuf)> = (0..2)
+                .map(|n| (Pair { id: format!("fz{seed}-{n}"), drive: None, base: Some(base), local: tmp.join(format!("pc{n}/Dokumente")), remote: None, virt: false, kept: Vec::new() }, tmp.join(format!("pc{n}/state"))))
+                .collect();
+            for (p, _) in &pcs {
+                std::fs::create_dir_all(&p.local).unwrap();
+            }
+            let repo = |root: &Path, n: u64| {
+                let git = root.join(format!("repo{n}/.git"));
+                for d in ["hooks", "objects/info", "objects/pack", "refs/heads", "refs/tags"] {
+                    std::fs::create_dir_all(git.join(d)).unwrap();
+                }
+                for f in ["config", "index", "hooks/pre-commit", "objects/pack/p.pack", "packed-refs"] {
+                    if !git.join(f).exists() {
+                        std::fs::write(git.join(f), format!("{f}{}", if f == "index" { n } else { 0 })).unwrap();
+                        old(&git.join(f));
+                    }
+                }
+                std::fs::create_dir_all(root.join(format!("Leer{n}"))).unwrap();
+            };
+            // Both have some of it before the first sync.
+            for (p, _) in &pcs {
+                for n in 0..3 {
+                    if rng.next(3) > 0 {
+                        repo(&p.local, n);
+                    }
+                }
+            }
+            for step in 0..12 {
+                log.push(format!("    {:?}", bin(&remote).await.iter().map(|i| i["name"].as_str().unwrap_or_default().to_string()).collect::<Vec<_>>()));
+                let i = rng.next(2) as usize;
+                let (p, _) = &pcs[i];
+                let n = rng.next(4);
+                let _ = std::fs::create_dir_all(p.local.parent().unwrap());
+                match rng.next(13) {
+                    10 | 11 => {
+                        log.push(format!("{step}: pc{i} loses the folder {}", n % 2));
+                        let _ = std::fs::remove_dir_all(&p.local);
+                        if n % 2 == 1 {
+                            std::fs::create_dir_all(&p.local).unwrap();
+                        }
+                    }
+                    12 => {
+                        log.push(format!("{step}: pc{i}'s disk is away for a pass"));
+                        let (disk, away) = (p.local.parent().unwrap().join("Dokumente"), tmp.join("away"));
+                        let _ = std::fs::create_dir_all(&disk);
+                        std::fs::rename(&disk, &away).unwrap();
+                        let _ = sync_pair(&remote, p, &HashSet::new(), &pcs[i].1).await;
+                        let _ = std::fs::remove_dir_all(&disk);
+                        std::fs::rename(&away, &disk).unwrap();
+                    }
+                    0 | 1 => {
+                        log.push(format!("{step}: pc{i} makes repo{n}"));
+                        repo(&p.local, n);
+                    }
+                    2 | 3 => {
+                        let f = p.local.join(format!("repo{n}/.git/index"));
+                        if f.exists() {
+                            log.push(format!("{step}: pc{i} changes repo{n}/.git/index"));
+                            std::fs::write(&f, format!("index changed {step}")).unwrap();
+                            old(&f);
+                        }
+                    }
+                    4 => {
+                        let (a, b) = (p.local.join(format!("repo{n}")), p.local.join(format!("repo{n}x")));
+                        if a.exists() && !b.exists() {
+                            log.push(format!("{step}: pc{i} renames repo{n}"));
+                            std::fs::rename(a, b).unwrap();
+                        }
+                    }
+                    5 | 6 => {
+                        let a = p.local.join(format!("repo{n}"));
+                        if a.exists() {
+                            log.push(format!("{step}: pc{i} deletes repo{n}"));
+                            std::fs::remove_dir_all(a).unwrap();
+                        }
+                    }
+                    7 | 8 => {
+                        let all = bin(&remote).await;
+                        log.push(format!("{step}: restores {:?}", all.iter().map(|i| i["name"].as_str().unwrap()).collect::<Vec<_>>()));
+                        for i in all {
+                            let _ = remote.req.json("POST", "/cloud/trash/restore", "", Some(&json!({ "item": i["id"] }))).await;
+                        }
+                    }
+                    _ => {}
+                }
+                match rng.next(3) {
+                    0 => {
+                        log.push(format!("{step}: both sync"));
+                        let (a, b) = (Remote { req: Request { account: &account, password: password.clone() }, drive }, Remote { req: Request { account: &account, password: password.clone() }, drive });
+                        let none = HashSet::new();
+                        let _ = tokio::join!(sync_pair(&a, &pcs[0].0, &none, &pcs[0].1), sync_pair(&b, &pcs[1].0, &none, &pcs[1].1));
+                    }
+                    k => {
+                        let i = (k - 1) as usize;
+                        let cut = rng.next(4) == 0;
+                        log.push(format!("{step}: pc{i} syncs{}", if cut { ", cut off" } else { "" }));
+                        let none = HashSet::new();
+                        let pass = sync_pair(&remote, &pcs[i].0, &none, &pcs[i].1);
+                        if cut {
+                            let _ = tokio::time::timeout(Duration::from_millis(5 + rng.next(60)), pass).await;
+                        } else {
+                            let _ = pass.await;
+                        }
+                    }
+                }
+            }
+            for round in 0..4 {
+                log.push(format!("end {round}: {:?}", bin(&remote).await.iter().map(|i| i["name"].as_str().unwrap_or_default().to_string()).collect::<Vec<_>>()));
+                for (p, state) in &pcs {
+                    let _ = sync_pair(&remote, p, &HashSet::new(), state).await;
+                }
+            }
+            let gone: Vec<String> = bin(&remote).await.iter().map(|i| i["name"].as_str().unwrap_or_default().to_string()).filter(|n| !log.iter().any(|l| l.contains(&format!("renames {}", n.trim_end_matches('x'))) || l.contains(&format!("deletes {n}")))).collect();
+            let _ = remote.req.json("POST", "/cloud/delete", "", Some(&json!({ "item": base }))).await;
+            let _ = std::fs::remove_dir_all(&tmp);
+            assert!(gone.is_empty(), "seed {seed}: in the recycle bin {gone:?}\n{}", log.join("\n"));
+        }
     }
 }
