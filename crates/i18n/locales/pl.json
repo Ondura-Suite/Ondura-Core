@@ -288,6 +288,7 @@
  "Verschlüsseln nicht möglich – kein Zertifikat für: {0}. Öffnen Sie eine signierte Nachricht der Person; ist der Aussteller unbekannt, wählen Sie dort „Vertrauen“.": "Nie można zaszyfrować – brak certyfikatu dla: {0}. Otwórz podpisaną wiadomość od tej osoby; jeśli wystawca jest nieznany, wybierz tam „Ufaj”.",
  "Versionsverlauf": "Historia wersji",
  "Verzeichnisse außer dem Inhaltsverzeichnis werden als Text übernommen.": "Indeksy inne niż spis treści są importowane jako tekst.",
+ "Downloads": "Pobrane",
  "Videos": "Wideo",
  "Von diesem Netzwerk aus ist die Anmeldung für Ihr Konto nicht erlaubt.": "Logowanie do Twojego konta z tej sieci jest niedozwolone.",
  "Wasserzeichen": "Znak wodny",

@@ -288,6 +288,7 @@
  "Verschlüsseln nicht möglich – kein Zertifikat für: {0}. Öffnen Sie eine signierte Nachricht der Person; ist der Aussteller unbekannt, wählen Sie dort „Vertrauen“.": "Impossibile crittografare: nessun certificato per {0}. Apri un messaggio firmato della persona; se l’autorità emittente è sconosciuta, scegli lì “Considera attendibile”.",
  "Versionsverlauf": "Cronologia versioni",
  "Verzeichnisse außer dem Inhaltsverzeichnis werden als Text übernommen.": "Gli indici diversi dal sommario vengono importati come testo.",
+ "Downloads": "Download",
  "Videos": "Video",
  "Von diesem Netzwerk aus ist die Anmeldung für Ihr Konto nicht erlaubt.": "L'accesso al tuo account da questa rete non è consentito.",
  "Wasserzeichen": "Filigrana",

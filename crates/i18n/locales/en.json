@@ -288,6 +288,7 @@
  "Verschlüsseln nicht möglich – kein Zertifikat für: {0}. Öffnen Sie eine signierte Nachricht der Person; ist der Aussteller unbekannt, wählen Sie dort „Vertrauen“.": "Can't encrypt – no certificate for: {0}. Open a signed message from the person; if the issuer is unknown, choose “Trust” there.",
  "Versionsverlauf": "Version history",
  "Verzeichnisse außer dem Inhaltsverzeichnis werden als Text übernommen.": "Indexes other than the table of contents are imported as text.",
+ "Downloads": "Downloads",
  "Videos": "Videos",
  "Von diesem Netzwerk aus ist die Anmeldung für Ihr Konto nicht erlaubt.": "Signing in to your account from this network isn't allowed.",
  "Wasserzeichen": "Watermark",

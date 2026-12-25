@@ -3497,11 +3497,13 @@ version = "1.1.111"
 dependencies = [
  "async-trait",
  "base64 0.22.1",
+ "bytes",
  "chrono",
  "directories",
  "drag",
  "futures",
  "gtk",
+ "http-body",
  "keyring",
  "libc",
  "minisign-verify",

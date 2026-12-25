@@ -288,6 +288,7 @@
  "Verschlüsseln nicht möglich – kein Zertifikat für: {0}. Öffnen Sie eine signierte Nachricht der Person; ist der Aussteller unbekannt, wählen Sie dort „Vertrauen“.": "Nelze zašifrovat – chybí certifikát pro: {0}. Otevřete podepsanou zprávu od této osoby; pokud je vydavatel neznámý, zvolte tam „Důvěřovat“.",
  "Versionsverlauf": "Historie verzí",
  "Verzeichnisse außer dem Inhaltsverzeichnis werden als Text übernommen.": "Rejstříky jiné než obsah se importují jako text.",
+ "Downloads": "Stažené soubory",
  "Videos": "Videa",
  "Von diesem Netzwerk aus ist die Anmeldung für Ihr Konto nicht erlaubt.": "Přihlášení k vašemu účtu z této sítě není povoleno.",
  "Wasserzeichen": "Vodoznak",

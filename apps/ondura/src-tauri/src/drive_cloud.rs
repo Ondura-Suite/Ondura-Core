@@ -37,10 +37,18 @@ fn time_of(mtime: i64) -> std::time::SystemTime {
     std::time::UNIX_EPOCH + std::time::Duration::from_secs(mtime.max(0) as u64)
 }
 
-/// Downloads the content of drive item `id` (for a file opened while only in
-/// the cloud). Set by drive_sync.
-/// Downloads an item, handing its bytes to the sink piece by piece.
-pub type Fetcher = dyn Fn(i64, &mut dyn FnMut(&[u8]) -> Result<(), String>) -> Result<(), String> + Send + Sync;
+/// A file whose content is needed while it is only in the drive.
+#[cfg_attr(not(windows), allow(dead_code))]
+pub struct Wanted {
+    /// The item in the drive.
+    pub id: i64,
+    pub path: std::path::PathBuf,
+    pub size: u64,
+}
+
+/// Downloads it, handing its bytes to the sink piece by piece (set by
+/// drive_sync).
+pub type Fetcher = dyn Fn(&Wanted, &mut dyn FnMut(&[u8]) -> Result<(), String>) -> Result<(), String> + Send + Sync;
 
 #[cfg(windows)]
 pub use imp::*;
@@ -302,7 +310,7 @@ mod other {
 #[cfg(windows)]
 mod imp {
     use super::*;
-    use std::os::windows::ffi::OsStrExt;
+    use std::os::windows::ffi::{OsStrExt, OsStringExt};
     use std::os::windows::fs::MetadataExt;
     use std::sync::{Arc, Mutex, OnceLock};
 
@@ -467,6 +475,11 @@ mod imp {
             0
         };
         let size = info.FileSize;
+        // `D:` and `\OnduraDrive\Plan.docx`.
+        let text = |s: PCWSTR| if s.is_null() { Default::default() } else { std::ffi::OsString::from_wide(unsafe { s.as_wide() }) };
+        let mut path = text(info.VolumeDosName);
+        path.push(text(info.NormalizedPath));
+        let wanted = Wanted { id, path: path.into(), size: size.max(0) as u64 };
         let fetch = FETCH.get().and_then(|f| f.lock().unwrap().clone());
         // The download happens on its own thread; Windows waits for the data.
         std::thread::spawn(move || {
@@ -498,7 +511,7 @@ mod imp {
                         buf.extend_from_slice(chunk);
                         if buf.len() >= CHUNK { send(&mut buf, &mut offset, false) } else { Ok(()) }
                     };
-                    f(id, &mut sink).and_then(|()| if came == total { Ok(()) } else { Err("smaller than when it was listed".into()) })
+                    f(&wanted, &mut sink).and_then(|()| if came == total { Ok(()) } else { Err("smaller than when it was listed".into()) })
                 }
                 _ => Err("no provider".into()),
             };
@@ -976,6 +989,41 @@ mod explorer {
                 format!("{}={}", &name[7..], value.map(|v| v.to_string()).unwrap_or_else(|e| e.message()))
             })
             .join(" ")
+    }
+
+    /// The one who downloads gets to know which file it is, and Windows its
+    /// content.
+    #[test]
+    #[ignore]
+    fn files_are_downloaded_when_needed() {
+        let _ = unsafe { CoInitializeEx(None, COINIT_APARTMENTTHREADED) };
+        let root = std::env::temp_dir().join(format!("ondura-fetch-{}", std::process::id()));
+        std::fs::create_dir_all(&root).unwrap();
+        let key = format!("fetch-{}", std::process::id());
+        let asked = std::sync::Arc::new(std::sync::Mutex::new(Vec::new()));
+        let list = asked.clone();
+        let fetch = move |w: &Wanted, sink: &mut dyn FnMut(&[u8]) -> Result<(), String>| {
+            list.lock().unwrap().push((w.id, w.path.clone(), w.size));
+            (0..10).try_for_each(|_| sink(&[7; 1000]))
+        };
+        if let Err(e) = register(&root, &key, "Ondura test", std::sync::Arc::new(fetch)) {
+            println!("no sync root here: {e}");
+            return;
+        }
+        create_folder(&root, "Bilder", 1, 1_700_000_000).unwrap();
+        create_file(&root.join("Bilder"), "Überall.jpg", 2, 10_000, 1_700_000_000).unwrap();
+        let file = root.join("Bilder").join("Überall.jpg");
+        let online = |p: &Path| state(&std::fs::symlink_metadata(p).unwrap()).dehydrated;
+        assert!(online(&file));
+        hydrate(&file).unwrap();
+        assert!(!online(&file));
+        assert_eq!(std::fs::read(&file).unwrap(), vec![7; 10_000]);
+        println!("asked for {:?}, root {}", asked.lock().unwrap(), root.display());
+        let (id, path, size) = asked.lock().unwrap()[0].clone();
+        assert_eq!((id, size), (2, 10_000));
+        assert_eq!(path.canonicalize().unwrap(), file.canonicalize().unwrap());
+        unregister(&root, &key);
+        let _ = std::fs::remove_dir_all(&root);
     }
 
     #[test]

@@ -288,6 +288,7 @@
  "Verschlüsseln nicht möglich – kein Zertifikat für: {0}. Öffnen Sie eine signierte Nachricht der Person; ist der Aussteller unbekannt, wählen Sie dort „Vertrauen“.": "Det går inte att kryptera – inget certifikat för: {0}. Öppna ett signerat meddelande från personen; om utfärdaren är okänd väljer du ”Lita på” där.",
  "Versionsverlauf": "Versionshistorik",
  "Verzeichnisse außer dem Inhaltsverzeichnis werden als Text übernommen.": "Register utöver innehållsförteckningen tas över som text.",
+ "Downloads": "Hämtade filer",
  "Videos": "Filmer",
  "Von diesem Netzwerk aus ist die Anmeldung für Ihr Konto nicht erlaubt.": "Inloggning på ditt konto från det här nätverket är inte tillåten.",
  "Wasserzeichen": "Vattenstämpel",

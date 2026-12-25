@@ -288,6 +288,7 @@
  "Verschlüsseln nicht möglich – kein Zertifikat für: {0}. Öffnen Sie eine signierte Nachricht der Person; ist der Aussteller unbekannt, wählen Sie dort „Vertrauen“.": "Chiffrement impossible – aucun certificat pour : {0}. Ouvrez un message signé de la personne ; si l’émetteur est inconnu, choisissez-y « Faire confiance ».",
  "Versionsverlauf": "Historique des versions",
  "Verzeichnisse außer dem Inhaltsverzeichnis werden als Text übernommen.": "Les tables autres que la table des matières sont reprises sous forme de texte.",
+ "Downloads": "Téléchargements",
  "Videos": "Vidéos",
  "Von diesem Netzwerk aus ist die Anmeldung für Ihr Konto nicht erlaubt.": "La connexion à votre compte depuis ce réseau n'est pas autorisée.",
  "Wasserzeichen": "Filigrane",

@@ -189,7 +189,11 @@ impl Request<'_> {
 
     /// `server`: the answer may carry an update the organisation asks for.
     async fn send_for(server: Option<&str>, rb: reqwest::RequestBuilder) -> CmdResult<reqwest::Response> {
-        let resp = rb.send().await.map_err(|e| {
+        Self::answer(server, Self::ask(rb).await?).await
+    }
+
+    async fn ask(rb: reqwest::RequestBuilder) -> CmdResult<reqwest::Response> {
+        rb.send().await.map_err(|e| {
             if e.is_timeout() {
                 ondura_i18n::tr!("Der Ondura Server antwortet nicht.")
             } else if e.is_connect() {
@@ -197,7 +201,10 @@ impl Request<'_> {
             } else {
                 e.to_string()
             }
-        })?;
+        })
+    }
+
+    async fn answer(server: Option<&str>, resp: reqwest::Response) -> CmdResult<reqwest::Response> {
         // The organisation asks for an update (only followed where allowed).
         if let (Some(server), Some(v)) = (server, resp.headers().get("X-Ondura-Update").and_then(|v| v.to_str().ok())) {
             crate::managed_updates::server_asks(server, v);
@@ -257,12 +264,52 @@ impl Request<'_> {
 
     /// Binary upload (the body is the file); the answer is JSON.
     pub async fn upload(&self, path: &str, query: &str, content_type: &str, data: Vec<u8>) -> CmdResult<Value> {
+        self.upload_told(path, query, content_type, data, |_| ()).await
+    }
+
+    /// `upload` that tells `sent` how many more bytes were handed on.
+    pub async fn upload_told(&self, path: &str, query: &str, content_type: &str, data: Vec<u8>, sent: impl Fn(u64) + Send + Sync + Unpin + 'static) -> CmdResult<Value> {
         // Large bodies (pieces of big files) get time for slow connections.
         let slow = Duration::from_secs(120 + (data.len() as u64 / (64 * 1024)));
-        let rb = self.builder(reqwest::Method::POST, path, query)?.timeout(slow).header(reqwest::header::CONTENT_TYPE, content_type).body(data);
-        let resp = Self::send_for(Some(&self.account.server), rb).await?;
+        let data = bytes::Bytes::from(data);
+        let post = |body: reqwest::Body| Ok::<_, String>(self.builder(reqwest::Method::POST, path, query)?.timeout(slow).header(reqwest::header::CONTENT_TYPE, content_type).body(body));
+        let mut resp = Self::ask(post(reqwest::Body::wrap(Told { data: data.clone(), sent }))?).await?;
+        // Such a body can't be sent a second time to where a redirect leads.
+        if resp.status().is_redirection() {
+            resp = Self::ask(post(data.into())?).await?;
+        }
+        let resp = Self::answer(Some(&self.account.server), resp).await?;
         let text = resp.text().await.map_err(|e| e.to_string())?;
         Ok(serde_json::from_str(&text).unwrap_or(Value::Null))
+    }
+}
+
+/// A request body that tells how much of it was handed on.
+struct Told<F> {
+    data: bytes::Bytes,
+    sent: F,
+}
+
+impl<F: Fn(u64) + Unpin> http_body::Body for Told<F> {
+    type Data = bytes::Bytes;
+    type Error = std::convert::Infallible;
+
+    fn poll_frame(mut self: std::pin::Pin<&mut Self>, _: &mut std::task::Context<'_>) -> std::task::Poll<Option<Result<http_body::Frame<Self::Data>, Self::Error>>> {
+        if self.data.is_empty() {
+            return std::task::Poll::Ready(None);
+        }
+        let n = self.data.len().min(64 * 1024);
+        let piece = self.data.split_to(n);
+        (self.sent)(n as u64);
+        std::task::Poll::Ready(Some(Ok(http_body::Frame::data(piece))))
+    }
+
+    fn is_end_stream(&self) -> bool {
+        self.data.is_empty()
+    }
+
+    fn size_hint(&self) -> http_body::SizeHint {
+        http_body::SizeHint::with_exact(self.data.len() as u64)
     }
 }
 

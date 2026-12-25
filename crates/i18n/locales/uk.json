@@ -288,6 +288,7 @@
  "Verschlüsseln nicht möglich – kein Zertifikat für: {0}. Öffnen Sie eine signierte Nachricht der Person; ist der Aussteller unbekannt, wählen Sie dort „Vertrauen“.": "Зашифрувати неможливо – немає сертифіката для: {0}. Відкрийте підписане повідомлення цієї людини; якщо видавець невідомий, виберіть там «Довіряти».",
  "Versionsverlauf": "Журнал версій",
  "Verzeichnisse außer dem Inhaltsverzeichnis werden als Text übernommen.": "Покажчики, крім змісту, переносяться як текст.",
+ "Downloads": "Завантаження",
  "Videos": "Відео",
  "Von diesem Netzwerk aus ist die Anmeldung für Ihr Konto nicht erlaubt.": "Вхід у ваш обліковий запис із цієї мережі заборонено.",
  "Wasserzeichen": "Водяний знак",

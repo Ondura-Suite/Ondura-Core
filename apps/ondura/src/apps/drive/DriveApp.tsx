@@ -5,7 +5,7 @@
 // window shows its status and settings. On Windows it is the panel above the
 // tray icon (`__ONDURA_PANEL__`).
 
-import { useEffect, useState, type ReactElement, type ReactNode } from "react";
+import { useEffect, useRef, useState, type ReactElement, type ReactNode } from "react";
 import { AppearancePicker } from "../../shell/appearance";
 import {
   Button,
@@ -27,6 +27,7 @@ import {
   MessageBarActions,
   MessageBarBody,
   MessageBarTitle,
+  ProgressBar,
   Spinner,
   Switch,
   Text,
@@ -37,6 +38,7 @@ import {
 } from "@fluentui/react-components";
 import {
   Alert20Regular,
+  ArrowDownload20Regular,
   ArrowSwap16Regular,
   Color20Regular,
   ArrowSync20Regular,
@@ -96,9 +98,10 @@ export interface DriveConfig {
   desktop: boolean;
   documents: boolean;
   pictures: boolean;
-  /** Music and Videos: off by default. */
+  /** Music, Videos and Downloads: off by default. */
   music?: boolean;
   videos?: boolean;
+  downloads?: boolean;
   paused: boolean;
   /** Paused for a while: resumes then (Unix time). */
   pausedUntil?: number | null;
@@ -127,12 +130,30 @@ export interface DriveActivity {
   size?: number | null;
 }
 
-/** What the running pass still has to transfer. */
+/** What is still to be transferred. */
 export interface DrivePending {
   upFiles: number;
   upBytes: number;
   downFiles: number;
   downBytes: number;
+}
+
+/** A file on its way. */
+export interface DriveTransfer {
+  path: string;
+  kind: "upload" | "download";
+  done: number;
+  size: number;
+}
+
+/** A folder with many files on their way: how far it is. */
+export interface DriveJob {
+  folder: string;
+  kind: "upload" | "download";
+  doneFiles: number;
+  files: number;
+  doneBytes: number;
+  bytes: number;
 }
 
 type Side = "here" | "drive";
@@ -165,8 +186,10 @@ export interface DriveStatus {
   metered?: boolean;
   /** Files the last pass couldn't sync: `[local path, why]`. */
   problems?: [string, string][];
-  /** Left to upload and download in the running pass. */
+  /** Left to upload and download. */
   pending?: DrivePending | null;
+  transfers?: DriveTransfer[];
+  jobs?: DriveJob[];
 }
 
 export interface DriveInfo {
@@ -188,7 +211,7 @@ export interface DriveInfo {
   shortcuts: [number, string, string][];
 }
 
-type ProfileId = "desktop" | "documents" | "pictures" | "music" | "videos";
+type ProfileId = "desktop" | "documents" | "pictures" | "music" | "videos" | "downloads";
 
 const PANEL = !!(window as { __ONDURA_PANEL__?: boolean }).__ONDURA_PANEL__ || new URLSearchParams(location.search).has("panel");
 
@@ -202,6 +225,7 @@ let demo: DriveInfo = {
     pictures: false,
     music: false,
     videos: false,
+    downloads: false,
     paused: false,
     autostart: true,
     names: {},
@@ -251,6 +275,7 @@ let demo: DriveInfo = {
     ["pictures", "Bilder", "C:\\Users\\Niklas\\Pictures"],
     ["music", "Musik", "C:\\Users\\Niklas\\Music"],
     ["videos", "Videos", "C:\\Users\\Niklas\\Videos"],
+    ["downloads", "Downloads", "C:\\Users\\Niklas\\Downloads"],
   ],
   libraries: [[2, "Team - Dokumente", "C:\\Users\\Niklas\\Ondura Sites\\Team - Dokumente"]],
   shortcuts: [],
@@ -316,6 +341,8 @@ const useStyles = makeStyles({
     minWidth: 0,
   },
   statusIcon: { flexShrink: 0, fontSize: "16px" },
+  // In a list that scrolls it would be squeezed to one line.
+  failure: { flexShrink: 0, marginBottom: "4px" },
   pBody: {
     flex: 1,
     overflowY: "auto",
@@ -401,6 +428,8 @@ const useStyles = makeStyles({
     flexDirection: "column",
     lineHeight: "18px",
   },
+  amounts: { display: "flex", justifyContent: "space-between", gap: "8px", whiteSpace: "nowrap" },
+  progress: { marginTop: "4px" },
   reveal: { opacity: 0, ":focus-visible": { opacity: 1 } },
   emptyState: {
     flex: 1,
@@ -640,7 +669,7 @@ const ACTIVITY: Record<DriveActivity["kind"], (folder: string) => string> = {
   error: () => tl("Konnte nicht synchronisiert werden"),
 };
 
-function FileThumb({ name, kind }: { name: string; kind?: DriveActivity["kind"] }) {
+function FileThumb({ name, kind, folder }: { name: string; kind?: DriveActivity["kind"]; folder?: boolean }) {
   const s = useStyles();
   const Badge =
     kind &&
@@ -656,7 +685,7 @@ function FileThumb({ name, kind }: { name: string; kind?: DriveActivity["kind"] 
   return (
     <span className={s.thumb}>
       {/* Activity entries name folders without an extension. */}
-      <FileIcon name={name} folder={!name.includes(".")} size={24} className={s.thumbIcon} />
+      <FileIcon name={name} folder={folder ?? !name.includes(".")} size={24} className={s.thumbIcon} />
       {Badge && (
         <span className={mergeClasses(s.badge, (kind === "error" || kind === "skipped") && s.bad)}>
           <Badge />
@@ -672,6 +701,7 @@ const PROFILE_ICONS: Record<ProfileId, typeof Desktop20Regular> = {
   pictures: Image20Regular,
   music: MusicNote220Regular,
   videos: Video20Regular,
+  downloads: ArrowDownload20Regular,
 };
 const PROFILE_LABELS: Record<ProfileId, () => string> = {
   desktop: () => tl("Desktop"),
@@ -679,6 +709,7 @@ const PROFILE_LABELS: Record<ProfileId, () => string> = {
   pictures: () => tl("Bilder"),
   music: () => tl("Musik"),
   videos: () => tl("Videos"),
+  downloads: () => tl("Downloads"),
 };
 
 /** The settings in a window of their own (opened from the panel), or `?settings` in the browser preview. */
@@ -764,11 +795,7 @@ function DriveMain() {
 
   const banners = (
     <>
-      {error && (
-        <MessageBar intent="error">
-          <MessageBarBody>{error}</MessageBarBody>
-        </MessageBar>
-      )}
+      {error && <Failure text={error} onClose={() => setError(null)} />}
       {saving > 0 && <Applying />}
       {info?.status.state === "error" && info.status.error && (
         <MessageBar intent="warning" layout="multiline">
@@ -845,6 +872,7 @@ function DriveMain() {
         {banners}
         <div className={s.pBody}>
           <ProblemsList info={info} />
+          <Transfers info={info} />
           <ActivityList info={info} />
         </div>
         <footer className={s.pFoot}>
@@ -1007,10 +1035,12 @@ function StatusLine({ info }: { info: DriveInfo }) {
   const asked = !!status.pendingDeletes?.length || !!status.newer?.length;
   const up = leftText(status.pending, true);
   const down = leftText(status.pending, false);
+  // The line is short: how many files it are is in the tooltip.
+  const left = up ? tl("Noch {0} hochzuladen", formatSize(status.pending?.upBytes ?? 0)) : down ? tl("Noch {0} herunterzuladen", formatSize(status.pending?.downBytes ?? 0)) : null;
   const [icon, text] = (() => {
     const waiting = <Spinner size="extra-tiny" />;
     const failed = <ErrorCircle16Filled className={mergeClasses(s.statusIcon, s.bad)} />;
-    if (status.state === "syncing") return [waiting, up ?? down ?? tl("Wird synchronisiert …")];
+    if (status.state === "syncing") return [waiting, left ?? tl("Wird synchronisiert …")];
     if (status.state === "paused") return [<PauseCircle16Regular className={s.statusIcon} />, status.metered ? tl("Angehalten: getaktete Verbindung") : until ? tl("Angehalten bis {0}", until) : tl("Synchronisierung angehalten")];
     if (asked) return [<Warning16Regular className={mergeClasses(s.statusIcon, s.warn)} />, tl("Ihre Entscheidung ist nötig")];
     if (problems) return [failed, problems === 1 ? tl("1 Synchronisierungsproblem") : tl("{0} Synchronisierungsprobleme", problems)];
@@ -1182,6 +1212,78 @@ function ProblemsList({ info }: { info: DriveInfo }) {
   );
 }
 
+/** What a click didn't do. It goes after a while, or with its button. */
+function Failure({ text, onClose }: { text: string; onClose: () => void }) {
+  const s = useStyles();
+  const close = useRef(onClose);
+  close.current = onClose;
+  useEffect(() => {
+    const t = setTimeout(() => close.current(), 10_000);
+    return () => clearTimeout(t);
+  }, [text]);
+  return (
+    <MessageBar intent="warning" layout="multiline" className={s.failure}>
+      <MessageBarBody>{text}</MessageBarBody>
+      <MessageBarActions containerAction={<Button appearance="transparent" size="small" icon={<Dismiss16Regular />} aria-label={tl("Schließen")} onClick={onClose} />} />
+    </MessageBar>
+  );
+}
+
+/** More files at once are only counted (in the line at the top). */
+const TRANSFER_ROWS = 5;
+
+/** "3,2 von 7,7 MB": the unit once, when it is the same. */
+function amount(done: number, size: number): string {
+  const [part, all] = [formatSize(done), formatSize(size)];
+  const unit = all.slice(all.lastIndexOf(" "));
+  return tl("{0} von {1}", part.endsWith(unit) ? part.slice(0, -unit.length) : part, all);
+}
+
+/** What is being uploaded and downloaded right now, whatever asked for it. */
+function Transfers({ info }: { info: DriveInfo }) {
+  const s = useStyles();
+  const jobs = info.status.jobs ?? [];
+  const now = info.status.transfers ?? [];
+  // Between two files of a folder the last one stays: with small files the list would jump.
+  const last = useRef(now);
+  if (now.length || !jobs.length) last.current = now;
+  const row = (key: string, icon: ReactNode, title: string, path: string, doing: string, done: number, size: number) => (
+    <div key={key} className={s.item}>
+      {icon}
+      <div className={s.itemText}>
+        <Tooltip content={path} relationship="description">
+          <span className={s.ellipsis}>{title}</span>
+        </Tooltip>
+        <Text size={200} className={mergeClasses(s.amounts, s.muted)}>
+          <span className={s.ellipsis}>{doing}</span>
+          <span>{amount(done, size)}</span>
+        </Text>
+        <ProgressBar className={s.progress} thickness="large" value={size ? done / size : undefined} aria-label={title} />
+      </div>
+    </div>
+  );
+  return (
+    <>
+      {jobs.map((j, i) =>
+        row(
+          `job-${i}`,
+          <FileThumb name={j.folder} kind={j.kind} folder />,
+          tl("{0}: {1} von {2} Dateien", j.folder, j.doneFiles.toLocaleString(LOCALE), j.files.toLocaleString(LOCALE)),
+          j.folder,
+          j.kind === "upload" ? tl("Wird hochgeladen") : tl("Wird heruntergeladen"),
+          j.doneBytes,
+          j.bytes,
+        ),
+      )}
+      {last.current.slice(0, TRANSFER_ROWS).map((t, i) => {
+        const name = t.path.split("/").pop() ?? t.path;
+        const folder = folderName(t.path);
+        return row(`file-${i}`, <FileThumb name={name} kind={t.kind} folder={false} />, name, t.path, t.kind === "upload" ? tl("Upload in {0}", folder) : tl("Download in {0}", folder), t.done, t.size);
+      })}
+    </>
+  );
+}
+
 function ActivityList({ info, limit = 30 }: { info: DriveInfo; limit?: number }) {
   const s = useStyles();
   const [error, setError] = useState<string | null>(null);
@@ -1192,6 +1294,7 @@ function ActivityList({ info, limit = 30 }: { info: DriveInfo; limit?: number })
     setError(null);
     invoke("drive_open_activity", { path: a.path, reveal }).catch((e) => setError(errorMessage(e)));
   };
+  if (!items.length && (info.status.transfers?.length || info.status.jobs?.length)) return null;
   if (!items.length)
     return (
       <div className={s.emptyState}>
@@ -1204,11 +1307,7 @@ function ActivityList({ info, limit = 30 }: { info: DriveInfo; limit?: number })
     );
   return (
     <>
-      {error && (
-        <MessageBar intent="warning">
-          <MessageBarBody>{error}</MessageBarBody>
-        </MessageBar>
-      )}
+      {error && <Failure text={error} onClose={() => setError(null)} />}
       {items.map((a, i) => {
         const name = a.path.split("/").pop() ?? a.path;
         return (
@@ -1339,6 +1438,7 @@ function Overview({ info, account, onSave, onError }: { info: DriveInfo; account
       >
         {!(status.problems ?? []).length && <div className={s.section}>{tl("Letzte Aktivität")}</div>}
         <ProblemsList info={info} />
+        <Transfers info={info} />
         <ActivityList info={info} limit={20} />
       </div>
     </>
@@ -1651,7 +1751,7 @@ function ChooseFolders({ info, onClose, onSave }: { info: DriveInfo; onClose: ()
               {tl("Nur die gewählten Ordner kommen auf diesen Computer. Die anderen bleiben im Ondura Drive und sind im Browser erreichbar.")}
             </Text>
             {error && (
-              <MessageBar intent="error">
+              <MessageBar intent="error" layout="multiline" className={s.failure}>
                 <MessageBarBody>{error}</MessageBarBody>
               </MessageBar>
             )}
@@ -1691,6 +1791,7 @@ function Setup({ info, accounts, onStart }: { info: DriveInfo; accounts: OnduraA
     pictures: info.config.pictures || !info.config.account,
     music: !!info.config.music,
     videos: !!info.config.videos,
+    downloads: !!info.config.downloads,
   });
   const [busy, setBusy] = useState(false);
   const account = accounts[0];

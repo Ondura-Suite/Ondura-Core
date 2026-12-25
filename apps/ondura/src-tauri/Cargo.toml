@@ -53,6 +53,9 @@ trash = "5"
 # Ondura Drive: changes in the synced folders are noticed right away.
 notify = "8"
 reqwest.workspace = true
+# A request body that tells how much of it was sent (both are part of reqwest).
+bytes = "1"
+http-body = "1"
 url.workspace = true
 futures.workspace = true
 # The agent's line to the Ondura server (src/agent.rs), as in ondura-mail-ondura.

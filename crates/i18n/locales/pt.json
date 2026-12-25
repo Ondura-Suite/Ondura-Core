@@ -288,6 +288,7 @@
  "Verschlüsseln nicht möglich – kein Zertifikat für: {0}. Öffnen Sie eine signierte Nachricht der Person; ist der Aussteller unbekannt, wählen Sie dort „Vertrauen“.": "Não é possível encriptar – sem certificado para: {0}. Abra uma mensagem assinada da pessoa; se o emissor for desconhecido, escolha aí «Confiar».",
  "Versionsverlauf": "Histórico de versões",
  "Verzeichnisse außer dem Inhaltsverzeichnis werden als Text übernommen.": "Os índices que não sejam o índice de conteúdo são importados como texto.",
+ "Downloads": "Transferências",
  "Videos": "Vídeos",
  "Von diesem Netzwerk aus ist die Anmeldung für Ihr Konto nicht erlaubt.": "Não é permitido iniciar sessão na sua conta a partir desta rede.",
  "Wasserzeichen": "Marca de água",

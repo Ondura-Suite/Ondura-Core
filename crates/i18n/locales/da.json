@@ -288,6 +288,7 @@
  "Verschlüsseln nicht möglich – kein Zertifikat für: {0}. Öffnen Sie eine signierte Nachricht der Person; ist der Aussteller unbekannt, wählen Sie dort „Vertrauen“.": "Kan ikke kryptere – intet certifikat til: {0}. Åbn en signeret meddelelse fra personen; hvis udstederen er ukendt, skal du vælge \"Hav tillid til\" dér.",
  "Versionsverlauf": "Versionshistorik",
  "Verzeichnisse außer dem Inhaltsverzeichnis werden als Text übernommen.": "Indekser ud over indholdsfortegnelsen overtages som tekst.",
+ "Downloads": "Overførsler",
  "Videos": "Videoer",
  "Von diesem Netzwerk aus ist die Anmeldung für Ihr Konto nicht erlaubt.": "Logon på din konto fra dette netværk er ikke tilladt.",
  "Wasserzeichen": "Vandmærke",

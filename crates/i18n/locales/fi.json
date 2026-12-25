@@ -288,6 +288,7 @@
  "Verschlüsseln nicht möglich – kein Zertifikat für: {0}. Öffnen Sie eine signierte Nachricht der Person; ist der Aussteller unbekannt, wählen Sie dort „Vertrauen“.": "Salaus ei onnistu – ei varmennetta kohteelle: {0}. Avaa henkilön allekirjoitettu viesti; jos myöntäjä on tuntematon, valitse siinä ”Luota”.",
  "Versionsverlauf": "Versiohistoria",
  "Verzeichnisse außer dem Inhaltsverzeichnis werden als Text übernommen.": "Muut hakemistot kuin sisällysluettelo siirretään tekstinä.",
+ "Downloads": "Lataukset",
  "Videos": "Videot",
  "Von diesem Netzwerk aus ist die Anmeldung für Ihr Konto nicht erlaubt.": "Tilillesi kirjautuminen tästä verkosta ei ole sallittua.",
  "Wasserzeichen": "Vesileima",

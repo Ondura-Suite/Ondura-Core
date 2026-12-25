@@ -288,6 +288,7 @@
  "Verschlüsseln nicht möglich – kein Zertifikat für: {0}. Öffnen Sie eine signierte Nachricht der Person; ist der Aussteller unbekannt, wählen Sie dort „Vertrauen“.": "Şifrelenemiyor – şunun için sertifika yok: {0}. Kişinin imzalı bir iletisini açın; veren bilinmiyorsa orada \"Güven\" seçeneğini kullanın.",
  "Versionsverlauf": "Sürüm geçmişi",
  "Verzeichnisse außer dem Inhaltsverzeichnis werden als Text übernommen.": "İçindekiler dışındaki dizinler metin olarak alınır.",
+ "Downloads": "İndirilenler",
  "Videos": "Videolar",
  "Von diesem Netzwerk aus ist die Anmeldung für Ihr Konto nicht erlaubt.": "Bu ağdan hesabınızda oturum açmaya izin verilmiyor.",
  "Wasserzeichen": "Filigran",

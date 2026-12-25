@@ -62,7 +62,7 @@ RAMPS.update({
     "code": RAMPS["admin"],
     "file": RAMPS["admin"],
     "board": RAMPS["tasks"],
-    **{name: RAMPS["folder"] for name in ("desktop", "documents", "pictures", "music", "videos")},
+    **{name: RAMPS["folder"] for name in ("desktop", "documents", "pictures", "music", "videos", "downloads")},
 })
 WHITE = "#ffffff"
 
@@ -241,6 +241,7 @@ SYMBOLS = {
     "music": Glass([(FOLDER_BACK, (6, 6, 56, 48))], block(4, 23, 56, 33, 9), [("M28.3 46.5V33.5L38.5 31V43.5", 3.2)], [disc(25.3, 46.8, 3.9), disc(35.5, 43.8, 3.9)]),
     "videos": Glass([(FOLDER_BACK, (6, 6, 56, 48))], block(4, 23, 56, 33, 9),
                     fills=["M26.5 33V46.4A1.6 1.6 0 0 0 28.9 47.8L40.2 41.1A1.6 1.6 0 0 0 40.2 38.3L28.9 31.6A1.6 1.6 0 0 0 26.5 33Z"]),
+    "downloads": Glass([(FOLDER_BACK, (6, 6, 56, 48))], block(4, 23, 56, 33, 9), [("M32 30.5V43M25.8 37.2 32 43.4 38.2 37.2M24.5 49.6H39.5", 3.4)]),
 }
 
 # The same for 16 to 26 px. Edges and lines lie on multiples of 4, the pixels
@@ -321,6 +322,7 @@ SMALL_SYMBOLS = {
     "music": Glass([(FOLDER_BACK_SMALL, (6, 6, 56, 48))], block(4, 24, 56, 32, 7), [("M28 46V32L40 30V43", 4)], [disc(24, 46, 4.6), disc(36, 43.5, 4.6)]),
     "videos": Glass([(FOLDER_BACK_SMALL, (6, 6, 56, 48))], block(4, 24, 56, 32, 7),
                     fills=["M24 31.5V48.5A2 2 0 0 0 27 50.2L41.4 41.7A2 2 0 0 0 41.4 38.3L27 29.8A2 2 0 0 0 24 31.5Z"]),
+    "downloads": Glass([(FOLDER_BACK_SMALL, (6, 6, 56, 48))], block(4, 24, 56, 32, 7), [("M32 28V42M24 34 32 42 40 34M22 50H42", 4)]),
 }
 
 # The water line in the Ondura logo.
@@ -554,7 +556,7 @@ def tray(app, badge):
 
 # Backed-up folders are only marked in the web app; there the logos of the
 # apps that open a kind of file are served with the symbols, too.
-BACKED_UP = ("desktop", "documents", "pictures", "music", "videos")
+BACKED_UP = ("desktop", "documents", "pictures", "music", "videos", "downloads")
 FILE_LOGOS = ("text", "sheets", "slides", "pdf", "diagram", "mail", "sites")
 
 TONES = """// Interface colours of the apps, taken from the colour ramps of their logos

@@ -6,7 +6,7 @@
 //!   are placeholders that are downloaded when opened, the Explorer shows
 //!   their state and offers "Always keep on this device" / "Free up space".
 //! * **Folder backup**: Desktop, Documents and Pictures, and (off by default)
-//!   Music and Videos. On Windows they move into the Ondura folder (see
+//!   Music, Videos and Downloads. On Windows they move into the Ondura folder (see
 //!   moves.rs). Elsewhere they are synced where they are, each with a folder
 //!   of the same name at the top of the drive, and the Ondura folder leaves
 //!   those out. The server is told which folders of the drive these are
@@ -51,6 +51,7 @@ mod dates;
 mod guard;
 mod moves;
 mod states;
+mod transfers;
 
 pub use guard::{Question, Side};
 pub use moves::Origin;
@@ -91,6 +92,8 @@ pub struct Config {
     /// written before they existed).
     pub music: bool,
     pub videos: bool,
+    /// Off unless turned on, like those.
+    pub downloads: bool,
     pub paused: bool,
     /// Paused for a while: resumes by itself then (Unix time).
     pub paused_until: Option<i64>,
@@ -139,7 +142,7 @@ pub struct SyncedLibrary {
 
 impl Default for Config {
     fn default() -> Self {
-        Config { account: None, root: None, desktop: false, documents: false, pictures: false, music: false, videos: false, paused: false, autostart: true, names: BTreeMap::new(), origins: BTreeMap::new(), on_demand: true, excluded: Vec::new(), libraries: Vec::new(), shortcuts: Vec::new(), pause_metered: true, paused_until: None, notices: true }
+        Config { account: None, root: None, desktop: false, documents: false, pictures: false, music: false, videos: false, downloads: false, paused: false, autostart: true, names: BTreeMap::new(), origins: BTreeMap::new(), on_demand: true, excluded: Vec::new(), libraries: Vec::new(), shortcuts: Vec::new(), pause_metered: true, paused_until: None, notices: true }
     }
 }
 
@@ -155,7 +158,7 @@ pub struct Activity {
     pub size: Option<u64>,
 }
 
-/// What the running pass still has to transfer.
+/// What is still to be transferred.
 #[derive(Debug, Clone, Copy, Serialize, Default, PartialEq)]
 #[serde(rename_all = "camelCase")]
 pub struct Pending {
@@ -176,33 +179,7 @@ impl Pending {
         self.down_files += o.down_files;
         self.down_bytes += o.down_bytes;
     }
-
-    fn sub(&mut self, o: &Pending) {
-        self.up_files = self.up_files.saturating_sub(o.up_files);
-        self.up_bytes = self.up_bytes.saturating_sub(o.up_bytes);
-        self.down_files = self.down_files.saturating_sub(o.down_files);
-        self.down_bytes = self.down_bytes.saturating_sub(o.down_bytes);
-    }
 }
-
-/// Takes `done` off what is left to transfer; nothing left: `None`.
-fn transferred(done: &Pending) {
-    if done.up_bytes == 0 && done.is_empty() {
-        return;
-    }
-    set_status(|s| {
-        if let Some(p) = s.pending.as_mut() {
-            p.sub(done);
-            if p.is_empty() {
-                s.pending = None;
-            }
-        }
-    });
-}
-
-/// Bytes of the big file being uploaded that are already sent (and taken
-/// off `Status::pending`).
-static SENT: AtomicU64 = AtomicU64::new(0);
 
 #[derive(Debug, Clone, Serialize, Default)]
 #[serde(rename_all = "camelCase")]
@@ -229,10 +206,14 @@ pub struct Status {
     pub metered: bool,
     /// Files the last pass couldn't sync: `(local path, why)`.
     pub problems: Vec<(String, String)>,
-    /// What the running pass still has to upload and download (`None`:
-    /// nothing, or no pass running). Grows as the pass reaches each
-    /// synced folder.
+    /// What is still to be uploaded and downloaded (`None`: nothing).
+    /// Grows as a pass reaches each synced folder. This and the next two
+    /// are filled in by [`transfers::shown`].
     pub pending: Option<Pending>,
+    /// The files on their way.
+    pub transfers: Vec<transfers::Transfer>,
+    /// How far the folders with many of them are.
+    pub jobs: Vec<transfers::Job>,
 }
 
 /// Problems of the running pass.
@@ -428,18 +409,8 @@ fn now() -> i64 {
 
 fn set_status(f: impl FnOnce(&mut Status)) {
     let Some(h) = HUB.get() else { return };
-    let (before, s) = {
-        let mut s = h.status.lock().unwrap();
-        let before = s.state;
-        f(&mut s);
-        (before, s.clone())
-    };
-    if let Some(app) = h.app.lock().unwrap().as_ref() {
-        let _ = app.emit("drive-status", &s);
-        if before != s.state {
-            crate::drive_tray(app, s.state, s.error.as_deref());
-        }
-    }
+    f(&mut h.status.lock().unwrap());
+    transfers::tell();
 }
 
 fn note(path: &str, kind: &'static str) {
@@ -489,17 +460,17 @@ struct Pair {
 }
 
 /// Names of the profile folders in the drive, in the language of the user.
-fn profile_names() -> [(&'static str, String); 5] {
+fn profile_names() -> [(&'static str, String); 6] {
     use ondura_i18n::tr;
-    [("desktop", tr!("Desktop")), ("documents", tr!("Dokumente")), ("pictures", tr!("Bilder")), ("music", tr!("Musik")), ("videos", tr!("Videos"))]
+    [("desktop", tr!("Desktop")), ("documents", tr!("Dokumente")), ("pictures", tr!("Bilder")), ("music", tr!("Musik")), ("videos", tr!("Videos")), ("downloads", tr!("Downloads"))]
 }
 
 /// Where the profile folders are on this computer, in the order of
 /// [`profile_names`].
-fn profile_paths() -> [Option<PathBuf>; 5] {
+fn profile_paths() -> [Option<PathBuf>; 6] {
     let dirs = directories::UserDirs::new();
     let p = |id: &str, f: fn(&directories::UserDirs) -> Option<&Path>| cloud::known_folder(id).or_else(|| dirs.as_ref().and_then(f).map(Path::to_path_buf));
-    [p("desktop", |d| d.desktop_dir()), p("documents", |d| d.document_dir()), p("pictures", |d| d.picture_dir()), p("music", |d| d.audio_dir()), p("videos", |d| d.video_dir())]
+    [p("desktop", |d| d.desktop_dir()), p("documents", |d| d.document_dir()), p("pictures", |d| d.picture_dir()), p("music", |d| d.audio_dir()), p("videos", |d| d.video_dir()), p("downloads", |d| d.download_dir())]
 }
 
 fn home() -> PathBuf {
@@ -557,6 +528,7 @@ fn profile_on(c: &Config, id: &str) -> bool {
         "pictures" => c.pictures,
         "music" => c.music,
         "videos" => c.videos,
+        "downloads" => c.downloads,
         _ => false,
     }
 }
@@ -652,10 +624,11 @@ impl Seen {
     }
 }
 
-/// Files that are not synced: Office lock and temp files, system files.
+/// Files that are not synced: Office lock and temp files, downloads that
+/// aren't complete, system files.
 pub fn ignored(name: &str) -> bool {
     let lower = name.to_ascii_lowercase();
-    name.starts_with("~$") || name.starts_with(".~lock") || name.starts_with(".ondura") || lower.ends_with(".tmp") || lower.ends_with(".partial") || matches!(lower.as_str(), "desktop.ini" | ".directory" | "thumbs.db" | ".ds_store" | "$recycle.bin")
+    name.starts_with("~$") || name.starts_with(".~lock") || name.starts_with(".ondura") || lower.ends_with(".tmp") || lower.ends_with(".partial") || lower.ends_with(".crdownload") || lower.ends_with(".opdownload") || matches!(lower.as_str(), "desktop.ini" | ".directory" | "thumbs.db" | ".ds_store" | "$recycle.bin")
 }
 
 /// The path of `name` in the folder `rel` (empty: the top).
@@ -811,36 +784,42 @@ impl Remote<'_> {
         v["id"].as_i64().ok_or_else(|| "no id".into())
     }
 
-    /// The new item and its `contents`; `modified`: the date of the file.
+    #[cfg(test)]
     async fn upload(&self, parent: Option<i64>, name: &str, data: Vec<u8>, modified: i64) -> CmdResult<(i64, Option<i64>)> {
+        self.upload_told(parent, name, data, modified, |_| ()).await
+    }
+
+    /// The new item and its `contents`; `modified`: the date of the file.
+    /// `sent` is told how many more bytes are on their way.
+    async fn upload_told(&self, parent: Option<i64>, name: &str, data: Vec<u8>, modified: i64, sent: impl Fn(u64) + Send + Sync + Unpin + 'static) -> CmdResult<(i64, Option<i64>)> {
         wrote();
         let mut q = vec![("drive", self.drive.to_string()), ("name", name.to_string())];
         if let Some(p) = parent {
             q.push(("parent", p.to_string()));
         }
-        self.send(q, data, modified).await
+        self.send(q, data, modified, sent).await
     }
 
-    async fn send(&self, mut q: Vec<(&str, String)>, data: Vec<u8>, modified: i64) -> CmdResult<(i64, Option<i64>)> {
+    async fn send(&self, mut q: Vec<(&str, String)>, data: Vec<u8>, modified: i64, sent: impl Fn(u64) + Send + Sync + Unpin + 'static) -> CmdResult<(i64, Option<i64>)> {
         if modified > 0 {
             q.push(("modified", modified.to_string()));
         }
-        let v = guard::unless_halted(self.req.upload("/cloud/upload", &query(&q), "application/octet-stream", data)).await?;
+        let v = guard::unless_halted(self.req.upload_told("/cloud/upload", &query(&q), "application/octet-stream", data, sent)).await?;
         let id = v["id"].as_i64().ok_or_else(|| server_error(v["error"].as_str().unwrap_or("upload failed")))?;
         Ok((id, v["contents"].as_i64()))
     }
 
     /// Adds `data` to the end of one's own file (big files go in pieces).
-    async fn append(&self, id: i64, data: Vec<u8>, modified: i64) -> CmdResult<Option<i64>> {
+    async fn append(&self, id: i64, data: Vec<u8>, modified: i64, sent: impl Fn(u64) + Send + Sync + Unpin + 'static) -> CmdResult<Option<i64>> {
         wrote();
-        Ok(self.send(vec![("append", id.to_string())], data, modified).await?.1)
+        Ok(self.send(vec![("append", id.to_string())], data, modified, sent).await?.1)
     }
 
     /// Downloads into `path` (through a hidden partial file, so the file is
     /// never seen half written) with the date it has in the drive; its size
     /// and modification time. `None`: what is at `path` is no longer what the
     /// pass found there (`old`).
-    async fn download_file(&self, id: i64, path: &Path, old: Option<&LocalNode>, date: i64) -> CmdResult<Option<(u64, i64)>> {
+    async fn download_file(&self, id: i64, path: &Path, old: Option<&LocalNode>, date: i64, progress: impl Fn(u64)) -> CmdResult<Option<(u64, i64)>> {
         use std::io::Write;
         if let Some(p) = path.parent() {
             std::fs::create_dir_all(p).map_err(|e| e.to_string())?;
@@ -851,6 +830,7 @@ impl Remote<'_> {
         let mut came = 0;
         let got = guard::unless_halted(self.req.download_to(&format!("/cloud/download/{id}"), "", |chunk| {
             came += chunk.len() as u64;
+            progress(chunk.len() as u64);
             file.write_all(chunk).map_err(|e| e.to_string())
         }))
         .await;
@@ -1265,14 +1245,9 @@ async fn sync_pair(remote: &Remote<'_>, pair: &Pair, skip: &HashSet<String>, dir
     let mut failed_up = 0;
     LOST.store(0, Ordering::Relaxed);
     // What is left to transfer, for the window.
-    let mut planned = plan(pair, &l, &r, &seen, now);
-    let total = planned.values().fold(Pending::default(), |mut t, p| {
-        t.add(p);
-        t
-    });
-    if !total.is_empty() {
+    let mut planned = transfers::Planned::start(&pair.local, plan(pair, &l, &r, &seen, now));
+    if !planned.is_empty() {
         set_status(|s| {
-            s.pending.get_or_insert_with(Pending::default).add(&total);
             if s.state == "checking" {
                 s.state = "syncing";
             }
@@ -1290,25 +1265,19 @@ async fn sync_pair(remote: &Remote<'_>, pair: &Pair, skip: &HashSet<String>, dir
         }
         // Uploads that keep failing (no space left, a library one may only
         // read) send everything each time: tried again in the next pass.
-        if below(&left, &path) || (failed_up >= 5 && planned.get(&path).is_some_and(|p| p.up_files > 0)) {
-            if let Some(p) = planned.remove(&path) {
-                transferred(&p);
-            }
+        if below(&left, &path) || (failed_up >= 5 && planned.uploads(&path) > 0) {
+            planned.over(&path, false);
             continue;
         }
         let before = seen.get(&path).cloned();
         let step = sync_path(remote, pair, &path, &l, &r, &mut seen, &mut ids, base, now, &mut pass).await;
-        // Done (or failed): off the list either way; a big upload already
-        // took off what it sent.
-        if let Some(mut done) = planned.remove(&path) {
-            // A file that can't be read (in use, only at another cloud
-            // storage) says nothing about the next one.
-            if step.is_err() && l.get(&path).is_some_and(|n| !foreign(pair, n)) && std::fs::File::open(pair.local.join(&path)).is_ok() {
-                failed_up += done.up_files;
-            }
-            done.up_bytes = done.up_bytes.saturating_sub(SENT.swap(0, Ordering::Relaxed));
-            transferred(&done);
+        // A file that can't be read (in use, only at another cloud storage)
+        // says nothing about the next one.
+        if step.is_err() && planned.uploads(&path) > 0 && l.get(&path).is_some_and(|n| !foreign(pair, n)) && std::fs::File::open(pair.local.join(&path)).is_ok() {
+            failed_up += 1;
         }
+        // Done (or failed): off the list either way.
+        planned.over(&path, step.is_ok());
         let changed = seen.get(&path) != before.as_ref() || matches!(step, Ok(Step::Deleted));
         match step {
             Ok(Step::Done) => {}
@@ -1351,6 +1320,8 @@ async fn sync_pair(remote: &Remote<'_>, pair: &Pair, skip: &HashSet<String>, dir
             save_state(dir, pair, &seen);
         }
     }
+    // Not what a pass that was cut off left over.
+    drop(planned);
     save_state(dir, pair, &seen);
     std::mem::take(&mut pass.dates).finish(remote, pair, &l, &r, &mut seen).await;
     save_state(dir, pair, &seen);
@@ -1361,12 +1332,6 @@ async fn sync_pair(remote: &Remote<'_>, pair: &Pair, skip: &HashSet<String>, dir
             tracing::debug!(marked, "marked as in sync");
         }
     }
-    // Not reached in this pass (stopped after too many errors).
-    let rest = planned.values().fold(Pending::default(), |mut t, p| {
-        t.add(p);
-        t
-    });
-    transferred(&rest);
     if halted {
         return Err(guard::HALTED.into());
     }
@@ -1634,8 +1599,15 @@ async fn bring_down(remote: &Remote<'_>, pair: &Pair, full: &Path, rn: &RemoteNo
         let m = std::fs::symlink_metadata(full).map(|m| mtime(&m)).unwrap_or(rn.updated);
         return Ok(Some(new(rn.size, m)));
     }
-    let got = remote.download_file(rn.id, full, exists, rn.updated).await?;
+    let running = transfers::Running::start("download", &path_in(pair, full), full, rn.size);
+    let got = remote.download_file(rn.id, full, exists, rn.updated, running.progress()).await?;
     Ok(got.map(|(size, m)| new(size, m)))
+}
+
+/// `full` in the folder of the pair, as in the activity.
+fn path_in(pair: &Pair, full: &Path) -> String {
+    let rel = full.strip_prefix(&pair.local).unwrap_or(full);
+    rel.components().map(|c| c.as_os_str().to_string_lossy()).collect::<Vec<_>>().join("/")
 }
 
 /// Sends a local file to the drive; on a sync root it becomes the in-sync
@@ -1644,11 +1616,12 @@ async fn bring_down(remote: &Remote<'_>, pair: &Pair, full: &Path, rn: &RemoteNo
 #[allow(clippy::too_many_arguments)]
 async fn send_up(remote: &Remote<'_>, pair: &Pair, full: &Path, name: &str, parent: Option<i64>, ln: &LocalNode, replace: Option<i64>) -> CmdResult<Seen> {
     let unreadable = |e: std::io::Error| if foreign(pair, ln) { ondura_i18n::tr!("Diese Datei liegt nur online bei einem anderen Cloudspeicher und lässt sich hier nicht lesen. Laden Sie sie dort herunter, dann wird sie synchronisiert.") } else { e.to_string() };
+    let running = transfers::Running::start("upload", &path_in(pair, full), full, ln.size);
     let (id, contents) = if ln.size > MAX_FILE {
-        send_big(remote, full, name, parent, replace, ln.mtime).await?
+        send_big(remote, full, name, parent, replace, ln.mtime, &running).await?
     } else {
         let data = std::fs::read(full).map_err(unreadable)?;
-        remote.upload(parent, name, data, ln.mtime).await?
+        remote.upload_told(parent, name, data, ln.mtime, running.progress()).await?
     };
     // Saved again while it was sent: a change for the next pass.
     let same = std::fs::symlink_metadata(full).is_ok_and(|m| m.len() == ln.size && mtime(&m) == ln.mtime);
@@ -1666,7 +1639,7 @@ async fn send_up(remote: &Remote<'_>, pair: &Pair, full: &Path, name: &str, pare
 /// name (which sync clients leave out), then put in place, so nobody sees
 /// it half written. An older drive item of the same name goes to the
 /// recycle bin.
-async fn send_big(remote: &Remote<'_>, full: &Path, name: &str, parent: Option<i64>, replace: Option<i64>, modified: i64) -> CmdResult<(i64, Option<i64>)> {
+async fn send_big(remote: &Remote<'_>, full: &Path, name: &str, parent: Option<i64>, replace: Option<i64>, modified: i64, running: &transfers::Running) -> CmdResult<(i64, Option<i64>)> {
     use std::io::Read;
     let mut file = std::fs::File::open(full).map_err(|e| e.to_string())?;
     let piece = |file: &mut std::fs::File| -> CmdResult<Vec<u8>> {
@@ -1674,25 +1647,15 @@ async fn send_big(remote: &Remote<'_>, full: &Path, name: &str, parent: Option<i
         file.by_ref().take(CHUNK as u64).read_to_end(&mut buf).map_err(|e| e.to_string())?;
         Ok(buf)
     };
-    // Each piece sent is taken off what is left to upload at once (a big
-    // file takes minutes).
-    let progress = |n: usize| {
-        SENT.fetch_add(n as u64, Ordering::Relaxed);
-        transferred(&Pending { up_bytes: n as u64, ..Default::default() });
-    };
     let first = piece(&mut file)?;
-    let len = first.len();
-    let (id, mut contents) = remote.upload(parent, &format!(".ondura-upload-{name}"), first, modified).await?;
-    progress(len);
+    let (id, mut contents) = remote.upload_told(parent, &format!(".ondura-upload-{name}"), first, modified, running.progress()).await?;
     let rest = async {
         loop {
             let next = piece(&mut file)?;
             if next.is_empty() {
                 break;
             }
-            let len = next.len();
-            contents = remote.append(id, next, modified).await?;
-            progress(len);
+            contents = remote.append(id, next, modified, running.progress()).await?;
         }
         if let Some(old) = replace {
             remote.delete(old).await?;
@@ -1888,7 +1851,10 @@ async fn sync_path(remote: &Remote<'_>, pair: &Pair, path: &str, l: &BTreeMap<St
                 }
                 (false, true) => {
                     if let Some(new) = bring_down(remote, pair, &full, rn, Some(ln)).await? {
-                        note_sized(path, "download", Some(rn.size));
+                        // Kept on this device: noted when it was downloaded.
+                        if !(pair.virt && ln.cloud.pinned) {
+                            note_sized(path, "download", Some(rn.size));
+                        }
                         pass.dates.touch(path, rn.updated);
                         seen.insert(path.into(), new);
                     }
@@ -2095,8 +2061,6 @@ async fn sync_all(dir: &Path) -> CmdResult<usize> {
     let _turn = guard::turn().await;
     PROBLEMS.lock().unwrap().clear();
     NEWER.lock().unwrap().clear();
-    SENT.store(0, Ordering::Relaxed);
-    set_status(|s| s.pending = None);
     let state = dir.to_path_buf();
     let result = match blocking(move || moves::run(&state)).await {
         Ok(()) => sync_all_pairs(dir).await,
@@ -2106,7 +2070,6 @@ async fn sync_all(dir: &Path) -> CmdResult<usize> {
     let mut newer = std::mem::take(&mut *NEWER.lock().unwrap());
     if result.as_ref().is_err_and(|e| e == guard::HALTED) {
         // Not all of it was looked at.
-        set_status(|s| s.pending = None);
         return result;
     }
     {
@@ -2121,7 +2084,6 @@ async fn sync_all(dir: &Path) -> CmdResult<usize> {
     let mut asked = false;
     set_status(|s| {
         s.problems = problems;
-        s.pending = None;
         asked = !s.newer.is_empty();
         s.newer = newer;
     });
@@ -2376,18 +2338,30 @@ fn drop_local_folder(dir: &Path, root: &Path, name: &str) -> CmdResult<()> {
 }
 
 /// Downloads a file opened while only in the cloud (Windows callback thread).
-fn fetch_on_demand(id: i64, sink: &mut dyn FnMut(&[u8]) -> CmdResult<()>) -> CmdResult<()> {
-    let key = config().account.ok_or("not signed in")?;
+fn fetch_on_demand(file: &cloud::Wanted, sink: &mut dyn FnMut(&[u8]) -> CmdResult<()>) -> CmdResult<()> {
+    let c = config();
+    let key = c.account.clone().ok_or("not signed in")?;
+    let id = file.id;
+    let (root, path) = transfers::place(&c, &file.path).unwrap_or_else(|| (PathBuf::new(), file.path.file_name().map(|n| n.to_string_lossy().into_owned()).unwrap_or_default()));
+    let running = transfers::Running::start("download", &path, &root.join(&path), file.size);
+    let progress = running.progress();
     let done = tauri::async_runtime::block_on(async move {
         let (account, password) = request(&key)?;
         let req = Request { account: &account, password };
-        req.download_to(&format!("/cloud/download/{id}"), "", sink).await.map(|_| ())
+        let mut sink = |chunk: &[u8]| {
+            progress(chunk.len() as u64);
+            sink(chunk)
+        };
+        req.download_to(&format!("/cloud/download/{id}"), "", &mut sink).await.map(|_| ())
     });
-    if done.is_err()
-        && let Ok(h) = hub()
-    {
-        // It may have changed in the drive: a pass brings its new size.
-        h.wake.notify_one();
+    match &done {
+        Ok(()) => note_sized(&path, "download", Some(file.size)),
+        Err(_) => {
+            // It may have changed in the drive: a pass brings its new size.
+            if let Ok(h) = hub() {
+                h.wake.notify_one();
+            }
+        }
     }
     done
 }
@@ -2442,31 +2416,15 @@ fn library_root_key(key: &str, drive: i64) -> String {
 /// effect within seconds, not only with the next pass.
 fn watch_pins() {
     std::thread::spawn(|| {
+        let mut pins = transfers::Pins::default();
         loop {
-            std::thread::sleep(Duration::from_secs(4));
             let c = config();
             if c.account.is_none() || c.paused || !virtualized(&c) {
+                pins.stop();
+            } else if pins.round(pairs(&c).into_iter().filter(|p| p.virt).map(|p| p.local).collect()) {
                 continue;
             }
-            for root in pairs(&c).into_iter().filter(|p| p.virt).map(|p| p.local) {
-                for (rel, n) in walk_local(&root, &mut Vec::new()) {
-                    if n.folder || !n.cloud.placeholder {
-                        continue;
-                    }
-                    let full = root.join(&rel);
-                    if n.cloud.pinned && n.cloud.dehydrated {
-                        match cloud::hydrate(&full) {
-                            Ok(()) => note_sized(&rel, "download", Some(n.size)),
-                            Err(e) => tracing::warn!(error = %e, rel, "could not keep on this device"),
-                        }
-                    } else if n.cloud.unpinned
-                        && !n.cloud.dehydrated
-                        && let Err(e) = cloud::dehydrate(&full)
-                    {
-                        tracing::warn!(error = %e, rel, "could not free up space");
-                    }
-                }
-            }
+            std::thread::sleep(Duration::from_secs(4));
         }
     });
 }
@@ -2653,6 +2611,7 @@ pub fn start(app: AppHandle, store: Arc<Store>, data_dir: PathBuf) {
     {
         tracing::warn!(error = %e, "could not keep the Ondura folder of an earlier release");
     }
+    transfers::keep_telling(Arc::clone(&hub));
     guard::show_held();
     integrate(&config());
     watch_pins();
@@ -3090,11 +3049,12 @@ pub struct DriveInfo {
 
 #[tauri::command]
 pub fn drive_info() -> CmdResult<DriveInfo> {
-    let h = hub()?;
+    let status = hub()?.status.lock().unwrap().clone();
+    let status = transfers::shown(status);
     let c = config();
     let profile = profile_names().into_iter().zip(profile_paths()).filter_map(|((id, name), p)| p.map(|p| (id.to_string(), c.names.get(id).cloned().unwrap_or(name), p.to_string_lossy().into_owned()))).collect();
     Ok(DriveInfo {
-        status: h.status.lock().unwrap().clone(),
+        status,
         default_root: default_root().to_string_lossy().into_owned(),
         autostart_supported: !cfg!(windows) || !crate::package::is_packaged(),
         on_demand_supported: cloud::supported(),
@@ -3387,6 +3347,7 @@ mod tests {
         assert!(ignored("desktop.ini"));
         assert!(ignored(".directory"));
         assert!(ignored("Thumbs.db"));
+        assert!(ignored("Unbestätigt 4711.crdownload"));
         assert!(!ignored("Bericht.docx"));
         assert_eq!(parent_of("a/b/c.txt"), Some("a/b"));
         assert_eq!(name_of("a/b/c.txt"), "c.txt");
@@ -4242,7 +4203,27 @@ mod live {
         assert_eq!(safe_name(""), "Library");
     }
 
-    #[tokio::test]
+    /// What the window shows while `work` runs: how far each transfer was.
+    async fn watched<T>(work: impl Future<Output = T>) -> (T, Vec<transfers::Transfer>) {
+        let over = Arc::new(std::sync::atomic::AtomicBool::new(false));
+        let stop = over.clone();
+        let watch = std::thread::spawn(move || {
+            let mut all: Vec<transfers::Transfer> = Vec::new();
+            while !stop.load(Ordering::Relaxed) {
+                let s = transfers::shown(Status { state: "checking", ..Default::default() });
+                assert_eq!(s.state, if s.transfers.is_empty() && s.pending.is_none() { "checking" } else { "syncing" });
+                all.extend(s.transfers.into_iter().filter(|t| t.done > 0));
+                all.dedup();
+                std::thread::sleep(Duration::from_millis(2));
+            }
+            all
+        });
+        let done = work.await;
+        over.store(true, Ordering::Relaxed);
+        (done, watch.join().unwrap())
+    }
+
+    #[tokio::test(flavor = "multi_thread", worker_threads = 2)]
     #[ignore]
     async fn sends_big_files_in_pieces() {
         let Ok(spec) = std::env::var("ONDURA_SERVER_TEST") else { return };
@@ -4269,14 +4250,24 @@ mod live {
         let name = format!("BigTest {}", run());
         let pair = Pair { id: "documents".into(), drive: None, base: None, local: local.clone(), remote: Some(name.clone()), virt: false, kept: Vec::new() };
         let none = HashSet::new();
-        assert_eq!(sync_pair(&remote, &pair, &none, &state).await.unwrap(), 1);
+        // The window can follow it: always more, up to all of it.
+        let follows = |all: &[transfers::Transfer], kind: &str| {
+            let mine: Vec<u64> = all.iter().filter(|t| t.kind == kind && t.path == "Film.mp4" && t.size == size as u64).map(|t| t.done).collect();
+            assert!(mine.len() > 5 && mine.is_sorted() && mine[0] < size as u64 / 2 && mine.last().is_some_and(|n| *n > size as u64 / 2), "{kind}: {mine:?}");
+        };
+        let (n, shown) = watched(sync_pair(&remote, &pair, &none, &state)).await;
+        assert_eq!(n.unwrap(), 1);
+        follows(&shown, "upload");
         let (_, t) = tree(&remote, &name).await;
         assert_eq!(t["Film.mp4"].size, size as u64);
         assert!(!t.keys().any(|k| k.contains(".ondura-upload")), "no hidden piece left");
         assert_eq!(remote.download(t["Film.mp4"].id).await.unwrap(), data);
         // Another computer gets it written straight to disk.
         let other = Pair { id: "documents".into(), drive: None, base: None, local: tmp.join("Anderer"), remote: Some(name.clone()), virt: false, kept: Vec::new() };
-        sync_pair(&remote, &other, &none, &tmp.join("state2")).await.unwrap();
+        let (n, shown) = watched(sync_pair(&remote, &other, &none, &tmp.join("state2"))).await;
+        n.unwrap();
+        follows(&shown, "download");
+        assert_eq!(transfers::shown(Status::default()).transfers, []);
         assert!(std::fs::read(tmp.join("Anderer/Film.mp4")).unwrap() == data, "downloaded intact");
         assert!(!std::fs::read_dir(tmp.join("Anderer")).unwrap().any(|e| e.unwrap().file_name().to_string_lossy().ends_with(".partial")));
 
@@ -4518,7 +4509,7 @@ mod life {
         assert_eq!(pc.documents(), root.join(&docs));
         assert_eq!(pc.read(&format!("disk/OnduraDrive/{docs}/P/3.txt")), "hier 3");
         assert_eq!(pc.read(&format!("disk/OnduraDrive/{docs}/offline.txt")), "geschrieben, als Ondura aus war");
-        assert!(walk_local(&tmp.join("home/Documents"), &mut Vec::new()).is_empty());
+        assert_eq!(std::fs::read_link(tmp.join("home/Documents")).unwrap(), root.join(&docs), "nothing stays at the old place, and it leads to the new one");
         let moved = tree_ids(&pc).await;
         pc.pass().await;
         assert_eq!(moved, tree_ids(&pc).await, "nothing was uploaded again");
