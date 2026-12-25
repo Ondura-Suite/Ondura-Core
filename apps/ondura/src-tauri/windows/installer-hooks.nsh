@@ -603,5 +603,7 @@ FunctionEnd
     DeleteRegKey HKLM "${ONDURA_KEY}"
     ; Autostart of Ondura Drive (set by the app for the signed-in user).
     DeleteRegValue HKCU "Software\Microsoft\Windows\CurrentVersion\Run" "Ondura Drive"
+    ; Its previews for the Explorer (src/drive_thumbs.rs).
+    DeleteRegKey HKCU "Software\Classes\CLSID\{3470DA7A-40CE-463A-AC00-2C1184BF2A41}"
   ${EndIf}
 !macroend

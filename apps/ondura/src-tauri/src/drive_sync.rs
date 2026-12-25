@@ -3404,6 +3404,25 @@ mod live {
         request(&crate::ondura_account::test_account(server, email, password)).ok()
     }
 
+    /// What the Explorer shows for a file that is only in the cloud.
+    #[tokio::test]
+    #[ignore]
+    async fn previews_come_from_the_server() {
+        let Some((account, password)) = signed_in() else { return };
+        let req = Request { account: &account, password };
+        let drive = personal_drive(&req).await.unwrap();
+        let remote = Remote { req, drive };
+        let base = remote.folder(None, &format!("Vorschau {}", run()), None).await.unwrap();
+        let photo = remote.upload(Some(base), "Foto.bmp", crate::drive_thumbs::picture(900, 600, [0, 0, 255]), now()).await.unwrap();
+        let other = remote.upload(Some(base), "Paket.zip", b"PK".to_vec(), now()).await.unwrap();
+        let preview = remote.req.preview(photo.0).await.unwrap().unwrap();
+        assert!(preview.starts_with(&[0xff, 0xd8]) || preview.starts_with(b"\x89PNG"), "{:?}", &preview[..8]);
+        assert_eq!(remote.req.preview(other.0).await, Ok(None));
+        let wrong = Request { account: &account, password: "falsch".into() };
+        assert_eq!(wrong.preview(photo.0).await, Err(401));
+        remote.req.json("POST", "/cloud/delete", "", Some(&json!({ "item": base }))).await.unwrap();
+    }
+
     /// Someone else fills a shared folder; what is on this computer beside
     /// it stays as it is.
     #[cfg(unix)]

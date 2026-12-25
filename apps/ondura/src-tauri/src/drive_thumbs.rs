@@ -368,6 +368,22 @@ mod imp {
     }
 }
 
+/// A picture (BMP) of one colour (blue, green, red).
+#[cfg(test)]
+pub fn picture(width: u32, height: u32, colour: [u8; 3]) -> Vec<u8> {
+    let row = (width * 3).next_multiple_of(4);
+    let mut out = b"BM".to_vec();
+    for n in [54 + row * height, 0, 54, 40, width, height, 1 | 24 << 16, 0, row * height, 2835, 2835, 0, 0] {
+        out.extend(n.to_le_bytes());
+    }
+    for _ in 0..height {
+        let from = out.len();
+        (0..width).for_each(|_| out.extend(colour));
+        out.resize(from + row as usize, 0);
+    }
+    out
+}
+
 #[cfg(test)]
 mod tests {
     use super::*;
@@ -401,27 +417,12 @@ mod explorer {
     use crate::drive_cloud::{self as cloud, Wanted};
     use windows::Win32::Foundation::SIZE;
     use windows::Win32::Graphics::Gdi::{BITMAP, DIBSECTION, DeleteObject, GetObjectW, HBITMAP};
-    use windows::Win32::System::Com::{CLSCTX_LOCAL_SERVER, COINIT_APARTMENTTHREADED, CoCreateInstance, CoInitializeEx};
-    use windows::Win32::UI::Shell::{IShellItemImageFactory, IThumbnailProvider, SHCreateItemFromParsingName, SIIGBF_THUMBNAILONLY};
+    use windows::Win32::System::Com::{COINIT_APARTMENTTHREADED, CoInitializeEx};
+    use windows::Win32::UI::Shell::{IShellItemImageFactory, SHCreateItemFromParsingName, SIIGBF_THUMBNAILONLY};
     use windows::core::HSTRING;
 
     const RED: [u8; 3] = [0, 0, 255];
     const GREEN: [u8; 3] = [0, 255, 0];
-
-    /// A picture of one colour (blue, green, red).
-    fn picture(width: u32, height: u32, colour: [u8; 3]) -> Vec<u8> {
-        let row = (width * 3).next_multiple_of(4);
-        let mut out = b"BM".to_vec();
-        for n in [54 + row * height, 0, 54, 40, width, height, 1 | 24 << 16, 0, row * height, 2835, 2835, 0, 0] {
-            out.extend(n.to_le_bytes());
-        }
-        for _ in 0..height {
-            let from = out.len();
-            (0..width).for_each(|_| out.extend(colour));
-            out.resize(from + row as usize, 0);
-        }
-        out
-    }
 
     /// Size and the colour in the middle.
     fn look(bitmap: HBITMAP) -> (i32, i32, [u8; 3]) {
@@ -450,6 +451,7 @@ mod explorer {
     #[test]
     #[ignore]
     fn serves_the_explorer() {
+        crate::open_for_previews().unwrap();
         serve(Box::new(|item| if item == 2 { Ok(picture(400, 300, RED)) } else { Err(Missing::None) })).unwrap();
     }
 
@@ -459,52 +461,65 @@ mod explorer {
         format!("cmd.exe /d /c {} --ignored --exact drive_thumbs::explorer::serves_the_explorer & rem", std::env::current_exe().unwrap().display())
     }
 
+    /// What the Explorer gets for a file.
+    fn shown(path: &Path, size: i32) -> Option<(i32, i32, [u8; 3])> {
+        let item: windows::core::Result<IShellItemImageFactory> = unsafe { SHCreateItemFromParsingName(&HSTRING::from(path.as_os_str()), None) };
+        item.and_then(|i| unsafe { i.GetImage(SIZE { cx: size, cy: size }, SIIGBF_THUMBNAILONLY) }).map(look).ok()
+    }
+
     #[test]
     #[ignore]
     fn online_only_files_have_previews() {
         let _ = unsafe { CoInitializeEx(None, COINIT_APARTMENTTHREADED) };
-        let root = std::env::temp_dir().join(format!("ondura-previews-{}", std::process::id()));
-        std::fs::create_dir_all(&root).unwrap();
-        let root = root.canonicalize().unwrap();
-        let root = Path::new(root.to_str().unwrap().trim_start_matches(r"\\?\")).to_path_buf();
-        let key = format!("previews-{}", std::process::id());
         let asked = std::sync::Arc::new(std::sync::Mutex::new(Vec::new()));
-        let list = asked.clone();
-        let fetch = move |w: &Wanted, _: &mut dyn FnMut(&[u8]) -> Result<(), String>| {
-            list.lock().unwrap().push(w.path.clone());
-            Err("stays online".into())
-        };
-        if let Err(e) = cloud::register(&root, &key, "Ondura test", std::sync::Arc::new(fetch)) {
-            println!("no sync root here: {e}");
-            return;
+        let mut seen = Vec::new();
+        // First as Windows does it by itself.
+        for offered in [false, true] {
+            let root = std::env::temp_dir().join(format!("ondura-previews-{offered}-{}", std::process::id()));
+            std::fs::create_dir_all(&root).unwrap();
+            let key = format!("previews-{offered}-{}", std::process::id());
+            let list = asked.clone();
+            let fetch = move |w: &Wanted, _: &mut dyn FnMut(&[u8]) -> Result<(), String>| {
+                list.lock().unwrap().push(w.path.clone());
+                Err("stays online".into())
+            };
+            if let Err(e) = cloud::register(&root, &key, "Ondura test", std::sync::Arc::new(fetch)) {
+                println!("no sync root here: {e}");
+                return;
+            }
+            let id = cloud::sync_root_id(&key);
+            if offered {
+                cloud::offer_previews(&id, &command()).unwrap();
+            } else {
+                let entry = format!(r"HKLM\SOFTWARE\Microsoft\Windows\CurrentVersion\Explorer\SyncRootManager\{id}");
+                let _ = std::process::Command::new("reg").args(["delete", &entry, "/v", "ThumbnailProvider", "/f"]).output();
+            }
+            for folder in ["Online", "Hier"] {
+                cloud::create_folder(&root, folder, 10, 1_700_000_000).unwrap();
+            }
+            for (name, item) in [("Foto.jpg", 2), ("Plan.pdf", 3), ("Paket.zip", 4), ("Online/Foto.jpg", 2)] {
+                let path = root.join(name);
+                cloud::create_file(path.parent().unwrap(), path.file_name().unwrap().to_str().unwrap(), item, 10_000, 1_700_000_000).unwrap();
+            }
+            for name in ["Neu.bmp", "Synchron.bmp", "Hier/Foto.bmp"] {
+                std::fs::write(root.join(name), picture(400, 200, GREEN)).unwrap();
+            }
+            std::fs::write(root.join("Text.txt"), "Text").unwrap();
+            cloud::mark_in_sync(&root.join("Synchron.bmp"), 5).unwrap();
+            let names = ["Foto.jpg", "Plan.pdf", "Paket.zip", "Neu.bmp", "Synchron.bmp", "Text.txt", "Online", "Hier"];
+            let found: Vec<_> = names.iter().map(|name| (*name, shown(&root.join(name), 256))).collect();
+            println!("offered: {offered}, {found:?}");
+            for name in ["Foto.jpg", "Plan.pdf", "Paket.zip", "Online/Foto.jpg"] {
+                assert!(cloud::state(&std::fs::symlink_metadata(root.join(name)).unwrap()).dehydrated, "{name}");
+            }
+            seen.push(found);
+            cloud::unregister(&root, &key);
+            let _ = std::fs::remove_dir_all(&root);
         }
-        println!("offered: {:?}", cloud::offer_previews(&cloud::sync_root_id(&key), &command()));
-        let sys = |program: &str, args: &[&str]| std::process::Command::new(program).args(args).output().map(|o| String::from_utf8_lossy(&o.stdout).into_owned() + &String::from_utf8_lossy(&o.stderr)).unwrap_or_default();
-        let entry = format!(r"HKLM\SOFTWARE\Microsoft\Windows\CurrentVersion\Explorer\SyncRootManager\{}", cloud::sync_root_id(&key));
-        println!("{}", sys("reg", &["query", &entry, "/s"]));
-        println!("{}", sys("powershell", &["-NoProfile", "-Command", &format!("whoami /groups | findstr Label; (Get-Acl 'Registry::{}').Access | Format-Table RegistryRights,IdentityReference,IsInherited -AutoSize | Out-String -Width 200", entry.replace("HKLM", "HKEY_LOCAL_MACHINE"))]));
-        let made: windows::core::Result<IThumbnailProvider> = unsafe { CoCreateInstance(&CLASS, None, CLSCTX_LOCAL_SERVER) };
-        println!("asked directly: {:?}", made.map(|_| ()));
-
-        let shown = |path: &Path, size: i32| {
-            let item: windows::core::Result<IShellItemImageFactory> = unsafe { SHCreateItemFromParsingName(&HSTRING::from(path.as_os_str()), None) };
-            item.and_then(|i| unsafe { i.GetImage(SIZE { cx: size, cy: size }, SIIGBF_THUMBNAILONLY) }).map(look)
-        };
-        for (name, item) in [("Foto.jpg", 2), ("Plan.pdf", 3), ("Paket.zip", 4)] {
-            cloud::create_file(&root, name, item, 10_000, 1_700_000_000).unwrap();
-        }
-        std::fs::write(root.join("Neu.bmp"), picture(400, 200, GREEN)).unwrap();
-        std::fs::write(root.join("Hier.bmp"), picture(400, 200, GREEN)).unwrap();
-        cloud::mark_in_sync(&root.join("Hier.bmp"), 5).unwrap();
-        for name in ["Foto.jpg", "Plan.pdf", "Paket.zip", "Neu.bmp", "Hier.bmp"] {
-            let from = std::time::Instant::now();
-            println!("{name}: {:?} {:?}, {} ms", shown(&root.join(name), 256), shown(&root.join(name), 96), from.elapsed().as_millis());
-        }
-        println!("downloaded: {:?}", asked.lock().unwrap());
-        for name in ["Foto.jpg", "Plan.pdf", "Paket.zip"] {
-            println!("{name}: online {}", cloud::state(&std::fs::symlink_metadata(root.join(name)).unwrap()).dehydrated);
-        }
-        cloud::unregister(&root, &key);
-        let _ = std::fs::remove_dir_all(&root);
+        assert_eq!(asked.lock().unwrap().len(), 0, "nothing is downloaded for a preview");
+        assert_eq!(seen[1][0].1, Some((256, 192, RED)), "the server's picture");
+        // Everything on this device looks as it does without us.
+        assert_eq!(seen[0][3].1, Some((256, 128, GREEN)));
+        assert_eq!(seen[0][1..], seen[1][1..]);
     }
 }

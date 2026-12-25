@@ -316,7 +316,7 @@ mod imp {
 
     use windows::Win32::Foundation::{ERROR_NOT_A_CLOUD_FILE, HANDLE, NTSTATUS};
     use windows::Win32::Storage::CloudFilters::*;
-    use windows::Win32::Storage::FileSystem::{FILE_ATTRIBUTE_DIRECTORY, FILE_ATTRIBUTE_HIDDEN, FILE_ATTRIBUTE_NORMAL, FILE_BASIC_INFO, FILE_FLAG_BACKUP_SEMANTICS, FILE_FLAG_OPEN_REPARSE_POINT, FILE_READ_ATTRIBUTES, FILE_ATTRIBUTE_READONLY, FILE_FLAGS_AND_ATTRIBUTES, FILE_WRITE_ATTRIBUTES, GetDiskFreeSpaceExW, MOVE_FILE_FLAGS, MoveFileExW, SetFileAttributesW};
+    use windows::Win32::Storage::FileSystem::{FILE_ATTRIBUTE_DIRECTORY, FILE_ATTRIBUTE_HIDDEN, FILE_ATTRIBUTE_NORMAL, FILE_BASIC_INFO, FILE_FLAG_BACKUP_SEMANTICS, FILE_FLAG_OPEN_REPARSE_POINT, FILE_READ_ATTRIBUTES, FILE_ATTRIBUTE_READONLY, FILE_ATTRIBUTE_SYSTEM, FILE_FLAGS_AND_ATTRIBUTES, FILE_WRITE_ATTRIBUTES, GetDiskFreeSpaceExW, MOVE_FILE_FLAGS, MoveFileExW, SetFileAttributesW};
     use windows::core::{HSTRING, PCWSTR};
 
     const FILE_ATTRIBUTE_PINNED: u32 = 0x0008_0000;
@@ -412,6 +412,13 @@ mod imp {
             info.SetVersion(&HSTRING::from(env!("CARGO_PKG_VERSION"))).map_err(err)?;
             info.SetAllowPinning(true).map_err(err)?;
             StorageProviderSyncRootManager::Register(&info).map_err(err)?;
+        }
+        // (A program from the Store has a registry of its own.)
+        if !crate::package::is_packaged() {
+            let command = format!("\"{}\" {}", program().display(), crate::drive_thumbs::ARGUMENT);
+            if let Err(e) = offer_previews(&sync_root_id(key), &command) {
+                tracing::warn!(error = %e, "no previews of online-only files");
+            }
         }
         connect(root)
     }
@@ -857,6 +864,36 @@ mod imp {
         let _ = unsafe { SetFileAttributesW(PCWSTR(p.as_ptr()), FILE_FLAGS_AND_ATTRIBUTES(meta.file_attributes() & 0x37 | FILE_ATTRIBUTE_READONLY.0)) };
     }
 
+    /// Has the Explorer show a folder as one of `kind` ("Pictures": large
+    /// previews), as its properties do under "Optimize this folder for".
+    /// Whoever chose something there keeps it, and a view somebody picks in
+    /// the folder later counts more than this. Returns whether it was set.
+    pub fn show_as(folder: &Path, kind: &str) -> Result<bool, String> {
+        use windows::Win32::System::WindowsProgramming::{GetPrivateProfileStringW, WritePrivateProfileStringW};
+        let file = folder.join("desktop.ini");
+        let ini = HSTRING::from(file.as_os_str());
+        let (section, key) = (windows::core::w!("ViewState"), windows::core::w!("FolderType"));
+        let mut has = [0u16; 64];
+        if unsafe { GetPrivateProfileStringW(section, key, None, Some(&mut has), &ini) } > 0 {
+            return Ok(false);
+        }
+        // Windows writes neither read-only nor new files with the right marks.
+        let mark = |path: &Path, set: u32, clear: u32| {
+            let now = std::fs::symlink_metadata(path).map_err(|e| e.to_string())?.file_attributes() & 0x37;
+            unsafe { SetFileAttributesW(&HSTRING::from(path.as_os_str()), FILE_FLAGS_AND_ATTRIBUTES(now & !clear | set)) }.map_err(err)
+        };
+        if file.exists() {
+            mark(&file, 0, FILE_ATTRIBUTE_READONLY.0)?;
+        }
+        unsafe { WritePrivateProfileStringW(section, key, &HSTRING::from(kind), &ini) }.map_err(err)?;
+        mark(&file, FILE_ATTRIBUTE_HIDDEN.0 | FILE_ATTRIBUTE_SYSTEM.0, 0)?;
+        // Read only for folders with the read-only mark, see `copy_look`.
+        mark(folder, FILE_ATTRIBUTE_READONLY.0, 0)?;
+        let path = wide(folder.as_os_str());
+        unsafe { windows::Win32::UI::Shell::SHChangeNotify(windows::Win32::UI::Shell::SHCNE_UPDATEITEM, windows::Win32::UI::Shell::SHCNF_PATHW, Some(path.as_ptr() as *const _), None) };
+        Ok(true)
+    }
+
     /// A link to the folder `to` (a junction, which needs no special rights
     /// and which every program follows). Not to the network: Windows has no
     /// such links.
@@ -1076,6 +1113,69 @@ mod explorer {
         assert_eq!(path.canonicalize().unwrap(), file.canonicalize().unwrap());
         unregister(&root, &key);
         let _ = std::fs::remove_dir_all(&root);
+    }
+
+    /// How the Explorer opens a folder: view mode (1 icons, 4 details) and
+    /// size of the icons.
+    fn opened(folder: &Path) -> String {
+        let script = r#"$s = New-Object -ComObject Shell.Application
+            $s.Open($env:FOLDER)
+            foreach ($i in 1..40) {
+                Start-Sleep -Milliseconds 250
+                $w = $s.Windows() | Where-Object { $_.Document.Folder.Self.Path -eq $env:FOLDER } | Select-Object -First 1
+                if ($w) { break }
+            }
+            if (-not $w) { 'no window'; exit }
+            Start-Sleep -Milliseconds 700
+            "$($w.Document.CurrentViewMode) $($w.Document.IconSize)"
+            $w.Quit()"#;
+        let out = std::process::Command::new("powershell").args(["-NoProfile", "-Command", script]).env("FOLDER", folder).output().unwrap();
+        format!("{}{}", String::from_utf8_lossy(&out.stdout).trim(), String::from_utf8_lossy(&out.stderr).trim())
+    }
+
+    #[test]
+    #[ignore]
+    fn pictures_are_shown_large() {
+        let _ = unsafe { CoInitializeEx(None, COINIT_APARTMENTTHREADED) };
+        let temp = std::env::temp_dir().canonicalize().unwrap();
+        let temp = Path::new(temp.to_str().unwrap().trim_start_matches(r"\\?\")).to_path_buf();
+        let root = temp.join(format!("ondura-views-{}", std::process::id()));
+        let plain = temp.join(format!("ondura-views-plain-{}", std::process::id()));
+        std::fs::create_dir_all(plain.join("Fotos")).unwrap();
+        std::fs::create_dir_all(&root).unwrap();
+        (0..5).for_each(|i| std::fs::write(plain.join("Fotos").join(format!("{i}.jpg")), "x").unwrap());
+        println!("no sync root, pictures: {}", opened(&plain.join("Fotos")));
+        println!("no sync root, a folder: {}", opened(&plain));
+        let key = format!("views-{}", std::process::id());
+        if let Err(e) = register(&root, &key, "Ondura test", std::sync::Arc::new(|_, _| Err("nothing to fetch".into()))) {
+            println!("no sync root here: {e}");
+            return;
+        }
+        for folder in ["Bilder", "Nur Fotos", "Neu", "Bekannt"] {
+            create_folder(&root, folder, 1, 1_700_000_000).unwrap();
+        }
+        for folder in ["Bilder", "Bekannt"] {
+            create_folder(&root.join(folder), "Fotos", 1, 1_700_000_000).unwrap();
+            create_folder(&root.join(folder), "Leer", 1, 1_700_000_000).unwrap();
+        }
+        for folder in ["Nur Fotos", "Bilder/Fotos", "Bekannt/Fotos"] {
+            (0..5).for_each(|i| create_file(&root.join(folder), &format!("{i}.jpg"), 2, 1000, 1_700_000_000).unwrap());
+        }
+        let look = |when: &str, folders: &[&str]| folders.iter().for_each(|f| println!("{when}, {f}: {}", opened(&root.join(f.replace('/', "\\")))));
+        look("as it is", &["Bilder", "Bilder/Fotos", "Bilder/Leer", "Nur Fotos"]);
+        for folder in ["Bilder", "Neu"] {
+            assert_eq!((show_as(&root.join(folder), "Pictures"), show_as(&root.join(folder), "Pictures")), (Ok(true), Ok(false)));
+        }
+        println!("{:?}", std::fs::read_to_string(root.join("Bilder").join("desktop.ini")));
+        look("as pictures", &["Bilder", "Bilder/Fotos", "Bilder/Leer", "Neu"]);
+        let before = known_folder("pictures").unwrap();
+        set_known_folder("pictures", &root.join("Bekannt")).unwrap();
+        look("known to Windows", &["Bekannt", "Bekannt/Fotos", "Bekannt/Leer"]);
+        set_known_folder("pictures", &before).unwrap();
+        println!("the usual one: {}", opened(&before));
+        unregister(&root, &key);
+        let _ = std::fs::remove_dir_all(&root);
+        let _ = std::fs::remove_dir_all(&plain);
     }
 
     #[test]
