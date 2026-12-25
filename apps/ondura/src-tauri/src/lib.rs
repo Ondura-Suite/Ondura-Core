@@ -21,6 +21,7 @@ mod ondura_pim;
 mod ondura_drive;
 mod drive_sync;
 mod drive_cloud;
+mod drive_thumbs;
 mod appdata;
 mod autoconfig;
 mod legal;
@@ -82,6 +83,17 @@ pub fn run() -> i32 {
         return agent::run();
     }
     init_logging();
+    // Previews of online-only files, started by COM for the Explorer.
+    #[cfg(windows)]
+    if std::env::args_os().nth(1).is_some_and(|a| a == drive_thumbs::ARGUMENT) {
+        return match open_for_previews() {
+            Ok(()) => drive_thumbs::run(),
+            Err(e) => {
+                tracing::warn!(error = %e, "previews for the Explorer");
+                1
+            }
+        };
+    }
 
     // Which app this process is: the program (`ondura-text`) unless the
     // command line names another app or a document.
@@ -160,9 +172,7 @@ pub fn run() -> i32 {
             if let Some(l) = store.setting("ui.language").ok().flatten().and_then(|c| ondura_i18n::Lang::parse(&c)) {
                 ondura_i18n::set_language(l);
             }
-            // Signed-in Ondura accounts are kept in this store too.
-            let ondura_servers: Vec<String> = store.setting("ondura.accounts").ok().flatten().and_then(|v| serde_json::from_str::<Vec<serde_json::Value>>(&v).ok()).unwrap_or_default().iter().filter_map(|a| a["server"].as_str().map(String::from)).collect();
-            ondura_mail_core::net::set_trusted_certificates(commands::load_trusted(&store, &ondura_servers));
+            ondura_mail_core::net::set_trusted_certificates(commands::load_trusted(&store, &ondura_servers(&store)));
             let engine = SyncEngine::new(Arc::clone(&store));
             let pim = PimEngine::new(Arc::new(PimStore::open(data_dir.join("pim.sqlite"))?))?;
             smime::load(&store, secrets.as_ref());
@@ -820,6 +830,24 @@ pub(crate) fn drive_tray(app: &AppHandle, state: &str, error: Option<&str>) {
 /// `<local data>/logs/ondura.log` (all apps of the suite append to it; it
 /// starts over once it is larger than 5 MB). The file is what a user can
 /// send when something hangs.
+/// The servers of the signed-in Ondura accounts, kept in this store too.
+fn ondura_servers(store: &Store) -> Vec<String> {
+    store.setting("ondura.accounts").ok().flatten().and_then(|v| serde_json::from_str::<Vec<serde_json::Value>>(&v).ok()).unwrap_or_default().iter().filter_map(|a| a["server"].as_str().map(String::from)).collect()
+}
+
+/// What a process without windows needs to ask the server.
+#[cfg(windows)]
+fn open_for_previews() -> Result<(), String> {
+    let data_dir = data_dir().ok_or("no home directory")?;
+    let secrets: Arc<dyn SecretStore> = Arc::new(LayeredSecretStore::open(data_dir.join("secrets.json"), Box::new(KeyringSecretStore)));
+    let store = Arc::new(Store::open(data_dir.join("mail.sqlite")).map_err(|e| e.to_string())?);
+    ondura_mail_core::net::set_trusted_certificates(commands::load_trusted(&store, &ondura_servers(&store)));
+    ondura_account::init(Arc::clone(&store), secrets);
+    ondura_mail_core::net::set_client_device(ondura_mail_core::net::ClientDevice { id: ondura_account::device_id(&store), name: ondura_account::device_name() });
+    drive_sync::init(store, &data_dir);
+    Ok(())
+}
+
 fn init_logging() {
     use tracing_subscriber::fmt::writer::MakeWriterExt;
     let filter = || tracing_subscriber::EnvFilter::try_from_default_env().unwrap_or_else(|_| "info,ondura=debug,ondura_app=debug".into());

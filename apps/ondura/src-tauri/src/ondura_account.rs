@@ -249,6 +249,19 @@ impl Request<'_> {
         Ok((ct, resp.bytes().await.map_err(|e| e.to_string())?.to_vec()))
     }
 
+    /// The server's small preview of a file in the drive, `None` if it has
+    /// none; an error is the status of the answer, 0 without one.
+    #[cfg_attr(not(windows), allow(dead_code))]
+    pub async fn preview(&self, item: i64) -> Result<Option<Vec<u8>>, u16> {
+        let ask = self.builder(reqwest::Method::GET, &format!("/cloud/thumb/{item}"), "").map_err(|_| 0u16)?;
+        let resp = ask.timeout(Duration::from_secs(20)).send().await.map_err(|_| 0u16)?;
+        match resp.status().as_u16() {
+            200 => Ok(Some(resp.bytes().await.map_err(|_| 0u16)?.to_vec())),
+            404 => Ok(None),
+            status => Err(status),
+        }
+    }
+
     /// Binary download written piece by piece to `sink` as it arrives (big
     /// files never sit in memory as a whole); the number of bytes.
     pub async fn download_to(&self, path: &str, query: &str, mut sink: impl FnMut(&[u8]) -> CmdResult<()>) -> CmdResult<u64> {

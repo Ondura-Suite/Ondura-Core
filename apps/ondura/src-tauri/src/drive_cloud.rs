@@ -372,7 +372,13 @@ mod imp {
         }
     }
 
-    fn sync_root_id(key: &str) -> String {
+    /// The program of Ondura Drive, or this one where it has none of its own.
+    fn program() -> std::path::PathBuf {
+        let exe = std::env::current_exe().unwrap_or_default();
+        Some(exe.with_file_name("ondura-drive.exe")).filter(|p| p.exists()).unwrap_or(exe)
+    }
+
+    pub fn sync_root_id(key: &str) -> String {
         let user = std::env::var("USERNAME").unwrap_or_else(|_| "user".into());
         let clean = |s: &str| s.chars().map(|c| if c.is_ascii_alphanumeric() || c == '-' { c } else { '_' }).collect::<String>();
         format!("Ondura!{}!{}", clean(&user), clean(key))
@@ -393,9 +399,7 @@ mod imp {
             info.SetId(&id).map_err(err)?;
             info.SetPath(&folder).map_err(err)?;
             info.SetDisplayNameResource(&HSTRING::from(display)).map_err(err)?;
-            let exe = std::env::current_exe().map_err(|e| e.to_string())?;
-            let icon_exe = Some(exe.with_file_name("ondura-drive.exe")).filter(|p| p.exists()).unwrap_or(exe);
-            info.SetIconResource(&HSTRING::from(format!("{},0", icon_exe.display()))).map_err(err)?;
+            info.SetIconResource(&HSTRING::from(format!("{},0", program().display()))).map_err(err)?;
             info.SetHydrationPolicy(StorageProviderHydrationPolicy::Full).map_err(err)?;
             info.SetHydrationPolicyModifier(StorageProviderHydrationPolicyModifier::AutoDehydrationAllowed).map_err(err)?;
             info.SetPopulationPolicy(StorageProviderPopulationPolicy::AlwaysFull).map_err(err)?;
@@ -659,6 +663,55 @@ mod imp {
         }
     }
 
+    /// The item in the drive a file belongs to, and whether it is as it is
+    /// there; `None` for what the sync doesn't know (yet).
+    pub fn item_of(path: &Path) -> Option<(i64, bool)> {
+        use std::os::windows::io::AsRawHandle;
+        let f = attributes_of(path).ok()?;
+        let mut info = [0u64; 32];
+        unsafe { CfGetPlaceholderInfo(HANDLE(f.as_raw_handle()), CF_PLACEHOLDER_INFO_BASIC, info.as_mut_ptr() as *mut _, std::mem::size_of_val(&info) as u32, None) }.ok()?;
+        // SAFETY: filled by the call, large enough and aligned; the identity
+        // is within it, as long as it says.
+        let (id, info) = unsafe {
+            let info = &*(info.as_ptr() as *const CF_PLACEHOLDER_BASIC_INFO);
+            if info.FileIdentityLength != 8 {
+                return None;
+            }
+            (std::ptr::read_unaligned(info.FileIdentity.as_ptr() as *const [u8; 8]), info)
+        };
+        Some((i64::from_le_bytes(id), info.InSyncState == CF_IN_SYNC_STATE_IN_SYNC)).filter(|(id, _)| *id > 0)
+    }
+
+    /// The Explorer asks our own class for previews in this sync root (see
+    /// drive_thumbs.rs). `command`: what starts it.
+    pub fn offer_previews(root_id: &str, command: &str) -> Result<(), String> {
+        use windows_sys::Win32::System::Registry::*;
+        let class = format!("{{{:?}}}", crate::drive_thumbs::CLASS);
+        let set = |hive, key: &str, make: bool, name: &str, value: &str| {
+            let (key, name, value) = (wide(key.as_ref()), wide(name.as_ref()), wide(value.as_ref()));
+            let mut opened: HKEY = std::ptr::null_mut();
+            // SAFETY: all texts end with a zero, the key is closed again.
+            let failed = unsafe {
+                let mut failed = if make {
+                    RegCreateKeyExW(hive, key.as_ptr(), 0, std::ptr::null(), REG_OPTION_NON_VOLATILE, KEY_SET_VALUE, std::ptr::null(), &mut opened, std::ptr::null_mut())
+                } else {
+                    RegOpenKeyExW(hive, key.as_ptr(), 0, KEY_SET_VALUE, &mut opened)
+                };
+                if failed == 0 {
+                    failed = RegSetValueExW(opened, name.as_ptr(), 0, REG_SZ, value.as_ptr() as *const u8, (value.len() * 2) as u32);
+                    RegCloseKey(opened);
+                }
+                failed
+            };
+            if failed == 0 { Ok(()) } else { Err(std::io::Error::from_raw_os_error(failed as i32).to_string()) }
+        };
+        let own = format!(r"Software\Classes\CLSID\{class}");
+        set(HKEY_CURRENT_USER, &own, true, "", "Ondura Drive")?;
+        set(HKEY_CURRENT_USER, &format!(r"{own}\LocalServer32"), true, "", command)?;
+        // The key was made by registering the root.
+        set(HKEY_LOCAL_MACHINE, &format!(r"SOFTWARE\Microsoft\Windows\CurrentVersion\Explorer\SyncRootManager\{root_id}"), false, "ThumbnailProvider", &class)
+    }
+
     /// Marks what a pass found to be the same on both sides as in sync,
     /// unless it is: the Explorer shows the arrows of a transfer on it
     /// otherwise, and on every folder above. `file`: size and date the pass
@@ -883,8 +936,7 @@ mod imp {
     /// Ondura folder (Explorer context menu; on Windows 11 under "Show more
     /// options").
     pub fn context_menu(roots: &[&Path], on: bool) {
-        let exe = std::env::current_exe().unwrap_or_default();
-        let program = Some(exe.with_file_name("ondura-drive.exe")).filter(|p| p.exists()).unwrap_or(exe);
+        let program = program();
         let applies = roots.iter().map(|root| format!("System.ItemPathDisplay:~<\"{}\\\"", root.display())).collect::<Vec<_>>().join(" OR ");
         let verbs = [
             ("OnduraShareDialog", ondura_i18n::tr!("Freigeben"), "--share-dialog", false),
