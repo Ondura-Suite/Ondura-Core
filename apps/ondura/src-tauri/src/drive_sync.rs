@@ -62,8 +62,9 @@ const CONFIG_KEY: &str = "drive.config";
 /// Safety net: a pass even when nothing reported a change.
 const INTERVAL: Duration = Duration::from_secs(300);
 /// Local changes are collected this long after the last one (an app saving
-/// a file writes several times).
-const QUIET: Duration = Duration::from_millis(1500);
+/// a file writes several times), and until they are no longer too fresh for
+/// the pass ([`SETTLE_SECS`]): it would leave them to the timer.
+const QUIET: Duration = Duration::from_millis(SETTLE_SECS as u64 * 1000 + 500);
 /// The server takes files up to this size in one request; bigger ones are
 /// sent in pieces.
 const MAX_FILE: u64 = 100 * 1024 * 1024;
@@ -2472,7 +2473,8 @@ fn watch_local(hub: Arc<Hub>) {
         };
         let mut watching: Vec<PathBuf> = Vec::new();
         let mut renewed = 0;
-        let mut pending = false;
+        // The last change no pass was started for yet.
+        let mut changed: Option<std::time::Instant> = None;
         loop {
             // The synced folders change with the configuration. Those that
             // are missing are for the pass: it knows whether they were here.
@@ -2495,22 +2497,20 @@ fn watch_local(hub: Arc<Hub>) {
                 }
                 (watching, renewed) = (want, made);
             }
-            match rx.recv_timeout(if pending { QUIET } else { Duration::from_secs(2) }) {
+            match rx.recv_timeout(changed.map_or(Duration::from_secs(2), |t| QUIET.saturating_sub(t.elapsed()))) {
                 Ok(Ok(event)) => {
                     // Our own partial downloads and Office's lock files don't count.
                     let relevant = event.paths.iter().any(|p| p.file_name().is_some_and(|n| !ignored(&n.to_string_lossy())));
                     if relevant && !matches!(event.kind, ::notify::EventKind::Access(_)) {
-                        pending = true;
+                        changed = Some(std::time::Instant::now());
                     }
                 }
-                Ok(Err(_)) => {}
-                Err(std::sync::mpsc::RecvTimeoutError::Timeout) => {
-                    if pending {
-                        pending = false;
-                        hub.wake.notify_one();
-                    }
-                }
+                Ok(Err(_)) | Err(std::sync::mpsc::RecvTimeoutError::Timeout) => {}
                 Err(std::sync::mpsc::RecvTimeoutError::Disconnected) => return,
+            }
+            if changed.is_some_and(|t| t.elapsed() >= QUIET) {
+                changed = None;
+                hub.wake.notify_one();
             }
         }
     });
@@ -4651,6 +4651,17 @@ mod life {
         std::fs::rename(tmp.join("away"), tmp.join("disk")).unwrap();
         pc.pass().await;
         pc.nothing_lost(&all, "disk away").await;
+
+        // A file just saved goes up with the pass it starts, not only when
+        // the timer comes round.
+        watch_local(Arc::clone(&pc.hub));
+        tokio::time::sleep(Duration::from_secs(1)).await;
+        // Those of the settings, and that the folders are watched now.
+        let _ = tokio::time::timeout(Duration::from_millis(100), pc.hub.wake.notified()).await;
+        std::fs::write(root.join("Bildschirmfoto.png"), "gerade eben").unwrap();
+        tokio::time::timeout(Duration::from_secs(10), pc.hub.wake.notified()).await.expect("noticed");
+        pc.pass().await;
+        assert!(pc.there().await.0.contains(&"Bildschirmfoto.png".to_string()));
 
         // The backup ends: the folder is where it was, with what is in it,
         // and the drive keeps everything.
