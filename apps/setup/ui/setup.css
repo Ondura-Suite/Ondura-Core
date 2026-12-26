@@ -85,8 +85,9 @@ button.secondary { background: rgba(255, 255, 255, 0.7); color: inherit; box-sha
 #fill.indeterminate { width: 30%; animation: slide 1.4s infinite ease-in-out; }
 @keyframes slide { 0% { left: -30%; } 100% { left: 100%; } }
 
-.apps { display: flex; gap: 10px; align-items: center; }
-.apps img { width: 32px; height: 32px; }
+/* One row, whatever is installed: the icons shrink when all apps are chosen. */
+.apps { display: flex; gap: 8px; align-items: center; }
+.apps img { flex: 0 1 32px; min-width: 0; aspect-ratio: 1; }
 
 .choices { display: flex; flex-direction: column; gap: 6px; margin-bottom: 14px; }
 .choice {
