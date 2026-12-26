@@ -18,11 +18,10 @@
 ;
 ; Desktop shortcuts are optional (checkbox on the same page, `/NODESKTOP` or
 ; `/DESKTOP` on the command line) and remembered in the registry as well, so
-; updates keep the choice. A silent or passive run over an existing
-; installation (updates, Microsoft Store) creates desktop shortcuts only if
-; some were still there when it started (OnduraDesktopProbe, from .onInit,
-; before the old version is removed): once the user deleted them, they stay
-; deleted, and the choice is remembered.
+; the next installation offers the same choice. A silent or passive run over
+; an existing installation (updates, Microsoft Store) without either option
+; leaves the desktop as it is: it creates no shortcuts and removes only those
+; of apps that are no longer installed (OnduraDesktopKeep).
 
 !include nsDialogs.nsh
 !include LogicLib.nsh
@@ -39,27 +38,12 @@ Var OnduraDefault
 Var OnduraDefaultBox
 Var OnduraDesktop
 Var OnduraDesktopBox
-; 1: an Ondura shortcut was on the desktop when the installer started.
-Var OnduraDesktopSeen
+; 1: an unattended update, the desktop stays as it is.
+Var OnduraDesktopKeep
+; 1: the group whose old shortcuts are being removed is still installed.
+Var OnduraGroupStays
 ; 1: installed in Program Files, where only administrators can write.
 Var OnduraInPrograms
-
-; Called from .onInit, before an older version is removed.
-Function OnduraDesktopProbe
-  StrCpy $OnduraDesktopSeen 0
-  ; The update service runs as LocalSystem: its desktop is not the user's,
-  ; so nothing is decided from it.
-  ${StrLoc} $0 "$PROFILE" "systemprofile" ">"
-  ${If} $0 != ""
-    StrCpy $OnduraDesktopSeen 1
-    Return
-  ${EndIf}
-  FindFirst $0 $1 "$DESKTOP\Ondura*.lnk"
-  ${If} $1 != ""
-    StrCpy $OnduraDesktopSeen 1
-  ${EndIf}
-  FindClose $0
-FunctionEnd
 
 ; Previous selection (or everything), then command line overrides.
 Function OnduraDefaults
@@ -92,22 +76,6 @@ Function OnduraDefaults
   ${GetOptions} $CMDLINE "/NODESKTOP" $0
   ${IfNot} ${Errors}
     StrCpy $OnduraDesktop 0
-  ${EndIf}
-  ; Unattended over an existing installation without any Ondura shortcut on
-  ; the desktop: the user deleted them, so none are made.
-  ClearErrors
-  ReadRegStr $0 HKLM "${ONDURA_KEY}" "Mail"
-  ${IfNot} ${Errors}
-  ${AndIf} $OnduraDesktopSeen != 1
-    ${If} ${Silent}
-      StrCpy $OnduraDesktop 0
-    ${Else}
-      ClearErrors
-      ${GetOptions} $CMDLINE "/P" $0
-      ${IfNot} ${Errors}
-        StrCpy $OnduraDesktop 0
-      ${EndIf}
-    ${EndIf}
   ${EndIf}
   ClearErrors
   ${GetOptions} $CMDLINE "/DESKTOP" $0
@@ -318,11 +286,39 @@ FunctionEnd
   ${EndIf}
 !macroend
 
+; Whether this run leaves the desktop alone: silent or passive, over an
+; existing installation, and the command line does not say otherwise.
+!macro ONDURA_DESKTOP_KEEP
+  StrCpy $OnduraDesktopKeep 0
+  ${If} ${Silent}
+  ${OrIf} $PassiveMode = 1
+    ClearErrors
+    ReadRegStr $0 HKLM "${ONDURA_KEY}" "Mail"
+    ${IfNot} ${Errors}
+    ${OrIf} $UpdateMode = 1
+      StrCpy $OnduraDesktopKeep 1
+    ${EndIf}
+    ClearErrors
+    ${GetOptions} $CMDLINE "/DESKTOP" $0
+    ${IfNot} ${Errors}
+      StrCpy $OnduraDesktopKeep 0
+    ${EndIf}
+    ClearErrors
+    ${GetOptions} $CMDLINE "/NODESKTOP" $0
+    ${IfNot} ${Errors}
+      StrCpy $OnduraDesktopKeep 0
+    ${EndIf}
+    ClearErrors
+  ${EndIf}
+!macroend
+
 ; Each app is its own program (ondura-<id>.exe, see windows.rs).
 !macro ONDURA_APP_SHORTCUT NAME ID
   CreateShortcut "$SMPROGRAMS\Ondura\${NAME}.lnk" "$INSTDIR\ondura-${ID}.exe" "" "$INSTDIR\icons\${ID}.ico" 0
   !insertmacro ONDURA_SET_AUMID "$SMPROGRAMS\Ondura\${NAME}.lnk" "${BUNDLEID}.${ID}"
-  ${If} $OnduraDesktop == 1
+  ${If} $OnduraDesktopKeep == 1
+    ; Nothing to do: shortcuts that are there still lead to the app.
+  ${ElseIf} $OnduraDesktop == 1
     CreateShortcut "$DESKTOP\${NAME}.lnk" "$INSTDIR\ondura-${ID}.exe" "" "$INSTDIR\icons\${ID}.ico" 0
     !insertmacro ONDURA_SET_AUMID "$DESKTOP\${NAME}.lnk" "${BUNDLEID}.${ID}"
   ${Else}
@@ -336,7 +332,10 @@ FunctionEnd
 
 !macro ONDURA_APP_REMOVE NAME
   Delete "$SMPROGRAMS\Ondura\${NAME}.lnk"
-  Delete "$DESKTOP\${NAME}.lnk"
+  ${If} $OnduraDesktopKeep != 1
+  ${OrIf} $OnduraGroupStays != 1
+    Delete "$DESKTOP\${NAME}.lnk"
+  ${EndIf}
 !macroend
 
 ; Shortcut names in every installer language (the language may change
@@ -490,6 +489,7 @@ FunctionEnd
   !insertmacro ONDURA_PROBE_FOLDER
   !insertmacro ONDURA_CLOSE_FOLDER
   Call OnduraDefaults
+  !insertmacro ONDURA_DESKTOP_KEEP
   ; The first versions installed per user. Ondura Setup removes such an
   ; installation, running as that user. Not from here: the registry of the
   ; user (HKCU) names the uninstaller, any program of theirs can write there,
@@ -500,6 +500,7 @@ FunctionEnd
   CreateDirectory "$SMPROGRAMS\Ondura"
   ; Archive and Forms shortcuts are removed first in every language, so a
   ; language change leaves no stale shortcut behind.
+  StrCpy $OnduraGroupStays $OnduraServer
   !insertmacro ONDURA_ARCHIVE_REMOVE
   !insertmacro ONDURA_FORMS_REMOVE
   ${If} $OnduraServer == 1
@@ -517,11 +518,13 @@ FunctionEnd
     ; Ondura Drive starts with Windows for the signed-in user; not without it.
     DeleteRegValue HKCU "Software\Microsoft\Windows\CurrentVersion\Run" "Ondura Drive"
   ${EndIf}
+  StrCpy $OnduraGroupStays $OnduraMail
   ${If} $OnduraMail == 1
     !insertmacro ONDURA_APP_SHORTCUT "Ondura Mail" "mail"
   ${Else}
     !insertmacro ONDURA_APP_REMOVE "Ondura Mail"
   ${EndIf}
+  StrCpy $OnduraGroupStays $OnduraOffice
   !insertmacro ONDURA_OFFICE_REMOVE
   ${If} $OnduraOffice == 1
     !insertmacro ONDURA_APP_SHORTCUT "$(OnduraNameText)" "text"
@@ -563,7 +566,9 @@ FunctionEnd
   WriteRegStr HKLM "${ONDURA_KEY}" "Mail" $OnduraMail
   WriteRegStr HKLM "${ONDURA_KEY}" "Office" $OnduraOffice
   WriteRegStr HKLM "${ONDURA_KEY}" "Server" $OnduraServer
-  WriteRegStr HKLM "${ONDURA_KEY}" "Desktop" $OnduraDesktop
+  ${If} $OnduraDesktopKeep != 1
+    WriteRegStr HKLM "${ONDURA_KEY}" "Desktop" $OnduraDesktop
+  ${EndIf}
 !macroend
 
 !macro NSIS_HOOK_PREUNINSTALL

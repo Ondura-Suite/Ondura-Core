@@ -876,8 +876,6 @@ LangString OnduraNameArchive ${LANG_CZECH} "Ondura Archive"
 LangString OnduraNameArchive ${LANG_POLISH} "Ondura Archive"
 
 Function .onInit
-  ; Ondura: whether desktop shortcuts are there before anything is removed.
-  Call OnduraDesktopProbe
   ${GetOptions} $CMDLINE "/P" $PassiveMode
   ${IfNot} ${Errors}
     StrCpy $PassiveMode 1
@@ -1152,8 +1150,8 @@ Section Install
 
   ; Create desktop shortcut for silent and passive installers
   ; because finish page will be skipped
-  ; Ondura: only while desktop shortcuts are wanted (OnduraDefaults: not
-  ; after the user deleted them, e.g. before a Store update).
+  ; Ondura: only while desktop shortcuts are wanted, and never in an
+  ; unattended update (OnduraDesktopKeep).
   ${If} $PassiveMode = 1
   ${OrIf} ${Silent}
     ${If} $OnduraDesktop == 1
@@ -1418,6 +1416,7 @@ Function CreateOrUpdateDesktopShortcut
   ${If} $WixMode = 0
     ${If} $UpdateMode = 1
     ${OrIf} $NoShortcutMode = 1
+    ${OrIf} $OnduraDesktopKeep = 1
       Return
     ${EndIf}
   ${EndIf}
