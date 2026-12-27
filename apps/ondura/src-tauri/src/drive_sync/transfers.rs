@@ -253,15 +253,29 @@ pub(super) fn keep_telling(hub: Arc<Hub>) {
 pub(super) struct Pins {
     /// The folders being downloaded.
     jobs: HashMap<PathBuf, Work>,
-    /// Files that couldn't be downloaded, and when: tried again later.
+    /// Files that couldn't be downloaded or freed, and when: tried again
+    /// later.
     failed: HashMap<PathBuf, std::time::Instant>,
+    /// The last round broke off: there is more to do.
+    unfinished: bool,
+    /// The folders of the last round, when that began, and how long it took
+    /// to look through them.
+    last: Option<(Vec<PathBuf>, std::time::Instant, Duration)>,
 }
+
+/// Something changed in the synced folders since they were looked through.
+pub(super) static CHANGED: AtomicBool = AtomicBool::new(false);
+/// A folder can't be watched: its changes aren't reported.
+pub(super) static UNWATCHED: AtomicBool = AtomicBool::new(false);
 
 /// Wait this long after a download that failed.
 const AGAIN: Duration = Duration::from_secs(60);
 /// The folders are looked through again after this long: more may have been
 /// chosen, or less.
 const ROUND: Duration = Duration::from_secs(15);
+/// Looking through the folders takes at most one part in this many of the
+/// time, however many files there are and however often they change.
+const SHARE: u32 = 20;
 
 /// A file to be kept on this device.
 struct Wanted {
@@ -275,14 +289,36 @@ impl Pins {
     /// Nothing is to be kept on this device any more, or not now.
     pub(super) fn stop(&mut self) {
         self.jobs.clear();
+        self.last = None;
+    }
+
+    /// A round, if there may be something to do. Whether there may be more.
+    pub(super) fn look(&mut self, roots: Vec<PathBuf>) -> bool {
+        if !self.due(&roots, CHANGED.load(Ordering::Relaxed) || UNWATCHED.load(Ordering::Relaxed)) {
+            return false;
+        }
+        // First: what changes from here on is for the next round.
+        CHANGED.store(false, Ordering::Relaxed);
+        self.round(roots)
+    }
+
+    fn due(&self, roots: &[PathBuf], changed: bool) -> bool {
+        let Some((before, at, took)) = &self.last else { return true };
+        if before != roots {
+            return true;
+        }
+        let since = at.elapsed();
+        since >= *took * SHARE && (changed || self.unfinished || since >= INTERVAL || self.failed.values().any(|at| at.elapsed() >= AGAIN))
     }
 
     /// One look through the sync roots. Whether there may be more to do.
-    pub(super) fn round(&mut self, roots: Vec<PathBuf>) -> bool {
+    fn round(&mut self, roots: Vec<PathBuf>) -> bool {
+        let began = std::time::Instant::now();
+        self.unfinished = false;
         self.failed.retain(|_, at| at.elapsed() < AGAIN);
-        let mut wanted = Vec::new();
-        for root in roots {
-            let tree = walk_local(&root, &mut Vec::new());
+        let (mut wanted, mut unwanted) = (Vec::new(), Vec::new());
+        for root in &roots {
+            let tree = glance_local(root);
             for (rel, n) in &tree {
                 if n.folder || !n.cloud.placeholder {
                     continue;
@@ -292,12 +328,23 @@ impl Pins {
                     if !self.failed.contains_key(&full) {
                         wanted.push(Wanted { job: root.join(chosen(&tree, rel)), full, size: n.size });
                     }
-                } else if n.cloud.unpinned
-                    && !n.cloud.dehydrated
-                    && let Err(e) = cloud::dehydrate(&full)
-                {
-                    tracing::warn!(error = %e, rel, "could not free up space");
+                } else if n.cloud.unpinned && !n.cloud.dehydrated && !self.failed.contains_key(&full) {
+                    unwanted.push(full);
                 }
+            }
+        }
+        self.last = Some((roots, began, began.elapsed()));
+        for full in unwanted {
+            // Meanwhile it may be gone, or to be kept.
+            if !std::fs::symlink_metadata(&full).is_ok_and(|m| {
+                let s = cloud::state(&m);
+                s.placeholder && s.unpinned && !s.dehydrated
+            }) {
+                continue;
+            }
+            if let Err(e) = cloud::dehydrate(&full) {
+                tracing::warn!(error = %e, path = %full.display(), "could not free up space");
+                self.failed.insert(full, std::time::Instant::now());
             }
         }
         let mut left: HashMap<&Path, (usize, u64)> = HashMap::new();
@@ -318,6 +365,7 @@ impl Pins {
         for w in wanted {
             // Paused, or the settings are about to change.
             if start.elapsed() > ROUND || guard::halting() || config().paused {
+                self.unfinished = true;
                 break;
             }
             // Meanwhile it may be here, gone, or no longer to be kept.
@@ -340,6 +388,7 @@ impl Pins {
                     lost += 1;
                     // The connection or the server, not the file.
                     if lost == 3 {
+                        self.unfinished = true;
                         return false;
                     }
                 }
@@ -419,6 +468,72 @@ mod tests {
         assert_eq!(shown(Status { state: "paused", ..Default::default() }).state, "paused");
         drop((outer, inner));
         assert_eq!(now(&dir), (vec![], vec![]));
+    }
+
+    #[test]
+    fn folders_are_looked_through_after_a_change() {
+        let roots = [PathBuf::from("/pins/OnduraDrive")];
+        let ago = |secs| std::time::Instant::now().checked_sub(Duration::from_secs(secs)).unwrap();
+        let looked = |secs, took| Pins { last: Some((roots.to_vec(), ago(secs), Duration::from_secs(took))), ..Default::default() };
+        assert!(Pins::default().due(&roots, false), "after the start");
+        // Nothing happened: only now and then.
+        assert!(!looked(60, 0).due(&roots, false));
+        assert!(looked(INTERVAL.as_secs() + 1, 0).due(&roots, false));
+        // A change, but not all the time when there are many files.
+        assert!(looked(5, 0).due(&roots, true));
+        assert!(!looked(5, 1).due(&roots, true));
+        assert!(looked(21, 1).due(&roots, true));
+        assert!(looked(5, 1).due(&[PathBuf::from("/pins/Andere")], false), "other folders");
+        // More to do, or to be tried again.
+        assert!(Pins { unfinished: true, ..looked(5, 0) }.due(&roots, false));
+        let failed = |secs| Pins { failed: [(roots[0].join("a.jpg"), ago(secs))].into(), ..looked(70, 0) };
+        assert!(!failed(30).due(&roots, false));
+        assert!(failed(61).due(&roots, false));
+    }
+
+    /// Windows reports "Always keep on this device" and "Free up space", and
+    /// a glance at the folder shows them.
+    #[cfg(windows)]
+    #[test]
+    fn windows_reports_what_is_to_be_kept() {
+        use ::notify::Watcher;
+        let root = std::env::temp_dir().join(format!("ondura-pins-{}", std::process::id()));
+        std::fs::create_dir_all(&root).unwrap();
+        let key = format!("pins-{}", std::process::id());
+        let fetch = |_: &cloud::Wanted, sink: &mut dyn FnMut(&[u8]) -> Result<(), String>| sink(&[7; 10_000]);
+        if let Err(e) = cloud::register(&root, &key, "Ondura test", Arc::new(fetch)) {
+            println!("no sync root here: {e}");
+            return;
+        }
+        cloud::create_folder(&root, "Bilder", 1, 1_700_000_000).unwrap();
+        cloud::create_file(&root.join("Bilder"), "a.jpg", 2, 10_000, 1_700_000_000).unwrap();
+        let file = root.join("Bilder").join("a.jpg");
+        let (tx, rx) = std::sync::mpsc::channel();
+        let mut watcher = ::notify::recommended_watcher(tx).unwrap();
+        watcher.watch(&root, ::notify::RecursiveMode::Recursive).unwrap();
+        let choose = |args: [&str; 2]| {
+            while rx.try_recv().is_ok() {}
+            assert!(std::process::Command::new("attrib").args(args).arg(&file).status().unwrap().success());
+            let until = std::time::Instant::now() + Duration::from_secs(10);
+            while !rx.recv_timeout(until.saturating_duration_since(std::time::Instant::now())).expect("reported").unwrap().paths.contains(&file) {}
+        };
+        let state = || {
+            let (glance, all) = (glance_local(&root)["Bilder/a.jpg"].cloud, walk_local(&root, &mut Vec::new())["Bilder/a.jpg"].cloud);
+            let of = |s: LocalState| (s.placeholder, s.pinned, s.unpinned, s.dehydrated);
+            assert_eq!(of(glance), of(all));
+            of(all)
+        };
+        choose(["+P", "-U"]);
+        assert_eq!(state(), (true, true, false, true));
+        let mut pins = Pins::default();
+        pins.round(vec![root.clone()]);
+        assert_eq!(state(), (true, true, false, false));
+        choose(["-P", "+U"]);
+        pins.round(vec![root.clone()]);
+        assert_eq!(state(), (true, false, true, true));
+        drop(watcher);
+        cloud::unregister(&root, &key);
+        let _ = std::fs::remove_dir_all(&root);
     }
 
     #[test]

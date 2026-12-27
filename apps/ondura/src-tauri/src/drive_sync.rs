@@ -34,7 +34,7 @@
 
 use std::collections::{BTreeMap, BTreeSet, HashMap, HashSet, VecDeque};
 use std::path::{Path, PathBuf};
-use std::sync::atomic::{AtomicU64, Ordering};
+use std::sync::atomic::{AtomicBool, AtomicU64, Ordering};
 use std::sync::{Arc, Mutex, OnceLock};
 use std::time::{Duration, SystemTime, UNIX_EPOCH};
 
@@ -668,6 +668,17 @@ fn seconds(time: std::io::Result<SystemTime>) -> i64 {
 /// The local tree (only metadata: reading would download placeholders).
 /// `unfit`: what can't be in a drive under its name.
 fn walk_local(root: &Path, unfit: &mut Vec<String>) -> BTreeMap<String, LocalNode> {
+    walk(root, unfit, |e| std::fs::symlink_metadata(e.path()))
+}
+
+/// The same from what the folders themselves say of their files. On Windows
+/// that opens no file, which makes it many times cheaper, but size and date
+/// of a file being written may be old: not for deciding what to sync.
+fn glance_local(root: &Path) -> BTreeMap<String, LocalNode> {
+    walk(root, &mut Vec::new(), std::fs::DirEntry::metadata)
+}
+
+fn walk(root: &Path, unfit: &mut Vec<String>, look: impl Fn(&std::fs::DirEntry) -> std::io::Result<std::fs::Metadata>) -> BTreeMap<String, LocalNode> {
     let mut out = BTreeMap::new();
     let mut stack = vec![(root.to_path_buf(), String::new())];
     while let Some((dir, rel)) = stack.pop() {
@@ -679,7 +690,7 @@ fn walk_local(root: &Path, unfit: &mut Vec<String>) -> BTreeMap<String, LocalNod
                 continue;
             }
             // Links (and Windows junctions in the profile) are not followed.
-            let Ok(meta) = std::fs::symlink_metadata(e.path()) else { continue };
+            let Ok(meta) = look(&e) else { continue };
             let state = cloud::state(&meta);
             if meta.file_type().is_symlink() {
                 continue;
@@ -1044,6 +1055,15 @@ fn save_state(dir: &Path, pair: &Pair, state: &HashMap<String, Seen>) {
     }
 }
 
+/// [`save_state`], unless that is what the file says already: it has several
+/// megabytes with many files, and most passes find nothing new.
+fn save_news(dir: &Path, pair: &Pair, state: &HashMap<String, Seen>) {
+    let written = std::fs::read(state_path(dir, pair)).ok().and_then(|b| serde_json::from_slice::<HashMap<String, Seen>>(&b).ok());
+    if written.as_ref() != Some(state) {
+        save_state(dir, pair, state);
+    }
+}
+
 fn parent_of(path: &str) -> Option<&str> {
     path.rsplit_once('/').map(|(p, _)| p)
 }
@@ -1338,9 +1358,9 @@ async fn sync_pair(remote: &Remote<'_>, pair: &Pair, skip: &HashSet<String>, dir
     }
     // Not what a pass that was cut off left over.
     drop(planned);
-    save_state(dir, pair, &seen);
+    save_news(dir, pair, &seen);
     std::mem::take(&mut pass.dates).finish(remote, pair, &l, &r, &mut seen).await;
-    save_state(dir, pair, &seen);
+    save_news(dir, pair, &seen);
     if pair.virt && !halted {
         let (root, l, seen) = (pair.local.clone(), l, seen.clone());
         let marked = tokio::task::spawn_blocking(move || states::settle(&root, &l, &seen)).await.unwrap_or_default();
@@ -2436,7 +2456,9 @@ fn library_root_key(key: &str, drive: i64) -> String {
 }
 
 /// "Always keep on this device" / "Free up space" in the Explorer take
-/// effect within seconds, not only with the next pass.
+/// effect within seconds, not only with the next pass. Windows reports them
+/// as a change of the file ([`watch_local`]), so the folders are only looked
+/// through after one.
 fn watch_pins() {
     std::thread::spawn(|| {
         let mut pins = transfers::Pins::default();
@@ -2444,7 +2466,7 @@ fn watch_pins() {
             let c = config();
             if c.account.is_none() || c.paused || !virtualized(&c) {
                 pins.stop();
-            } else if pins.round(pairs(&c).into_iter().filter(|p| p.virt).map(|p| p.local).collect()) {
+            } else if pins.look(pairs(&c).into_iter().filter(|p| p.virt).map(|p| p.local).collect()) {
                 continue;
             }
             std::thread::sleep(Duration::from_secs(4));
@@ -2470,6 +2492,7 @@ fn watch_local(hub: Arc<Hub>) {
             Ok(w) => w,
             Err(e) => {
                 tracing::warn!(error = %e, "no file system notifications; Ondura Drive syncs every few minutes");
+                transfers::UNWATCHED.store(true, Ordering::Relaxed);
                 return;
             }
         };
@@ -2488,11 +2511,16 @@ fn watch_local(hub: Arc<Hub>) {
                 for p in &watching {
                     let _ = watcher.unwatch(p);
                 }
+                let mut unwatched = false;
                 for p in &want {
                     if let Err(e) = watcher.watch(p, RecursiveMode::Recursive) {
                         tracing::warn!(error = %e, path = %p.display(), "can't watch folder");
+                        unwatched = true;
                     }
                 }
+                transfers::UNWATCHED.store(unwatched, Ordering::Relaxed);
+                // What changed before they were watched.
+                transfers::CHANGED.store(true, Ordering::Relaxed);
                 // One that went, or is back.
                 if want != watching {
                     hub.wake.notify_one();
@@ -2500,14 +2528,19 @@ fn watch_local(hub: Arc<Hub>) {
                 (watching, renewed) = (want, made);
             }
             match rx.recv_timeout(changed.map_or(Duration::from_secs(2), |t| QUIET.saturating_sub(t.elapsed()))) {
-                Ok(Ok(event)) => {
-                    // Our own partial downloads and Office's lock files don't count.
-                    let relevant = event.paths.iter().any(|p| p.file_name().is_some_and(|n| !ignored(&n.to_string_lossy())));
-                    if relevant && !matches!(event.kind, ::notify::EventKind::Access(_)) {
-                        changed = Some(std::time::Instant::now());
+                // With all that came meanwhile: a folder copied here reports
+                // thousands.
+                Ok(first) => {
+                    for event in std::iter::once(first).chain(rx.try_iter().take(10_000)).flatten() {
+                        // Our own partial downloads and Office's lock files don't count.
+                        let relevant = event.paths.iter().any(|p| p.file_name().is_some_and(|n| !ignored(&n.to_string_lossy())));
+                        if relevant && !matches!(event.kind, ::notify::EventKind::Access(_)) {
+                            transfers::CHANGED.store(true, Ordering::Relaxed);
+                            changed = Some(std::time::Instant::now());
+                        }
                     }
                 }
-                Ok(Err(_)) | Err(std::sync::mpsc::RecvTimeoutError::Timeout) => {}
+                Err(std::sync::mpsc::RecvTimeoutError::Timeout) => {}
                 Err(std::sync::mpsc::RecvTimeoutError::Disconnected) => return,
             }
             if changed.is_some_and(|t| t.elapsed() >= QUIET) {
@@ -3414,6 +3447,32 @@ mod tests {
     }
 
     #[test]
+    fn a_state_is_only_written_when_it_changed() {
+        let dir = std::env::temp_dir().join(format!("ondura-news-{}", std::process::id()));
+        let pair = Pair { id: "root".into(), drive: None, base: None, local: dir.join("Ordner"), remote: None, virt: false, kept: Vec::new() };
+        let file = state_path(&dir, &pair);
+        let written = || std::fs::metadata(&file).unwrap().modified().unwrap();
+        let mut seen: HashMap<String, Seen> = HashMap::new();
+        save_news(&dir, &pair, &seen);
+        assert!(file.exists(), "also an empty one: it says that the folder was synced");
+        seen.insert("a.txt".into(), Seen { id: 1, folder: false, size: 1, r: 2, l: 3, c: None });
+        save_news(&dir, &pair, &seen);
+        assert_eq!(load_state(&dir, &pair), seen);
+        let old = SystemTime::now() - Duration::from_secs(60);
+        std::fs::File::options().write(true).open(&file).unwrap().set_modified(old).unwrap();
+        let before = written();
+        save_news(&dir, &pair, &seen);
+        assert_eq!(written(), before);
+        seen.get_mut("a.txt").unwrap().l = 4;
+        save_news(&dir, &pair, &seen);
+        assert_eq!(load_state(&dir, &pair), seen);
+        std::fs::write(&file, b"{").unwrap();
+        save_news(&dir, &pair, &seen);
+        assert_eq!(load_state(&dir, &pair), seen, "a broken one");
+        std::fs::remove_dir_all(dir).unwrap();
+    }
+
+    #[test]
     fn walks_local_folders() {
         let dir = std::env::temp_dir().join(format!("ondura-drive-test-{}", std::process::id()));
         std::fs::create_dir_all(dir.join("Projekte/Alt")).unwrap();
@@ -3424,6 +3483,7 @@ mod tests {
         assert!(t["Projekte/Alt"].folder);
         assert_eq!(t["Projekte/Plan.txt"].size, 1);
         assert!(!t.contains_key("~$Plan.docx"));
+        assert_eq!(format!("{t:?}"), format!("{:?}", glance_local(&dir)));
         std::fs::remove_dir_all(dir).unwrap();
     }
 }
