@@ -1836,7 +1836,9 @@ async fn sync_path(remote: &Remote<'_>, pair: &Pair, path: &str, l: &BTreeMap<St
             let mark = async || {
                 if pair.virt && !ln.cloud.placeholder {
                     let (f, id) = (full.clone(), rn.id);
-                    let _ = blocking(move || cloud::mark_in_sync(&f, id)).await;
+                    if let Err(e) = blocking(move || cloud::mark_in_sync(&f, id)).await {
+                        tracing::warn!(error = %e, path, "could not mark as in sync");
+                    }
                 }
             };
             let Some(s) = s else {

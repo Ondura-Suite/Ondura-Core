@@ -319,7 +319,7 @@ mod imp {
 
     use windows::Win32::Foundation::{ERROR_NOT_A_CLOUD_FILE, HANDLE, NTSTATUS};
     use windows::Win32::Storage::CloudFilters::*;
-    use windows::Win32::Storage::FileSystem::{FILE_ATTRIBUTE_DIRECTORY, FILE_ATTRIBUTE_HIDDEN, FILE_ATTRIBUTE_NORMAL, FILE_BASIC_INFO, FILE_FLAG_BACKUP_SEMANTICS, FILE_FLAG_OPEN_REPARSE_POINT, FILE_READ_ATTRIBUTES, FILE_ATTRIBUTE_READONLY, FILE_FLAGS_AND_ATTRIBUTES, FILE_WRITE_ATTRIBUTES, GetDiskFreeSpaceExW, MOVE_FILE_FLAGS, MoveFileExW, SetFileAttributesW};
+    use windows::Win32::Storage::FileSystem::{FILE_ATTRIBUTE_DIRECTORY, FILE_ATTRIBUTE_HIDDEN, FILE_ATTRIBUTE_NORMAL, FILE_BASIC_INFO, FILE_FLAG_BACKUP_SEMANTICS, FILE_FLAG_OPEN_REPARSE_POINT, FILE_READ_ATTRIBUTES, FILE_READ_DATA, FILE_SHARE_DELETE, FILE_SHARE_READ, FILE_SHARE_WRITE, WRITE_DAC, FILE_ATTRIBUTE_READONLY, FILE_FLAGS_AND_ATTRIBUTES, FILE_WRITE_ATTRIBUTES, GetDiskFreeSpaceExW, MOVE_FILE_FLAGS, MoveFileExW, SetFileAttributesW};
     use windows::core::{HSTRING, PCWSTR};
 
     const FILE_ATTRIBUTE_PINNED: u32 = 0x0008_0000;
@@ -605,17 +605,42 @@ mod imp {
         create(dir, name, id, metadata(0, mtime, true), CF_PLACEHOLDER_CREATE_FLAG_MARK_IN_SYNC | CF_PLACEHOLDER_CREATE_FLAG_DISABLE_ON_DEMAND_POPULATION)
     }
 
-    struct Handle(HANDLE);
+    enum Handle {
+        /// Makes way for other programs.
+        Oplock(HANDLE),
+        /// A read-only file.
+        Plain(std::fs::File),
+    }
+    impl Handle {
+        fn win(&self) -> HANDLE {
+            use std::os::windows::io::AsRawHandle;
+            match self {
+                Handle::Oplock(h) => unsafe { CfGetWin32HandleFromProtectedHandle(*h) },
+                Handle::Plain(f) => HANDLE(f.as_raw_handle()),
+            }
+        }
+    }
     impl Drop for Handle {
         fn drop(&mut self) {
-            unsafe { CfCloseHandle(self.0) };
+            if let Handle::Oplock(h) = self {
+                unsafe { CfCloseHandle(*h) };
+            }
         }
     }
 
     fn open(path: &Path, flags: CF_OPEN_FILE_FLAGS) -> Result<Handle, String> {
+        use std::os::windows::fs::OpenOptionsExt;
+        // Nobody may open a read-only file for writing, us included. The right
+        // to change its permissions is enough for Windows here, and the file
+        // stays read-only.
+        if flags.contains(CF_OPEN_FILE_FLAG_WRITE_ACCESS) && std::fs::symlink_metadata(path).is_ok_and(|m| !m.is_dir() && m.permissions().readonly()) {
+            let share = if flags.contains(CF_OPEN_FILE_FLAG_EXCLUSIVE) { 0 } else { (FILE_SHARE_READ | FILE_SHARE_WRITE | FILE_SHARE_DELETE).0 };
+            let f = std::fs::OpenOptions::new().access_mode((FILE_READ_DATA | FILE_READ_ATTRIBUTES | FILE_WRITE_ATTRIBUTES | WRITE_DAC).0).share_mode(share).custom_flags(FILE_FLAG_OPEN_REPARSE_POINT.0).open(path);
+            return f.map(Handle::Plain).map_err(|e| e.to_string());
+        }
         let p = wide(path.as_os_str());
         let h = unsafe { CfOpenFileWithOplock(PCWSTR(p.as_ptr()), flags) }.map_err(err)?;
-        Ok(Handle(h))
+        Ok(Handle::Oplock(h))
     }
 
     /// After an upload (or for a file that was there before the Ondura folder
@@ -623,7 +648,7 @@ mod imp {
     pub fn mark_in_sync(path: &Path, id: i64) -> Result<(), String> {
         let meta = std::fs::symlink_metadata(path).map_err(|e| e.to_string())?;
         let h = open(path, CF_OPEN_FILE_FLAG_WRITE_ACCESS)?;
-        let win = unsafe { CfGetWin32HandleFromProtectedHandle(h.0) };
+        let win = h.win();
         let identity = id.to_le_bytes();
         if state(&meta).placeholder {
             unsafe { CfUpdatePlaceholder(win, None, Some(identity.as_ptr() as *const _), identity.len() as u32, None, CF_UPDATE_FLAG_MARK_IN_SYNC, None, None) }.map_err(err)
@@ -765,7 +790,7 @@ mod imp {
     /// or right away when it is to be kept on this device).
     pub fn replace_content(path: &Path, id: i64, size: u64, mtime: i64) -> Result<(), String> {
         let h = open(path, CF_OPEN_FILE_FLAG_WRITE_ACCESS | CF_OPEN_FILE_FLAG_EXCLUSIVE)?;
-        let win = unsafe { CfGetWin32HandleFromProtectedHandle(h.0) };
+        let win = h.win();
         let meta = metadata(size, mtime, false);
         let identity = id.to_le_bytes();
         let all = [CF_FILE_RANGE { StartingOffset: 0, Length: -1 }];
@@ -775,14 +800,14 @@ mod imp {
     /// "Always keep on this device": download now.
     pub fn hydrate(path: &Path) -> Result<(), String> {
         let h = open(path, CF_OPEN_FILE_FLAG_NONE)?;
-        let win = unsafe { CfGetWin32HandleFromProtectedHandle(h.0) };
+        let win = h.win();
         unsafe { CfHydratePlaceholder(win, 0, -1, CF_HYDRATE_FLAG_NONE, None) }.map_err(err)
     }
 
     /// "Free up space": drop the content, keep the file listed.
     pub fn dehydrate(path: &Path) -> Result<(), String> {
         let h = open(path, CF_OPEN_FILE_FLAG_WRITE_ACCESS | CF_OPEN_FILE_FLAG_EXCLUSIVE)?;
-        let win = unsafe { CfGetWin32HandleFromProtectedHandle(h.0) };
+        let win = h.win();
         unsafe { CfDehydratePlaceholder(win, 0, -1, CF_DEHYDRATE_FLAG_NONE, None) }.map_err(err)
     }
 
@@ -1242,6 +1267,26 @@ mod explorer {
         assert!(!marked(&file).unwrap().1);
         println!("changed file: {:?} {}", marked(&folder), shown(&folder));
         mark_in_sync(&file, 3).unwrap();
+
+        // A read-only file is marked like any other, stays read-only, and can
+        // take a new version and give up its content.
+        let fixed = folder.join("Notizbuch.url");
+        let read_only = |p: &Path| std::fs::symlink_metadata(p).unwrap().permissions().readonly();
+        std::fs::write(&fixed, "[InternetShortcut]").unwrap();
+        let mut perm = std::fs::metadata(&fixed).unwrap().permissions();
+        perm.set_readonly(true);
+        std::fs::set_permissions(&fixed, perm).unwrap();
+        mark_in_sync(&fixed, 4).unwrap();
+        println!("read-only: {:?} {}", marked(&fixed), shown(&fixed));
+        assert!(marked(&fixed).unwrap().1 && read_only(&fixed));
+        assert_eq!(std::fs::read_to_string(&fixed).unwrap(), "[InternetShortcut]");
+        mark_in_sync(&fixed, 4).unwrap();
+        dehydrate(&fixed).unwrap();
+        assert!(state(&std::fs::symlink_metadata(&fixed).unwrap()).dehydrated && read_only(&fixed));
+        replace_content(&fixed, 4, 20, 1_700_000_000).unwrap();
+        println!("read-only, new version: {:?} {}", marked(&fixed), shown(&fixed));
+        assert!(marked(&fixed).unwrap().1);
+        assert_eq!(std::fs::symlink_metadata(&fixed).unwrap().len(), 20);
 
         // What is never synced.
         let own = folder.join("desktop.ini");
