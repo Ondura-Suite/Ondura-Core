@@ -608,6 +608,8 @@ fn go_on(dir: &Path, mut m: Move) -> CmdResult<()> {
     // Cut off between two steps. (Not when only a few files are left: it may
     // have been put elsewhere since.)
     if m.left.is_none() && cloud::known_folder(&id).is_some_and(|p| p != m.to) {
+        // Windows would take a place that isn't there as well.
+        std::fs::create_dir_all(&m.to).map_err(|e| format!("{}: {e}", m.to.display()))?;
         cloud::set_known_folder(&id, &m.to)?;
     }
     if !m.back {
