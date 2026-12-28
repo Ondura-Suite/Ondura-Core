@@ -255,6 +255,24 @@ fn problem(pair: &Pair, path: &str, why: String) {
     }
 }
 
+/// What the server refused because the drive wasn't as the pass had seen it
+/// ([`changed_meanwhile`]): in how many passes in a row, and when last.
+static REFUSED: Mutex<BTreeMap<String, (u32, std::time::Instant)>> = Mutex::new(BTreeMap::new());
+
+fn refused(pair: &Pair, path: &str) {
+    let mut list = REFUSED.lock().unwrap();
+    let times = list.get(&shown(pair, path)).map_or(0, |(n, _)| *n);
+    list.insert(shown(pair, path), (times + 1, std::time::Instant::now()));
+}
+
+/// Whether `path` is left alone for now. Once or twice another computer was
+/// faster; after that there is another reason, and a big file would be sent
+/// again and again. It is shown, and tried after a longer while each time.
+fn refused_often(pair: &Pair, path: &str) -> bool {
+    let list = REFUSED.lock().unwrap();
+    !list.is_empty() && list.get(&shown(pair, path)).is_some_and(|(n, last)| *n > 2 && last.elapsed() < INTERVAL * *n)
+}
+
 /// A file that differs from the drive's and is newer, found when a folder is
 /// synced for the first time.
 #[derive(Debug, Clone, Serialize, PartialEq)]
@@ -973,6 +991,9 @@ struct RemoteTree {
     newest: Option<i64>,
     /// Big files on their way ([`PIECES`]), and when their last piece came.
     pieces: Vec<(i64, i64)>,
+    /// Documents of the web app. They have no file on disk, but a name, and
+    /// asked for that the server takes them.
+    docs: HashSet<String>,
 }
 
 impl RemoteTree {
@@ -1000,11 +1021,14 @@ impl RemoteTree {
         if name.starts_with(PIECES) && kind == "file" {
             self.pieces.extend(it["id"].as_i64().zip(it["contents"].as_i64()));
         }
-        // Documents of the web app have no file on disk.
-        if kind == "doc" || ignored(name) || (rel.is_empty() && skip.contains(name)) {
+        let path = join(rel, name);
+        if kind == "doc" {
+            self.docs.insert(path);
             return None;
         }
-        let path = join(rel, name);
+        if ignored(name) || (rel.is_empty() && skip.contains(name)) {
+            return None;
+        }
         if !crate::names::fits_drive(name) {
             self.unfit.push(path);
             return None;
@@ -1237,6 +1261,8 @@ struct Pass {
     mark: guard::Mark,
     /// See [`RemoteTree::newest`].
     newest: Option<i64>,
+    /// See [`RemoteTree::docs`].
+    docs: HashSet<String>,
     /// Many files were deleted here (in the drive): none is deleted on the
     /// other side until the user has decided.
     hold_here: bool,
@@ -1392,6 +1418,7 @@ async fn sync_pair(remote: &Remote<'_>, pair: &Pair, skip: &HashSet<String>, dir
     let mut pass = Pass {
         mark,
         newest: tree.newest,
+        docs: tree.docs,
         hold_here: !guard::may_delete(&pair.id, Side::Here, &deleted_in(Side::Here), files),
         hold_drive: !guard::may_delete(&pair.id, Side::Drive, &deleted_in(Side::Drive), files),
         dates: dates::Dates::default(),
@@ -1428,14 +1455,24 @@ async fn sync_pair(remote: &Remote<'_>, pair: &Pair, skip: &HashSet<String>, dir
             planned.over(&path, false);
             continue;
         }
+        if refused_often(pair, &path) {
+            problem(pair, &path, changed_meanwhile());
+            planned.over(&path, false);
+            left.insert(path);
+            continue;
+        }
         let before = seen.get(&path).cloned();
         let step = sync_path(remote, pair, &path, &l, &r, &mut seen, &mut ids, base, now, &mut pass).await;
         // Another computer was faster: the next pass sees what it did.
         if step.as_ref().is_err_and(|e| *e == changed_meanwhile()) {
             tracing::info!(path, "changed in the drive since the pass began");
+            refused(pair, &path);
             planned.over(&path, false);
             left.insert(path);
             continue;
+        }
+        if step.is_ok() {
+            REFUSED.lock().unwrap().remove(&shown(pair, &path));
         }
         // A file that can't be read (in use, only at another cloud storage)
         // says nothing about the next one.
@@ -1912,17 +1949,19 @@ fn path_in(pair: &Pair, full: &Path) -> String {
     rel.components().map(|c| c.as_os_str().to_string_lossy()).collect::<Vec<_>>().join("/")
 }
 
-/// Sends a local file to the drive; on a sync root it becomes the in-sync
-/// placeholder of the new item.
-/// `replace`: the drive's item of the same name (a big file takes its place,
-/// and so does one that the server would take for another of that name), as the
-/// pass saw it (`newest`: [`RemoteTree::newest`]).
+/// Sends a local file (`path` in the drive) to the drive; on a sync root it
+/// becomes the in-sync placeholder of the new item.
+/// `replace`: the drive's item of the same name, as the pass saw it. A big
+/// file takes its place, and so does one whose name the server would take for
+/// something else.
 #[allow(clippy::too_many_arguments)]
-async fn send_up(remote: &Remote<'_>, pair: &Pair, full: &Path, name: &str, parent: Option<i64>, ln: &LocalNode, replace: Option<&RemoteNode>, newest: Option<i64>) -> CmdResult<Seen> {
+async fn send_up(remote: &Remote<'_>, pair: &Pair, full: &Path, path: &str, parent: Option<i64>, ln: &LocalNode, replace: Option<&RemoteNode>, pass: &Pass) -> CmdResult<Seen> {
+    let name = name_of(path);
+    let beside = replace.is_some_and(|there| there.behind) || pass.docs.contains(path);
     let unreadable = |e: std::io::Error| if foreign(pair, ln) { ondura_i18n::tr!("Diese Datei liegt nur online bei einem anderen Cloudspeicher und lässt sich hier nicht lesen. Laden Sie sie dort herunter, dann wird sie synchronisiert.") } else { e.to_string() };
     let running = transfers::Running::start("upload", &path_in(pair, full), full, ln.size);
-    let (id, contents) = if ln.size > MAX_FILE || replace.is_some_and(|there| there.behind) {
-        send_big(remote, full, name, &pieces_name(pair, name), parent, replace, newest, ln.mtime, &running).await?
+    let (id, contents) = if ln.size > MAX_FILE || beside {
+        send_big(remote, full, name, &pieces_name(pair, name), parent, replace, beside, pass.newest, ln.mtime, &running).await?
     } else {
         let data = std::fs::read(full).map_err(unreadable)?;
         remote.upload_told(parent, name, data, ln.mtime, over(replace), running.progress()).await?
@@ -1957,10 +1996,10 @@ fn pieces_name(pair: &Pair, name: &str) -> String {
 
 /// A file over the server's request size: sent in pieces under a hidden
 /// name (which sync clients leave out), then put in place, so nobody sees
-/// it half written. An older drive item of the same name goes to the
-/// recycle bin.
+/// it half written. An older drive item of the same name (`replace`) goes to
+/// the recycle bin, `beside`: something else has the name as well.
 #[allow(clippy::too_many_arguments)]
-async fn send_big(remote: &Remote<'_>, full: &Path, name: &str, hidden: &str, parent: Option<i64>, replace: Option<&RemoteNode>, newest: Option<i64>, modified: i64, running: &transfers::Running) -> CmdResult<(i64, Option<i64>)> {
+async fn send_big(remote: &Remote<'_>, full: &Path, name: &str, hidden: &str, parent: Option<i64>, replace: Option<&RemoteNode>, beside: bool, newest: Option<i64>, modified: i64, running: &transfers::Running) -> CmdResult<(i64, Option<i64>)> {
     use std::io::Read;
     let mut file = std::fs::File::open(full).map_err(|e| e.to_string())?;
     let piece = |file: &mut std::fs::File| -> CmdResult<Vec<u8>> {
@@ -1982,7 +2021,7 @@ async fn send_big(remote: &Remote<'_>, full: &Path, name: &str, hidden: &str, pa
             remote.delete_seen(old.id, newest).await?;
         }
         // Not beside what another computer sent, only beside what was there.
-        let taken = if replace.is_some_and(|old| old.behind) { None } else { Some("refuse") };
+        let taken = if beside { None } else { Some("refuse") };
         wrote();
         remote.req.json("POST", "/cloud/rename", "", Some(&json!({ "item": id, "name": name, "taken": taken }))).await.map(|_| ())
     };
@@ -2099,7 +2138,7 @@ async fn first_meeting(remote: &Remote<'_>, pair: &Pair, path: &str, full: &Path
     match keep {
         Keep::Both => keep_both(remote, pair, path, full, ln, rn, parent, l, r, seen, pass).await?,
         Keep::Here => {
-            let new = send_up(remote, pair, full, name_of(path), parent, ln, Some(rn), pass.newest).await?;
+            let new = send_up(remote, pair, full, path, parent, ln, Some(rn), pass).await?;
             note_sized(path, "upload", Some(ln.size));
             seen.insert(path.into(), new);
         }
@@ -2180,7 +2219,7 @@ async fn sync_path(remote: &Remote<'_>, pair: &Pair, path: &str, l: &BTreeMap<St
                         note(path, "skipped");
                         return Ok(Step::Done);
                     }
-                    let new = send_up(remote, pair, &full, name_of(path), parent, ln, Some(rn), pass.newest).await?;
+                    let new = send_up(remote, pair, &full, path, parent, ln, Some(rn), pass).await?;
                     note_sized(path, "upload", Some(ln.size));
                     seen.insert(path.into(), new);
                 }
@@ -2260,7 +2299,7 @@ async fn sync_path(remote: &Remote<'_>, pair: &Pair, path: &str, l: &BTreeMap<St
                     note(path, "skipped");
                     return Ok(Step::Done);
                 }
-                let new = send_up(remote, pair, &full, name_of(path), parent(ids)?, ln, None, pass.newest).await?;
+                let new = send_up(remote, pair, &full, path, parent(ids)?, ln, None, pass).await?;
                 note_sized(path, "upload", Some(ln.size));
                 seen.insert(path.into(), new);
             }
@@ -2392,8 +2431,9 @@ async fn keep_both(remote: &Remote<'_>, pair: &Pair, path: &str, full: &Path, ln
     std::fs::rename(full, &moved).map_err(|e| e.to_string())?;
     pass.dates.touch(path, ln.mtime);
     if ln.size <= LARGEST {
-        let new = send_up(remote, pair, &moved, &other, parent, ln, None, pass.newest).await?;
-        seen.insert(join(folder, &other), new);
+        let other = join(folder, &other);
+        let new = send_up(remote, pair, &moved, &other, parent, ln, None, pass).await?;
+        seen.insert(other, new);
     }
     if let Some(new) = bring_down(remote, pair, full, rn, None).await? {
         note_sized(path, "conflict", Some(rn.size));
@@ -4710,6 +4750,104 @@ mod live {
         end.sort();
         assert_eq!(here(), end);
         assert_eq!(there().await, end);
+        remote.delete(base).await.unwrap();
+        let _ = std::fs::remove_dir_all(&tmp);
+    }
+
+    /// What is refused in every pass is shown after a while and left alone,
+    /// instead of being sent without end.
+    #[tokio::test]
+    #[ignore]
+    async fn refused_again_and_again() {
+        let Some((account, password)) = signed_in() else { return };
+        let req = Request { account: &account, password };
+        let drive = personal_drive(&req).await.unwrap();
+        let remote = Remote { req, drive };
+        let tmp = std::env::temp_dir().join(format!("ondura-drive-refused-{}", run()));
+        let (local, state) = (tmp.join("Ordner"), tmp.join("state"));
+        let base = remote.folder(None, &format!("Refused {}", run()), None).await.unwrap();
+        let pair = Pair { id: format!("refused-{}", run()), drive: None, base: Some(base), local: local.clone(), remote: None, virt: false, kept: Vec::new() };
+        let write = |text: &str| {
+            std::fs::create_dir_all(&local).unwrap();
+            std::fs::write(local.join("Plan.txt"), text).unwrap();
+            age(&local.join("Plan.txt"));
+        };
+        // How much a pass sent, and what it couldn't sync.
+        let pass = async || {
+            PROBLEMS.lock().unwrap().clear();
+            let before = WRITES.load(Ordering::Relaxed);
+            sync_pair(&remote, &pair, &HashSet::new(), &state).await.unwrap();
+            (WRITES.load(Ordering::Relaxed) - before, PROBLEMS.lock().unwrap().len())
+        };
+        write("alt");
+        assert_eq!(pass().await.1, 0);
+        let looked = remote.tree().await.unwrap();
+        remote.upload(Some(base), "Plan.txt", b"dort".to_vec(), now()).await.unwrap();
+        write("hier");
+        for (sent, problems) in [(1, 0), (1, 0), (1, 0), (0, 1), (0, 1)] {
+            REMOTE_SEQ.lock().unwrap().insert(drive, 7);
+            TREES.lock().unwrap().insert(drive, (7, WRITES.load(Ordering::Relaxed), std::time::Instant::now(), Arc::clone(&looked)));
+            assert_eq!(pass().await, (sent, problems));
+        }
+        REMOTE_SEQ.lock().unwrap().clear();
+        // Later it is tried again.
+        let name = shown(&pair, "Plan.txt");
+        let ago = std::time::Instant::now().checked_sub(INTERVAL * 3).unwrap();
+        assert_eq!(REFUSED.lock().unwrap().insert(name.clone(), (3, ago)).unwrap().0, 3);
+        assert_eq!(pass().await.1, 0);
+        assert!(!REFUSED.lock().unwrap().contains_key(&name));
+        let (_, there) = tree(&remote, &format!("Refused {}", run())).await;
+        assert_eq!(there.into_keys().collect::<Vec<_>>(), walk_local(&local, &mut Vec::new()).into_keys().collect::<Vec<_>>());
+        assert_eq!(std::fs::read_to_string(local.join("Plan.txt")).unwrap(), "dort");
+        assert_eq!(std::fs::read_to_string(local.join(conflict_name("Plan.txt", &computer_name()))).unwrap(), "hier");
+        remote.delete(base).await.unwrap();
+        let _ = std::fs::remove_dir_all(&tmp);
+    }
+
+    /// A document of the web app can have the name of a file: both are in the
+    /// drive, the file is on the computer.
+    #[tokio::test]
+    #[ignore]
+    async fn a_document_has_the_name_of_a_file() {
+        let Some((account, password)) = signed_in() else { return };
+        let req = Request { account: &account, password };
+        let drive = personal_drive(&req).await.unwrap();
+        let remote = Remote { req, drive };
+        let tmp = std::env::temp_dir().join(format!("ondura-drive-document-{}", run()));
+        let (local, state) = (tmp.join("Ordner"), tmp.join("state"));
+        let base = remote.folder(None, &format!("Document {}", run()), None).await.unwrap();
+        let pair = Pair { id: format!("document-{}", run()), drive: None, base: Some(base), local: local.clone(), remote: None, virt: false, kept: Vec::new() };
+        for name in ["Film", "Plan"] {
+            remote.req.json("POST", "/cloud/doc", "", Some(&json!({ "drive": drive, "parent": base, "name": name }))).await.unwrap();
+        }
+        // The files in the drive; the documents are always there.
+        let there = async || {
+            let items = remote.items(Some(base)).await.unwrap();
+            assert_eq!(items.iter().filter(|i| i["kind"] == "doc").count(), 2);
+            items.iter().filter(|i| i["kind"] == "file").map(|i| (i["name"].as_str().unwrap().to_string(), i["size"].as_u64().unwrap())).collect::<BTreeMap<_, _>>()
+        };
+        let pass = async || {
+            PROBLEMS.lock().unwrap().clear();
+            let before = WRITES.load(Ordering::Relaxed);
+            sync_pair(&remote, &pair, &HashSet::new(), &state).await.unwrap();
+            assert_eq!(*PROBLEMS.lock().unwrap(), []);
+            WRITES.load(Ordering::Relaxed) - before
+        };
+        std::fs::create_dir_all(&local).unwrap();
+        // New, and then changed.
+        for more in [1, 2] {
+            let files = BTreeMap::from([("Film".to_string(), MAX_FILE + more), ("Plan".to_string(), more)]);
+            for (name, size) in &files {
+                std::fs::write(local.join(name), vec![7; *size as usize]).unwrap();
+                age(&local.join(name));
+            }
+            assert!(pass().await > 0);
+            assert_eq!(there().await, files);
+            assert_eq!(pass().await, 0);
+        }
+        std::fs::remove_file(local.join("Plan")).unwrap();
+        pass().await;
+        assert_eq!(there().await.into_keys().collect::<Vec<_>>(), ["Film"]);
         remote.delete(base).await.unwrap();
         let _ = std::fs::remove_dir_all(&tmp);
     }
