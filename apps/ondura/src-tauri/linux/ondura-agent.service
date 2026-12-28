@@ -14,12 +14,14 @@ Restart=on-failure
 RestartSec=30
 Nice=10
 # Root only to read the serial number: without any capability, with a
-# read-only system and without the homes.
+# read-only system (what the update helper is about to install included),
+# without the homes, and without a way to have systemd do something as root.
 CapabilityBoundingSet=
 NoNewPrivileges=true
 ProtectSystem=strict
 ProtectHome=true
-ReadWritePaths=/var/lib/ondura
+ReadWritePaths=-/var/lib/ondura/agent -/var/lib/ondura/updates
+InaccessiblePaths=-/run/systemd/private -/run/dbus
 PrivateTmp=true
 ProtectKernelModules=true
 ProtectControlGroups=true

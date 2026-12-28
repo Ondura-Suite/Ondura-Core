@@ -826,10 +826,6 @@ pub(crate) fn drive_tray(app: &AppHandle, state: &str, error: Option<&str>) {
     let _ = tray.set_tooltip(Some(tip));
 }
 
-/// Logs to stderr and, since a Windows app has no console, to
-/// `<local data>/logs/ondura.log` (all apps of the suite append to it; it
-/// starts over once it is larger than 5 MB). The file is what a user can
-/// send when something hangs.
 /// The servers of the signed-in Ondura accounts, kept in this store too.
 fn ondura_servers(store: &Store) -> Vec<String> {
     store.setting("ondura.accounts").ok().flatten().and_then(|v| serde_json::from_str::<Vec<serde_json::Value>>(&v).ok()).unwrap_or_default().iter().filter_map(|a| a["server"].as_str().map(String::from)).collect()
@@ -848,6 +844,10 @@ fn open_for_previews() -> Result<(), String> {
     Ok(())
 }
 
+/// Logs to stderr and, since a Windows app has no console, to
+/// `<local data>/logs/ondura.log` (all apps of the suite append to it; it
+/// starts over once it is larger than 5 MB). The file is what a user can
+/// send when something hangs.
 fn init_logging() {
     use tracing_subscriber::fmt::writer::MakeWriterExt;
     let filter = || tracing_subscriber::EnvFilter::try_from_default_env().unwrap_or_else(|_| "info,ondura=debug,ondura_app=debug".into());

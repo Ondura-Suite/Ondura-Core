@@ -247,11 +247,14 @@ pub fn available() -> bool {
     }
 }
 
-/// Whether the agent is running (it may be on its way up).
+/// Whether the agent is running, or will without anybody's doing.
 pub fn running() -> bool {
     #[cfg(windows)]
     {
-        status().is_some_and(|s| s != windows_service::service::ServiceState::Stopped)
+        use windows_service::service::{ServiceStartType, ServiceState};
+        // SAFETY: takes nothing.
+        let up = std::time::Duration::from_millis(unsafe { windows_sys::Win32::System::SystemInformation::GetTickCount64() });
+        status().is_some_and(|(state, start)| on(state != ServiceState::Stopped, start == ServiceStartType::AutoStart, up))
     }
     #[cfg(target_os = "linux")]
     {
@@ -263,13 +266,21 @@ pub fn running() -> bool {
     }
 }
 
+/// Windows starts the agent a few minutes after the computer
+/// (`delayed-auto`, see [`switch`]). An app that is open before that must not
+/// take it for one that was installed anew.
+#[cfg(any(windows, test))]
+fn on(running: bool, with_windows: bool, up: std::time::Duration) -> bool {
+    running || (with_windows && up < std::time::Duration::from_secs(15 * 60))
+}
+
 #[cfg(windows)]
-fn status() -> Option<windows_service::service::ServiceState> {
+fn status() -> Option<(windows_service::service::ServiceState, windows_service::service::ServiceStartType)> {
     use windows_service::service::ServiceAccess;
     use windows_service::service_manager::{ServiceManager, ServiceManagerAccess};
     let manager = ServiceManager::local_computer(None::<&str>, ServiceManagerAccess::CONNECT).ok()?;
-    let service = manager.open_service(SERVICE, ServiceAccess::QUERY_STATUS).ok()?;
-    Some(service.query_status().ok()?.current_state)
+    let service = manager.open_service(SERVICE, ServiceAccess::QUERY_STATUS | ServiceAccess::QUERY_CONFIG).ok()?;
+    Some((service.query_status().ok()?.current_state, service.query_config().ok()?.start_type))
 }
 
 #[cfg(test)]
@@ -295,6 +306,17 @@ mod tests {
         assert_eq!(list.len(), 1);
         let full = (0..MAX_ENTRIES).map(|n| entry(&format!("{n:x}"))).collect();
         assert!(changed(full, Change::Add { entry: entry("ab"), replaces: String::new() }).is_err());
+    }
+
+    #[test]
+    fn it_may_start_after_the_apps() {
+        let minutes = |n: u64| std::time::Duration::from_secs(n * 60);
+        assert!(on(true, true, minutes(1)) && on(true, false, minutes(600)));
+        assert!(on(false, true, minutes(1)));
+        // Installed anew: it isn't to start by itself yet.
+        assert!(!on(false, false, minutes(1)));
+        // It should have been running for long.
+        assert!(!on(false, true, minutes(60)));
     }
 
     #[test]

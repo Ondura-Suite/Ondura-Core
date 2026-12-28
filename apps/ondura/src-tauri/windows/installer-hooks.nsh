@@ -442,7 +442,7 @@ FunctionEnd
   Pop $0
   nsExec::Exec '${ONDURA_SC} config ${ONDURA_AGENT} binPath= "\"$INSTDIR\${MAINBINARYNAME}.exe\" --agent" obj= "NT SERVICE\${ONDURA_AGENT}"'
   Pop $0
-  nsExec::Exec '${ONDURA_SC} description ${ONDURA_AGENT} "Verbindet diesen Computer mit dem Ondura Server Ihrer Organisation (Updates und Gerätedaten). Läuft nur, wenn Sie der Verwaltung zugestimmt haben."'
+  nsExec::Exec '${ONDURA_SC} description ${ONDURA_AGENT} "Verbindet diesen Computer mit dem Ondura Server Ihrer Organisation (Updates und Ger${U+00E4}tedaten). L${U+00E4}uft nur, wenn Sie der Verwaltung zugestimmt haben."'
   Pop $0
   nsExec::Exec '${ONDURA_SC} failure ${ONDURA_AGENT} reset= 86400 actions= restart/60000/restart/60000/restart/300000'
   Pop $0
