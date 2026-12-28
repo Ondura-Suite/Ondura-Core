@@ -73,6 +73,19 @@ pub(super) struct Move {
     pub(super) late: bool,
 }
 
+impl Move {
+    /// Whether it goes to a place in the Ondura folder that isn't synced yet:
+    /// what is only online there came from the drive.
+    fn goes_into_drive(&self) -> bool {
+        !self.late && !self.back && self.online != Online::Drop
+    }
+
+    /// What is to be told about it goes by where it was.
+    fn shown(&self) -> Pair {
+        Pair { id: self.id.clone(), drive: None, base: None, local: self.from.clone(), remote: None, virt: false, kept: Vec::new() }
+    }
+}
+
 fn journal(dir: &Path, id: &str) -> PathBuf {
     dir.join(format!("{id}.move.json"))
 }
@@ -306,10 +319,11 @@ impl Carrier<'_> {
         if let Some(t) = there {
             let t = if t.file_type().is_symlink() { None } else { Some(node(t)) };
             match t {
-                Some(t) if self.m.late && t.cloud.dehydrated => to = free_name(&to)?,
                 // Only its name is there, the content is in the drive. The
                 // next pass compares the two.
-                Some(t) if t.cloud.dehydrated => std::fs::remove_file(&to)?,
+                Some(t) if t.cloud.dehydrated && self.m.goes_into_drive() => std::fs::remove_file(&to)?,
+                // Or with another cloud storage.
+                Some(t) if t.cloud.dehydrated => to = free_name(&to)?,
                 Some(t) if !t.folder && t.size == here.size && digest(from)? == digest(&to)? => {
                     if here.mtime < t.mtime {
                         let _ = cloud::set_date(&to, here.mtime);
@@ -449,8 +463,15 @@ pub(super) fn waiting(dir: &Path) -> bool {
 /// with those on their way. Between two passes only.
 pub(super) fn run(dir: &Path) -> CmdResult<()> {
     for (id, _) in profile_names() {
-        if let Some(m) = load(dir, id) {
-            go_on(dir, m)?;
+        let Some(m) = load(dir, id) else { continue };
+        let shown = m.shown();
+        if let Err(e) = go_on(dir, m) {
+            if e == guard::HALTED {
+                return Err(e);
+            }
+            // Once more before the next pass. This one sees to the rest.
+            tracing::warn!(error = %e, folder = id, "a folder is still on its way");
+            problem(&shown, "", e);
         }
     }
     for m in wanted(dir, &config()) {
@@ -463,7 +484,13 @@ pub(super) fn run(dir: &Path) -> CmdResult<()> {
             FAILED.lock().unwrap().insert(id, now());
         }
     }
-    old_places(dir)
+    match old_places(dir) {
+        Err(e) if e != guard::HALTED => {
+            tracing::warn!(error = %e, "the old places of the folders are left for later");
+            Ok(())
+        }
+        other => other,
+    }
 }
 
 /// The backup of a folder begins or ends: what went wrong before doesn't
@@ -578,8 +605,9 @@ fn go_on(dir: &Path, mut m: Move) -> CmdResult<()> {
             s.state = "syncing";
         }
     });
-    // Cut off between two steps.
-    if cloud::known_folder(&id).is_some_and(|p| p != m.to) {
+    // Cut off between two steps. (Not when only a few files are left: it may
+    // have been put elsewhere since.)
+    if m.left.is_none() && cloud::known_folder(&id).is_some_and(|p| p != m.to) {
         cloud::set_known_folder(&id, &m.to)?;
     }
     if !m.back {
@@ -603,7 +631,7 @@ fn go_on(dir: &Path, mut m: Move) -> CmdResult<()> {
     if first && !m.back {
         take_over(dir, &m)?;
     }
-    let shown = Pair { id: id.clone(), drive: None, base: None, local: m.from.clone(), remote: None, virt: false, kept: Vec::new() };
+    let shown = m.shown();
     for (path, why) in &carried.left {
         problem(&shown, path, why.clone());
     }
@@ -741,9 +769,8 @@ fn old_place(dir: &Path, id: &str, name: &str, old: &Path, new: &Path, origin: &
         if carried.files > 0 {
             tracing::info!(folder = id, files = carried.files, "brought files from the old place");
         }
-        let shown = Pair { id: id.into(), drive: None, base: None, local: old.into(), remote: None, virt: false, kept: Vec::new() };
         for (path, why) in carried.left {
-            problem(&shown, &path, why);
+            problem(&m.shown(), &path, why);
         }
     }
     // Not every disk can have links.
@@ -1113,7 +1140,28 @@ mod tests {
         c.names.insert("videos".into(), "Videos".into());
         save_config(&c).unwrap();
         assert!(waiting(&dir));
+        // One that can't go on: the others don't wait for it.
+        let music = cloud::known_folder("music");
+        let mut stuck = Move { id: "music".into(), name: "Musik".into(), from: tmp.join("Musik"), to: tmp.join("Datei").join("Musik"), copy: false, online: Online::Read, back: false, left: None, late: false };
+        std::fs::create_dir_all(&stuck.from).unwrap();
+        std::fs::write(tmp.join("Datei"), "keine Mappe").unwrap();
+        save(&dir, &stuck).unwrap();
         run(&dir).unwrap();
+        assert_eq!((load(&dir, "music"), cloud::known_folder("music")), (Some(stuck.clone()), music.clone()));
+        // Put elsewhere while one of its files was left: there it stays.
+        let elsewhere = tmp.join("Woanders");
+        std::fs::create_dir_all(&elsewhere).unwrap();
+        cloud::set_known_folder("music", &elsewhere).unwrap();
+        Folders::write(&stuck.from, "lied.txt", "la", 100_000);
+        stuck.to = tmp.join("OnduraDrive").join("Musik");
+        stuck.left = Some(BTreeSet::from(["lied.txt".to_string()]));
+        save(&dir, &stuck).unwrap();
+        run(&dir).unwrap();
+        assert_eq!((load(&dir, "music"), cloud::known_folder("music")), (None, Some(elsewhere)));
+        assert_eq!(Folders::list(&stuck.to), all(&[("lied.txt", "la", 100_000)]));
+        if let Some(music) = music {
+            cloud::set_known_folder("music", &music).unwrap();
+        }
         let new = tmp.join("OnduraDrive").join("Videos");
         let files = all(&[("a.txt", "a", 100_000), ("Urlaub/b.txt", "b", 200_000)]);
         assert_eq!((cloud::known_folder("videos"), Folders::list(&new)), (Some(new.clone()), files.clone()));
@@ -1158,6 +1206,31 @@ mod tests {
             cloud::set_known_folder("videos", &before).unwrap();
         }
         let _ = std::fs::remove_dir_all(&tmp);
+    }
+
+    /// A file of that name that is only online with another cloud storage
+    /// keeps its place, one of ours makes room.
+    #[cfg(windows)]
+    #[test]
+    #[ignore]
+    fn online_only_files_of_others_stay() {
+        for (n, back) in [(1, true), (2, false)] {
+            let mut f = Folders::new(&format!("online{n}"), None);
+            f.m.back = back;
+            f.m.copy = back;
+            let key = format!("online{n}-{}", std::process::id());
+            if let Err(e) = cloud::register(&f.m.to, &key, "Another cloud", Arc::new(|_, _| Err("nothing to fetch".into()))) {
+                println!("no sync root here: {e}");
+                return;
+            }
+            cloud::create_file(&f.m.to, "a.txt", 7, 1000, 1_700_000_000).unwrap();
+            Folders::write(&f.m.from, "a.txt", "von hier", 100_000);
+            assert_eq!(f.carry(&HashMap::new()).files, 1);
+            let l = walk_local(&f.m.to, &mut Vec::new());
+            let here = if back { conflict_name("a.txt", &computer_name()) } else { "a.txt".into() };
+            assert_eq!((l.len(), l["a.txt"].cloud.dehydrated, l[&here].size), (if back { 2 } else { 1 }, back, 8), "{l:?}");
+            cloud::unregister(&f.m.to, &key);
+        }
     }
 
     #[test]

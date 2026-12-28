@@ -137,7 +137,11 @@ mod other {
     }
     pub fn set_known_folder(id: &str, path: &Path) -> Result<(), String> {
         #[cfg(test)]
-        FOLDERS.lock().unwrap().insert(id.into(), path.into());
+        if path.is_dir() {
+            FOLDERS.lock().unwrap().insert(id.into(), path.into());
+        } else {
+            return Err("no folder there".into());
+        }
         let _ = (id, path);
         Ok(())
     }

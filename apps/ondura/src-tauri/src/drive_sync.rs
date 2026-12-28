@@ -238,7 +238,7 @@ static PROBLEMS: Mutex<Vec<(String, String)>> = Mutex::new(Vec::new());
 
 /// `path` of a pair for the user, with the separators of the system.
 fn shown(pair: &Pair, path: &str) -> String {
-    path.split('/').fold(pair.local.clone(), |p, name| p.join(name)).to_string_lossy().into_owned()
+    path.split('/').filter(|name| !name.is_empty()).fold(pair.local.clone(), |p, name| p.join(name)).to_string_lossy().into_owned()
 }
 
 /// `path` of a pair isn't synced, and why.
@@ -2774,7 +2774,7 @@ pub fn start(app: AppHandle, store: Arc<Store>, data_dir: PathBuf) {
                 }
                 // Profile folders that had to wait for this pass.
                 let dir = hub.dir.clone();
-                if tokio::task::spawn_blocking(move || moves::waiting(&dir)).await.unwrap_or(false) {
+                if failed == 0 && tokio::task::spawn_blocking(move || moves::waiting(&dir)).await.unwrap_or(false) {
                     continue;
                 }
             }
