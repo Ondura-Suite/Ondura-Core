@@ -2059,7 +2059,24 @@ fn remove_known(root: &Path, folder: &str, l: &BTreeMap<String, LocalNode>) -> s
         }
     }
     for p in folders.iter().rev() {
-        let _ = std::fs::remove_dir(root.join(p));
+        let p = root.join(p);
+        if moves::only_traces(&p) {
+            moves::drop_traces(&p);
+        }
+    }
+    Ok(())
+}
+
+/// Takes the folder `name` off this computer, whose files are in the drive
+/// (`known`: [`all_uploaded`]). What isn't synced, or came this moment, is
+/// nowhere else: that goes into the recycle bin, or stays.
+fn take_off(root: &Path, name: &str, known: &BTreeMap<String, LocalNode>) -> CmdResult<()> {
+    remove_known(root, name, known).map_err(|e| e.to_string())?;
+    let rest = root.join(name);
+    if rest.exists()
+        && let Err(e) = trash::delete(&rest)
+    {
+        tracing::warn!(error = %e, folder = name, "files that aren't synced stay here");
     }
     Ok(())
 }
@@ -2348,16 +2365,17 @@ pub async fn drive_folders() -> CmdResult<Vec<String>> {
 
 /// Fails when a file in the folder `name` of `root` has changes that are not
 /// on the server yet (`prefix`: the folder in `seen`).
-fn all_uploaded(seen: &HashMap<String, Seen>, prefix: &str, root: &Path, name: &str) -> CmdResult<()> {
+fn all_uploaded(seen: &HashMap<String, Seen>, prefix: &str, root: &Path, name: &str) -> CmdResult<BTreeMap<String, LocalNode>> {
     if crate::names::leads_out(name) {
         return Err("not a folder".into());
     }
     let mut unfit = Vec::new();
-    let new = walk_local(&root.join(name), &mut unfit).iter().any(|(rel, n)| !n.folder && seen.get(&join(prefix, rel)).is_none_or(|s| local_changed(n, s)));
+    let l = walk_local(&root.join(name), &mut unfit);
+    let new = l.iter().any(|(rel, n)| !n.folder && seen.get(&join(prefix, rel)).is_none_or(|s| local_changed(n, s)));
     if new || !unfit.is_empty() {
         return Err(ondura_i18n::tr!("Im Ordner „{0}“ gibt es Änderungen, die noch nicht hochgeladen sind. Bitte zuerst synchronisieren.", name));
     }
-    Ok(())
+    Ok(l.into_iter().map(|(rel, n)| (join(name, &rel), n)).collect())
 }
 
 /// A folder that is to stay online only: its local copy goes, unless
@@ -2369,12 +2387,12 @@ fn drop_local_folder(dir: &Path, root: &Path, name: &str) -> CmdResult<()> {
     }
     let pair = Pair { id: "root".into(), drive: None, base: None, local: root.to_path_buf(), remote: None, virt: false, kept: Vec::new() };
     let mut seen = load_state(dir, &pair);
-    all_uploaded(&seen, name, root, name)?;
+    let known = all_uploaded(&seen, name, root, name)?;
     let prefix = format!("{name}/");
     // Forgotten first: cut off in between, the folder would look deleted.
     seen.retain(|p, _| p != name && !p.starts_with(&prefix));
     save_state(dir, &pair, &seen);
-    std::fs::remove_dir_all(&local).map_err(|e| e.to_string())
+    take_off(root, name, &known)
 }
 
 /// Downloads a file opened while only in the cloud (Windows callback thread).
@@ -2964,9 +2982,9 @@ fn drop_shortcut(dir: &Path, c: &Config, sc: &Shortcut) -> CmdResult<()> {
         guard::forget(dir, &pair.id);
         return Ok(());
     }
-    all_uploaded(&load_state(dir, &pair), "", &root, &name)?;
+    let known = all_uploaded(&load_state(dir, &pair), "", &root, &name)?;
     guard::forget(dir, &pair.id);
-    std::fs::remove_dir_all(&pair.local).map_err(|e| e.to_string())
+    take_off(&root, &name, &known)
 }
 
 /// A name other people chose, for a command line: in one piece with its
@@ -4298,6 +4316,27 @@ mod live {
         let l = walk_local(&dir, &mut Vec::new());
         remove_known(&dir, "Projekte", &l).unwrap();
         assert!(!dir.join("Projekte").exists());
+        std::fs::remove_dir_all(dir).unwrap();
+    }
+
+    /// A folder that is to be online only from now on, or a shortcut that
+    /// goes: what isn't in the drive isn't deleted with it.
+    #[test]
+    fn only_what_is_in_the_drive_goes() {
+        let dir = std::env::temp_dir().join(format!("ondura-drive-off-{}", run()));
+        for f in ["a.txt", "Tief/b.txt", "Tief/.DS_Store", "Leer/Thumbs.db", "Laden/film.crdownload", "Laden/c.txt"] {
+            let f = dir.join("Ordner").join(f);
+            std::fs::create_dir_all(f.parent().unwrap()).unwrap();
+            std::fs::write(f, b"x").unwrap();
+        }
+        let seen: HashMap<String, Seen> = walk_local(&dir, &mut Vec::new()).into_iter().map(|(p, n)| (p, Seen { id: 1, folder: n.folder, size: n.size, r: 1, l: n.mtime, c: None })).collect();
+        let known = all_uploaded(&seen, "Ordner", &dir, "Ordner").unwrap();
+        // Saved this moment.
+        std::fs::write(dir.join("Ordner/a.txt"), b"neu").unwrap();
+        remove_known(&dir, "Ordner", &known).unwrap();
+        assert_eq!(std::fs::read(dir.join("Ordner/a.txt")).unwrap(), b"neu");
+        assert!(dir.join("Ordner/Laden/film.crdownload").exists() && !dir.join("Ordner/Laden/c.txt").exists());
+        assert!(!dir.join("Ordner/Tief").exists() && !dir.join("Ordner/Leer").exists());
         std::fs::remove_dir_all(dir).unwrap();
     }
 

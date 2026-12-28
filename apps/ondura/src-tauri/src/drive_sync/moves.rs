@@ -775,21 +775,21 @@ fn old_place(dir: &Path, id: &str, name: &str, old: &Path, new: &Path, origin: &
     Ok(true)
 }
 
-/// What Windows and Ondura Drive put into such a folder themselves.
+/// What the system and Ondura Drive put into a folder themselves.
 fn trace(e: &std::fs::DirEntry) -> bool {
     let name = e.file_name().to_string_lossy().to_ascii_lowercase();
     match e.file_type() {
         Ok(t) if t.is_symlink() => cloud::is_system_link(&e.path()),
-        Ok(t) => t.is_file() && (matches!(name.as_str(), "desktop.ini" | "thumbs.db") || name.starts_with(".ondura-folder-")),
+        Ok(t) => t.is_file() && (matches!(name.as_str(), "desktop.ini" | "thumbs.db" | ".ds_store" | ".directory") || name.starts_with(".ondura-folder-")),
         Err(_) => false,
     }
 }
 
-fn only_traces(folder: &Path) -> bool {
+pub(super) fn only_traces(folder: &Path) -> bool {
     std::fs::read_dir(folder).is_ok_and(|mut all| all.all(|e| e.is_ok_and(|e| trace(&e))))
 }
 
-fn drop_traces(folder: &Path) {
+pub(super) fn drop_traces(folder: &Path) {
     for e in std::fs::read_dir(folder).into_iter().flatten().flatten().filter(trace) {
         let link = e.file_type().is_ok_and(|t| t.is_symlink());
         let _ = if link { cloud::unlink(&e.path()) } else { std::fs::remove_file(e.path()) };
