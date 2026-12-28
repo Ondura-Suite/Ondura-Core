@@ -353,6 +353,19 @@ jobs:
           path: signatures/*.sig
           if-no-files-found: ignore
 
+  again:
+    # The job for macOS may not have got a machine (see retry.yml).
+    if: github.event_name != 'pull_request' && !cancelled() && (needs.bundle.result == 'cancelled' || needs.bundle.result == 'failure')
+    needs: bundle
+    runs-on: ubuntu-24.04
+    permissions:
+      actions: write
+    steps:
+      - name: Ask for another attempt
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: gh workflow run retry.yml --repo "$GITHUB_REPOSITORY" --ref main -f run="$GITHUB_RUN_ID"
+
   release:
     # A tag `vX.Y.Z` (release.yml or scripts/release.sh) publishes a GitHub
     # release; Ondura's updater finds it through the API.
