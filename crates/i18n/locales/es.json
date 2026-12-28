@@ -41,6 +41,7 @@
  "Das Zertifikat des Absenders fehlt in der Nachricht": "Falta el certificado del remitente en el mensaje",
  "Das Zertifikat enthält keine E-Mail-Adresse und eignet sich nicht für S/MIME": "El certificado no contiene ninguna dirección de correo y no sirve para S/MIME",
  "Das Zertifikat war zum Zeitpunkt der Signatur nicht gültig": "El certificado no era válido en el momento de la firma",
+ "Das hat inzwischen jemand anderes geändert oder gelöscht.": "Mientras tanto, otra persona lo ha modificado o eliminado.",
  "Dateien werden installiert …": "Instalando archivos …",
  "Datenschnitte, Kommentare, Blattansichten, Kontrollkästchen und Abfragen": "segmentaciones, comentarios, vistas de hoja, casillas y consultas",
  "DeepL antwortet mit {0}": "DeepL respondió con {0}",

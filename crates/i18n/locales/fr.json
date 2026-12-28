@@ -41,6 +41,7 @@
  "Das Zertifikat des Absenders fehlt in der Nachricht": "Le certificat de l'expéditeur est absent du message",
  "Das Zertifikat enthält keine E-Mail-Adresse und eignet sich nicht für S/MIME": "Le certificat ne contient aucune adresse e-mail et ne convient pas à S/MIME",
  "Das Zertifikat war zum Zeitpunkt der Signatur nicht gültig": "Le certificat n'était pas valide au moment de la signature",
+ "Das hat inzwischen jemand anderes geändert oder gelöscht.": "Quelqu’un d’autre a modifié ou supprimé cet élément entre-temps.",
  "Dateien werden installiert …": "Installation des fichiers …",
  "Datenschnitte, Kommentare, Blattansichten, Kontrollkästchen und Abfragen": "segments, commentaires, affichages de feuille, cases à cocher et requêtes",
  "DeepL antwortet mit {0}": "DeepL a répondu {0}",

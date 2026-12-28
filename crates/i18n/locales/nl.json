@@ -41,6 +41,7 @@
  "Das Zertifikat des Absenders fehlt in der Nachricht": "Het certificaat van de afzender ontbreekt in het bericht",
  "Das Zertifikat enthält keine E-Mail-Adresse und eignet sich nicht für S/MIME": "Het certificaat bevat geen e-mailadres en is niet geschikt voor S/MIME",
  "Das Zertifikat war zum Zeitpunkt der Signatur nicht gültig": "Het certificaat was niet geldig op het moment van ondertekenen",
+ "Das hat inzwischen jemand anderes geändert oder gelöscht.": "Iemand anders heeft dit intussen gewijzigd of verwijderd.",
  "Dateien werden installiert …": "Bestanden installeren …",
  "Datenschnitte, Kommentare, Blattansichten, Kontrollkästchen und Abfragen": "slicers, opmerkingen, bladweergaven, selectievakjes en query's",
  "DeepL antwortet mit {0}": "DeepL antwoordde met {0}",

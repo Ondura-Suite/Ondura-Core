@@ -41,6 +41,7 @@
  "Das Zertifikat des Absenders fehlt in der Nachricht": "В сообщении отсутствует сертификат отправителя",
  "Das Zertifikat enthält keine E-Mail-Adresse und eignet sich nicht für S/MIME": "Сертификат не содержит адреса электронной почты и не подходит для S/MIME",
  "Das Zertifikat war zum Zeitpunkt der Signatur nicht gültig": "Сертификат был недействителен на момент подписания",
+ "Das hat inzwischen jemand anderes geändert oder gelöscht.": "Тем временем кто-то другой изменил или удалил это.",
  "Dateien werden installiert …": "Установка файлов …",
  "Datenschnitte, Kommentare, Blattansichten, Kontrollkästchen und Abfragen": "срезы, примечания, представления листов, флажки и запросы",
  "DeepL antwortet mit {0}": "DeepL ответил с кодом {0}",

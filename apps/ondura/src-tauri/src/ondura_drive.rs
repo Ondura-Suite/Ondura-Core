@@ -137,7 +137,7 @@ pub async fn shared_with_me(key: &str) -> CmdResult<Vec<DriveItem>> {
 pub async fn create_folder(key: &str, drive: &str, parent: Option<&str>, name: &str) -> CmdResult<DriveItem> {
     let (a, pw) = req(key)?;
     let parent_id = parent.map(|p| split(p).0.parse::<i64>().map_err(|e| e.to_string())).transpose()?;
-    let v = Request { account: &a, password: pw }.json("POST", "/cloud/folder", "", Some(&json!({ "drive": drive.parse::<i64>().map_err(|e| e.to_string())?, "parent": parent_id, "name": name }))).await?;
+    let v = Request { account: &a, password: pw }.json("POST", "/cloud/folder", "", Some(&json!({ "drive": drive.parse::<i64>().map_err(|e| e.to_string())?, "parent": parent_id, "name": name, "existing": true }))).await?;
     let id = v["id"].as_i64().ok_or("no id")?;
     Ok(DriveItem {
         id: format!("{id}@{}", parent_id.map(|p| p.to_string()).unwrap_or_default()),

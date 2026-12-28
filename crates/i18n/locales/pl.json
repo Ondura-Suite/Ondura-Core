@@ -41,6 +41,7 @@
  "Das Zertifikat des Absenders fehlt in der Nachricht": "W wiadomości brakuje certyfikatu nadawcy",
  "Das Zertifikat enthält keine E-Mail-Adresse und eignet sich nicht für S/MIME": "Certyfikat nie zawiera adresu e-mail i nie nadaje się do S/MIME",
  "Das Zertifikat war zum Zeitpunkt der Signatur nicht gültig": "Certyfikat nie był ważny w chwili podpisania",
+ "Das hat inzwischen jemand anderes geändert oder gelöscht.": "W międzyczasie ktoś inny to zmienił lub usunął.",
  "Dateien werden installiert …": "Instalowanie plików …",
  "Datenschnitte, Kommentare, Blattansichten, Kontrollkästchen und Abfragen": "fragmentatory, komentarze, widoki arkuszy, pola wyboru i zapytania",
  "DeepL antwortet mit {0}": "DeepL odpowiedział kodem {0}",

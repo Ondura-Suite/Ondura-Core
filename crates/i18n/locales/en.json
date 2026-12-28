@@ -41,6 +41,7 @@
  "Das Zertifikat des Absenders fehlt in der Nachricht": "The sender's certificate is missing from the message",
  "Das Zertifikat enthält keine E-Mail-Adresse und eignet sich nicht für S/MIME": "The certificate contains no email address and isn't suitable for S/MIME",
  "Das Zertifikat war zum Zeitpunkt der Signatur nicht gültig": "The certificate wasn't valid at the time of signing",
+ "Das hat inzwischen jemand anderes geändert oder gelöscht.": "Someone else has changed or deleted this in the meantime.",
  "Dateien werden installiert …": "Installing files …",
  "Datenschnitte, Kommentare, Blattansichten, Kontrollkästchen und Abfragen": "slicers, comments, sheet views, checkboxes and queries",
  "DeepL antwortet mit {0}": "DeepL responded with {0}",

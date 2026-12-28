@@ -41,6 +41,7 @@
  "Das Zertifikat des Absenders fehlt in der Nachricht": "Afsenderens certifikat mangler i meddelelsen",
  "Das Zertifikat enthält keine E-Mail-Adresse und eignet sich nicht für S/MIME": "Certifikatet indeholder ingen mailadresse og egner sig ikke til S/MIME",
  "Das Zertifikat war zum Zeitpunkt der Signatur nicht gültig": "Certifikatet var ikke gyldigt på signeringstidspunktet",
+ "Das hat inzwischen jemand anderes geändert oder gelöscht.": "En anden har ændret eller slettet dette i mellemtiden.",
  "Dateien werden installiert …": "Installerer filer …",
  "Datenschnitte, Kommentare, Blattansichten, Kontrollkästchen und Abfragen": "udsnitsværktøjer, kommentarer, arkvisninger, afkrydsningsfelter og forespørgsler",
  "DeepL antwortet mit {0}": "DeepL svarede med {0}",

@@ -22,7 +22,7 @@ export async function callBoard(key: string, call: CallSession): Promise<CallBoa
   if (!own) throw new Error(tl("Ihr Konto hat keinen Dateispeicher auf dem Server."));
   const name = tl("Whiteboards");
   const items = (await onduraApi<{ items: { id: number; kind: string; name: string }[] }>(key, "GET", "/cloud/items", { drive: own.id })).items ?? [];
-  const folder = items.find((x) => x.kind === "folder" && x.name === name)?.id ?? (await onduraApi<{ id: number }>(key, "POST", "/cloud/folder", {}, { drive: own.id, parent: null, name })).id;
+  const folder = items.find((x) => x.kind === "folder" && x.name === name)?.id ?? (await onduraApi<{ id: number }>(key, "POST", "/cloud/folder", {}, { drive: own.id, parent: null, name, existing: true })).id;
   const d = new Date();
   const pad = (x: number) => String(x).padStart(2, "0");
   const title = call.title.replace(/[\\/:*?"<>|]/g, " ").trim();

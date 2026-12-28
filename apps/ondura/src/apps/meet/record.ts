@@ -18,7 +18,7 @@ async function recordingsFolder(key: string): Promise<{ drive: number; folder: n
   const name = tl("Aufzeichnungen");
   const items = await onduraApi<{ items: { id: number; kind: string; name: string }[] }>(key, "GET", "/cloud/items", { drive: own.id });
   const f = items.items.find((x) => x.kind === "folder" && x.name === name);
-  return { drive: own.id, folder: f ? f.id : (await onduraApi<{ id: number }>(key, "POST", "/cloud/folder", {}, { drive: own.id, parent: null, name })).id };
+  return { drive: own.id, folder: f ? f.id : (await onduraApi<{ id: number }>(key, "POST", "/cloud/folder", {}, { drive: own.id, parent: null, name, existing: true })).id };
 }
 
 export class CallRecorder {

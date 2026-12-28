@@ -41,6 +41,7 @@
  "Das Zertifikat des Absenders fehlt in der Nachricht": "Lähettäjän varmenne puuttuu viestistä",
  "Das Zertifikat enthält keine E-Mail-Adresse und eignet sich nicht für S/MIME": "Varmenteessa ei ole sähköpostiosoitetta, eikä se sovellu S/MIME-käyttöön",
  "Das Zertifikat war zum Zeitpunkt der Signatur nicht gültig": "Varmenne ei ollut voimassa allekirjoitushetkellä",
+ "Das hat inzwischen jemand anderes geändert oder gelöscht.": "Joku muu on muuttanut tätä tai poistanut tämän sillä välin.",
  "Dateien werden installiert …": "Asennetaan tiedostoja …",
  "Datenschnitte, Kommentare, Blattansichten, Kontrollkästchen und Abfragen": "osittajat, kommentit, taulukkonäkymät, valintaruudut ja kyselyt",
  "DeepL antwortet mit {0}": "DeepL vastasi {0}",

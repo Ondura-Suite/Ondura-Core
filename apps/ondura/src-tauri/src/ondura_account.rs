@@ -154,6 +154,12 @@ pub fn device_name() -> String {
     crate::drive_sync::computer_name()
 }
 
+/// What a request says that came too late: what it was meant for is another
+/// one by now, or in the recycle bin.
+pub fn changed_meanwhile() -> String {
+    ondura_i18n::tr!("Das hat inzwischen jemand anderes geändert oder gelöscht.")
+}
+
 /// A path below `/api/v1`, as it goes out: starts with `/`, no way up (the
 /// URL parser reads `%2e%2e` and `\` like `..` and `/`, and drops tabs and
 /// line ends), no scheme.
@@ -255,6 +261,7 @@ impl Request<'_> {
             403 if v["appPassword"] == true => ondura_i18n::tr!("Ihr Konto meldet sich in Programmen nur mit App-Passwörtern an (zum Beispiel, weil Zwei-Schritt-Anmeldung verlangt ist). Bitte „Im Browser anmelden“ wählen."),
             403 if v["network"] == true => ondura_i18n::tr!("Von diesem Netzwerk aus ist die Anmeldung für Ihr Konto nicht erlaubt."),
             404 if msg.is_none() => ondura_i18n::tr!("Diese Funktion bietet der Ondura Server nicht an."),
+            410 | 412 => changed_meanwhile(),
             429 => ondura_i18n::tr!("Der Ondura Server sperrt die Anmeldung gerade, weil zu oft ein falsches Passwort versucht wurde. In 15 Minuten geht es wieder; mit „Im Browser anmelden“ bekommt dieses Gerät ein eigenes App-Passwort, das davon nicht betroffen ist."),
             _ => msg.unwrap_or_else(|| format!("HTTP {status}")),
         })
