@@ -689,7 +689,9 @@ fn walk(root: &Path, unfit: &mut Vec<String>, look: impl Fn(&std::fs::DirEntry) 
             if ignored(&name) {
                 continue;
             }
-            // Links (and Windows junctions in the profile) are not followed.
+            // Links (and Windows junctions in the profile) are not followed,
+            // and what is neither file nor folder is left out: reading a
+            // pipe waits for whoever writes to it.
             let Ok(meta) = look(&e) else { continue };
             let state = cloud::state(&meta);
             if meta.file_type().is_symlink() {
@@ -703,7 +705,7 @@ fn walk(root: &Path, unfit: &mut Vec<String>, look: impl Fn(&std::fs::DirEntry) 
             if meta.is_dir() {
                 out.insert(path.clone(), LocalNode { folder: true, size: 0, mtime: mtime(&meta), born: seconds(meta.created()), cloud: state });
                 stack.push((e.path(), path));
-            } else {
+            } else if meta.is_file() {
                 out.insert(path, LocalNode { folder: false, size: meta.len(), mtime: mtime(&meta), born: 0, cloud: state });
             }
         }
@@ -2533,7 +2535,8 @@ fn watch_local(hub: Arc<Hub>) {
                 Ok(first) => {
                     for event in std::iter::once(first).chain(rx.try_iter().take(10_000)).flatten() {
                         // Our own partial downloads and Office's lock files don't count.
-                        let relevant = event.paths.iter().any(|p| p.file_name().is_some_and(|n| !ignored(&n.to_string_lossy())));
+                        // Too much at once to tell: anything may have changed.
+                        let relevant = event.need_rescan() || event.paths.iter().any(|p| p.file_name().is_some_and(|n| !ignored(&n.to_string_lossy())));
                         if relevant && !matches!(event.kind, ::notify::EventKind::Access(_)) {
                             transfers::CHANGED.store(true, Ordering::Relaxed);
                             changed = Some(std::time::Instant::now());
@@ -4295,6 +4298,23 @@ mod live {
         let l = walk_local(&dir, &mut Vec::new());
         remove_known(&dir, "Projekte", &l).unwrap();
         assert!(!dir.join("Projekte").exists());
+        std::fs::remove_dir_all(dir).unwrap();
+    }
+
+    /// Reading a pipe would wait for somebody to write to it.
+    #[cfg(unix)]
+    #[test]
+    fn pipes_are_left_alone() {
+        use std::os::unix::ffi::OsStrExt;
+        let dir = std::env::temp_dir().join(format!("ondura-drive-pipe-{}", run()));
+        std::fs::create_dir_all(&dir).unwrap();
+        let pipe = std::ffi::CString::new(dir.join("Leitung").as_os_str().as_bytes()).unwrap();
+        // SAFETY: a path that ends with a zero.
+        assert_eq!(unsafe { libc::mkfifo(pipe.as_ptr(), 0o600) }, 0);
+        let mut unfit = Vec::new();
+        assert!(walk_local(&dir, &mut unfit).is_empty() && unfit.is_empty());
+        // Nor taken for deleted, when there was a file of that name.
+        assert!(!as_found(&dir.join("Leitung"), None));
         std::fs::remove_dir_all(dir).unwrap();
     }
 
