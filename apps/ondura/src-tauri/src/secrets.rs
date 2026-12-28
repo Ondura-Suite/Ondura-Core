@@ -6,7 +6,7 @@ use std::fs::{File, OpenOptions, TryLockError};
 use std::io::{ErrorKind, Write};
 use std::path::{Path, PathBuf};
 use std::sync::Mutex;
-use std::time::{Duration, Instant};
+use std::time::{Duration, Instant, SystemTime};
 
 use base64::Engine;
 use base64::engine::general_purpose::STANDARD as B64;
@@ -125,9 +125,18 @@ impl FileSecretStore {
             file.write_all(&data)?;
             file.sync_all()
         });
+        let mut tries = 0;
         let done = written.and_then(|()| {
-            let same = std::fs::read(&self.path).unwrap_or_default() == before;
-            if same { std::fs::rename(&tmp, &self.path).map(|()| true) } else { Ok(false) }
+            loop {
+                if std::fs::read(&self.path).unwrap_or_default() != before {
+                    return Ok(false);
+                }
+                match std::fs::rename(&tmp, &self.path) {
+                    Err(e) if in_use(&e) && tries < 20 => tries += 1,
+                    done => return done.map(|()| true),
+                }
+                std::thread::sleep(Duration::from_millis(10));
+            }
         });
         if !matches!(done, Ok(true)) {
             let _ = std::fs::remove_file(&tmp);
@@ -220,6 +229,13 @@ impl FileSecretStore {
     }
 }
 
+/// Whether another program looks into the file right now, a virus scanner for
+/// one. Windows doesn't replace or rename it then (access denied, sharing
+/// violation).
+fn in_use(e: &std::io::Error) -> bool {
+    cfg!(windows) && matches!(e.raw_os_error(), Some(5 | 32))
+}
+
 /// Whether there was anything to take out.
 fn forget(map: &mut HashMap<String, String>, name: &str) -> bool {
     let sealed = map.remove(&format!("{SEALED}{name}")).is_some();
@@ -228,19 +244,23 @@ fn forget(map: &mut HashMap<String, String>, name: &str) -> bool {
 
 /// Waits until no other app has the lock for the file at `path`. Best effort:
 /// one that hangs with it, or a disk that knows none, must not keep the others
-/// from their passwords. While the file changes, nobody hangs.
+/// from their passwords. While they take turns nobody hangs: the date of the
+/// lock's file is that of the last turn.
 fn lock(path: &Path) -> Option<File> {
     let file = OpenOptions::new().create(true).truncate(false).write(true).open(path.with_extension("lock")).ok()?;
-    let changed = || std::fs::metadata(path).and_then(|m| m.modified()).ok();
+    let turn = || file.metadata().and_then(|m| m.modified()).ok();
     let start = Instant::now();
-    let (mut last, mut since) = (changed(), start);
+    let (mut last, mut since) = (turn(), start);
     loop {
         match file.try_lock() {
-            Ok(()) => return Some(file),
+            Ok(()) => {
+                let _ = file.set_modified(SystemTime::now());
+                return Some(file);
+            }
             Err(TryLockError::WouldBlock) => {}
             Err(_) => return None,
         }
-        let now = changed();
+        let now = turn();
         if now != last {
             (last, since) = (now, Instant::now());
         }
@@ -468,6 +488,25 @@ mod tests {
         }
         slow.file.tidy();
         assert_eq!(["secrets.1.tmp", "secrets.2.tmp", "secrets.tmp", "other.tmp"].map(|f| dir.0.join(f).exists()), [false, true, false, true]);
+    }
+
+    #[cfg(windows)]
+    #[test]
+    fn a_virus_scanner_may_look_into_the_file() {
+        use std::os::windows::fs::OpenOptionsExt;
+        let (dir, keyring) = (Folder::new(), Short::default());
+        let store = dir.open(keyring);
+        store.set("a", &long('a')).unwrap();
+        // Others may read it meanwhile, no more.
+        let scanner = OpenOptions::new().read(true).share_mode(1).open(dir.0.join("secrets.json")).unwrap();
+        std::thread::scope(|s| {
+            s.spawn(move || {
+                std::thread::sleep(Duration::from_millis(80));
+                drop(scanner);
+            });
+            store.set("a", &long('b')).unwrap();
+        });
+        assert_eq!(store.get("a").unwrap(), Some(long('b')));
     }
 
     /// Two apps that wait for the credential store to be unlocked and go on at
