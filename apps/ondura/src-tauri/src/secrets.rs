@@ -25,6 +25,9 @@ const FILE_KEY: &str = "__ondura_file_key__";
 /// the credential store refused it.
 const SEALED: &str = "sealed:";
 
+/// How long another app may keep the lock without anything happening.
+const PATIENCE: Duration = Duration::from_secs(3);
+
 /// Windows Credential Manager / Secret Service (GNOME Keyring, KWallet).
 pub struct KeyringSecretStore;
 
@@ -75,31 +78,40 @@ impl FileSecretStore {
         Error::Secrets(format!("{}: {e}", self.path.display()))
     }
 
-    /// Runs `f` while no other app touches the file.
-    fn alone<T>(&self, f: impl FnOnce() -> T) -> T {
+    /// Runs `f` while no other app touches the file, and tells it whether
+    /// that is certain (see [`lock`]).
+    fn alone<T>(&self, f: impl FnOnce(bool) -> T) -> T {
         let _turn = self.turn.lock().unwrap_or_else(|e| e.into_inner());
-        let _lock = lock(&self.path.with_extension("lock"));
-        f()
+        let lock = lock(&self.path);
+        f(lock.is_some())
     }
 
-    fn read(&self) -> Result<HashMap<String, String>> {
+    /// What is in the file, and the file as it is.
+    fn read(&self) -> Result<(HashMap<String, String>, Vec<u8>)> {
         let text = match std::fs::read(&self.path) {
             Ok(text) => text,
-            Err(e) if e.kind() == ErrorKind::NotFound => return Ok(HashMap::new()),
+            Err(e) if e.kind() == ErrorKind::NotFound => return Ok(Default::default()),
             // Not the same as nothing in it: writing would lose all there is.
             Err(e) => return Err(self.failed(e)),
         };
-        serde_json::from_slice(&text).or_else(|e| {
-            let aside = self.path.with_extension("damaged");
-            tracing::warn!(error = %e, kept = %aside.display(), "the file with the passwords is damaged");
-            std::fs::rename(&self.path, &aside).map_err(|e| self.failed(e))?;
-            Ok(HashMap::new())
-        })
+        match serde_json::from_slice(&text) {
+            Ok(map) => Ok((map, text)),
+            Err(e) => {
+                let aside = self.path.with_extension("damaged");
+                tracing::warn!(error = %e, kept = %aside.display(), "the file with the passwords is damaged");
+                std::fs::rename(&self.path, &aside).map_err(|e| self.failed(e))?;
+                Ok(Default::default())
+            }
+        }
     }
 
-    fn write(&self, map: &HashMap<String, String>) -> Result<()> {
+    /// Replaces the file, unless it isn't as it was `before` any more
+    /// (`false`): where somebody writes without the lock, here or in another
+    /// app.
+    fn write(&self, map: &HashMap<String, String>, before: &[u8], alone: bool) -> Result<bool> {
         let data = serde_json::to_vec(map)?;
-        let tmp = self.path.with_extension("tmp");
+        // Of two that write the same one, one would put half a file in place.
+        let tmp = self.path.with_extension(if alone { "tmp".into() } else { format!("{}.tmp", uuid::Uuid::new_v4().simple()) });
         let _ = std::fs::remove_file(&tmp);
         let mut options = OpenOptions::new();
         options.write(true).create_new(true);
@@ -113,18 +125,39 @@ impl FileSecretStore {
             file.write_all(&data)?;
             file.sync_all()
         });
-        written.and_then(|()| std::fs::rename(&tmp, &self.path)).map_err(|e| {
+        let done = written.and_then(|()| {
+            let same = std::fs::read(&self.path).unwrap_or_default() == before;
+            if same { std::fs::rename(&tmp, &self.path).map(|()| true) } else { Ok(false) }
+        });
+        if !matches!(done, Ok(true)) {
             let _ = std::fs::remove_file(&tmp);
-            self.failed(e)
+        }
+        done.map_err(|e| self.failed(e))
+    }
+
+    /// Changes what is in the file; `f` says whether it did. It is asked again
+    /// when another app was faster.
+    fn change(&self, f: impl Fn(&mut HashMap<String, String>) -> Result<bool>) -> Result<()> {
+        self.alone(|alone| {
+            loop {
+                let (mut map, before) = self.read()?;
+                if !f(&mut map)? || self.write(&map, &before, alone)? {
+                    return Ok(());
+                }
+            }
         })
     }
 
-    /// Changes what is in the file; `f` says whether it did.
-    fn change(&self, f: impl FnOnce(&mut HashMap<String, String>) -> Result<bool>) -> Result<()> {
-        self.alone(|| {
-            let mut map = self.read()?;
-            if f(&mut map)? { self.write(&map) } else { Ok(()) }
-        })
+    /// Takes away what apps left that ended while they wrote.
+    fn tidy(&self) {
+        let left = |e: &std::fs::DirEntry| {
+            let name = e.file_name().to_string_lossy().into_owned();
+            let ours = self.path.file_stem().is_some_and(|stem| name.starts_with(&format!("{}.", stem.to_string_lossy()))) && name.ends_with(".tmp");
+            ours && e.metadata().and_then(|m| m.modified()).is_ok_and(|t| t.elapsed().is_ok_and(|age| age > Duration::from_secs(24 * 3600)))
+        };
+        for e in self.path.parent().and_then(|dir| std::fs::read_dir(dir).ok()).into_iter().flatten().flatten().filter(left) {
+            let _ = std::fs::remove_file(e.path());
+        }
     }
 
     fn sealed(&self, name: &str, value: &str) -> Result<Option<String>> {
@@ -193,17 +226,28 @@ fn forget(map: &mut HashMap<String, String>, name: &str) -> bool {
     map.remove(name).is_some() || sealed
 }
 
-/// Best effort: an app that hangs with the lock, or a disk that knows none,
-/// must not keep the others from their passwords.
+/// Waits until no other app has the lock for the file at `path`. Best effort:
+/// one that hangs with it, or a disk that knows none, must not keep the others
+/// from their passwords. While the file changes, nobody hangs.
 fn lock(path: &Path) -> Option<File> {
-    let file = OpenOptions::new().create(true).truncate(false).write(true).open(path).ok()?;
-    let until = Instant::now() + Duration::from_secs(3);
+    let file = OpenOptions::new().create(true).truncate(false).write(true).open(path.with_extension("lock")).ok()?;
+    let changed = || std::fs::metadata(path).and_then(|m| m.modified()).ok();
+    let start = Instant::now();
+    let (mut last, mut since) = (changed(), start);
     loop {
         match file.try_lock() {
             Ok(()) => return Some(file),
-            Err(TryLockError::WouldBlock) if Instant::now() < until => std::thread::sleep(Duration::from_millis(10)),
+            Err(TryLockError::WouldBlock) => {}
             Err(_) => return None,
         }
+        let now = changed();
+        if now != last {
+            (last, since) = (now, Instant::now());
+        }
+        if since.elapsed() > PATIENCE || start.elapsed() > PATIENCE * 10 {
+            return None;
+        }
+        std::thread::sleep(Duration::from_millis(10));
     }
 }
 
@@ -220,6 +264,9 @@ fn file_key(keyring: &dyn SecretStore) -> Result<LessSafeKey> {
     let mut new = [0; 32];
     SystemRandom::new().fill(&mut new).map_err(|_| Error::Secrets("no random numbers".into()))?;
     keyring.set(FILE_KEY, &B64.encode(new))?;
+    // A credential store that has to be unlocked first lets all apps wait, and
+    // then go on at the same moment, each with a key: the last one counts.
+    std::thread::sleep(Duration::from_millis(500));
     open(keyring.get(FILE_KEY)?).ok_or_else(|| Error::Secrets("the credential store doesn't keep what it is given".into()))
 }
 
@@ -232,8 +279,9 @@ pub struct LayeredSecretStore {
 impl LayeredSecretStore {
     pub fn open(path: PathBuf, keyring: Box<dyn SecretStore>) -> Self {
         let mut file = FileSecretStore { path, seal: None, turn: Mutex::new(()) };
+        file.tidy();
         // One app at a time, or two that start together make a key each.
-        match file.alone(|| file_key(keyring.as_ref())) {
+        match file.alone(|_| file_key(keyring.as_ref())) {
             Ok(key) => file.seal = Some(key),
             Err(e) => {
                 tracing::warn!(error = %e, "no OS credential store available, using file fallback");
@@ -254,7 +302,7 @@ impl LayeredSecretStore {
 
 impl SecretStore for LayeredSecretStore {
     fn get(&self, key: &str) -> Result<Option<String>> {
-        let mut map = self.file.alone(|| self.file.read())?;
+        let (mut map, _) = self.file.alone(|_| self.file.read())?;
         if let Some(value) = map.get(&format!("{SEALED}{key}")) {
             return self.file.unsealed(key, value);
         }
@@ -392,6 +440,67 @@ mod tests {
             }
         });
         assert!((0..80).all(|n| mail.get(&format!("{}-{}", n / 40, n % 40)).unwrap() == Some(long('x'))));
+    }
+
+    /// One that has the lock and doesn't get on: the others don't wait for it
+    /// for ever, and nobody loses what another one stores.
+    #[test]
+    fn an_app_that_hangs_costs_nothing() {
+        let (dir, keyring) = (Folder::new(), Short::default());
+        let (slow, other) = (dir.open(keyring.clone()), dir.open(keyring));
+        let hangs = std::cell::Cell::new(true);
+        slow.file
+            .change(|map| {
+                if hangs.take() {
+                    other.set("other", &long('o'))?;
+                }
+                map.insert("slow".into(), "s".into());
+                Ok(true)
+            })
+            .unwrap();
+        assert_eq!((other.get("other").unwrap(), other.get("slow").unwrap().as_deref()), (Some(long('o')), Some("s")));
+        let files: Vec<_> = std::fs::read_dir(&dir.0).unwrap().map(|e| e.unwrap().file_name()).collect();
+        assert_eq!(files.len(), 2, "{files:?}");
+        // What one left that ended while it wrote is taken away, some time later.
+        for (name, days) in [("secrets.1.tmp", 2), ("secrets.2.tmp", 0), ("secrets.tmp", 2), ("other.tmp", 2)] {
+            let file = File::create(dir.0.join(name)).unwrap();
+            file.set_modified(std::time::SystemTime::now() - Duration::from_secs(days * 24 * 3600 + 60)).unwrap();
+        }
+        slow.file.tidy();
+        assert_eq!(["secrets.1.tmp", "secrets.2.tmp", "secrets.tmp", "other.tmp"].map(|f| dir.0.join(f).exists()), [false, true, false, true]);
+    }
+
+    /// Two apps that wait for the credential store to be unlocked and go on at
+    /// the same moment.
+    #[test]
+    fn two_that_start_together_have_one_key() {
+        #[derive(Clone)]
+        struct Locked(Short, Arc<(std::sync::Barrier, std::sync::atomic::AtomicU32)>);
+        impl SecretStore for Locked {
+            fn get(&self, key: &str) -> Result<Option<String>> {
+                let found = self.0.get(key);
+                if self.1.1.fetch_add(1, std::sync::atomic::Ordering::Relaxed) < 2 {
+                    self.1.0.wait();
+                }
+                found
+            }
+            fn set(&self, key: &str, value: &str) -> Result<()> {
+                self.0.set(key, value)
+            }
+            fn delete(&self, key: &str) -> Result<()> {
+                self.0.delete(key)
+            }
+        }
+        let dir = Folder::new();
+        let keyring = Locked(Short::default(), Arc::new((std::sync::Barrier::new(2), Default::default())));
+        let open = || dir.open(keyring.clone());
+        let (mail, drive) = std::thread::scope(|s| {
+            let drive = s.spawn(open);
+            (open(), drive.join().unwrap())
+        });
+        mail.set("smime-key:1", &long('k')).unwrap();
+        assert_eq!(drive.get("smime-key:1").unwrap(), Some(long('k')));
+        assert_eq!(open().get("smime-key:1").unwrap(), Some(long('k')));
     }
 
     #[test]
