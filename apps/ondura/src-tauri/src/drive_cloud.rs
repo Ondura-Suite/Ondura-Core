@@ -98,7 +98,7 @@ mod other {
     pub fn leave_out(_path: &Path) -> Result<(), String> {
         Ok(())
     }
-    pub fn replace_content(_path: &Path, _id: i64, _size: u64, _mtime: i64) -> Result<(), String> {
+    pub fn replace_content(_path: &Path, _id: i64, _size: u64, _mtime: i64, _unchanged: impl FnOnce(&Path) -> bool) -> Result<bool, String> {
         Err("unsupported".into())
     }
     pub fn hydrate(_path: &Path) -> Result<(), String> {
@@ -510,7 +510,7 @@ mod imp {
                 let take = if last { buf.len() } else { buf.len() / CHUNK * CHUNK };
                 let take = take.min(total.saturating_sub(*offset));
                 if take > 0 {
-                    transfer_data(conn, transfer, request, &buf[..take], *offset as i64, STATUS_SUCCESS).map_err(|e| e.to_string())?;
+                    transfer_data(conn, transfer, request, *offset as i64, Ok(&buf[..take])).map_err(|e| e.to_string())?;
                     *offset += take;
                     buf.drain(..take);
                 }
@@ -536,12 +536,14 @@ mod imp {
             let result = fetched.and_then(|()| send(&mut buf, &mut offset, true));
             match result {
                 Ok(()) if offset == 0 && total == 0 => {
-                    let _ = transfer_data(conn, transfer, request, &[], 0, STATUS_SUCCESS);
+                    let _ = transfer_data(conn, transfer, request, 0, Ok(&[]));
                 }
                 Ok(()) => {}
                 Err(e) => {
                     tracing::warn!(error = %e, id, "download on demand failed");
-                    let _ = transfer_data(conn, transfer, request, &[], offset as i64, STATUS_UNSUCCESSFUL);
+                    if let Err(e) = transfer_data(conn, transfer, request, offset as i64, Err(total.saturating_sub(offset))) {
+                        tracing::warn!(error = %e, id, "Windows was not told");
+                    }
                 }
             }
         });
@@ -549,7 +551,13 @@ mod imp {
 
     unsafe extern "system" fn on_cancel(_info: *const CF_CALLBACK_INFO, _params: *const CF_CALLBACK_PARAMETERS) {}
 
-    fn transfer_data(conn: CF_CONNECTION_KEY, transfer: i64, request: i64, data: &[u8], offset: i64, status: NTSTATUS) -> windows::core::Result<()> {
+    /// Hands `data` over, or says how many bytes from `offset` on can't be
+    /// had. For less than the program waits for, it would go on waiting.
+    fn transfer_data(conn: CF_CONNECTION_KEY, transfer: i64, request: i64, offset: i64, data: Result<&[u8], usize>) -> windows::core::Result<()> {
+        let (status, buffer, length) = match data {
+            Ok(data) => (STATUS_SUCCESS, data.as_ptr(), data.len()),
+            Err(missing) => (STATUS_UNSUCCESSFUL, std::ptr::null(), missing),
+        };
         let op = CF_OPERATION_INFO {
             StructSize: std::mem::size_of::<CF_OPERATION_INFO>() as u32,
             Type: CF_OPERATION_TYPE_TRANSFER_DATA,
@@ -562,7 +570,7 @@ mod imp {
         let mut params = CF_OPERATION_PARAMETERS {
             ParamSize: (std::mem::offset_of!(CF_OPERATION_PARAMETERS, Anonymous) + std::mem::size_of::<CF_OPERATION_PARAMETERS_0_0>()) as u32,
             Anonymous: CF_OPERATION_PARAMETERS_0 {
-                TransferData: CF_OPERATION_PARAMETERS_0_0 { Flags: CF_OPERATION_TRANSFER_DATA_FLAG_NONE, CompletionStatus: status, Buffer: data.as_ptr() as *const _, Offset: offset, Length: data.len() as i64 },
+                TransferData: CF_OPERATION_PARAMETERS_0_0 { Flags: CF_OPERATION_TRANSFER_DATA_FLAG_NONE, CompletionStatus: status, Buffer: buffer as *const _, Offset: offset, Length: length as i64 },
             },
         };
         unsafe { CfExecute(&op, &mut params) }
@@ -791,14 +799,20 @@ mod imp {
 
     /// The file changed in the drive: the local content is dropped and the
     /// placeholder takes the new size and date (downloaded again when opened,
-    /// or right away when it is to be kept on this device).
-    pub fn replace_content(path: &Path, id: i64, size: u64, mtime: i64) -> Result<(), String> {
+    /// or right away when it is to be kept on this device). `unchanged` is
+    /// asked once nobody else can write to it: `false`, and nothing done, for
+    /// a file somebody just saved.
+    pub fn replace_content(path: &Path, id: i64, size: u64, mtime: i64, unchanged: impl FnOnce(&Path) -> bool) -> Result<bool, String> {
         let h = open(path, CF_OPEN_FILE_FLAG_WRITE_ACCESS | CF_OPEN_FILE_FLAG_EXCLUSIVE)?;
+        if !unchanged(path) {
+            return Ok(false);
+        }
         let win = h.win();
         let meta = metadata(size, mtime, false);
         let identity = id.to_le_bytes();
         let all = [CF_FILE_RANGE { StartingOffset: 0, Length: -1 }];
-        unsafe { CfUpdatePlaceholder(win, Some(&meta as *const CF_FS_METADATA), Some(identity.as_ptr() as *const _), identity.len() as u32, Some(&all), CF_UPDATE_FLAG_MARK_IN_SYNC | CF_UPDATE_FLAG_DEHYDRATE, None, None) }.map_err(err)
+        unsafe { CfUpdatePlaceholder(win, Some(&meta as *const CF_FS_METADATA), Some(identity.as_ptr() as *const _), identity.len() as u32, Some(&all), CF_UPDATE_FLAG_MARK_IN_SYNC | CF_UPDATE_FLAG_DEHYDRATE, None, None) }.map_err(err)?;
+        Ok(true)
     }
 
     /// "Always keep on this device": download now.
@@ -1130,7 +1144,11 @@ mod explorer {
         let list = asked.clone();
         let fetch = move |w: &Wanted, sink: &mut dyn FnMut(&[u8]) -> Result<(), String>| {
             list.lock().unwrap().push((w.id, w.path.clone(), w.size));
-            (0..10).try_for_each(|_| sink(&[7; 1000]))
+            match w.id {
+                2 => (0..10).try_for_each(|_| sink(&[7; 1000])),
+                3 => Err("away".into()),
+                _ => sink(&vec![7; 1 << 20]).and_then(|()| Err("cut off".into())),
+            }
         };
         if let Err(e) = register(&root, &key, "Ondura test", std::sync::Arc::new(fetch)) {
             println!("no sync root here: {e}");
@@ -1148,6 +1166,21 @@ mod explorer {
         let (id, path, size) = asked.lock().unwrap()[0].clone();
         assert_eq!((id, size), (2, 10_000));
         assert_eq!(path.canonicalize().unwrap(), file.canonicalize().unwrap());
+        // One that can't be downloaded, from its beginning and after the
+        // first piece: the program is told, instead of waiting for a minute.
+        for (id, size) in [(3, 10_000), (4, 3 << 20)] {
+            let name = format!("Fehlt {id}.jpg");
+            create_file(&root.join("Bilder"), &name, id, size, 1_700_000_000).unwrap();
+            let from = std::time::Instant::now();
+            let read = std::fs::read(root.join("Bilder").join(&name));
+            println!("{name}: {} after {:?}", read.as_ref().map_or_else(|e| e.to_string(), |d| format!("{} bytes", d.len())), from.elapsed());
+            assert!(read.is_err() && from.elapsed().as_secs() < 20);
+        }
+        // Replaced by what is new in the drive, but not while somebody saves.
+        assert_eq!(replace_content(&file, 2, 10_000, 1_700_000_100, |_| false), Ok(false));
+        assert!(!online(&file));
+        assert_eq!(replace_content(&file, 2, 10_000, 1_700_000_100, |f| std::fs::symlink_metadata(f).is_ok_and(|m| m.len() == 10_000)), Ok(true));
+        assert!(online(&file));
         unregister(&root, &key);
         let _ = std::fs::remove_dir_all(&root);
     }
@@ -1287,7 +1320,7 @@ mod explorer {
         mark_in_sync(&fixed, 4).unwrap();
         dehydrate(&fixed).unwrap();
         assert!(state(&std::fs::symlink_metadata(&fixed).unwrap()).dehydrated && read_only(&fixed));
-        replace_content(&fixed, 4, 20, 1_700_000_000).unwrap();
+        assert_eq!(replace_content(&fixed, 4, 20, 1_700_000_000, |_| true), Ok(true));
         println!("read-only, new version: {:?} {}", marked(&fixed), shown(&fixed));
         assert!(marked(&fixed).unwrap().1);
         assert_eq!(std::fs::symlink_metadata(&fixed).unwrap().len(), 20);

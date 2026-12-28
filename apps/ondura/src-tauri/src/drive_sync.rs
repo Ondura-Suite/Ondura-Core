@@ -1134,7 +1134,7 @@ async fn unreport_profile_folders(account: &str, names: Vec<String>) {
 }
 
 /// Runs a blocking Cloud Files call off the async runtime.
-async fn blocking(f: impl FnOnce() -> CmdResult<()> + Send + 'static) -> CmdResult<()> {
+async fn blocking<T: Send + 'static>(f: impl FnOnce() -> CmdResult<T> + Send + 'static) -> CmdResult<T> {
     tokio::task::spawn_blocking(f).await.map_err(|e| e.to_string())?
 }
 
@@ -1616,12 +1616,21 @@ async fn bring_down(remote: &Remote<'_>, pair: &Pair, full: &Path, rn: &RemoteNo
         let (id, size, updated) = (rn.id, rn.size, rn.updated);
         let pinned = exists.is_some_and(|n| n.cloud.pinned);
         match exists {
-            Some(n) if n.cloud.placeholder => blocking(move || cloud::replace_content(&full2, id, size, updated)).await?,
-            Some(_) => {
+            Some(n) if n.cloud.placeholder => {
+                let found = n.clone();
+                if !blocking(move || cloud::replace_content(&full2, id, size, updated, |f| as_found(f, Some(&found)))).await? {
+                    return Ok(None);
+                }
+            }
+            Some(n) => {
                 // A plain file (from before Files On-Demand): replaced by the
                 // placeholder, and kept until that is there.
                 let old = full.with_file_name(format!(".ondura-{id}.partial"));
                 std::fs::rename(full, &old).map_err(|e| e.to_string())?;
+                if !as_found(&old, Some(n)) {
+                    // Saved this moment.
+                    return cloud::rename_new(&old, full).map(|()| None).map_err(|e| e.to_string());
+                }
                 if let Err(e) = blocking(move || cloud::create_file(&dir, &name, id, size, updated)).await {
                     let _ = std::fs::rename(&old, full);
                     return Err(e);
