@@ -965,3 +965,75 @@ mod tests {
         }
     }
 }
+
+/// The installer's command that ends the helper for previews and waits for
+/// the apps (ONDURA_RELEASE in windows/installer-hooks.nsh), on a real Windows.
+#[cfg(all(test, windows))]
+mod release_files {
+    use std::path::Path;
+    use std::process::{Child, Command, Stdio};
+    use std::time::{Duration, Instant};
+
+    /// Stands in for a program of Ondura.
+    #[test]
+    #[ignore]
+    fn stands_in() {
+        std::thread::sleep(Duration::from_secs(100));
+    }
+
+    fn start(dir: &Path, program: &str, argument: &str) -> Child {
+        let exe = dir.join(program);
+        std::fs::copy(std::env::current_exe().unwrap(), &exe).unwrap();
+        // The program's tests need its manifest beside them (build.yml).
+        let _ = std::fs::copy(std::env::current_exe().unwrap().with_extension("exe.manifest"), dir.join(format!("{program}.manifest")));
+        Command::new(exe).args(["--ignored", "--exact", "update::release_files::stands_in", "--", argument]).stdout(Stdio::null()).spawn().unwrap()
+    }
+
+    fn release(dir: &Path, wait: &str) -> Duration {
+        let hooks = include_str!("../windows/installer-hooks.nsh");
+        let command = hooks.lines().find_map(|l| l.strip_prefix("!define ONDURA_RELEASE `")).unwrap().trim_end().strip_suffix('`').unwrap().replace("$$", "$");
+        let since = Instant::now();
+        let done = Command::new("powershell.exe").args(["-NoProfile", "-NonInteractive", "-Command", &command]).env("ONDURA_FOLDER", dir).env("ONDURA_WAIT", wait).status().unwrap();
+        assert!(done.success());
+        since.elapsed()
+    }
+
+    #[test]
+    #[ignore]
+    fn the_helper_ends_and_apps_get_time() {
+        let base = std::env::temp_dir().join(format!("ondura-release-{}", std::process::id()));
+        std::fs::create_dir_all(&base).unwrap();
+        // The temp folder may be written in its short form (`RUNNER~1`).
+        let base = std::fs::canonicalize(&base).unwrap();
+        let base = Path::new(base.to_str().unwrap().trim_start_matches(r"\\?\")).to_path_buf();
+        let (here, elsewhere) = (base.join("Ondura"), base.join("Other"));
+        std::fs::create_dir_all(&here).unwrap();
+        std::fs::create_dir_all(&elsewhere).unwrap();
+        let mut helper = start(&here, "ondura-drive.exe", "--thumbnails");
+        let mut app = start(&here, "ondura-text.exe", "--thumbnails");
+        let mut other = start(&elsewhere, "ondura-drive.exe", "--thumbnails");
+        std::thread::sleep(Duration::from_secs(2));
+        for child in [&mut helper, &mut app, &mut other] {
+            assert!(child.try_wait().unwrap().is_none(), "it runs");
+        }
+
+        release(&here, "0");
+        assert!(helper.try_wait().unwrap().is_some(), "the helper is gone");
+        std::fs::remove_file(here.join("ondura-drive.exe")).unwrap();
+        assert!(app.try_wait().unwrap().is_none(), "apps are left alone");
+        assert!(other.try_wait().unwrap().is_none(), "another folder is none of its business");
+
+        // The app takes a while to quit.
+        let quits = std::thread::spawn(move || {
+            std::thread::sleep(Duration::from_secs(6));
+            app.kill().unwrap();
+            app.wait().unwrap();
+        });
+        let took = release(&here, "1");
+        assert!(took > Duration::from_secs(4) && took < Duration::from_secs(25), "{took:?}");
+        quits.join().unwrap();
+        other.kill().unwrap();
+        other.wait().unwrap();
+        let _ = std::fs::remove_dir_all(&base);
+    }
+}

@@ -70,6 +70,8 @@ jobs:
           cp scripts/windows-tests.manifest "$tests.manifest"
           "$tests" drive_sync
           "$tests" secrets
+          "$tests" --ignored --nocapture --exact update::release_files::the_helper_ends_and_apps_get_time | tee released.txt
+          grep -q "1 passed" released.txt
           "$tests" --ignored --exact drive_sync::moves::tests::a_profile_folder_moves_and_comes_back | tee moved.txt
           grep -q "1 passed" moved.txt
           "$tests" --ignored --nocapture --exact drive_sync::moves::tests::online_only_files_of_others_stay

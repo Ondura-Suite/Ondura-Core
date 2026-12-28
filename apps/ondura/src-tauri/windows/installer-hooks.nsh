@@ -484,6 +484,23 @@ FunctionEnd
   Sleep 1500
 !macroend
 
+; Before the program files are replaced: ends the helper that makes previews
+; for the Explorer (`ondura-drive.exe --thumbnails`, src/drive_thumbs.rs).
+; Windows starts it, so it doesn't quit with the apps, and it holds
+; ondura_core.dll. The Restart Manager can't end it during an update: the
+; installer runs in the session of the services then, not in the person's.
+; For the same reason an update (WAIT 1) gives the apps, which were asked to
+; quit, up to 30 seconds to do so. Apps themselves are never ended here.
+; (`release_files` in src/update.rs tests this command on Windows.)
+!define ONDURA_RELEASE `for ($$i = 0; $$i -lt 60; $$i++) { $$all = @(Get-CimInstance Win32_Process -Filter 'Name like ''ondura%''' | Where-Object { $$_.ExecutablePath -and (Split-Path $$_.ExecutablePath) -eq $$env:ONDURA_FOLDER }); $$old = @($$all | Where-Object { $$_.Name -eq 'ondura-drive.exe' -and $$_.CommandLine -like '* --thumbnails*' }); foreach ($$p in $$old) { Stop-Process -Id $$p.ProcessId -Force; Wait-Process -Id $$p.ProcessId -Timeout 5 }; if ($$all.Count -eq $$old.Count -or $$env:ONDURA_WAIT -ne '1') { break }; Start-Sleep -Milliseconds 500 }`
+
+!macro ONDURA_RELEASE_FILES WAIT
+  System::Call 'kernel32::SetEnvironmentVariable(t "ONDURA_FOLDER", t "$INSTDIR")'
+  System::Call 'kernel32::SetEnvironmentVariable(t "ONDURA_WAIT", t "${WAIT}")'
+  nsExec::Exec /TIMEOUT=60000 `"$SYSDIR\WindowsPowerShell\v1.0\powershell.exe" -NoProfile -NonInteractive -Command "$$ErrorActionPreference = 'SilentlyContinue'; ${ONDURA_RELEASE}"`
+  Pop $0
+!macroend
+
 !macro NSIS_HOOK_PREINSTALL
   !insertmacro ONDURA_SERVICE_STOP
   !insertmacro ONDURA_PROBE_FOLDER

@@ -1048,6 +1048,12 @@ Section Install
     !insertmacro NSIS_HOOK_PREINSTALL
   !endif
 
+  ${If} ${Silent}
+  ${AndIf} $UpdateMode = 1
+    !insertmacro ONDURA_RELEASE_FILES 1
+  ${Else}
+    !insertmacro ONDURA_RELEASE_FILES 0
+  ${EndIf}
   !insertmacro CheckIfAppIsRunning "$INSTDIR\${MAINBINARYNAME}.exe" "${PRODUCTNAME}"
   ; Every app process loads ondura_core.dll: this finds all of them.
   !insertmacro CheckIfAppIsRunning "$INSTDIR\ondura_core.dll" "${PRODUCTNAME}"
@@ -1057,6 +1063,9 @@ Section Install
 
   ; The suite and its per-app programs, built next to ondura.exe by
   ; scripts/windows-binaries.ps1 (Tauri's beforeBundleCommand).
+  ; Ondura Drive first: Windows may start its helper for previews again at any
+  ; moment, which would hold the old program while the library is copied.
+  !insertmacro ONDURA_BINARY "ondura-drive.exe"
   !insertmacro ONDURA_BINARY "ondura_core.dll"
   !insertmacro ONDURA_BINARY "ondura-mail.exe"
   !insertmacro ONDURA_BINARY "ondura-text.exe"
@@ -1068,7 +1077,6 @@ Section Install
   !insertmacro ONDURA_BINARY "ondura-diagram.exe"
   !insertmacro ONDURA_BINARY "ondura-forms.exe"
   !insertmacro ONDURA_BINARY "ondura-meet.exe"
-  !insertmacro ONDURA_BINARY "ondura-drive.exe"
   !insertmacro ONDURA_BINARY "ondura-sites.exe"
   !insertmacro ONDURA_BINARY "ondura-archive.exe"
 
@@ -1208,6 +1216,7 @@ Section Uninstall
     !insertmacro NSIS_HOOK_PREUNINSTALL
   !endif
 
+  !insertmacro ONDURA_RELEASE_FILES 0
   !insertmacro CheckIfAppIsRunning "$INSTDIR\${MAINBINARYNAME}.exe" "${PRODUCTNAME}"
   !insertmacro CheckIfAppIsRunning "$INSTDIR\ondura_core.dll" "${PRODUCTNAME}"
 
