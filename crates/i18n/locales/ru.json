@@ -350,6 +350,7 @@
  "Dieser Name ist auf diesem Computer nicht möglich. Bitte benennen Sie das Element im Ondura Drive um.": "Такое имя невозможно на этом компьютере. Переименуйте элемент в Ondura Drive.",
  "Dieser Name ist im Ondura Drive nicht möglich. Bitte benennen Sie das Element um.": "Такое имя невозможно в Ondura Drive. Переименуйте элемент.",
  "Im Ondura Drive gibt es diesen Namen auch in anderer Groß- und Kleinschreibung. Auf diesem Computer ist nur einer davon möglich, bitte benennen Sie den anderen um.": "В Ondura Drive это имя есть и в другом регистре букв. На этом компьютере возможно только одно из них; переименуйте другое.",
+ "Im Ondura Drive gibt es diesen Namen in diesem Ordner zweimal. Auf diesem Computer ist nur einer davon möglich, bitte benennen Sie den anderen um.": "В Ondura Drive это имя есть в этой папке дважды. На этом компьютере возможно только одно из них; переименуйте другое.",
  "Auf diesem Computer gibt es an dieser Stelle schon etwas anderes mit diesem Namen.": "На этом компьютере в этом месте уже есть что-то другое с таким именем.",
  "{0} Dateien im Ondura Drive gelöscht": "Удалено файлов в Ondura Drive: {0}",
  "Sollen sie auch auf diesem Computer gelöscht werden? Bis Sie entscheiden, bleiben sie hier.": "Удалить их и на этом компьютере? Они останутся здесь, пока вы не решите.",

@@ -154,7 +154,7 @@ mod tests {
 
     #[test]
     fn a_folder_is_as_old_as_what_is_in_it() {
-        let node = |folder, updated, contents| RemoteNode { id: 1, folder, size: 0, updated, contents };
+        let node = |folder, updated, contents| RemoteNode { id: 1, parent: None, folder, size: 0, updated, contents, behind: false };
         let r: BTreeMap<String, RemoteNode> = [
             ("A", node(true, 900, Some(0))),
             ("A/B", node(true, 900, Some(0))),

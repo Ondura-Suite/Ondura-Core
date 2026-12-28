@@ -350,6 +350,7 @@
  "Dieser Name ist auf diesem Computer nicht möglich. Bitte benennen Sie das Element im Ondura Drive um.": "Bu ad bu bilgisayarda kullanılamaz. Lütfen öğeyi Ondura Drive'da yeniden adlandırın.",
  "Dieser Name ist im Ondura Drive nicht möglich. Bitte benennen Sie das Element um.": "Bu ad Ondura Drive'da kullanılamaz. Lütfen öğeyi yeniden adlandırın.",
  "Im Ondura Drive gibt es diesen Namen auch in anderer Groß- und Kleinschreibung. Auf diesem Computer ist nur einer davon möglich, bitte benennen Sie den anderen um.": "Ondura Drive'da bu ad farklı büyük/küçük harflerle de var. Bu bilgisayarda bunlardan yalnızca biri olabilir; lütfen diğerini yeniden adlandırın.",
+ "Im Ondura Drive gibt es diesen Namen in diesem Ordner zweimal. Auf diesem Computer ist nur einer davon möglich, bitte benennen Sie den anderen um.": "Ondura Drive'da bu ad bu klasörde iki kez var. Bu bilgisayarda bunlardan yalnızca biri olabilir; lütfen diğerini yeniden adlandırın.",
  "Auf diesem Computer gibt es an dieser Stelle schon etwas anderes mit diesem Namen.": "Bu bilgisayarda bu konumda bu adla zaten başka bir şey var.",
  "{0} Dateien im Ondura Drive gelöscht": "Ondura Drive'da {0} dosya silindi",
  "Sollen sie auch auf diesem Computer gelöscht werden? Bis Sie entscheiden, bleiben sie hier.": "Bu bilgisayarda da silinsinler mi? Siz karar verene kadar burada kalırlar.",

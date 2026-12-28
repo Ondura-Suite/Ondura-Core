@@ -350,6 +350,7 @@
  "Dieser Name ist auf diesem Computer nicht möglich. Bitte benennen Sie das Element im Ondura Drive um.": "This name isn’t possible on this computer. Please rename the item in Ondura Drive.",
  "Dieser Name ist im Ondura Drive nicht möglich. Bitte benennen Sie das Element um.": "This name isn’t possible in Ondura Drive. Please rename the item.",
  "Im Ondura Drive gibt es diesen Namen auch in anderer Groß- und Kleinschreibung. Auf diesem Computer ist nur einer davon möglich, bitte benennen Sie den anderen um.": "Ondura Drive also has this name in different upper and lower case. This computer can only hold one of them; please rename the other.",
+ "Im Ondura Drive gibt es diesen Namen in diesem Ordner zweimal. Auf diesem Computer ist nur einer davon möglich, bitte benennen Sie den anderen um.": "Ondura Drive has this name twice in this folder. This computer can only hold one of them; please rename the other.",
  "Auf diesem Computer gibt es an dieser Stelle schon etwas anderes mit diesem Namen.": "There is already something else with this name in this place on this computer.",
  "{0} Dateien im Ondura Drive gelöscht": "{0} files deleted in Ondura Drive",
  "Sollen sie auch auf diesem Computer gelöscht werden? Bis Sie entscheiden, bleiben sie hier.": "Delete them on this computer too? They stay here until you decide.",
