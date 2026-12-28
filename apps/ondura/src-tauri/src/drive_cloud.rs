@@ -95,6 +95,9 @@ mod other {
     pub fn settle(_path: &Path, _file: Option<(u64, i64)>) -> Result<bool, String> {
         Ok(false)
     }
+    pub fn item_of(_path: &Path) -> Option<(i64, bool)> {
+        None
+    }
     pub fn leave_out(_path: &Path) -> Result<(), String> {
         Ok(())
     }
