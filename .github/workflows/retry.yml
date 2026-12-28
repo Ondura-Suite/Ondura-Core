@@ -1,0 +1,41 @@
+name: Retry
+
+# GitHub has too few Macs at times. A job that gets none within a quarter of an
+# hour is cancelled before its first step, the build turns red, and no release
+# appears, because that one waits for all systems. This starts such jobs again.
+# What did run and failed stays as it is.
+on:
+  workflow_run:
+    workflows: [Build]
+    types: [completed]
+
+permissions:
+  contents: read
+
+jobs:
+  retry:
+    if: github.event.workflow_run.conclusion == 'failure' && github.event.workflow_run.event != 'pull_request' && github.event.workflow_run.run_attempt < 8
+    runs-on: ubuntu-24.04
+    permissions:
+      contents: read
+      actions: write
+    steps:
+      - name: Start again what never got a machine
+        env:
+          GH_TOKEN: ${{ github.token }}
+          RUN: ${{ github.event.workflow_run.id }}
+          ATTEMPT: ${{ github.event.workflow_run.run_attempt }}
+          BRANCH: ${{ github.event.workflow_run.head_branch }}
+          COMMIT: ${{ github.event.workflow_run.head_sha }}
+        run: |
+          jobs=$(gh api "repos/$GITHUB_REPOSITORY/actions/runs/$RUN/attempts/$ATTEMPT/jobs?per_page=100")
+          failed=$(jq '[.jobs[] | select(.conclusion == "failure" or .conclusion == "timed_out")] | length' <<<"$jobs")
+          waiting=$(jq '[.jobs[] | select(.conclusion == "cancelled" and (.steps | length) == 0)] | length' <<<"$jobs")
+          echo "Attempt $ATTEMPT: $failed failed, $waiting never got a machine."
+          if [ "$failed" -gt 0 ] || [ "$waiting" -eq 0 ]; then exit 0; fi
+          # Of main only the newest build counts.
+          if [ "$BRANCH" = main ] && [ "$(gh api "repos/$GITHUB_REPOSITORY/commits/main" --jq .sha)" != "$COMMIT" ]; then
+            echo "main has moved on."
+            exit 0
+          fi
+          gh api -X POST "repos/$GITHUB_REPOSITORY/actions/runs/$RUN/rerun-failed-jobs"

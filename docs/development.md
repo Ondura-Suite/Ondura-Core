@@ -123,6 +123,8 @@ cargo test -p ondura-pim-dav --test radicale -- --ignored --test-threads=1
 
 Ondura is built only by **GitHub Actions** (`.github/workflows/build.yml`): every push runs the tests and builds Ondura Setup and the NSIS installer for Windows, `.deb`/`.rpm`/`.AppImage` for Linux and a universal `.dmg` (plus `Ondura_<version>_universal.app.tar.gz` for the updater) for macOS. A tag `vX.Y.Z` publishes a GitHub release.
 
+GitHub has too few Macs at times and cancels a job that gets none within a quarter of an hour. `retry.yml` starts such jobs again, up to seven times (of `main` only for the newest commit); what ran and failed stays as it is.
+
 Whoever gets hold of the update key can hand every installed Ondura a program of their own, and a build runs code of a few hundred packages (build scripts, macros, npm). So the two never meet:
 
 - `test` and `bundle` build and get no secrets. A certificate for the installers, where one is set up, is only given to steps of its own, which run `tauri bundle` on what is already built.
