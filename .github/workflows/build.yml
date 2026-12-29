@@ -356,8 +356,10 @@ jobs:
           if-no-files-found: ignore
 
   again:
-    # The job for macOS may not have got a machine (see retry.yml).
-    if: github.event_name != 'pull_request' && !cancelled() && (needs.bundle.result == 'cancelled' || needs.bundle.result == 'failure')
+    # The job for macOS may not have got a machine (see retry.yml). The page
+    # calls it cancelled then, but the result here is neither 'cancelled' nor
+    # 'failure'. What really failed is sorted out by retry.yml.
+    if: github.event_name != 'pull_request' && !cancelled() && needs.bundle.result != 'success'
     needs: bundle
     runs-on: ubuntu-24.04
     permissions:
