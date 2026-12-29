@@ -626,6 +626,7 @@ export function Compose({ state, accounts, loadRemote, onSend, onSaveDraft, onCl
     <section
       className={s.root}
       style={{ position: "relative" }}
+      data-surface="sheet"
       {...drop.props}
       aria-label={tl("Nachricht verfassen")}
       onKeyDown={(e) => {
@@ -805,7 +806,7 @@ export function Compose({ state, accounts, loadRemote, onSend, onSaveDraft, onCl
           </Combobox>
         </div>
         {showSendAs && (
-          <div className={s.field}>
+          <div className={s.field} data-surface="bar">
             <span className={s.label}>{tl("Als")}</span>
             <RecipientInput className={s.input} value={sendAs} onChange={(v) => (setSendAs(v), setDirty(true))} />
           </div>
@@ -822,13 +823,13 @@ export function Compose({ state, accounts, loadRemote, onSend, onSaveDraft, onCl
           {!showBcc && <Button appearance="transparent" size="small" onClick={() => setShowBcc(true)}>{tl("Bcc")}</Button>}
         </div>
         {showCc && (
-          <div className={s.field}>
+          <div className={s.field} data-surface="bar">
             <span className={s.label}>{tl("Cc")}</span>
             <RecipientInput className={s.input} value={cc} onChange={(v) => (setCc(v), setDirty(true))} />
           </div>
         )}
         {showBcc && (
-          <div className={s.field}>
+          <div className={s.field} data-surface="bar">
             <span className={s.label}>{tl("Bcc")}</span>
             <RecipientInput className={s.input} value={bcc} onChange={(v) => (setBcc(v), setDirty(true))} />
           </div>
@@ -844,9 +845,9 @@ export function Compose({ state, accounts, loadRemote, onSend, onSaveDraft, onCl
         </div>
       </div>
       {attachments.length > 0 && (
-        <div className={s.attachments}>
+        <div className={s.attachments} data-list="files" data-moves="grid">
           {attachments.map((a) => (
-            <span key={a.key} className={s.chip} title={a.name}>
+            <span key={a.key} className={s.chip} title={a.name} data-row={a.key}>
               <FileIcon name={a.name} />
               <span className={s.chipName}>{a.name}</span>
               <Button
@@ -908,6 +909,7 @@ export function Compose({ state, accounts, loadRemote, onSend, onSaveDraft, onCl
       <div
         ref={editor}
         className={s.editor}
+        data-still
         contentEditable
         suppressContentEditableWarning
         role="textbox"
@@ -924,7 +926,7 @@ export function Compose({ state, accounts, loadRemote, onSend, onSaveDraft, onCl
         }}
       />
       {mention && mention.items.length > 0 && (
-        <div className={s.mentions} style={{ left: mention.x, top: mention.y }} role="listbox" aria-label={tl("Personen erwähnen")}>
+        <div className={s.mentions} style={{ left: mention.x, top: mention.y }} data-surface="card" role="listbox" aria-label={tl("Personen erwähnen")}>
           {mention.items.map((it, i) => (
             <div
               key={it.email}

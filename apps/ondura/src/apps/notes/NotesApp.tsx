@@ -181,6 +181,7 @@ const useStyles = makeStyles({
   head: { display: "flex", alignItems: "center", justifyContent: "space-between", padding: "8px 12px 4px", color: tokens.colorNeutralForeground3, fontSize: tokens.fontSizeBase200, fontWeight: tokens.fontWeightSemibold },
   list: { flex: 1, overflowY: "auto", padding: "2px 6px 8px" },
   item: {
+    position: "relative",
     display: "flex",
     alignItems: "center",
     gap: "8px",
@@ -196,7 +197,8 @@ const useStyles = makeStyles({
     fontSize: tokens.fontSizeBase300,
     ":hover": { backgroundColor: tokens.colorNeutralBackground1Hover },
   },
-  itemOn: { backgroundColor: tokens.colorNeutralBackground1Selected, fontWeight: tokens.fontWeightSemibold },
+  // The pane behind the open section or page glides there (shell/motion.ts).
+  itemOn: { fontWeight: tokens.fontWeightSemibold, ":hover": { backgroundColor: "transparent" }, "::after": { content: '""', position: "absolute", inset: 0, zIndex: -1, borderRadius: "inherit", backgroundColor: tokens.colorNeutralBackground1Selected } },
   dropTarget: { backgroundColor: tokens.colorBrandBackground2, outline: `2px dashed ${tokens.colorBrandStroke1}`, outlineOffset: "-2px" },
   dropBefore: { boxShadow: `inset 0 2px 0 ${tokens.colorBrandStroke1}` },
   swatch: { width: "4px", alignSelf: "stretch", borderRadius: "2px", flexShrink: 0 },
@@ -250,6 +252,8 @@ export function NotesApp() {
   const [sectionId, setSectionId] = useState<string | null>(null);
   const [pages, setPages] = useState<PageInfo[]>([]);
   const [pagesLoading, setPagesLoading] = useState(false);
+  /** The section the shown pages are of, for the movement of the list. */
+  const [pagesOf, setPagesOf] = useState("");
   const [pageId, setPageId] = useState<string | null>(null);
   // Comments of an Ondura page (its text as stored, for their anchors).
   const [commentsOpen, setCommentsOpen] = useState(false);
@@ -426,6 +430,7 @@ export function NotesApp() {
     if (!nb || !sectionId) return;
     if (localNb) {
       const sec = localNb.sections.find((x) => x.id === sectionId);
+      setPagesOf(sectionId);
       setPages(
         (sec?.pages ?? []).map((p) => ({ id: p.id, title: p.title, created: new Date(p.created).toISOString(), modified: new Date(p.modified).toISOString(), level: p.level, preview: htmlText(p.html).slice(0, 80) })),
       );
@@ -438,6 +443,7 @@ export function NotesApp() {
       .then((list) => {
         if (cancelled) return;
         setPages(list);
+        setPagesOf(sectionId);
         setPageId((cur) => (cur && list.some((p) => p.id === cur) ? cur : (list[0]?.id ?? null)));
       })
       .catch((e) => !cancelled && (e instanceof ConsentRequired ? setConsent(nb.source) : notify(tl("Seiten konnten nicht geladen werden"), errorMessage(e), "error")))
@@ -1306,6 +1312,8 @@ export function NotesApp() {
       <div key={sec.id}>
         {header}
         <button
+          data-row={sec.id}
+          data-on={sec.id === sectionId || undefined}
           className={mergeClasses(s.item, sec.id === sectionId && s.itemOn, pageDrop === `section:${sec.id}` && s.dropTarget)}
           onClick={() => void selectSection(sec.id)}
           {...(sec.id === sectionId ? {} : pageDragProps(`section:${sec.id}`, (id) => void placePage(id, sec.id, null)))}
@@ -1333,7 +1341,7 @@ export function NotesApp() {
 
   const pageList = results
     ? results.map((r) => (
-        <button key={r.id} className={mergeClasses(s.item, s.pageItem, r.id === pageId && s.itemOn)} onClick={() => (r.section !== sectionId ? (setSectionId(r.section), setPageId(r.id)) : void selectPage(r.id))}>
+        <button key={r.id} data-row={r.id} data-on={r.id === pageId || undefined} className={mergeClasses(s.item, s.pageItem, r.id === pageId && s.itemOn)} onClick={() => (r.section !== sectionId ? (setSectionId(r.section), setPageId(r.id)) : void selectPage(r.id))}>
           <span className={s.pageTitle}>{r.title || tl("Unbenannte Seite")}</span>
           <span className={s.pageMeta}>{r.snippet || r.sectionName}</span>
         </button>
@@ -1341,6 +1349,8 @@ export function NotesApp() {
     : pages.map((p) => (
         <button
           key={p.id}
+          data-row={p.id}
+          data-on={p.id === pageId || undefined}
           className={mergeClasses(s.item, s.pageItem, p.id === pageId && s.itemOn, pageDrop === p.id && s.dropBefore)}
           style={{ paddingLeft: 10 + p.level * 16 }}
           onClick={() => void selectPage(p.id)}
@@ -1389,7 +1399,7 @@ export function NotesApp() {
       </div>
       <div className={s.main}>
         {navOpen && (
-          <div className={s.nav}>
+          <div className={s.nav} data-surface="side">
             {notebookMenu}
             <div className={s.head}>
               <span>{tl("Abschnitte")}</span>
@@ -1397,7 +1407,9 @@ export function NotesApp() {
                 {nb ? sourceLabel(nb.source) : ""}
               </Text>
             </div>
-            <div className={s.list}>{sectionList}</div>
+            <div className={s.list} data-list={nb?.id ?? ""} data-mark="::after">
+              {sectionList}
+            </div>
             <div className={s.addRow}>
               <Button appearance="subtle" icon={<Add20Regular />} onClick={addSection} disabled={!nb || (!localNb && !oneNb)}>
                 {tl("Abschnitt hinzufügen")}
@@ -1406,7 +1418,7 @@ export function NotesApp() {
           </div>
         )}
         {navOpen && (
-          <div className={s.pagesPane}>
+          <div className={s.pagesPane} data-surface="side">
             <div style={{ padding: "8px 8px 4px" }}>
               <SearchBox size="small" placeholder={localNb ? tl("Notizbuch durchsuchen") : tl("Seiten durchsuchen")} value={search} onChange={(_, d) => setSearch(d.value)} style={{ width: "100%" }} />
             </div>
@@ -1414,7 +1426,9 @@ export function NotesApp() {
               <span>{results ? tl("{0} Treffer", results.length) : tl("Seiten")}</span>
               {pagesLoading && <Spinner size="extra-tiny" />}
             </div>
-            <div className={s.list}>{pageList}</div>
+            <div className={s.list} data-list={results ? "search" : pagesOf} data-mark="::after">
+              {pageList}
+            </div>
             <div className={s.addRow}>
               <Button appearance="subtle" icon={<Add20Regular />} onClick={() => void addPage()} disabled={!sectionId}>
                 {tl("Seite hinzufügen")}
@@ -1427,7 +1441,7 @@ export function NotesApp() {
             </div>
           </div>
         )}
-        <div className={s.canvas}>
+        <div className={s.canvas} data-frame={pageId ?? "/none"}>
           {consent && (
             <MessageBar intent="warning" className={s.bar}>
               <MessageBarBody>{tl("Für OneNote braucht Ondura Ihre Zustimmung ({0}).", accounts.find((a) => a.key === consent)?.email ?? "")}</MessageBarBody>
@@ -1439,7 +1453,7 @@ export function NotesApp() {
             </MessageBar>
           )}
           {!pageId ? (
-            <div className={s.empty}>
+            <div className={s.empty} data-part>
               <Notebook20Regular style={{ width: 48, height: 48, color: COLOR }} />
               <Text size={400} weight="semibold">
                 {sectionId ? tl("Dieser Abschnitt ist leer.") : tl("Wählen Sie einen Abschnitt.")}
@@ -1451,7 +1465,7 @@ export function NotesApp() {
               )}
             </div>
           ) : (
-            <div className={s.paper} {...imageDrop.props}>
+            <div className={s.paper} {...imageDrop.props} data-part>
               <input
                 id="nx-note-title"
                 className={s.title}
@@ -1486,7 +1500,7 @@ export function NotesApp() {
                   ) : null}
                 </MessageBar>
               ) : null}
-              <div style={{ display: pageLoading ? "none" : undefined }} onClick={onEmbedClick} onContextMenu={(e) => spellMenu.open(e) && e.stopPropagation()}>
+              <div style={{ display: pageLoading ? "none" : undefined }} data-frame={pageId} onClick={onEmbedClick} onContextMenu={(e) => spellMenu.open(e) && e.stopPropagation()}>
                 <EditorContent editor={editor} />
                 {spellMenu.menu}
               </div>
@@ -1494,7 +1508,7 @@ export function NotesApp() {
           )}
         </div>
         {historyOpen && nb && isShared(nb) && pageId && (
-          <div style={{ width: 340, flexShrink: 0, overflowY: "auto", padding: "0 8px 8px" }}>
+          <div data-surface="side" style={{ width: 340, flexShrink: 0, overflowY: "auto", padding: "0 8px 8px" }}>
             <HistoryPane
               key={pageId}
               api={sitesApi(nb.source)}
@@ -1511,7 +1525,7 @@ export function NotesApp() {
           </div>
         )}
         {commentsOpen && nb && isShared(nb) && pageId && (
-          <div style={{ width: 340, flexShrink: 0, overflowY: "auto", padding: "0 8px 8px" }}>
+          <div data-surface="side" style={{ width: 340, flexShrink: 0, overflowY: "auto", padding: "0 8px 8px" }}>
             <CommentsPane
               key={pageId}
               api={sitesApi(nb.source)}

@@ -185,9 +185,9 @@ export function TaskDialog(p: {
           </DialogTitle>
           <DialogContent className={s.col}>
             <div>
-              <div className={s.chips}>
+              <div className={s.chips} data-list="people" data-moves="grid">
                 {t.assignees.map((id) => (
-                  <span key={id} className={s.chip}>
+                  <span key={id} data-row={id} className={s.chip}>
                     <Avatar size={24} name={p.nameOf(id)} color="colorful" idForColor={id} />
                     <Text size={200}>{p.nameOf(id)}</Text>
                     <button className={s.x} onClick={() => change({ assignees: t.assignees.filter((a) => a !== id) })} aria-label={tl("Entfernen")}>
@@ -241,9 +241,9 @@ export function TaskDialog(p: {
               </div>
             </div>
 
-            <div className={s.chips}>
+            <div className={s.chips} data-list="labels" data-moves="grid">
               {t.labels.map((l) => (
-                <span key={l} className={s.label} style={{ backgroundColor: LABEL_COLORS[l], color: onLabel(LABEL_COLORS[l]) }}>
+                <span key={l} data-row={l} className={s.label} style={{ backgroundColor: LABEL_COLORS[l], color: onLabel(LABEL_COLORS[l]) }}>
                   {p.plan.labels[l] || tl("Bezeichnung")}
                   <button className={s.x} onClick={() => toggleLabel(l)} aria-label={tl("Entfernen")}>
                     <Dismiss12Regular />
@@ -281,7 +281,7 @@ export function TaskDialog(p: {
               </Button>
             </div>
             {labelEdit && (
-              <div className={s.chips}>
+              <div className={s.chips} data-surface="bar">
                 <Dropdown size="small" value={p.plan.labels[labelEdit] || labelEdit} selectedOptions={[labelEdit]} onOptionSelect={(_, d) => d.optionValue && (setLabelEdit(d.optionValue), setLabelName(p.plan.labels[d.optionValue] ?? ""))}>
                   {LABEL_IDS.map((l) => (
                     <Option key={l} value={l} text={p.plan.labels[l] || l}>
@@ -342,7 +342,7 @@ export function TaskDialog(p: {
               <Textarea resize="vertical" rows={4} value={notes} placeholder={tl("Beschreibung hinzufügen")} onChange={(_, d) => setNotes(d.value)} onBlur={() => notes !== t.notes && change({ notes })} disabled={!t.detailsLoaded} />
             </Field>
 
-            <div>
+            <div data-list={t.detailsLoaded ? "checklist" : ""}>
               <div className={s.section}>
                 <span>
                   {tl("Checkliste")} {t.checklist.length ? `${t.checklist.filter((c) => c.done).length}/${t.checklist.length}` : ""}
@@ -354,7 +354,7 @@ export function TaskDialog(p: {
               ) : (
                 <>
                   {t.checklist.map((c) => (
-                    <div key={c.id} className={s.check}>
+                    <div key={c.id} data-row={c.id} className={s.check}>
                       <Checkbox checked={c.done} onChange={() => change({ checklist: t.checklist.map((x) => (x.id === c.id ? { ...x, done: !x.done } : x)) })} />
                       <Input
                         appearance="underline"
@@ -398,7 +398,7 @@ function DependsOn({ plan, task, onChange }: { plan: Plan; task: Task; onChange:
   const deps = task.dependsOn ?? [];
   const others = plan.tasks.filter((x) => x.id !== task.id && !deps.includes(x.id) && !(x.dependsOn ?? []).includes(task.id));
   return (
-    <div>
+    <div data-list="waits">
       <div className={s.section}>
         <span>{tl("Wartet auf")}</span>
       </div>
@@ -406,7 +406,7 @@ function DependsOn({ plan, task, onChange }: { plan: Plan; task: Task; onChange:
         const d = plan.tasks.find((x) => x.id === id);
         if (!d) return null;
         return (
-          <div key={id} className={s.check}>
+          <div key={id} data-row={id} className={s.check}>
             <Text style={{ flex: 1, textDecoration: d.progress === 100 ? "line-through" : undefined }}>{d.title}</Text>
             <Text size={200} className={s.muted}>
               {d.progress === 100 ? tl("Erledigt") : d.due ? tl("Fällig {0}", d.due) : ""}
@@ -451,14 +451,14 @@ function CardExtras({ account, plan, task }: { account: string; plan: Plan; task
   };
   return (
     <>
-      <div>
+      <div data-list="files">
         <div className={s.section}>
           <span>{tl("Anlagen")}</span>
         </div>
         {error && <Text className={s.muted}>{error}</Text>}
         {!detail && !error && <Spinner size="tiny" />}
         {detail?.attachments.map((a) => (
-          <div key={a.id} className={s.check}>
+          <div key={a.id} data-row={a.id} className={s.check}>
             <Link style={{ flex: 1 }} onClick={() => void open(a)}>
               {a.name || a.url}
             </Link>
@@ -469,12 +469,12 @@ function CardExtras({ account, plan, task }: { account: string; plan: Plan; task
           <Input appearance="underline" style={{ flex: 1 }} placeholder={tl("Link hinzufügen (https://…)")} value={link} onChange={(_, d) => setLink(d.value)} onKeyDown={(e) => e.key === "Enter" && /^https?:\/\//.test(link) && void run(() => ond.attachLink(account, task.id, link.trim(), "")).then(() => setLink(""))} />
         </div>
       </div>
-      <div>
+      <div data-list="comments">
         <div className={s.section}>
           <span>{tl("Kommentare")}</span>
         </div>
         {detail?.comments.map((c) => (
-          <div key={c.id} style={{ padding: "4px 0" }}>
+          <div key={c.id} data-row={c.id} style={{ padding: "4px 0" }}>
             <Text weight="semibold" size={200}>
               {c.author}
             </Text>{" "}

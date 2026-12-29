@@ -150,7 +150,8 @@ const useActStyles = makeStyles({
     "& .more": { opacity: 0 },
     ":hover .more": { opacity: 1 },
   },
-  sel: { backgroundColor: tokens.colorNeutralBackground1Selected, ":hover": { backgroundColor: tokens.colorNeutralBackground1Selected } },
+  // The pane behind the chosen notice glides there (shell/motion.ts).
+  sel: { ":hover": { backgroundColor: "transparent" }, "::after": { content: '""', position: "absolute", inset: 0, zIndex: -1, borderRadius: "inherit", backgroundColor: tokens.colorNeutralBackground1Selected } },
   unreadBar: { position: "absolute", left: "3px", top: "12px", bottom: "12px", width: "3px", borderRadius: "2px", backgroundColor: tokens.colorBrandBackground },
   av: { position: "relative", flexShrink: 0 },
   badge: {
@@ -303,7 +304,7 @@ export function MeetActivity({ api, feed, me, onOpenChat, onCallBack, onVideoBac
             </ToggleButton>
           ))}
         </div>
-        <div className={s.scroll} role="list">
+        <div className={s.scroll} role="list" data-list="activity" data-mark="::after">
           {items === null ? (
             <Spinner size="small" />
           ) : shown.length === 0 ? (
@@ -317,9 +318,10 @@ export function MeetActivity({ api, feed, me, onOpenChat, onCallBack, onVideoBac
               const parts = activityLine(a).split(/(\{0\})/);
               const where = a.kind === "call_missed" ? "" : a.subject || (a.kind === "chat_request" ? "" : tl("Chat"));
               return (
-                <div key={a.id}>
+                <div key={a.id} data-row={a.id}>
                   {head}
                   <div
+                    data-on={sel?.id === a.id || undefined}
                     data-act={a.id}
                     role="listitem"
                     tabIndex={0}
@@ -378,7 +380,7 @@ export function MeetActivity({ api, feed, me, onOpenChat, onCallBack, onVideoBac
           )}
         </div>
       </section>
-      <section className={s.detail} aria-label={tl("Vorschau")}>
+      <section className={s.detail} data-frame={sel?.id ?? "none"} aria-label={tl("Vorschau")}>
         {sel ? <ActivityDetail key={sel.id} a={sel} api={api} me={me} onOpen={() => open(sel)} onCallBack={onCallBack} onVideoBack={onVideoBack} report={report} /> : (
           <div className={s.center}>
             <Alert48Regular className={s.bigIcon} />
@@ -472,7 +474,7 @@ function ActivityDetail({ a, api, me, onOpen, onCallBack, onVideoBack, report }:
           {tl("Zum Chat wechseln")}
         </Button>
       </div>
-      <div className={s.convo}>
+      <div className={s.convo} data-frame={data ? a.id : ""}>
         {data === null ? (
           <Spinner size="small" />
         ) : (
@@ -639,7 +641,7 @@ export function MeetCalls({
               </Tooltip>
             </div>
             {add !== null && (
-              <div style={{ display: "flex", gap: 6, marginBottom: 8 }}>
+              <div data-surface="bar" style={{ display: "flex", gap: 6, marginBottom: 8 }}>
                 <RecipientInput value={add} onChange={setAdd} single autoFocus suggest={(q) => suggestOnduraPeople(api.key, q)} minChars={1} appearance="outline" placeholder={tl("Namen eingeben")} style={{ flex: 1 }} onEnter={() => addr(add) && void setDialed(addr(add), true).then(() => setAdd(null))} />
                 <Button disabled={!addr(add)} onClick={() => void setDialed(addr(add), true).then(() => setAdd(null))}>
                   {tl("Hinzufügen")}
@@ -651,9 +653,9 @@ export function MeetCalls({
                 {tl("Noch niemand in der Kurzwahl.")}
               </Text>
             ) : (
-              <div className={s.tiles}>
+              <div className={s.tiles} data-list="dial" data-moves="grid">
                 {speed.map((p) => (
-                  <div key={p.email} className={s.tile}>
+                  <div key={p.email} data-row={p.email} className={s.tile}>
                     <PersonHover email={p.email} name={p.name}>
                       <PersonAvatar email={p.email} name={p.name || p.email} size={40} badge={presenceBadge(people[p.userId], !!oof[p.userId])} />
                     </PersonHover>
@@ -680,7 +682,7 @@ export function MeetCalls({
             )}
           </div>
         </div>
-        <div className={s.card}>
+        <div className={s.card} data-list="calls">
           <div className={s.cardHead}>
             <h3>{tl("Verlauf")}</h3>
             <Tooltip content={tl("Anrufverlauf löschen")} relationship="label">
@@ -714,7 +716,7 @@ export function MeetCalls({
               const d = duration(c);
               const KindIcon = c.video ? Video16Regular : c.missed ? Call16Regular : c.outgoing ? ArrowUpRight16Regular : ArrowDownLeft16Regular;
               return (
-                <div key={c.id} className={s.callRow}>
+                <div key={c.id} data-row={c.id} className={s.callRow}>
                   {c.chat.people.length === 1 ? (
                     <PersonHover email={p.email} name={p.name}>
                       <PersonAvatar email={p.email} name={p.name || p.email} size={36} badge={presenceBadge(people[p.userId], !!oof[p.userId])} />

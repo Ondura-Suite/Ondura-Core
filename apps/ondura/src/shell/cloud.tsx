@@ -60,6 +60,7 @@ const useStyles = makeStyles({
   root: { display: "grid", gridTemplateColumns: "260px 1fr", gap: "20px", minHeight: 0, flex: 1 },
   places: { display: "flex", flexDirection: "column", gap: "2px", borderRight: `1px solid ${tokens.colorNeutralStroke2}`, paddingRight: "12px", overflowY: "auto" },
   place: {
+    position: "relative",
     display: "grid",
     gridTemplateColumns: "24px 1fr",
     gap: "10px",
@@ -74,7 +75,8 @@ const useStyles = makeStyles({
     cursor: "pointer",
     ":hover": { backgroundColor: tokens.colorNeutralBackground1Hover },
   },
-  placeActive: { backgroundColor: tokens.colorNeutralBackground1Selected, fontWeight: tokens.fontWeightSemibold },
+  // The pane behind the open place glides there (motion.ts).
+  placeActive: { fontWeight: tokens.fontWeightSemibold, ":hover": { backgroundColor: "transparent" }, "::after": { content: '""', position: "absolute", inset: 0, zIndex: -1, borderRadius: "inherit", backgroundColor: tokens.colorNeutralBackground1Selected } },
   placeSub: { display: "block", fontSize: tokens.fontSizeBase200, color: tokens.colorNeutralForeground3, fontWeight: tokens.fontWeightRegular, overflow: "hidden", textOverflow: "ellipsis", whiteSpace: "nowrap" },
   group: { marginTop: "12px", marginBottom: "2px", paddingLeft: "10px", fontSize: tokens.fontSizeBase200, color: tokens.colorNeutralForeground3, fontWeight: tokens.fontWeightSemibold },
   main: { display: "flex", flexDirection: "column", minWidth: 0, minHeight: 0, gap: "10px" },
@@ -374,7 +376,7 @@ export function CloudPlaces(p: CloudPlacesProps) {
       (pl.kind !== "drive" || (place.kind === "drive" && place.drive.id === pl.drive.id && place.account.key === pl.account.key)) &&
       (pl.kind !== "shared" || (place.kind === "shared" && place.account.key === pl.account.key));
     return (
-      <button className={mergeClasses(s.place, active && s.placeActive)} onClick={() => go(pl)}>
+      <button className={mergeClasses(s.place, active && s.placeActive)} data-on={active || undefined} onClick={() => go(pl)}>
         {icon}
         <span style={{ minWidth: 0 }}>
           {label}
@@ -386,7 +388,7 @@ export function CloudPlaces(p: CloudPlacesProps) {
 
   return (
     <div className={s.root}>
-      <nav className={s.places} aria-label={tl("Speicherorte")}>
+      <nav className={s.places} data-mark="::after" aria-label={tl("Speicherorte")}>
         {p.mode === "open" && placeButton({ kind: "recent" }, <Clock24Regular />, tl("Zuletzt verwendet"))}
         {accounts?.map((a) => (
           <div key={a.key} style={{ display: "contents" }}>
@@ -407,7 +409,7 @@ export function CloudPlaces(p: CloudPlacesProps) {
         </button>
       </nav>
 
-      <div className={s.main}>
+      <div className={s.main} data-frame={place.kind === "drive" ? `${place.account.key}/${place.drive.id}` : place.kind}>
         {place.kind === "recent" ? (
           p.recent
         ) : place.kind === "pc" ? (
@@ -467,7 +469,7 @@ export function CloudPlaces(p: CloudPlacesProps) {
                 <MessageBarBody>{error}</MessageBarBody>
               </MessageBar>
             )}
-            <div className={s.list} role="list">
+            <div className={s.list} role="list" data-list={query ? "search" : `${crumbs.map((c) => c.id).join("/")}`}>
               <div className={mergeClasses(s.row, s.head)}>
                 <span />
                 <span>{tl("Name")}</span>
@@ -484,6 +486,7 @@ export function CloudPlaces(p: CloudPlacesProps) {
                   return (
                     <div
                       key={`${e.driveId}-${e.id}`}
+                      data-row={`${e.driveId}-${e.id}`}
                       role="listitem"
                       tabIndex={disabled ? -1 : 0}
                       className={mergeClasses(s.row, disabled && s.rowDisabled)}
@@ -813,7 +816,7 @@ export function VersionHistory({ path, app, dirty }: { path: string; app: Office
     }
   };
   return (
-    <div style={{ display: "flex", flexDirection: "column", gap: 6 }}>
+    <div style={{ display: "flex", flexDirection: "column", gap: 6 }} data-list="versions">
       <Text weight="semibold">{tl("Versionsverlauf")}</Text>
       {error && (
         <MessageBar intent="error">
@@ -822,7 +825,7 @@ export function VersionHistory({ path, app, dirty }: { path: string; app: Office
       )}
       {!list && !error && <Spinner size="tiny" label={tl("Versionen werden geladen…")} />}
       {list?.map((v, i) => (
-        <div key={v.id} style={{ display: "flex", alignItems: "center", gap: 8, padding: "4px 0", borderBottom: `1px solid ${tokens.colorNeutralStroke2}` }}>
+        <div key={v.id} data-row={v.id} style={{ display: "flex", alignItems: "center", gap: 8, padding: "4px 0", borderBottom: `1px solid ${tokens.colorNeutralStroke2}` }}>
           <div style={{ flex: 1, minWidth: 0 }}>
             <Text size={300}>{when(v)}</Text>
             <br />

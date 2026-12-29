@@ -261,7 +261,7 @@ export const RichComposer = forwardRef<RichHandle, Props>(function RichComposer(
   return (
     <div style={{ position: "relative", display: "flex", flex: 1, minWidth: 0 }}>
       {pop && (
-        <div className={s.pop} role="listbox" aria-label={tl("Personen erwähnen")}>
+        <div className={s.pop} data-surface="menu" role="listbox" aria-label={tl("Personen erwähnen")}>
           {pop.list.map((x, i) => (
             <div
               key={x.email || "everyone"}
@@ -360,7 +360,7 @@ export function FormatBar({ editor }: { editor: React.RefObject<RichHandle | nul
     </Tooltip>
   );
   return (
-    <div className={s.bar} role="toolbar" aria-label={tl("Formatieren")}>
+    <div className={s.bar} data-surface="bar" role="toolbar" aria-label={tl("Formatieren")}>
       {b("bold", <TextBold20Regular />, tl("Fett"), tl("Strg+B"))}
       {b("italic", <TextItalic20Regular />, tl("Kursiv"), tl("Strg+I"))}
       {b("underline", <TextUnderline20Regular />, tl("Unterstrichen"), tl("Strg+U"))}

@@ -134,7 +134,7 @@ export function MyTasks({ local, accounts, onOpen }: { local: StoredDoc[]; accou
 
   const day = (d: string) => new Date(`${d}T12:00:00`).toLocaleDateString(LOCALE, { weekday: "short", day: "2-digit", month: "2-digit" });
   return (
-    <div className={s.root}>
+    <div className={s.root} data-list="mine">
       <div className={s.bar}>
         <Text className={s.muted} style={{ flex: 1 }}>
           {items ? tl("{0} offene Aufgaben in allen Plänen", items.filter((i) => i.task.progress !== 100).length) : ""}
@@ -155,13 +155,13 @@ export function MyTasks({ local, accounts, onOpen }: { local: StoredDoc[]; accou
       )}
       {groups.map(([name, list]) => (
         <section key={name} className={s.group}>
-          <div className={s.groupHead}>
+          <div className={s.groupHead} data-row={`/${name}`}>
             <span>{name}</span>
             <span className={s.muted}>{list.length}</span>
           </div>
           <div className={s.list}>
             {list.map((it) => (
-              <div key={`${it.plan.source}:${it.plan.id}:${it.task.id}`} className={s.row} onClick={() => onOpen(it.plan, it.task.id)}>
+              <div key={`${it.plan.source}:${it.plan.id}:${it.task.id}`} data-row={`${it.plan.source}:${it.plan.id}:${it.task.id}`} className={s.row} onClick={() => onOpen(it.plan, it.task.id)}>
                 <span onClick={(e) => e.stopPropagation()}>
                   <Checkbox checked={it.task.progress === 100} onChange={(_, d) => void complete(it, !!d.checked)} aria-label={tl("Als erledigt markieren")} />
                 </span>

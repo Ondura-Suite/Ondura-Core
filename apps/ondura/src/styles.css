@@ -92,6 +92,82 @@ html.dark body::before {
   z-index: 1;
 }
 
+/* Movement (shell/motion.ts). A row that leaves a list goes on for a moment
+   above the others, and what has left the page can't be touched any more. */
+:where([data-list]) {
+  position: relative;
+}
+/* The pane behind the chosen entry (::after, z-index -1) glides below the names of all of them. */
+:where([data-mark]) {
+  isolation: isolate;
+}
+[data-ghost],
+[data-ghost] * {
+  animation: none !important;
+  transition: none !important;
+  pointer-events: none !important;
+}
+::view-transition-group(root) {
+  animation-duration: 0.28s;
+}
+/* Tiles and cards come up a little under the pointer and give way when pressed. */
+.nx-lift {
+  transition: translate 0.18s cubic-bezier(0.25, 1, 0.5, 1), scale 0.18s cubic-bezier(0.25, 1, 0.5, 1), box-shadow 0.18s, background-color 0.12s;
+}
+.nx-lift:hover:not(:disabled) {
+  translate: 0 -2px;
+}
+.nx-lift:active:not(:disabled, :has(button:active)) {
+  scale: 0.98;
+}
+/* A button that isn't one of Fluent's gives way when pressed (those do it in glassHooks.ts). */
+.nx-press {
+  transition: scale 0.14s cubic-bezier(0.25, 1, 0.5, 1), background-color 0.12s;
+}
+.nx-press:active:not(:disabled) {
+  scale: 0.95;
+  transition-duration: 0.07s;
+}
+/* A bar that grows to its length when it comes into the page. */
+.nx-grow {
+  transform-origin: 0 50%;
+  animation: nx-grow 0.55s cubic-bezier(0.25, 1, 0.5, 1) backwards;
+}
+@keyframes nx-grow {
+  from {
+    transform: scaleX(0);
+  }
+}
+/* A bar whose length shows a number (--n, 0 to 1): it follows when the number changes. */
+.nx-fill {
+  transform: scaleX(var(--n));
+  transform-origin: 0 50%;
+  transition: transform 0.4s cubic-bezier(0.25, 1, 0.5, 1);
+}
+/* What a small window of its own (a call, a notice) shows when it opens. */
+.nx-in {
+  animation: nx-in 0.38s cubic-bezier(0.25, 1, 0.5, 1) var(--wait, 0s) backwards;
+}
+@keyframes nx-in {
+  from {
+    opacity: 0;
+    transform: translateY(10px) scale(0.97);
+  }
+}
+@media (prefers-reduced-motion: reduce) {
+  .nx-press,
+  .nx-lift,
+  .nx-fill {
+    transition: none;
+    translate: none !important;
+    scale: none !important;
+  }
+  .nx-grow,
+  .nx-in {
+    animation: none;
+  }
+}
+
 /* Fluent's provider paints an opaque background; let the backdrop through. */
 .fui-FluentProvider {
   background-color: transparent !important;

@@ -260,7 +260,7 @@ export function TimeGrid({ days, events, colorOf, onSlot, onEvent, onEventMenu, 
         {days.map((d) => {
           const today = sameDay(d, now);
           return (
-            <div key={d.toISOString()} className={s.dayHead} onClick={() => onDay(d)} title={tl("Tagesansicht")}>
+            <div key={d.toISOString()} data-part className={s.dayHead} onClick={() => onDay(d)} title={tl("Tagesansicht")}>
               <span className={mergeClasses(s.dayNum, today && s.todayNum)}>{d.getDate()}</span>
               <span className={s.dayName}>{WEEKDAYS_SHORT[(d.getDay() + 6) % 7]}</span>
               {dayExtra?.(d)}
@@ -269,7 +269,7 @@ export function TimeGrid({ days, events, colorOf, onSlot, onEvent, onEventMenu, 
         })}
       </div>
       {allDay.length > 0 && (
-        <div className={s.allDay} style={{ gridTemplateColumns: columns }}>
+        <div className={s.allDay} style={{ gridTemplateColumns: columns }} data-part data-list="days" data-moves="grid">
           <span className={s.allDayLabel} style={{ gridRow: `1 / span ${allDay.length}` }}>{tl("Ganztägig")}</span>
           {allDay.map((e, i) => {
             const { start, end } = localRange(e);
@@ -279,6 +279,7 @@ export function TimeGrid({ days, events, colorOf, onSlot, onEvent, onEventMenu, 
             return (
               <div
                 key={e.id}
+                data-row={e.id}
                 className={s.bar}
                 style={{ gridColumn: `${from + 2} / ${Math.max(to, from + 1) + 2}`, gridRow: i + 1, background: tint(color), borderLeft: `3px solid ${color}` }}
                 onClick={(ev) => onEvent(e, ev.currentTarget)}
@@ -292,7 +293,7 @@ export function TimeGrid({ days, events, colorOf, onSlot, onEvent, onEventMenu, 
         </div>
       )}
       <div className={s.scroll} ref={scroll}>
-        <div className={s.body} ref={body} style={{ gridTemplateColumns: columns, height: 24 * HOUR }}>
+        <div className={s.body} ref={body} style={{ gridTemplateColumns: columns, height: 24 * HOUR }} data-list="events" data-moves="grid">
           <div className={s.hours}>
             {Array.from({ length: 23 }, (_, h) => (
               <span key={h} className={s.hourLabel} style={{ top: (h + 1) * HOUR }}>
@@ -315,7 +316,7 @@ export function TimeGrid({ days, events, colorOf, onSlot, onEvent, onEventMenu, 
             });
             const weekend = d.getDay() === 0 || d.getDay() === 6;
             return (
-              <div key={d.toISOString()} className={mergeClasses(s.col, weekend && s.weekend)}>
+              <div key={d.toISOString()} data-part className={mergeClasses(s.col, weekend && s.weekend)}>
                 {Array.from({ length: 48 }, (_, i) => (
                   <div
                     key={i}
@@ -334,6 +335,8 @@ export function TimeGrid({ days, events, colorOf, onSlot, onEvent, onEventMenu, 
                   return (
                     <div
                       key={p.event.id}
+                      data-row={days.length > 1 && end.getTime() - start.getTime() > DAY_MS ? `${p.event.id}/${d.getTime()}` : p.event.id}
+                      data-held={drag?.event.id === p.event.id || undefined}
                       className={mergeClasses(s.event, drag?.event.id === p.event.id && s.dragging)}
                       style={{
                         top: p.top,

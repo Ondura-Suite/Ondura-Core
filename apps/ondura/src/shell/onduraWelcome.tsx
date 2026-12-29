@@ -61,7 +61,7 @@ export function WelcomeCard() {
   return (
     <>
       {show && (
-        <section className={s.card} aria-label={tl("Anmelden")}>
+        <section className={s.card} data-surface="bar" aria-label={tl("Anmelden")}>
           <img src="/ondura.svg" alt="" className={s.logo} />
           <div className={s.text}>
             <Text weight="semibold" size={400}>

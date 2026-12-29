@@ -908,7 +908,7 @@ export function WatchPane({
   onClose: () => void;
 }) {
   return (
-    <div className="nx-watch">
+    <div className="nx-watch" data-surface="card">
       <div className="nx-watch-head">
         <Text weight="semibold">{tl("Überwachungsfenster")}</Text>
         <span style={{ flex: 1 }} />

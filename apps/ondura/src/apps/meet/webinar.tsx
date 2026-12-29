@@ -120,7 +120,7 @@ export function WebinarsDialog({ api, onClose }: { api: MeetApi; onClose: () => 
               tl("Webinare")
             )}
           </DialogTitle>
-          <DialogContent style={{ display: "flex", flexDirection: "column", gap: 12, maxHeight: "65vh", overflowY: "auto" }}>
+          <DialogContent data-frame={form ? "form" : regs ? "regs" : list ? "list" : ""} style={{ display: "flex", flexDirection: "column", gap: 12, maxHeight: "65vh", overflowY: "auto" }}>
             {error && (
               <MessageBar intent="error">
                 <MessageBarBody>{error}</MessageBarBody>
@@ -260,10 +260,10 @@ export function QaPanel({ api, token, onError }: { api: MeetApi; token: string; 
   const sorted = [...list].sort((a, b) => Number(a.answered) - Number(b.answered) || b.votes - a.votes || a.at - b.at);
   return (
     <>
-      <div style={{ flex: 1, overflowY: "auto", padding: "0 12px", display: "flex", flexDirection: "column", gap: 8 }}>
+      <div data-list="questions" style={{ flex: 1, overflowY: "auto", padding: "0 12px", display: "flex", flexDirection: "column", gap: 8 }}>
         {!sorted.length && <Text style={{ color: "#999" }}>{tl("Noch keine Fragen. Stellen Sie die erste.")}</Text>}
         {sorted.map((q) => (
-          <div key={q.id} className={`${s.q} ${q.answered ? s.qAnswered : ""}`}>
+          <div key={q.id} data-row={q.id} className={`${s.q} ${q.answered ? s.qAnswered : ""}`}>
             <Text size={200} style={{ color: "#bbb" }}>
               {q.author}
               {q.answered ? ` · ${tl("beantwortet")}` : ""}

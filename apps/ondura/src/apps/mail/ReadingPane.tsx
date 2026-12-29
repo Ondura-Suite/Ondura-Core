@@ -254,7 +254,7 @@ function ThreadCard({ summary, allowRemote, onReplyTo, onNotify }: { summary: Me
         <span className={s.muted} style={{ flexShrink: 0 }}>{longDate(summary.date)}</span>
       </div>
       {open && (
-        <div className={s.cardBody}>
+        <div className={s.cardBody} data-surface="bar">
           {!detail ? (
             <Spinner size="tiny" />
           ) : (
@@ -282,7 +282,7 @@ export function ReadingPane({ detail, alwaysLoadRemote, loading, onReply, onDele
 
   if (!detail) {
     return (
-      <section className={s.root}>
+      <section className={s.root} data-frame={loading ? "" : "/none"}>
         <div className={s.empty}>
           {loading ? (
             <Spinner label={tl("Wird geladen…")} />
@@ -305,7 +305,7 @@ export function ReadingPane({ detail, alwaysLoadRemote, loading, onReply, onDele
   const votes = options && others.length ? tallyVotes(options, others) : null;
 
   return (
-    <section className={s.root} aria-label={tl("Lesebereich")}>
+    <section className={s.root} aria-label={tl("Lesebereich")} data-frame={m.id}>
       <div className={s.scroll}>
         <div className={s.subject}>
           <span style={{ flex: 1 }}>{m.subject || tl("(Kein Betreff)")}</span>

@@ -26,9 +26,14 @@ export const useSiteStyles = makeStyles({
     width: "100%",
     textAlign: "left",
     color: tokens.colorNeutralForeground1,
+    position: "relative",
     ":hover": { background: tokens.colorNeutralBackground1Hover },
   },
-  railActive: { background: tokens.colorNeutralBackground1Selected, ":hover": { background: tokens.colorNeutralBackground1Selected } },
+  // The pane behind the open site glides there (shell/motion.ts).
+  railActive: {
+    ":hover": { background: "transparent" },
+    "::after": { content: '""', position: "absolute", inset: 0, zIndex: -1, borderRadius: "inherit", background: tokens.colorNeutralBackground1Selected },
+  },
   railText: { display: "flex", flexDirection: "column", minWidth: 0 },
   ellipsis: { overflow: "hidden", textOverflow: "ellipsis", whiteSpace: "nowrap" },
   content: { flex: 1, display: "flex", flexDirection: "column", minWidth: 0, minHeight: 0 },

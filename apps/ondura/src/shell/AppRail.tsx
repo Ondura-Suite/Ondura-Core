@@ -41,9 +41,10 @@ const useStyles = makeStyles({
     outline: `2px dashed ${tokens.colorBrandStroke1}`,
     outlineOffset: "-2px",
   },
+  // The pane behind the open module and the marker beside it; both glide there (motion.ts).
   active: {
-    backgroundColor: tokens.colorNeutralBackground1,
-    boxShadow: tokens.shadow2,
+    ":hover": { backgroundColor: "transparent" },
+    "::after": { content: '""', position: "absolute", inset: 0, zIndex: -1, borderRadius: "inherit", backgroundColor: tokens.colorNeutralBackground1, boxShadow: tokens.shadow2 },
     "::before": {
       content: '""',
       position: "absolute",
@@ -139,6 +140,7 @@ export function AppRail({ current }: { current: string }) {
             void takeMessages(app.id, JSON.parse(raw) as string[]);
           }}
           aria-current={active ? "page" : undefined}
+          data-on={active || undefined}
         >
           {app.logo ? <img src={app.logo} alt="" width={26} height={26} draggable={false} /> : <Icon style={{ fontSize: 24, color: app.color }} />}
         </button>
@@ -147,7 +149,7 @@ export function AppRail({ current }: { current: string }) {
   };
 
   return (
-    <nav className={s.rail} aria-label={tl("Apps")}>
+    <nav className={s.rail} aria-label={tl("Apps")} data-mark="::before ::after" data-of="rail">
       {MAIL_MODULES.map(item)}
     </nav>
   );

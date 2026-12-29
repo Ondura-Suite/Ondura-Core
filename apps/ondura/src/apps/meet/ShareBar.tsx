@@ -67,7 +67,7 @@ export function ShareBar() {
         <ReOrderDotsVertical20Regular style={{ pointerEvents: "none" }} />
       </span>
       <span className={s.dot} data-tauri-drag-region />
-      <span className={s.label} data-tauri-drag-region title={share.title}>
+      <span className={mergeClasses("nx-in", s.label)} data-tauri-drag-region title={share.title}>
         {tl("Sie präsentieren")}
         <span className={s.time} data-tauri-drag-region>
           {duration(Date.now() - share.since)}

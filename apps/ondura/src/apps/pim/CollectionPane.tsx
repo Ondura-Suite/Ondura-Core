@@ -46,6 +46,7 @@ const useStyles = makeStyles({
     textOverflow: "ellipsis",
   },
   row: {
+    position: "relative",
     display: "flex",
     alignItems: "center",
     gap: "4px",
@@ -56,7 +57,8 @@ const useStyles = makeStyles({
     ":hover": { backgroundColor: tokens.colorNeutralBackground1Hover },
     ":hover .more": { opacity: 1 },
   },
-  selected: { backgroundColor: tokens.colorNeutralBackground1Selected, fontWeight: tokens.fontWeightSemibold },
+  // The pane behind the open list glides there (motion.ts).
+  selected: { fontWeight: tokens.fontWeightSemibold, ":hover": { backgroundColor: "transparent" }, "::after": { content: '""', position: "absolute", inset: 0, zIndex: -1, borderRadius: "inherit", backgroundColor: tokens.colorNeutralBackground1Selected } },
   dropTarget: { backgroundColor: tokens.colorBrandBackground2, outline: `2px dashed ${tokens.colorBrandStroke1}`, outlineOffset: "-2px" },
   name: { flex: 1, minWidth: 0, overflow: "hidden", textOverflow: "ellipsis", whiteSpace: "nowrap", fontSize: tokens.fontSizeBase300 },
   count: { color: tokens.colorNeutralForeground3, fontSize: tokens.fontSizeBase200, paddingRight: "6px" },
@@ -111,12 +113,12 @@ export function CollectionPane(p: CollectionPaneProps) {
   };
 
   return (
-    <aside className={s.pane}>
+    <aside className={s.pane} data-mark="::after">
       {p.top}
-      <div className={s.scroll}>
+      <div className={s.scroll} data-list="collections" data-moves="quiet">
         {order.map((accountId) => (
           <div key={accountId} className={s.group}>
-            <div className={s.groupHead} title={p.accountName(accountId)}>
+            <div className={s.groupHead} title={p.accountName(accountId)} data-row={accountId}>
               <span style={{ overflow: "hidden", textOverflow: "ellipsis" }}>{p.accountName(accountId)}</span>
               {accountId === LOCAL_ACCOUNT && (
                 <Popover open={newOpen} onOpenChange={(_, d) => setNewOpen(d.open)} positioning="below-end" trapFocus>
@@ -154,6 +156,8 @@ export function CollectionPane(p: CollectionPaneProps) {
               return (
                 <div
                   key={c.id}
+                  data-row={c.id}
+                  data-on={(p.mode === "select" && p.selectedId === c.id) || undefined}
                   className={mergeClasses(s.row, p.mode === "select" && p.selectedId === c.id && s.selected, dropOn === c.id && s.dropTarget)}
                   onClick={() => (p.mode === "select" ? p.onSelect?.(c.id) : p.onToggle?.(c, !c.visible))}
                   onDragOver={(e) => {
@@ -182,7 +186,7 @@ export function CollectionPane(p: CollectionPaneProps) {
                     {c.name}
                   </span>
                   {c.readOnly && <LockClosed12Regular style={{ color: tokens.colorNeutralForeground3 }} aria-label={tl("Schreibgeschützt")} />}
-                  {p.counts?.[c.id] ? <span className={s.count}>{p.counts[c.id]}</span> : null}
+                  {p.counts?.[c.id] ? <span className={s.count} data-pop={p.counts[c.id]}>{p.counts[c.id]}</span> : null}
                   {(p.onColor || canDelete || p.extraItems) && (
                     <Menu>
                       <MenuTrigger disableButtonEnhancement>

@@ -654,7 +654,7 @@ export function EventEditor({ target, calendars, onClose, onSaved, onNotify, ann
               </TabList>
             </div>
 
-            <div className={s.scroll}>
+            <div className={s.scroll} data-frame={tab}>
               {tab === "event" ? (
                 <>
                   {row(

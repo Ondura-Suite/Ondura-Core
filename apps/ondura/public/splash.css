@@ -18,7 +18,7 @@
     radial-gradient(50vw 50vh at 0% 100%, color-mix(in srgb, var(--splash-tint) 13%, transparent), transparent 72%);
   color: #10162e;
   font-family: "Segoe UI Variable", "Segoe UI", system-ui, -apple-system, sans-serif;
-  transition: opacity 0.2s ease;
+  transition: opacity 0.26s ease;
 }
 #ondura-splash.dark {
   background-color: color-mix(in srgb, var(--splash-tint) 4%, #131622);
@@ -32,6 +32,14 @@
 #ondura-splash.hide { opacity: 0; pointer-events: none; }
 #ondura-splash img { width: 88px; height: 88px; filter: drop-shadow(0 8px 18px rgba(0, 0, 0, 0.18)); }
 #ondura-splash span { font-size: 26px; font-weight: 600; letter-spacing: 0.2px; }
+/* The logo pops up, the name follows; when the app is ready the logo goes on growing out of the way (splash.js). */
+@media (prefers-reduced-motion: no-preference) {
+  #ondura-splash img { animation: ondura-pop 0.5s cubic-bezier(0.34, 1.45, 0.64, 1) backwards; transition: transform 0.26s ease-in; }
+  #ondura-splash span { animation: ondura-up 0.4s 0.08s cubic-bezier(0.25, 1, 0.5, 1) backwards; }
+  #ondura-splash.hide img { transform: scale(1.12); }
+}
+@keyframes ondura-pop { from { transform: scale(0.6); opacity: 0; } }
+@keyframes ondura-up { from { transform: translateY(8px); opacity: 0; } }
 #ondura-splash .dots { position: relative; width: 220px; height: 6px; margin-top: 18px; overflow: hidden; }
 #ondura-splash .dots i {
   position: absolute;

@@ -66,15 +66,17 @@ export function MailWindow({ initial }: { initial?: string }) {
 
   return (
     <MailWindowContext.Provider value={ctx}>
-      {MAIL_MODULES.map(({ id }) => {
-        const m = id as MailModule;
-        if (!mounted.has(m)) return null;
-        return (
-          <div key={m} style={{ display: m === module ? "contents" : "none" }}>
-            {VIEWS[m]()}
-          </div>
-        );
-      })}
+      <div style={{ display: "contents" }} data-frame={module}>
+        {MAIL_MODULES.map(({ id }) => {
+          const m = id as MailModule;
+          if (!mounted.has(m)) return null;
+          return (
+            <div key={m} style={{ display: m === module ? "contents" : "none" }}>
+              {VIEWS[m]()}
+            </div>
+          );
+        })}
+      </div>
     </MailWindowContext.Provider>
   );
 }

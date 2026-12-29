@@ -72,6 +72,7 @@ const useStyles = makeStyles({
   railHead: { padding: "10px 12px 4px", color: tokens.colorNeutralForeground3, fontSize: tokens.fontSizeBase200, fontWeight: tokens.fontWeightSemibold, display: "flex", justifyContent: "space-between", alignItems: "center" },
   railList: { flex: 1, overflowY: "auto", padding: "0 6px 8px" },
   planItem: {
+    position: "relative",
     display: "flex",
     alignItems: "center",
     gap: "10px",
@@ -87,7 +88,8 @@ const useStyles = makeStyles({
     textAlign: "left",
     ":hover": { backgroundColor: tokens.colorNeutralBackground1Hover },
   },
-  planOn: { backgroundColor: tokens.colorNeutralBackground1Selected, fontWeight: tokens.fontWeightSemibold },
+  // The pane behind the open plan glides there (shell/motion.ts).
+  planOn: { fontWeight: tokens.fontWeightSemibold, ":hover": { backgroundColor: "transparent" }, "::after": { content: '""', position: "absolute", inset: 0, zIndex: -1, borderRadius: "inherit", backgroundColor: tokens.colorNeutralBackground1Selected } },
   planIcon: { width: "28px", height: "28px", borderRadius: "6px", color: "#fff", display: "flex", alignItems: "center", justifyContent: "center", fontWeight: 700, fontSize: "13px", flexShrink: 0 },
   ellipsis: { overflow: "hidden", textOverflow: "ellipsis", whiteSpace: "nowrap" },
   content: { flex: 1, minWidth: 0, display: "flex", flexDirection: "column", borderRadius: tokens.borderRadiusLarge, backgroundColor: tokens.colorNeutralBackground1, boxShadow: tokens.shadow4, overflow: "hidden" },
@@ -141,7 +143,7 @@ export function ProgressIcon({ value, onClick }: { value: Progress; onClick?: (e
   const s = useStyles();
   const icon = value === 100 ? <CheckmarkCircle20Filled /> : value === 50 ? <CircleHalfFill20Regular /> : <Circle20Regular />;
   return (
-    <button className={s.check} onClick={onClick} aria-label={PROGRESS.find((p) => p.value === value)?.label()} title={tl("Als erledigt markieren")}>
+    <button className={s.check} data-pop={value} onClick={onClick} aria-label={PROGRESS.find((p) => p.value === value)?.label()} title={tl("Als erledigt markieren")}>
       {icon}
     </button>
   );
@@ -602,7 +604,9 @@ export function PlannerApp() {
     return (
       <div
         key={t.id}
-        className={mergeClasses(s.card, t.progress === 100 && s.cardDone)}
+        // A task can stand in several columns when they are labels or people.
+        data-row={groupBy === "label" || groupBy === "assignee" ? `${t.id}/${colId}` : t.id}
+        className={mergeClasses("nx-lift", s.card, t.progress === 100 && s.cardDone)}
         draggable={canDrop}
         onDragStart={(e) => {
           setDragId(t.id);
@@ -680,10 +684,11 @@ export function PlannerApp() {
   };
 
   const boardView = (
-    <div className={s.board}>
+    <div className={s.board} data-list={groupBy} data-moves="grid">
       {columns.map((col) => (
         <div
           key={col.id}
+          data-row={`/${col.id}`}
           className={mergeClasses(s.column, dropCol === col.id && !!dragId && s.dropZone)}
           onDragOver={(e) => {
             if (!dragId || !canDrop) return;
@@ -795,7 +800,7 @@ export function PlannerApp() {
   );
 
   const gridView = (
-    <div className={s.grid}>
+    <div className={s.grid} data-list="tasks">
       <table className={s.table}>
         <thead>
           <tr>
@@ -811,7 +816,7 @@ export function PlannerApp() {
         </thead>
         <tbody>
           {gridRows.map((t) => (
-            <tr key={t.id} onClick={() => setOpenTask(t.id)}>
+            <tr key={t.id} data-row={t.id} onClick={() => setOpenTask(t.id)}>
               <td onClick={(e) => e.stopPropagation()}>
                 <ProgressIcon value={t.progress} onClick={() => void changeTask(t, { ...t, progress: t.progress === 100 ? 0 : 100 })} />
               </td>
@@ -855,7 +860,7 @@ export function PlannerApp() {
     const t0 = today();
     const unscheduled = tasks.filter((t) => !t.due && t.progress !== 100);
     return (
-      <div className={s.cal}>
+      <div className={s.cal} data-frame={`month|${monthOffset}`} data-way="x">
         <div style={{ display: "flex", alignItems: "center", gap: 8, paddingBottom: 6 }}>
           <Button appearance="subtle" icon={<ChevronLeft20Regular />} onClick={() => setMonthOffset((m) => m - 1)} aria-label={tl("Vorheriger Monat")} />
           <Button appearance="subtle" icon={<ChevronRight20Regular />} onClick={() => setMonthOffset((m) => m + 1)} aria-label={tl("Nächster Monat")} />
@@ -879,7 +884,7 @@ export function PlannerApp() {
             </span>
           ))}
         </div>
-        <div className={s.calGrid}>
+        <div className={s.calGrid} data-part data-list="tasks" data-moves="grid">
           {days.map((d) => {
             const k = key(d);
             const list = tasks.filter((t) => t.due === k);
@@ -891,6 +896,7 @@ export function PlannerApp() {
                   return (
                     <button
                       key={t.id}
+                      data-row={t.id}
                       className={s.calTask}
                       style={{ backgroundColor: color, color: onLabel(color), textDecoration: t.progress === 100 ? "line-through" : undefined }}
                       onClick={() => setOpenTask(t.id)}
@@ -920,9 +926,9 @@ export function PlannerApp() {
   );
 
   const rail = (
-    <div className={s.rail}>
+    <div className={s.rail} data-mark="::after" data-list="plans" data-moves="quiet">
       <div style={{ padding: "6px 6px 0" }}>
-        <button className={mergeClasses(s.planItem, mine && s.planOn)} onClick={() => (setMine(true), setOpenTask(null))}>
+        <button data-on={mine || undefined} className={mergeClasses(s.planItem, mine && s.planOn)} onClick={() => (setMine(true), setOpenTask(null))}>
           <span className={s.planIcon} style={{ backgroundColor: tokens.colorBrandBackground }}>
             <Person20Regular />
           </span>
@@ -939,6 +945,8 @@ export function PlannerApp() {
         {localList.map((d) => (
           <button
             key={d.id}
+            data-row={d.id}
+            data-on={(!mine && ref?.source === "local" && ref.id === d.id) || undefined}
             className={mergeClasses(s.planItem, !mine && ref?.source === "local" && ref.id === d.id && s.planOn)}
             onClick={() => void openPlan({ source: "local", id: d.id, name: d.name })}
             onContextMenu={(e) => ref?.id === d.id && openContextMenu(e, [{ label: tl("Umbenennen"), onClick: renamePlan }, { label: tl("Plan löschen"), icon: <Delete20Regular />, onClick: () => void deletePlan(), disabled: localList.length < 2 }])}
@@ -977,6 +985,8 @@ export function PlannerApp() {
                   {list.map((p) => (
                     <button
                       key={p.id}
+                      data-row={`${a.key}/${p.id}`}
+                      data-on={(!mine && ref?.source === a.key && ref.id === p.id) || undefined}
                       className={mergeClasses(s.planItem, !mine && ref?.source === a.key && ref.id === p.id && s.planOn)}
                       onClick={() => void openPlan({ source: a.key, id: p.id, name: p.name, groupId: p.groupId })}
                       onContextMenu={(e) =>
@@ -1127,7 +1137,9 @@ export function PlannerApp() {
           </div>
           </>
           )}
-          {body}
+          <div style={{ display: "contents" }} data-frame={mine ? "mine" : consent ? "consent" : loading || !plan ? "" : `${plan.id}/${view}`}>
+            {body}
+          </div>
         </div>
       </div>
       {newOndPlan && <NewOnduraPlanDialog account={newOndPlan} library={ref?.source === newOndPlan ? (ref.groupId ?? null) : null} onClose={(c) => void ondPlanCreated(newOndPlan, c)} />}

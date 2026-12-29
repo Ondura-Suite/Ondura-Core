@@ -177,7 +177,7 @@ export function ComparePanel({ current, currentName, other, otherName, onClose }
   const counts = state ? { text: state.result.changes.filter((c) => c.kind !== "graphic").length, gfx: state.result.changes.filter((c) => c.kind === "graphic").length } : null;
 
   return (
-    <div className={s.root}>
+    <div data-surface="sheet" className={s.root}>
       <div className={s.bar}>
         <Text weight="semibold">{tl("Dateien vergleichen")}</Text>
         {counts && (

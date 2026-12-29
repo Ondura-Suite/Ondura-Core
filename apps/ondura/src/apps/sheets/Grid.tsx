@@ -965,6 +965,8 @@ export const Grid = forwardRef<GridHandle, GridProps>(function Grid(p, ref) {
     <div
       ref={scroller}
       className="nx-grid"
+      data-part
+      data-still
       style={{ cursor: cursor === "cell" ? "cell" : cursor, display: p.hidden ? "none" : undefined }}
       onScroll={(e) => setScroll({ x: e.currentTarget.scrollLeft, y: e.currentTarget.scrollTop })}
       onMouseDown={onMouseDown}

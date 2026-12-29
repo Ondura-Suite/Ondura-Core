@@ -5,6 +5,7 @@
 import { useEffect, useState } from "react";
 import { Button, Checkbox, Dialog, DialogActions, DialogBody, DialogContent, DialogSurface, DialogTitle, Field, Input, Radio, RadioGroup, Text } from "@fluentui/react-components";
 import { ArrowDown16Regular, ArrowUp16Regular, Delete16Regular, Dismiss16Regular } from "@fluentui/react-icons";
+import { useRowIds } from "../../shell/motion";
 import { type Animation, type LayoutId, type Presentation, type Shape, type Slide, animLabel, nextId } from "./model";
 import { SlideThumb } from "./SlideView";
 import { tl, LOCALE } from "../../lib/i18n";
@@ -251,8 +252,11 @@ export function wordArtShape(slide: Slide, w: number, h: number, text: string, c
 
 // --------------------------------------------------------- animation pane --
 
+const NONE: Animation[] = [];
+
 export function AnimationPane({ slide, selected, onSelect, onMove, onDelete, onClose }: { slide: Slide; selected: number[]; onSelect: (shape: number) => void; onMove: (i: number, d: -1 | 1) => void; onDelete: (i: number) => void; onClose: () => void }) {
-  const anims = slide.animations ?? [];
+  const anims = slide.animations ?? NONE;
+  const ids = useRowIds(anims);
   const nameOf = (a: Animation) => {
     const sh = slide.shapes.find((x) => x.id === a.shape);
     const text = sh?.paragraphs
@@ -263,7 +267,7 @@ export function AnimationPane({ slide, selected, onSelect, onMove, onDelete, onC
   };
   let step = 0;
   return (
-    <div className="nx-side-pane nx-anim-pane">
+    <div className="nx-side-pane nx-anim-pane" data-surface="side" data-list="animations">
       <div className="nx-side-head">
         <Text weight="semibold">{tl("Animationsbereich")}</Text>
         <Button size="small" appearance="subtle" icon={<Dismiss16Regular />} aria-label={tl("Schließen")} onClick={onClose} />
@@ -272,7 +276,7 @@ export function AnimationPane({ slide, selected, onSelect, onMove, onDelete, onC
       {anims.map((a, i) => {
         if (a.trigger === "click" || i === 0) step++;
         return (
-          <div key={i} className={`nx-anim-row${selected.includes(a.shape) ? " nx-anim-row-sel" : ""}`} onClick={() => onSelect(a.shape)}>
+          <div key={i} data-row={ids[i]} className={`nx-anim-row${selected.includes(a.shape) ? " nx-anim-row-sel" : ""}`} onClick={() => onSelect(a.shape)}>
             <span className="nx-anim-step">{a.trigger === "click" ? step : ""}</span>
             <span className="nx-anim-name" title={animLabel(a)}>
               {nameOf(a)}
@@ -295,7 +299,7 @@ const textOf = (sh: Shape) => sh.paragraphs.map((p) => ({ level: p.level ?? 0, t
 /** Gliederungsansicht: titles and body text of every slide. */
 export function OutlineView({ pres, index, onGo }: { pres: Presentation; index: number; onGo: (i: number) => void }) {
   return (
-    <div className="nx-outline-view">
+    <div className="nx-outline-view" data-part>
       {pres.slides.map((sl, i) => {
         const title = sl.shapes.find((x) => x.placeholder === "title" || x.placeholder === "ctrTitle");
         const rest = sl.shapes.filter((x) => x !== title && x.kind === "text");
@@ -325,10 +329,11 @@ export function OutlineView({ pres, index, onGo }: { pres: Presentation; index: 
 
 /** Foliensortierung: all slides as thumbnails. */
 export function SorterView({ pres, index, onGo, onOpen }: { pres: Presentation; index: number; onGo: (i: number) => void; onOpen: (i: number) => void }) {
+  const ids = useRowIds(pres.slides);
   return (
-    <div className="nx-sorter">
+    <div className="nx-sorter" data-part data-list="slides" data-moves="grid">
       {pres.slides.map((sl, i) => (
-        <div key={i} className={`nx-sorter-item${i === index ? " nx-sorter-active" : ""}${sl.hidden ? " nx-sorter-hidden" : ""}`} onClick={() => onGo(i)} onDoubleClick={() => onOpen(i)}>
+        <div key={i} data-row={ids[i]} className={`nx-sorter-item${i === index ? " nx-sorter-active" : ""}${sl.hidden ? " nx-sorter-hidden" : ""}`} onClick={() => onGo(i)} onDoubleClick={() => onOpen(i)}>
           <SlideThumb slide={sl} width={240} presWidth={pres.width} presHeight={pres.height} />
           <span>{i + 1}</span>
         </div>
@@ -340,7 +345,7 @@ export function SorterView({ pres, index, onGo, onOpen }: { pres: Presentation; 
 /** Notizenseite: the slide and its notes on a page. */
 export function NotesPageView({ pres, slide, onNotes }: { pres: Presentation; slide: Slide; onNotes: (v: string) => void }) {
   return (
-    <div className="nx-notes-page-wrap">
+    <div className="nx-notes-page-wrap" data-part>
       <div className="nx-notes-page">
         <SlideThumb slide={slide} width={520} presWidth={pres.width} presHeight={pres.height} />
         <textarea className="nx-notes-page-text" value={slide.notes} placeholder={tl("Klicken Sie, um Notizen hinzuzufügen")} onChange={(e) => onNotes(e.target.value)} />

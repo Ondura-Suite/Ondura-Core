@@ -469,9 +469,11 @@ const useStyles = makeStyles({
     cursor: "pointer",
     ":hover": { background: tokens.colorSubtleBackgroundHover },
   },
+  // The pane and the marker of the open page glide there (shell/motion.ts).
   navActive: {
-    background: tokens.colorSubtleBackgroundSelected,
     fontWeight: tokens.fontWeightSemibold,
+    ":hover": { background: "transparent" },
+    "::after": { content: '""', position: "absolute", inset: 0, zIndex: -1, borderRadius: "inherit", background: tokens.colorSubtleBackgroundSelected },
     "::before": {
       content: '""',
       position: "absolute",
@@ -824,24 +826,29 @@ function DriveMain() {
     </>
   );
 
-  const shell = (content: ReactNode) => (
+  /** `what` names what is open: something else comes in when it changes. */
+  const shell = (what: string, content: ReactNode) => (
     <div className={mergeClasses(s.root, PANEL && !SETTINGS && s.panel)}>
       {/* The settings window has no frame of its own either: the header carries the window buttons. */}
       {(!PANEL || SETTINGS) && <SuiteHeader appName={SETTINGS ? tl("Einstellungen") : tl("Drive")} logo="/drive.svg" />}
-      {content}
+      <div style={{ display: "contents" }} data-frame={what}>
+        {content}
+      </div>
     </div>
   );
 
-  if (accounts === undefined || !info) return shell(null);
+  if (accounts === undefined || !info) return shell("", null);
   const account = accounts.find((a) => a.key === info.config.account) ?? null;
 
   if (!accounts.length)
     return shell(
+      "none",
       <OnduraRequired app="drive" />,
     );
 
   if (!account)
     return shell(
+      "setup",
       <div className={s.body}>
         {banners}
         <Setup info={info} accounts={accounts} onStart={save} />
@@ -853,6 +860,7 @@ function DriveMain() {
 
   if (PANEL && !SETTINGS)
     return shell(
+      "drive",
       <>
         <header className={s.pHead}>
           <Tooltip content={`${account.email} · ${account.server.replace(/^https?:\/\//, "")}`} relationship="description">
@@ -870,7 +878,7 @@ function DriveMain() {
           <GearMenu config={config} onSave={save} onSettings={openSettings} onError={setError} />
         </header>
         {banners}
-        <div className={s.pBody}>
+        <div className={s.pBody} data-list="activity">
           <ProblemsList info={info} />
           <Transfers info={info} />
           <ActivityList info={info} />
@@ -908,10 +916,11 @@ function DriveMain() {
   ];
   const title = pages.find(([p]) => p === page)?.[2];
   return shell(
+    "drive",
     <div className={s.settings}>
-      <nav className={s.nav} aria-label={tl("Einstellungen")}>
+      <nav className={s.nav} data-mark="::before ::after" aria-label={tl("Einstellungen")}>
         {pages.map(([p, Icon, label]) => (
-          <button key={p} className={mergeClasses(s.navItem, page === p && s.navActive)} aria-current={page === p ? "page" : undefined} onClick={() => setPage(p)}>
+          <button key={p} data-on={page === p || undefined} className={mergeClasses(s.navItem, page === p && s.navActive)} aria-current={page === p ? "page" : undefined} onClick={() => setPage(p)}>
             <Icon className={s.navIcon} />
             {label}
           </button>
@@ -922,7 +931,7 @@ function DriveMain() {
           </div>
         )}
       </nav>
-      <main className={s.page}>
+      <main className={s.page} data-frame={page} data-step={14}>
         {page !== "overview" && <h1 className={s.pageTitle}>{title}</h1>}
         {banners}
         {page === "overview" && <Overview info={info} account={account} onSave={save} onError={setError} />}
@@ -1051,7 +1060,9 @@ function StatusLine({ info }: { info: DriveInfo }) {
   const detail = [status.state === "error" ? status.error : null, status.state === "syncing" ? up : null, status.state === "syncing" ? down : null, status.files ? tl("{0} Dateien", status.files) : "", status.lastSync ? tl("Zuletzt synchronisiert {0}", ago(status.lastSync)) : ""].filter(Boolean).join(" · ");
   return (
     <span className={s.status} title={detail}>
-      {icon}
+      <span data-pop={status.state} style={{ display: "inline-flex", flexShrink: 0 }}>
+        {icon}
+      </span>
       <span className={s.ellipsis}>{text}</span>
     </span>
   );
@@ -1065,7 +1076,7 @@ function Applying() {
     const t = setTimeout(() => setShow(true), 700);
     return () => clearTimeout(t);
   }, []);
-  return show ? <Spinner size="extra-tiny" className={s.applying} label={tl("Einstellungen werden übernommen …")} /> : null;
+  return show ? <Spinner size="extra-tiny" data-surface="bar" className={s.applying} label={tl("Einstellungen werden übernommen …")} /> : null;
 }
 
 /** More rows than this say nothing anymore: the answer for all does. */
@@ -1186,11 +1197,11 @@ function ProblemsList({ info }: { info: DriveInfo }) {
   const folderOf = (p: string) => p.replace(/[\\/][^\\/]*$/, "");
   return (
     <>
-      <div className={s.section}>{list.length === 1 ? tl("1 Synchronisierungsproblem") : tl("{0} Synchronisierungsprobleme", list.length)}</div>
+      <div className={s.section} data-row="problems">{list.length === 1 ? tl("1 Synchronisierungsproblem") : tl("{0} Synchronisierungsprobleme", list.length)}</div>
       {list.slice(0, 20).map(([path, why]) => {
         const name = path.split(/[\\/]/).pop() ?? path;
         return (
-          <div key={path} className={s.item}>
+          <div key={path} data-row={`problem ${path}`} className={s.item}>
             <FileThumb name={name} kind="error" />
             <div className={s.itemText}>
               <Tooltip content={path} relationship="description">
@@ -1207,7 +1218,9 @@ function ProblemsList({ info }: { info: DriveInfo }) {
         );
       })}
       {list.length > 20 && <div className={s.more}>{tl("und {0} weitere", list.length - 20)}</div>}
-      <div className={s.section}>{tl("Letzte Aktivität")}</div>
+      <div className={s.section} data-row="activity">
+        {tl("Letzte Aktivität")}
+      </div>
     </>
   );
 }
@@ -1248,7 +1261,7 @@ function Transfers({ info }: { info: DriveInfo }) {
   const last = useRef(now);
   if (now.length || !jobs.length) last.current = now;
   const row = (key: string, icon: ReactNode, title: string, path: string, doing: string, done: number, size: number) => (
-    <div key={key} className={s.item}>
+    <div key={key} data-row={key} className={s.item}>
       {icon}
       <div className={s.itemText}>
         <Tooltip content={path} relationship="description">
@@ -1311,7 +1324,7 @@ function ActivityList({ info, limit = 30 }: { info: DriveInfo; limit?: number })
       {items.map((a, i) => {
         const name = a.path.split("/").pop() ?? a.path;
         return (
-          <div key={`${a.at}-${i}`} className={mergeClasses(s.item, openable(a) && s.itemLink)} onClick={() => openable(a) && open(a, false)} title={openable(a) ? tl("Öffnen") : undefined}>
+          <div key={`${a.at}-${i}`} data-row={`${a.at} ${a.kind} ${a.path}`} className={mergeClasses(s.item, openable(a) && s.itemLink)} onClick={() => openable(a) && open(a, false)} title={openable(a) ? tl("Öffnen") : undefined}>
             <FileThumb name={name} kind={a.kind} />
             <div className={s.itemText}>
               <Tooltip content={a.path} relationship="description">
@@ -1367,7 +1380,7 @@ function ActivityList({ info, limit = 30 }: { info: DriveInfo; limit?: number })
 function SettingRow({ icon, title, description, children, onClick, sub }: { icon?: ReactNode; title: ReactNode; description?: ReactNode; children?: ReactNode; onClick?: () => void; sub?: boolean }) {
   const s = useStyles();
   return (
-    <div className={mergeClasses(s.row, onClick && s.rowButton, sub && s.rowSub)} onClick={onClick} role={onClick ? "button" : undefined} tabIndex={onClick ? 0 : undefined} onKeyDown={onClick ? (e) => (e.key === "Enter" || e.key === " ") && onClick() : undefined}>
+    <div data-surface={sub ? "bar" : undefined} className={mergeClasses(s.row, onClick && s.rowButton, sub && s.rowSub)} onClick={onClick} role={onClick ? "button" : undefined} tabIndex={onClick ? 0 : undefined} onKeyDown={onClick ? (e) => (e.key === "Enter" || e.key === " ") && onClick() : undefined}>
       {icon && <span className={s.rowIcon}>{icon}</span>}
       <div className={s.rowText}>
         <Text>{title}</Text>
@@ -1429,6 +1442,7 @@ function Overview({ info, account, onSave, onError }: { info: DriveInfo; account
       </div>
       <div
         className={s.row}
+        data-list="activity"
         style={{
           flexDirection: "column",
           alignItems: "stretch",
@@ -1436,7 +1450,11 @@ function Overview({ info, account, onSave, onError }: { info: DriveInfo; account
           padding: "6px",
         }}
       >
-        {!(status.problems ?? []).length && <div className={s.section}>{tl("Letzte Aktivität")}</div>}
+        {!(status.problems ?? []).length && (
+          <div className={s.section} data-row="activity">
+            {tl("Letzte Aktivität")}
+          </div>
+        )}
         <ProblemsList info={info} />
         <Transfers info={info} />
         <ActivityList info={info} limit={20} />
@@ -1524,7 +1542,9 @@ function SyncPage({ info, onSave }: { info: DriveInfo; onSave: Save }) {
       )}
       <Text className={s.groupTitle} />
       <SettingRow icon={<Settings20Regular />} title={tl("Erweiterte Einstellungen")} onClick={() => setAdvanced((a) => !a)}>
-        {advanced ? <ChevronUp20Regular /> : <ChevronDown20Regular />}
+        <span data-sign="" style={{ display: "inline-flex" }}>
+          {advanced ? <ChevronUp20Regular /> : <ChevronDown20Regular />}
+        </span>
       </SettingRow>
       {advanced && info.onDemandSupported && (
         <SettingRow sub title={tl("Dateien bei Bedarf")} description={tl("Dateien werden erst geladen, wenn Sie sie öffnen, und brauchen bis dahin keinen Platz. Im Explorer: Rechtsklick → „Immer auf diesem Gerät beibehalten“ oder „Speicherplatz freigeben“.")}>
@@ -1672,6 +1692,7 @@ function Storage({ used, quota }: { used: number; quota: number }) {
           }}
         >
           <div
+            className="nx-grow"
             style={{
               width: `${pct}%`,
               height: "100%",
@@ -1706,6 +1727,7 @@ function StorageBar({ used, quota }: { used: number; quota: number }) {
           }}
         >
           <div
+            className="nx-grow"
             style={{
               width: `${pct}%`,
               height: "100%",
@@ -1755,13 +1777,15 @@ function ChooseFolders({ info, onClose, onSave }: { info: DriveInfo; onClose: ()
                 <MessageBarBody>{error}</MessageBarBody>
               </MessageBar>
             )}
-            {!folders && !error && <Spinner size="small" />}
-            {folders
-              ?.filter((f) => !profile.has(f))
-              .map((f) => (
-                <Checkbox key={f} checked={!excluded.includes(f)} label={f} onChange={(_, d) => setExcluded((x) => (d.checked ? x.filter((n) => n !== f) : [...x, f]))} />
-              ))}
-            {folders?.length === 0 && <Text className={s.muted}>{tl("Im Ondura Drive gibt es noch keine Ordner.")}</Text>}
+            <div style={{ display: "contents" }} data-frame={folders ? "folders" : ""} data-step={16}>
+              {!folders && !error && <Spinner size="small" />}
+              {folders
+                ?.filter((f) => !profile.has(f))
+                .map((f) => (
+                  <Checkbox key={f} checked={!excluded.includes(f)} label={f} onChange={(_, d) => setExcluded((x) => (d.checked ? x.filter((n) => n !== f) : [...x, f]))} />
+                ))}
+              {folders?.length === 0 && <Text className={s.muted}>{tl("Im Ondura Drive gibt es noch keine Ordner.")}</Text>}
+            </div>
           </DialogContent>
           <DialogActions>
             <Button

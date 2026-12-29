@@ -95,6 +95,7 @@ const useStyles = makeStyles({
   sectionBtn: { margin: "12px 0 6px" },
   smart: { padding: "4px 4px 0" },
   smartItem: {
+    position: "relative",
     display: "flex",
     alignItems: "center",
     gap: "10px",
@@ -110,7 +111,8 @@ const useStyles = makeStyles({
     color: tokens.colorNeutralForeground1,
     ":hover": { backgroundColor: tokens.colorNeutralBackground1Hover },
   },
-  smartSel: { backgroundColor: tokens.colorNeutralBackground1Selected, fontWeight: tokens.fontWeightSemibold },
+  // The pane behind the open list glides there (motion.ts).
+  smartSel: { fontWeight: tokens.fontWeightSemibold, ":hover": { backgroundColor: "transparent" }, "::after": { content: '""', position: "absolute", inset: 0, zIndex: -1, borderRadius: "inherit", backgroundColor: tokens.colorNeutralBackground1Selected } },
   smartDrop: { backgroundColor: tokens.colorBrandBackground2, outline: `2px dashed ${tokens.colorBrandStroke1}`, outlineOffset: "-2px" },
   count: { marginLeft: "auto", color: tokens.colorNeutralForeground3, fontSize: tokens.fontSizeBase200 },
   detail: { width: "340px", flexShrink: 0 },
@@ -365,7 +367,7 @@ export function TasksApp() {
   const row = (t: Task) => {
     const due = t.due ? dueLabel(t.due) : null;
     return (
-      <div key={t.id} className={mergeClasses(s.item, t.id === selectedId && s.itemSel)} onClick={() => setSelectedId(t.id)}
+      <div key={t.id} data-row={t.id} className={mergeClasses(s.item, t.id === selectedId && s.itemSel)} onClick={() => setSelectedId(t.id)}
         draggable
         onDragStart={(e) => {
           dragged.current = t;
@@ -428,13 +430,14 @@ export function TasksApp() {
       <SuiteHeader appName={tl("Ondura Mail")} searchPlaceholder={tl("Aufgaben suchen")} onSearch={setQuery} />
       <div className={s.body}>
         <AppRail current="tasks" />
-        <div className={s.panes}>
+        <div className={s.panes} data-part>
           <CollectionPane
             top={
               <div className={s.smart}>
                 {SMART.map((x) => (
                   <button
                     key={x.id}
+                    data-on={listId === x.id || undefined}
                     className={mergeClasses(s.smartItem, listId === x.id && s.smartSel, smartDrop === x.id && s.smartDrop)}
                     onClick={() => setListId(x.id)}
                     onDragOver={(e) => {
@@ -451,7 +454,7 @@ export function TasksApp() {
                   >
                     {x.icon}
                     {x.name}
-                    {counts[x.id] ? <span className={s.count}>{counts[x.id]}</span> : null}
+                    {counts[x.id] ? <span className={s.count} data-pop={counts[x.id]}>{counts[x.id]}</span> : null}
                   </button>
                 ))}
               </div>
@@ -509,13 +512,14 @@ export function TasksApp() {
                 </Button>
               </div>
             )}
-            <div className={s.list}>
+            <div className={s.list} data-list={query ? "search" : listId}>
               {listId === "smart:flagged" &&
                 flagged
                   .filter((m) => !query || `${m.subject}\n${m.preview}`.toLowerCase().includes(query.toLowerCase()))
                   .map((m) => (
                     <div
                       key={m.id}
+                      data-row={m.id}
                       className={s.item}
                       onClick={() => requestOpenMessage(m.id)}
                       onContextMenu={(e) =>
@@ -553,7 +557,7 @@ export function TasksApp() {
               )}
               {visible.done.length > 0 && (
                 <>
-                  <Button appearance="subtle" size="small" className={s.sectionBtn} icon={showDone ? <ChevronDown16Regular /> : <ChevronRight16Regular />} onClick={() => setShowDone(!showDone)}>
+                  <Button appearance="subtle" size="small" data-row="/done" className={s.sectionBtn} icon={showDone ? <ChevronDown16Regular /> : <ChevronRight16Regular />} onClick={() => setShowDone(!showDone)}>
                     {tl("Erledigt (")}{visible.done.length})
                   </Button>
                   {showDone && visible.done.map(row)}
@@ -563,6 +567,7 @@ export function TasksApp() {
           </main>
 
           {selected && (
+            <aside className={mergeClasses(s.card, s.detail)} data-surface="side" data-frame={selected.id}>
             <TaskDetail
               key={selected.id}
               task={selected}
@@ -577,6 +582,7 @@ export function TasksApp() {
               onDelete={() => remove(selected)}
               onClose={() => setSelectedId(null)}
             />
+            </aside>
           )}
         </div>
       </div>
@@ -619,7 +625,7 @@ function TaskDetail({
   const nextMonday = addDays(today, ((8 - today.getDay()) % 7) || 7);
 
   return (
-    <aside className={mergeClasses(s.card, s.detail)}>
+    <>
       <div className={s.detailBody}>
         <div style={{ display: "flex", alignItems: "center", gap: 4 }}>
           <Checkbox shape="circular" checked={task.completed} onChange={onToggle} disabled={readOnly} />
@@ -717,7 +723,7 @@ function TaskDetail({
         </span>
         <Button appearance="subtle" disabled={readOnly} icon={<Delete20Regular />} onClick={onDelete} aria-label={tl("Löschen")} />
       </div>
-    </aside>
+    </>
   );
 }
 
@@ -774,9 +780,9 @@ function Steps({ task, readOnly, onChange }: { task: Task; readOnly: boolean; on
     setText("");
   };
   return (
-    <div style={{ display: "flex", flexDirection: "column", gap: 2 }}>
+    <div style={{ display: "flex", flexDirection: "column", gap: 2 }} data-list="steps">
       {steps.map((st, i) => (
-        <div key={i} style={{ display: "flex", alignItems: "center", gap: 4 }}>
+        <div key={i} data-row={`${st.title}/${steps.slice(0, i).filter((x) => x.title === st.title).length}`} style={{ display: "flex", alignItems: "center", gap: 4 }}>
           <Checkbox
             shape="circular"
             size="medium"

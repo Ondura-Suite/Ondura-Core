@@ -323,7 +323,7 @@ export function CalendarApp() {
       <SuiteHeader appName={tl("Ondura Mail")} searchPlaceholder={tl("Termine suchen")} onSearch={setQuery} />
       <div className={s.body}>
         <AppRail current="calendar" />
-        <div className={s.panes}>
+        <div className={s.panes} data-part>
           <CollectionPane
             top={
               <>
@@ -440,62 +440,65 @@ export function CalendarApp() {
               <Button appearance="subtle" icon={<Settings20Regular />} onClick={() => setOptionsOpen(true)} title={tl("Kalenderoptionen")} aria-label={tl("Kalenderoptionen")} />
               <Button appearance="subtle" icon={syncing ? <Spinner size="extra-tiny" /> : <ArrowSync20Regular />} onClick={sync} disabled={syncing} aria-label={tl("Synchronisieren")} title={tl("Synchronisieren")} />
             </Toolbar>
-            {results ? (
-              <div className={s.results}>
-                {results.length === 0 && <Text>{tl("Keine Termine gefunden.")}</Text>}
-                {results
-                  .slice()
-                  .sort((a, b) => b.start.localeCompare(a.start))
-                  .map((e) => (
-                    <div
-                      key={e.id}
-                      className={s.result}
-                      onClick={(ev) => {
-                        const target = ev.currentTarget;
-                        setAnchor(startOfDay(localRange(e).start));
-                        openEvent(e, target);
-                      }}
-                    >
-                      <span className={s.bar} style={{ background: colorOf(e) }} />
-                      <span>
-                        <Text weight="semibold">{e.title || tl("(Ohne Titel)")}</Text>
-                        <br />
-                        <Text size={200}>
-                          {fmtEventTime(e)}
-                          {e.location ? ` · ${e.location}` : ""}
-                        </Text>
-                      </span>
-                    </div>
-                  ))}
-              </div>
-            ) : view === "month" ? (
-              <MonthGrid
-                month={anchor}
-                events={shownEvents}
-                dayExtra={(d) => <WeatherBadge forecast={forecast} day={d} />}
-                colorOf={colorOf}
-                onDay={(d) => (setAnchor(d), setView("day"))}
-                onNew={(d) => newEvent(d, true)}
-                onEvent={openEvent}
-                onEventMenu={eventMenu}
-                canEdit={canEdit}
-                onMoveDays={shiftDays}
-              />
-            ) : (
-              <TimeGrid
-                days={days}
-                events={shownEvents}
-                dayExtra={(d) => <WeatherBadge forecast={forecast} day={d} />}
-                secondZone={options.secondZone || null}
-                colorOf={colorOf}
-                onSlot={(d) => newEvent(d)}
-                onEvent={openEvent}
-                onEventMenu={eventMenu}
-                onDay={(d) => (setAnchor(d), setView("day"))}
-                canEdit={canEdit}
-                onChange={(e, start, end) => reschedule(e, start.toISOString(), end.toISOString())}
-              />
-            )}
+            <div style={{ display: "contents" }} data-frame={results ? "search" : `${view}|${from.getTime()}`} data-way="x">
+              {results ? (
+                <div className={s.results} data-list="results">
+                  {results.length === 0 && <Text>{tl("Keine Termine gefunden.")}</Text>}
+                  {results
+                    .slice()
+                    .sort((a, b) => b.start.localeCompare(a.start))
+                    .map((e) => (
+                      <div
+                        key={e.id}
+                        data-row={e.id}
+                        className={s.result}
+                        onClick={(ev) => {
+                          const target = ev.currentTarget;
+                          setAnchor(startOfDay(localRange(e).start));
+                          openEvent(e, target);
+                        }}
+                      >
+                        <span className={s.bar} style={{ background: colorOf(e) }} />
+                        <span>
+                          <Text weight="semibold">{e.title || tl("(Ohne Titel)")}</Text>
+                          <br />
+                          <Text size={200}>
+                            {fmtEventTime(e)}
+                            {e.location ? ` · ${e.location}` : ""}
+                          </Text>
+                        </span>
+                      </div>
+                    ))}
+                </div>
+              ) : view === "month" ? (
+                <MonthGrid
+                  month={anchor}
+                  events={shownEvents}
+                  dayExtra={(d) => <WeatherBadge forecast={forecast} day={d} />}
+                  colorOf={colorOf}
+                  onDay={(d) => (setAnchor(d), setView("day"))}
+                  onNew={(d) => newEvent(d, true)}
+                  onEvent={openEvent}
+                  onEventMenu={eventMenu}
+                  canEdit={canEdit}
+                  onMoveDays={shiftDays}
+                />
+              ) : (
+                <TimeGrid
+                  days={days}
+                  events={shownEvents}
+                  dayExtra={(d) => <WeatherBadge forecast={forecast} day={d} />}
+                  secondZone={options.secondZone || null}
+                  colorOf={colorOf}
+                  onSlot={(d) => newEvent(d)}
+                  onEvent={openEvent}
+                  onEventMenu={eventMenu}
+                  onDay={(d) => (setAnchor(d), setView("day"))}
+                  canEdit={canEdit}
+                  onChange={(e, start, end) => reschedule(e, start.toISOString(), end.toISOString())}
+                />
+              )}
+            </div>
           </main>
         </div>
       </div>

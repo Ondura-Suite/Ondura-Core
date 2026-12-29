@@ -763,12 +763,12 @@ export function CommentsPane({
     </div>
   );
   return (
-    <div className={s.pane}>
+    <div className={s.pane} data-surface="side">
       <div className={s.paneHead}>
         <Text weight="semibold">{tl("Kommentare")}</Text>
         <Button size="small" appearance="subtle" icon={<Dismiss16Regular />} aria-label={tl("Schließen")} onClick={onClose} />
       </div>
-      <div className={s.threads}>
+      <div className={s.threads} data-list="threads">
         {!current && (
           <div className={mergeClasses(s.thread, s.threadActive)}>
             <Text size={200} weight="semibold">{cellName(active.r, active.c)}</Text>
@@ -776,7 +776,7 @@ export function CommentsPane({
           </div>
         )}
         {shown.map((t) => (
-          <div key={t.id} className={mergeClasses(s.thread, t === current && s.threadActive)} style={t.resolved ? { opacity: 0.6 } : undefined} onClick={() => onSelect(t)}>
+          <div key={t.id} data-row={t.id} className={mergeClasses(s.thread, t === current && s.threadActive)} style={t.resolved ? { opacity: 0.6 } : undefined} onClick={() => onSelect(t)}>
             <div className={s.row} style={{ justifyContent: "space-between", alignItems: "center" }}>
               <Text size={200} weight="semibold">{cellName(t.r, t.c)}</Text>
               <span>

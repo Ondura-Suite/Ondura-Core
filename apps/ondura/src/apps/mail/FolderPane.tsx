@@ -79,6 +79,7 @@ const useStyles = makeStyles({
   accountName: { flex: 1, overflow: "hidden", textOverflow: "ellipsis", whiteSpace: "nowrap" },
   dot: { width: "8px", height: "8px", borderRadius: "50%", flexShrink: 0, marginRight: "4px" },
   folder: {
+    position: "relative",
     display: "flex",
     alignItems: "center",
     gap: "10px",
@@ -95,11 +96,13 @@ const useStyles = makeStyles({
     textAlign: "left",
     ":hover": { backgroundColor: tokens.colorNeutralBackground1Hover, color: tokens.colorNeutralForeground1 },
   },
+  // The pane behind the open folder glides there (motion.ts).
   folderSelected: {
-    backgroundColor: tokens.colorBrandBackground2,
     color: tokens.colorNeutralForeground1,
     fontWeight: tokens.fontWeightSemibold,
-    ":hover": { backgroundColor: tokens.colorBrandBackground2Hover },
+    ":hover": { backgroundColor: "transparent" },
+    "::after": { content: '""', position: "absolute", inset: 0, zIndex: -1, borderRadius: "inherit", backgroundColor: tokens.colorBrandBackground2 },
+    ":hover::after": { backgroundColor: tokens.colorBrandBackground2Hover },
   },
   // A dragged message is over this folder.
   dropTarget: {
@@ -228,173 +231,175 @@ export function FolderPane(p: FolderPaneProps) {
     });
 
   return (
-    <nav className={s.root} aria-label={tl("Ordner")}>
+    <nav className={s.root} aria-label={tl("Ordner")} data-surface="side">
       <div className={s.list}>
-      <div className={s.listInner}>
-      {!!p.snoozedCount && (
-        <button className={mergeClasses(s.folder, p.snoozedSelected && s.folderSelected)} style={{ paddingLeft: 8, marginBottom: 8 }} onClick={p.onOpenSnoozed}>
-          <Clock20Regular />
-          <span className={s.label}>{tl("Zurückgestellt")}</span>
-          <span className={s.unread}>{p.snoozedCount}</span>
-        </button>
-      )}
-      {p.accounts.map((account, index) => {
-        const open = !collapsed.has(account.id);
-        const st = p.statuses[account.id];
-        const drop = accountDrop?.id === account.id ? accountDrop : null;
-        return (
-          <div
-            key={account.id}
-            style={{ marginBottom: 8, opacity: dragAccount === account.id ? 0.5 : undefined }}
-            className={mergeClasses(drop && !drop.after ? s.accountDropBefore : undefined, drop?.after ? s.accountDropAfter : undefined)}
-            onDragOver={(e) => {
-              if (!dragAccount || !e.dataTransfer.types.includes(ACCOUNT_DRAG)) return;
-              e.preventDefault();
-              e.dataTransfer.dropEffect = "move";
-              const r = e.currentTarget.getBoundingClientRect();
-              // The upper half of the header (or of a collapsed account) drops before it.
-              const after = e.clientY > r.top + Math.min(r.height, 36) / 2;
-              if (drop?.after !== after) setAccountDrop({ id: account.id, after });
-            }}
-            onDragLeave={(e) => {
-              if (!e.currentTarget.contains(e.relatedTarget as Node | null)) setAccountDrop((d) => (d?.id === account.id ? null : d));
-            }}
-            onDrop={(e) => {
-              if (!dragAccount || !e.dataTransfer.types.includes(ACCOUNT_DRAG)) return;
-              e.preventDefault();
-              const moved = p.accounts.find((a) => a.id === dragAccount);
-              const after = !!drop?.after;
-              endAccountDrag();
-              if (!moved || moved.id === account.id) return;
-              const before = after ? (p.accounts.slice(index + 1).find((a) => a.id !== moved.id) ?? null) : account;
-              p.onMoveAccount?.(moved, { before });
-            }}
-          >
-            <div style={{ display: "flex", alignItems: "center" }}>
-              <button
-                className={s.account}
-                draggable={!!p.onMoveAccount && p.accounts.length > 1}
-                onDragStart={(e) => {
-                  e.dataTransfer.effectAllowed = "move";
-                  e.dataTransfer.setData(ACCOUNT_DRAG, account.id);
-                  e.dataTransfer.setData("text/plain", account.email);
-                  setDragAccount(account.id);
-                }}
-                onDragEnd={endAccountDrag}
-                onClick={() => toggle(account.id)} onContextMenu={(e) => p.onAccountMenu?.(account, e)} title={`${account.email}\n${lastSyncText(st)}`}>
-                {open ? <ChevronDown16Regular /> : <ChevronRight16Regular />}
-                <span className={s.dot} style={{ background: account.color ?? tokens.colorBrandBackground }} />
-                <span className={s.accountName}>{account.email}</span>
-                {(p.syncing.has(account.id) || st?.syncing) && <Spinner size="extra-tiny" />}
-                {!!st?.pendingOps && !st.error && (
-                  <Tooltip content={tl("{0} Änderung(en) werden übertragen", st.pendingOps)} relationship="label">
-                    <ArrowSync16Regular style={{ color: tokens.colorNeutralForeground3 }} />
-                  </Tooltip>
-                )}
-                {st?.error && <Warning16Filled className={s.warning} />}
-              </button>
-              <Menu>
-                <MenuTrigger disableButtonEnhancement>
-                  <Button appearance="subtle" size="small" icon={<MoreHorizontal16Regular />} aria-label={tl("Kontooptionen")} />
-                </MenuTrigger>
-                <MenuPopover>
-                  <MenuList>
-                    <MenuItem onClick={() => p.onSyncAccount(account)}>{tl("Jetzt synchronisieren")}</MenuItem>
-                    {p.onMarkAccountRead && <MenuItem onClick={() => p.onMarkAccountRead?.(account)}>{tl("Alle als gelesen markieren")}</MenuItem>}
-                    {p.onMoveAccount && p.accounts.length > 1 && (
-                      <>
-                        <MenuItem disabled={index === 0} onClick={() => p.onMoveAccount?.(account, { before: p.accounts[index - 1] })}>{tl("Nach oben")}</MenuItem>
-                        <MenuItem disabled={index === p.accounts.length - 1} onClick={() => p.onMoveAccount?.(account, { before: p.accounts[index + 2] ?? null })}>{tl("Nach unten")}</MenuItem>
-                      </>
-                    )}
-                    {p.onTransfer && (
-                      <>
-                        <MenuItem onClick={() => p.onTransfer?.(account, "export")}>{tl("Postfach exportieren…")}</MenuItem>
-                        <MenuItem onClick={() => p.onTransfer?.(account, "import")}>{tl("Postfach importieren…")}</MenuItem>
-                      </>
-                    )}
-                    <MenuItem onClick={() => p.onAccountSettings(account)}>{tl("Kontoeinstellungen…")}</MenuItem>
-                    <MenuItem onClick={() => p.onRemoveAccount(account)}>{tl("Konto entfernen")}</MenuItem>
-                  </MenuList>
-                </MenuPopover>
-              </Menu>
-            </div>
-            {open && st?.error && (
-              <div className={s.errorBox}>
-                <span className={s.errorText} title={st.error}>
-                  {st.needsAuth ? tl("Anmeldung fehlgeschlagen.") : tl("Keine Verbindung zum Server.")} {st.error}
-                </span>
-                <span style={{ display: "flex", gap: 4 }}>
-                  {st.needsAuth ? (
-                    <Button size="small" appearance="primary" onClick={() => p.onFixAccount(account)}>
-                      {account.kind.type === "graph" || onduraMailbox(account) ? tl("Neu anmelden") : tl("Passwort eingeben")}
-                    </Button>
-                  ) : (
-                    <Button size="small" onClick={() => p.onSyncAccount(account)}>{tl("Erneut versuchen")}</Button>
+      <div className={s.listInner} data-list="folders" data-moves="quiet" data-mark="::after">
+        {!!p.snoozedCount && (
+          <button className={mergeClasses(s.folder, p.snoozedSelected && s.folderSelected)} style={{ paddingLeft: 8, marginBottom: 8 }} onClick={p.onOpenSnoozed} data-row="snoozed" data-on={p.snoozedSelected || undefined}>
+            <Clock20Regular />
+            <span className={s.label}>{tl("Zurückgestellt")}</span>
+            <span className={s.unread} data-pop={p.snoozedCount}>{p.snoozedCount}</span>
+          </button>
+        )}
+        {p.accounts.map((account, index) => {
+          const open = !collapsed.has(account.id);
+          const st = p.statuses[account.id];
+          const drop = accountDrop?.id === account.id ? accountDrop : null;
+          return (
+            <div
+              key={account.id}
+              style={{ marginBottom: 8, opacity: dragAccount === account.id ? 0.5 : undefined }}
+              className={mergeClasses(drop && !drop.after ? s.accountDropBefore : undefined, drop?.after ? s.accountDropAfter : undefined)}
+              onDragOver={(e) => {
+                if (!dragAccount || !e.dataTransfer.types.includes(ACCOUNT_DRAG)) return;
+                e.preventDefault();
+                e.dataTransfer.dropEffect = "move";
+                const r = e.currentTarget.getBoundingClientRect();
+                // The upper half of the header (or of a collapsed account) drops before it.
+                const after = e.clientY > r.top + Math.min(r.height, 36) / 2;
+                if (drop?.after !== after) setAccountDrop({ id: account.id, after });
+              }}
+              onDragLeave={(e) => {
+                if (!e.currentTarget.contains(e.relatedTarget as Node | null)) setAccountDrop((d) => (d?.id === account.id ? null : d));
+              }}
+              onDrop={(e) => {
+                if (!dragAccount || !e.dataTransfer.types.includes(ACCOUNT_DRAG)) return;
+                e.preventDefault();
+                const moved = p.accounts.find((a) => a.id === dragAccount);
+                const after = !!drop?.after;
+                endAccountDrag();
+                if (!moved || moved.id === account.id) return;
+                const before = after ? (p.accounts.slice(index + 1).find((a) => a.id !== moved.id) ?? null) : account;
+                p.onMoveAccount?.(moved, { before });
+              }}
+            >
+              <div style={{ display: "flex", alignItems: "center" }} data-row={account.id}>
+                <button
+                  className={s.account}
+                  draggable={!!p.onMoveAccount && p.accounts.length > 1}
+                  onDragStart={(e) => {
+                    e.dataTransfer.effectAllowed = "move";
+                    e.dataTransfer.setData(ACCOUNT_DRAG, account.id);
+                    e.dataTransfer.setData("text/plain", account.email);
+                    setDragAccount(account.id);
+                  }}
+                  onDragEnd={endAccountDrag}
+                  onClick={() => toggle(account.id)} onContextMenu={(e) => p.onAccountMenu?.(account, e)} title={`${account.email}\n${lastSyncText(st)}`}>
+                  {open ? <ChevronDown16Regular /> : <ChevronRight16Regular />}
+                  <span className={s.dot} style={{ background: account.color ?? tokens.colorBrandBackground }} />
+                  <span className={s.accountName}>{account.email}</span>
+                  {(p.syncing.has(account.id) || st?.syncing) && <Spinner size="extra-tiny" />}
+                  {!!st?.pendingOps && !st.error && (
+                    <Tooltip content={tl("{0} Änderung(en) werden übertragen", st.pendingOps)} relationship="label">
+                      <ArrowSync16Regular style={{ color: tokens.colorNeutralForeground3 }} />
+                    </Tooltip>
                   )}
-                </span>
+                  {st?.error && <Warning16Filled className={s.warning} />}
+                </button>
+                <Menu>
+                  <MenuTrigger disableButtonEnhancement>
+                    <Button appearance="subtle" size="small" icon={<MoreHorizontal16Regular />} aria-label={tl("Kontooptionen")} />
+                  </MenuTrigger>
+                  <MenuPopover>
+                    <MenuList>
+                      <MenuItem onClick={() => p.onSyncAccount(account)}>{tl("Jetzt synchronisieren")}</MenuItem>
+                      {p.onMarkAccountRead && <MenuItem onClick={() => p.onMarkAccountRead?.(account)}>{tl("Alle als gelesen markieren")}</MenuItem>}
+                      {p.onMoveAccount && p.accounts.length > 1 && (
+                        <>
+                          <MenuItem disabled={index === 0} onClick={() => p.onMoveAccount?.(account, { before: p.accounts[index - 1] })}>{tl("Nach oben")}</MenuItem>
+                          <MenuItem disabled={index === p.accounts.length - 1} onClick={() => p.onMoveAccount?.(account, { before: p.accounts[index + 2] ?? null })}>{tl("Nach unten")}</MenuItem>
+                        </>
+                      )}
+                      {p.onTransfer && (
+                        <>
+                          <MenuItem onClick={() => p.onTransfer?.(account, "export")}>{tl("Postfach exportieren…")}</MenuItem>
+                          <MenuItem onClick={() => p.onTransfer?.(account, "import")}>{tl("Postfach importieren…")}</MenuItem>
+                        </>
+                      )}
+                      <MenuItem onClick={() => p.onAccountSettings(account)}>{tl("Kontoeinstellungen…")}</MenuItem>
+                      <MenuItem onClick={() => p.onRemoveAccount(account)}>{tl("Konto entfernen")}</MenuItem>
+                    </MenuList>
+                  </MenuPopover>
+                </Menu>
               </div>
-            )}
-            {open && !!p.quarantine?.[account.id] && (
-              <button className={s.folder} style={{ paddingLeft: 8 }} onClick={() => p.onOpenQuarantine?.(account)} title={tl("Vom Server zurückgehaltene Nachrichten")}>
-                <ShieldError20Regular />
-                <span className={s.label}>{tl("Quarantäne")}</span>
-                <span className={s.unread}>{p.quarantine[account.id]}</span>
-              </button>
-            )}
-            {open &&
-              withOutbox(p.folders[account.id] ?? []).map((entry) => {
-                if (entry === "outbox") {
-                  // The outbox of this computer: always in the same place, after the standard folders.
-                  const waiting = (st?.outbox ?? 0) + (st?.scheduled ?? 0);
+              {open && st?.error && (
+                <div className={s.errorBox} data-row={`${account.id}/error`}>
+                  <span className={s.errorText} title={st.error}>
+                    {st.needsAuth ? tl("Anmeldung fehlgeschlagen.") : tl("Keine Verbindung zum Server.")} {st.error}
+                  </span>
+                  <span style={{ display: "flex", gap: 4 }}>
+                    {st.needsAuth ? (
+                      <Button size="small" appearance="primary" onClick={() => p.onFixAccount(account)}>
+                        {account.kind.type === "graph" || onduraMailbox(account) ? tl("Neu anmelden") : tl("Passwort eingeben")}
+                      </Button>
+                    ) : (
+                      <Button size="small" onClick={() => p.onSyncAccount(account)}>{tl("Erneut versuchen")}</Button>
+                    )}
+                  </span>
+                </div>
+              )}
+              {open && !!p.quarantine?.[account.id] && (
+                <button className={s.folder} style={{ paddingLeft: 8 }} onClick={() => p.onOpenQuarantine?.(account)} title={tl("Vom Server zurückgehaltene Nachrichten")} data-row={`${account.id}/quarantine`}>
+                  <ShieldError20Regular />
+                  <span className={s.label}>{tl("Quarantäne")}</span>
+                  <span className={s.unread} data-pop={p.quarantine[account.id]}>{p.quarantine[account.id]}</span>
+                </button>
+              )}
+              {open &&
+                withOutbox(p.folders[account.id] ?? []).map((entry) => {
+                  if (entry === "outbox") {
+                    // The outbox of this computer: always in the same place, after the standard folders.
+                    const waiting = (st?.outbox ?? 0) + (st?.scheduled ?? 0);
+                    return (
+                      <button key="outbox" className={s.folder} style={{ paddingLeft: 8 }} onClick={() => p.onOpenOutbox(account)} data-row={`${account.id}/outbox`}>
+                        <Mailbox20Regular />
+                        <span className={mergeClasses(s.label, waiting > 0 && s.unreadLabel)}>{tl("Postausgang")}</span>
+                        {waiting > 0 && <span className={s.unread} data-pop={waiting}>{waiting}</span>}
+                      </button>
+                    );
+                  }
+                  const { folder, depth } = entry;
+                  const selected = folder.id === p.selectedFolderId;
+                  const showUnread = folder.unreadCount > 0 && folder.role !== "sent" && folder.role !== "drafts" && folder.role !== "trash";
                   return (
-                    <button key="outbox" className={s.folder} style={{ paddingLeft: 8 }} onClick={() => p.onOpenOutbox(account)}>
-                      <Mailbox20Regular />
-                      <span className={mergeClasses(s.label, waiting > 0 && s.unreadLabel)}>{tl("Postausgang")}</span>
-                      {waiting > 0 && <span className={s.unread}>{waiting}</span>}
+                    <button
+                      key={folder.id}
+                      data-row={folder.id}
+                      data-on={selected || undefined}
+                      className={mergeClasses(s.folder, selected && s.folderSelected, dropTarget === folder.id && s.dropTarget)}
+                      style={{ paddingLeft: 8 + depth * 18 }}
+                      onClick={() => p.onSelect(folder)}
+                      onContextMenu={(e) => p.onFolderMenu?.(folder, account, e)}
+                      onDragOver={(e) => {
+                        const files = !!p.onDropFiles && e.dataTransfer.types.includes("Files");
+                        if (!files && !p.canDrop?.(folder)) return;
+                        e.preventDefault();
+                        e.dataTransfer.dropEffect = files || e.ctrlKey ? "copy" : "move";
+                        if (dropTarget !== folder.id) setDropTarget(folder.id);
+                      }}
+                      onDragLeave={() => setDropTarget((t) => (t === folder.id ? null : t))}
+                      onDrop={(e) => {
+                        setDropTarget(null);
+                        if (e.dataTransfer.files.length && p.onDropFiles) {
+                          e.preventDefault();
+                          p.onDropFiles(folder, [...e.dataTransfer.files]);
+                          return;
+                        }
+                        if (!p.canDrop?.(folder)) return;
+                        e.preventDefault();
+                        p.onDrop?.(folder, e.ctrlKey);
+                      }}
+                    >
+                      <FolderIcon role={folder.role} />
+                      <span className={mergeClasses(s.label, showUnread && s.unreadLabel)}>{folderLabel(folder)}</span>
+                      {showUnread && <span className={s.unread} data-pop={folder.unreadCount}>{folder.unreadCount}</span>}
+                      {folder.role === "drafts" && folder.totalCount > 0 && <span className={s.unread} data-pop={folder.totalCount}>[{folder.totalCount}]</span>}
                     </button>
                   );
-                }
-                const { folder, depth } = entry;
-                const selected = folder.id === p.selectedFolderId;
-                const showUnread = folder.unreadCount > 0 && folder.role !== "sent" && folder.role !== "drafts" && folder.role !== "trash";
-                return (
-                  <button
-                    key={folder.id}
-                    className={mergeClasses(s.folder, selected && s.folderSelected, dropTarget === folder.id && s.dropTarget)}
-                    style={{ paddingLeft: 8 + depth * 18 }}
-                    onClick={() => p.onSelect(folder)}
-                    onContextMenu={(e) => p.onFolderMenu?.(folder, account, e)}
-                    onDragOver={(e) => {
-                      const files = !!p.onDropFiles && e.dataTransfer.types.includes("Files");
-                      if (!files && !p.canDrop?.(folder)) return;
-                      e.preventDefault();
-                      e.dataTransfer.dropEffect = files || e.ctrlKey ? "copy" : "move";
-                      if (dropTarget !== folder.id) setDropTarget(folder.id);
-                    }}
-                    onDragLeave={() => setDropTarget((t) => (t === folder.id ? null : t))}
-                    onDrop={(e) => {
-                      setDropTarget(null);
-                      if (e.dataTransfer.files.length && p.onDropFiles) {
-                        e.preventDefault();
-                        p.onDropFiles(folder, [...e.dataTransfer.files]);
-                        return;
-                      }
-                      if (!p.canDrop?.(folder)) return;
-                      e.preventDefault();
-                      p.onDrop?.(folder, e.ctrlKey);
-                    }}
-                  >
-                    <FolderIcon role={folder.role} />
-                    <span className={mergeClasses(s.label, showUnread && s.unreadLabel)}>{folderLabel(folder)}</span>
-                    {showUnread && <span className={s.unread}>{folder.unreadCount}</span>}
-                    {folder.role === "drafts" && folder.totalCount > 0 && <span className={s.unread}>[{folder.totalCount}]</span>}
-                  </button>
-                );
-              })}
-          </div>
-        );
-      })}
+                })}
+            </div>
+          );
+        })}
       </div>
       </div>
       <Button appearance="subtle" icon={<PersonAdd20Regular />} className={s.add} onClick={p.onAddAccount}>

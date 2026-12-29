@@ -193,6 +193,7 @@ const useStyles = makeStyles({
   backstage: { position: "fixed", inset: "48px 0 0 0", zIndex: 100, display: "flex", backgroundColor: "var(--nx-solid-bg, #f6f6fa)", boxShadow: tokens.shadow16 },
   bsNav: { width: "220px", flexShrink: 0, display: "flex", flexDirection: "column", gap: "2px", padding: "12px 8px", color: "#fff", backgroundImage: "radial-gradient(260px 300px at 0% 100%, color-mix(in srgb, var(--nx-light) 45%, transparent), transparent 76%), linear-gradient(170deg, var(--nx-tint) 0%, color-mix(in srgb, var(--nx-tint) 45%, var(--nx-deep)) 100%)" },
   bsItem: {
+    position: "relative",
     display: "flex",
     alignItems: "center",
     gap: "12px",
@@ -208,7 +209,8 @@ const useStyles = makeStyles({
     ":hover": { backgroundColor: "color-mix(in srgb, var(--nx-deep) 32%, transparent)" },
     ":disabled": { opacity: 0.5, cursor: "default" },
   },
-  bsItemActive: { backgroundColor: "color-mix(in srgb, var(--nx-deep) 52%, transparent)", boxShadow: "inset 1px 1px 0 rgba(255,255,255,0.26), inset -1px -1px 0 rgba(255,255,255,0.1)" },
+  // The pane behind the open page glides there (motion.ts).
+  bsItemActive: { ":hover": { backgroundColor: "transparent" }, "::after": { content: '""', position: "absolute", inset: 0, zIndex: -1, borderRadius: "inherit", backgroundColor: "color-mix(in srgb, var(--nx-deep) 52%, transparent)", boxShadow: "inset 1px 1px 0 rgba(255,255,255,0.26), inset -1px -1px 0 rgba(255,255,255,0.1)" } },
   bsMain: { flex: 1, overflow: "auto", padding: "32px 48px", display: "flex", flexDirection: "column", minHeight: 0 },
   bsTitle: { fontSize: "28px", fontWeight: tokens.fontWeightSemibold, marginBottom: "20px", display: "block" },
   recent: { display: "flex", flexDirection: "column", gap: "2px", maxWidth: "760px" },
@@ -341,7 +343,7 @@ export function OfficeRibbon({ tabs, active, onTab, onFile }: { tabs: RibbonTab[
   };
   return (
     <div className={s.ribbon} ref={ref}>
-      <div className={s.tabs} role="tablist" onContextMenu={onMenu}>
+      <div className={s.tabs} role="tablist" onContextMenu={onMenu} data-mark="::after">
         <button className={mergeClasses(s.tab, s.fileTab)} onClick={onFile}>
           {tl("Datei")}
         </button>
@@ -349,6 +351,7 @@ export function OfficeRibbon({ tabs, active, onTab, onFile }: { tabs: RibbonTab[
           <button
             key={t.id}
             role="tab"
+            data-on={t.id === current.id || undefined}
             aria-selected={t.id === current.id}
             className={mergeClasses(s.tab, t.contextual && s.contextTab, t.id === current.id && s.tabActive)}
             onClick={() => onTab(t.id)}
@@ -374,6 +377,8 @@ export function OfficeRibbon({ tabs, active, onTab, onFile }: { tabs: RibbonTab[
       <div
         className={s.body}
         ref={bodyRef}
+        data-frame={`ribbon|${tabs.indexOf(current)}`}
+        data-way="x"
         onContextMenu={onMenu}
         onScroll={measure}
         onWheel={(e) => {
@@ -454,7 +459,7 @@ function keepFocus(e: ReactMouseEvent) {
 export function BigButton({ icon, label, onClick, disabled, menu, pressed }: { icon: ReactNode; label: string; onClick?: () => void; disabled?: boolean; menu?: boolean; pressed?: boolean }) {
   const s = useStyles();
   return (
-    <button className={mergeClasses(s.big, pressed && s.pressed)} aria-pressed={pressed} onClick={onClick} disabled={disabled} onMouseDown={keepFocus}>
+    <button className={mergeClasses("nx-press", s.big, pressed && s.pressed)} aria-pressed={pressed} onClick={onClick} disabled={disabled} onMouseDown={keepFocus}>
       <span className={s.bigIcon}>{icon}</span>
       <span>{menu ? <MenuLabel label={label} /> : <PlainLabel label={label} />}</span>
     </button>
@@ -483,7 +488,7 @@ export const SmallButton = ({ icon, label, text, onClick, pressed, disabled, sho
     <Tooltip content={shortcut ? `${label} (${shortcut})` : label} relationship="label" showDelay={500}>
       <button
         {...rest}
-        className={mergeClasses(s.small, pressed && s.pressed)}
+        className={mergeClasses("nx-press", s.small, pressed && s.pressed)}
         aria-pressed={pressed}
         onClick={onClick}
         disabled={disabled}
@@ -542,7 +547,7 @@ export function ColorButton({
   return (
     <span style={{ display: "inline-flex" }}>
       <Tooltip content={label} relationship="label" showDelay={500}>
-        <button className={mergeClasses(s.small, s.colorBtn)} onClick={() => onPick(last)} disabled={disabled}>
+        <button className={mergeClasses("nx-press", s.small, s.colorBtn)} onClick={() => onPick(last)} disabled={disabled}>
           {icon}
           <span className={s.swatchBar} style={{ backgroundColor: last }} />
         </button>
@@ -664,7 +669,7 @@ export function Backstage(p: BackstageProps) {
     p.onOpen(path);
   };
   const item = (icon: ReactNode, label: string, onClick: () => void, active = false) => (
-    <button className={mergeClasses(s.bsItem, active && s.bsItemActive)} onClick={onClick}>
+    <button className={mergeClasses(s.bsItem, active && s.bsItemActive)} data-on={active || undefined} onClick={onClick}>
       {icon}
       {label}
     </button>
@@ -676,9 +681,9 @@ export function Backstage(p: BackstageProps) {
     return d.toLocaleDateString(LOCALE, { day: "2-digit", month: "2-digit", year: "numeric" });
   };
   const templateGrid = (list: OfficeTemplate[]) => (
-    <div className={s.tplRow}>
+    <div className={s.tplRow} data-list="templates" data-moves="grid">
       {list.map((t) => (
-        <button key={t.id} className={mergeClasses(s.tpl, p.wideThumbs && s.tplWideBtn)} onClick={() => p.onTemplate?.(t.id)}>
+        <button key={t.id} data-row={t.id} className={mergeClasses("nx-lift", s.tpl, p.wideThumbs && s.tplWideBtn)} onClick={() => p.onTemplate?.(t.id)}>
           <div className={mergeClasses(s.tplThumb, p.wideThumbs && s.tplWide)} aria-hidden>
             {t.preview}
           </div>
@@ -693,10 +698,11 @@ export function Backstage(p: BackstageProps) {
     recent.length === 0 ? (
       <Text className={s.muted}>{p.app === "text" ? tl("Noch keine Dokumente geöffnet.") : p.app === "sheets" ? tl("Noch keine Arbeitsmappen geöffnet.") : p.app === "pdf" ? tl("Noch keine PDF-Dokumente geöffnet.") : tl("Noch keine Präsentationen geöffnet.")}</Text>
     ) : (
-      <div className={s.recent}>
+      <div className={s.recent} data-list="recent">
         {(limit ? recent.slice(0, limit) : recent).map((r) => (
           <div
             key={r.path}
+            data-row={r.path}
             className={mergeClasses(s.recentItem, missing.has(r.path) && s.recentMissing)}
             onClick={() => void openRecent(r.path)}
             role="button"
@@ -733,8 +739,8 @@ export function Backstage(p: BackstageProps) {
     );
   const templates = p.templates ?? [];
   return (
-    <div className={s.backstage}>
-      <nav className={s.bsNav}>
+    <div className={s.backstage} data-surface="full">
+      <nav className={s.bsNav} data-mark="::after">
         {item(<ArrowLeft24Regular />, tl("Zurück"), p.onClose)}
         <div style={{ height: 12 }} />
         {templates.length > 0 && item(<Home24Regular />, tl("Start"), () => setPage("home"), page === "home")}
@@ -749,7 +755,7 @@ export function Backstage(p: BackstageProps) {
         <div style={{ flex: 1 }} />
         {item(<PersonCircle24Regular />, tl("Konto"), () => setPage("account"), page === "account")}
       </nav>
-      <main className={s.bsMain}>
+      <main className={s.bsMain} data-frame={page} data-step={30}>
         {page === "home" && templates.length > 0 ? (
           <>
             <Text className={s.bsTitle}>{greeting()}</Text>

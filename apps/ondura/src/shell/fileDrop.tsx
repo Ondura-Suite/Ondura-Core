@@ -158,7 +158,7 @@ const useStyles = makeStyles({
 /** Hint shown over a drop area while files are dragged over it (parent: position relative). */
 export function DropOverlay({ label }: { label: string }) {
   const s = useStyles();
-  return <div className={s.overlay}>{label}</div>;
+  return <div className={s.overlay} data-surface="veil">{label}</div>;
 }
 
 /** File content as base64 (for attachments). */

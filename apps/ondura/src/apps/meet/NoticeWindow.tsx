@@ -5,7 +5,7 @@
 // It closes by itself after a while, not while the pointer is on it or
 // one is writing a reply.
 
-import { useEffect, useRef, useState } from "react";
+import { useEffect, useRef, useState, type CSSProperties } from "react";
 import { Button, Input, Text, makeStyles, mergeClasses, tokens } from "@fluentui/react-components";
 import { ArrowReply20Regular, CalendarLtr28Regular, Chat20Regular, Send20Filled, Video20Regular } from "@fluentui/react-icons";
 import { invoke } from "@tauri-apps/api/core";
@@ -98,7 +98,7 @@ export function NoticeWindow() {
     return (
       <div className={c.root} role="alert" {...hoverProps}>
         <CardHead onClose={close} />
-        <div className={s.meeting}>
+        <div className={mergeClasses("nx-in", s.meeting)}>
           <div className={s.badge}>
             <CalendarLtr28Regular />
           </div>
@@ -109,7 +109,7 @@ export function NoticeWindow() {
             {tl("{0} hat die Besprechung gestartet", n.name)}
           </Text>
         </div>
-        <div className={s.buttons}>
+        <div className={mergeClasses("nx-in", s.buttons)} style={{ "--wait": "90ms" } as CSSProperties}>
           <Button appearance="transparent" className={mergeClasses(s.big, s.join)} icon={<Video20Regular />} onClick={join}>
             {tl("Teilnehmen")}
           </Button>
@@ -124,7 +124,7 @@ export function NoticeWindow() {
   return (
     <div className={c.root} role="alert" {...hoverProps}>
       <CardHead onClose={close} />
-      <div className={s.body} onClick={open}>
+      <div className={mergeClasses("nx-in", s.body)} onClick={open}>
         <PersonAvatar email={n.email || null} name={n.name} size={40} />
         <div className={s.who}>
           <Text weight="semibold" size={300} truncate wrap={false} block>
@@ -135,7 +135,7 @@ export function NoticeWindow() {
           </Text>
         </div>
       </div>
-      <div className={s.foot}>
+      <div className={s.foot} data-frame={!replying ? "read" : error ? "error" : "write"}>
         {!replying ? (
           <Button appearance="subtle" className={s.reply} icon={<ArrowReply20Regular />} onClick={startReply}>
             {tl("Antworten")}

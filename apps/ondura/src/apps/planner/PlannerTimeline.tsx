@@ -109,7 +109,7 @@ export function PlannerTimeline({ plan, tasks, onOpen, onChange }: { plan: Plan;
   };
 
   return (
-    <div className={s.root}>
+    <div className={s.root} data-frame={`time|${offset}`} data-way="x">
       <div className={s.nav}>
         <Button appearance="subtle" icon={<ChevronLeft20Regular />} aria-label={tl("Früher")} onClick={() => setOffset((o) => o - 2)} />
         <Button appearance="subtle" icon={<ChevronRight20Regular />} aria-label={tl("Später")} onClick={() => setOffset((o) => o + 2)} />
@@ -146,7 +146,7 @@ export function PlannerTimeline({ plan, tasks, onOpen, onChange }: { plan: Plan;
               ),
             )}
           </div>
-          <div style={{ position: "relative", width, flexShrink: 0 }}>
+          <div style={{ position: "relative", width, flexShrink: 0 }} data-part>
             <div style={{ display: "flex", height: 40, borderBottom: `1px solid ${tokens.colorNeutralStroke2}` }}>
               {days.map((d) => {
                 const date = parse(d);

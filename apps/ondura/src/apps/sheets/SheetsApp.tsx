@@ -1,8 +1,9 @@
-import { useCallback, useEffect, useMemo, useRef, useState } from "react";
+import { useCallback, useEffect, useMemo, useRef, useState, type CSSProperties } from "react";
 import { createPortal } from "react-dom";
 import { Button, Input, Menu, MenuDivider, MenuItem, MenuList, MenuPopover, MenuTrigger, Slider, Spinner, Text, Tooltip, makeStyles, tokens } from "@fluentui/react-components";
 import { Add16Regular, ArrowDown16Regular, ArrowUp16Regular, Checkmark16Regular, Dismiss16Regular, RecordStop24Regular } from "@fluentui/react-icons";
 import { SuiteHeader } from "../../shell/SuiteHeader";
+import { fade, useRowIds } from "../../shell/motion";
 import { DocumentTitle, useCloudAutoSave } from "../../shell/cloud";
 import { Backstage, type BackstageStart, DocumentInfo, StatusBar, useUnsavedPrompt } from "../../shell/office";
 import { buildSheetTemplate, sheetTemplates } from "./templates";
@@ -225,7 +226,8 @@ export function SheetsApp() {
   // Excel-parity commands: format painter, views, manual calculation, watch
   // window and their dialogs.
   const [painterStyle, setPainterStyle] = useState<CellStyle | null>(null);
-  const [sheetView, setSheetView] = useState<"normal" | "breaks" | "layout">("normal");
+  const [sheetView, showSheetView] = useState<"normal" | "breaks" | "layout">("normal");
+  const setSheetView = (v: typeof sheetView) => fade(() => showSheetView(v));
   const [headings, setHeadings] = useState(true);
   const [formulaBar, setFormulaBar] = useState(true);
   const [watches, setWatches] = useState<Watch[] | null>(null);
@@ -242,6 +244,7 @@ export function SheetsApp() {
 
   const si = book.active;
   const sheet = book.sheets[si];
+  const tabIds = useRowIds(book.sheets);
   // eslint-disable-next-line react-hooks/exhaustive-deps
   const values = useMemo(() => calculate(calcBook.current), [calcBook.current, recalc]);
   const recalcNow = () => {
@@ -2905,7 +2908,7 @@ export function SheetsApp() {
           />
           {fxFocused && assist && <div style={{ position: "absolute", left: fxInput.current?.offsetLeft ?? 0, top: "100%", zIndex: 30 }}>{assist}</div>}
         </div>
-        <div className={s.gridWrap} ref={gridWrap}>
+        <div className={s.gridWrap} ref={gridWrap} data-frame={si} data-moves="fade">
           {watches && (
             <WatchPane
               items={watches}
@@ -3042,18 +3045,19 @@ export function SheetsApp() {
             />
           )}
           {loading && (
-            <div className={s.loading}>
+            <div className={s.loading} data-surface="veil">
               <Spinner label={tl("Arbeitsmappe wird geöffnet…")} />
             </div>
           )}
         </div>
-        <div className="nx-tabs" onDoubleClick={(e) => e.target === e.currentTarget && insertAxis("sheet")}>
+        <div className="nx-tabs" data-list="sheets" data-moves="quiet" data-mark="::after" onDoubleClick={(e) => e.target === e.currentTarget && insertAxis("sheet")}>
           {book.sheets.map((sh, i) =>
             sh.hidden ? null :
             renaming?.index === i ? (
               <input
                 key={i}
                 className="nx-tab-input"
+                data-row={tabIds[i]}
                 autoFocus
                 value={renaming.name}
                 onChange={(e) => setRenaming({ index: i, name: e.target.value })}
@@ -3070,8 +3074,10 @@ export function SheetsApp() {
             ) : (
               <button
                 key={i}
+                data-row={tabIds[i]}
+                data-on={i === si || undefined}
                 className={`nx-tab ${i === si ? "nx-tab-active" : ""} ${sheetGroup.length > 1 && sheetGroup.includes(i) ? "nx-tab-grouped" : ""}`}
-                style={sh.tabColor ? { boxShadow: `inset 0 -3px 0 ${sh.tabColor}` } : undefined}
+                style={sh.tabColor ? ({ "--tab": sh.tabColor } as CSSProperties) : undefined}
                 onClick={(e) => {
                   if (editing && pointMode) return;
                   if (editing) commit(null);
@@ -3108,7 +3114,7 @@ export function SheetsApp() {
           </Tooltip>
         </div>
         {find && (
-          <div className={s.find}>
+          <div className={s.find} data-surface="card">
             <Input
               autoFocus
               size="small"

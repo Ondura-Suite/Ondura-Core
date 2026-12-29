@@ -151,6 +151,8 @@ export function ContactsApp() {
   const [draft, setDraft] = useState<Contact | null>(null);
   const [saving, setSaving] = useState(false);
   const [loading, setLoading] = useState(false);
+  /** What the loaded contacts are of (a book or a search), for the movement of the list. */
+  const [listed, setListed] = useState("");
   const [accountDialog, setAccountDialog] = useState(false);
   const [group, setGroup] = useState<string | null>(null);
   const ondura = useOnduraMailAccount();
@@ -174,6 +176,7 @@ export function ContactsApp() {
     setLoading(true);
     try {
       setContacts(await pim.contacts(bookId, query.trim() || undefined));
+      setListed(query.trim() ? "search" : (bookId ?? ""));
     } catch (e) {
       notify(tl("Kontakte konnten nicht geladen werden"), errorMessage(e), "error");
     } finally {
@@ -373,7 +376,7 @@ export function ContactsApp() {
       <SuiteHeader appName={tl("Ondura Mail")} searchPlaceholder={tl("Kontakte suchen")} onSearch={setQuery} />
       <div className={s.body}>
         <AppRail current="contacts" />
-        <div className={s.panes}>
+        <div className={s.panes} data-part>
           <CollectionPane
             top={
               <>
@@ -494,7 +497,7 @@ export function ContactsApp() {
                 <Button appearance="subtle" size="small" icon={syncing ? <Spinner size="extra-tiny" /> : <ArrowSync20Regular />} disabled={syncing} onClick={sync} aria-label={tl("Synchronisieren")} title={tl("Synchronisieren")} />
               </span>
             </div>
-            <div className={s.listScroll}>
+            <div className={s.listScroll} data-list={`${listed}/${group ?? ""}`}>
               {sorted.length === 0 && !loading && <Text style={{ padding: 16, display: "block", color: tokens.colorNeutralForeground3 }}>{query ? tl("Keine Treffer.") : tl("Noch keine Kontakte.")}</Text>}
               {sorted.map((c) => {
                 const letter = initialOf(c);
@@ -502,8 +505,9 @@ export function ContactsApp() {
                 lastLetter = letter;
                 return (
                   <div key={c.id}>
-                    {head && <div className={s.letter}>{letter}</div>}
+                    {head && <div className={s.letter} data-row={`/${letter}`}>{letter}</div>}
                     <div
+                      data-row={c.id}
                       className={mergeClasses(s.item, ((multi ? picked.includes(c.id) : c.id === selectedId) && !draft) && s.itemSel)}
                       onClick={(e) => listSelect(c, e)}
                       draggable
@@ -542,7 +546,7 @@ export function ContactsApp() {
             </div>
           </section>
 
-          <section className={mergeClasses(s.card, s.detail)}>
+          <section className={mergeClasses(s.card, s.detail)} data-frame={draft ? `edit/${draft.id}` : multi ? "many" : (selected?.id ?? "/none")}>
             {multi && !draft ? (
               <div className={s.manySelected}>
                 <Text size={500} weight="semibold">

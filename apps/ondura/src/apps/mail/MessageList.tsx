@@ -124,6 +124,8 @@ type Filter = "all" | "unread" | "flagged";
 
 export interface MessageListProps {
   title: string;
+  /** What the messages belong to (a folder, a search): other content comes in as a whole (motion.ts). */
+  shows?: string;
   messages: MessageSummary[];
   loading: boolean;
   selectedId: string | null;
@@ -304,6 +306,7 @@ export function MessageList(p: MessageListProps) {
           className={s.list}
           role="listbox"
           aria-multiselectable
+          data-list={p.shows ?? ""}
           onScroll={(e) => {
             const el = e.currentTarget;
             if (el.scrollTop + el.clientHeight > el.scrollHeight - 300) p.onEndReached?.();
@@ -311,13 +314,14 @@ export function MessageList(p: MessageListProps) {
         >
           {groups.map((g) => (
             <div key={g.label}>
-              <div className={s.group}>{g.label}</div>
+              <div className={s.group} data-row={`/${g.label}`}>{g.label}</div>
               {g.items.map((m) => {
                 const selected = m.id === p.selectedId || !!p.pickedIds?.has(m.id);
                 const person = p.showFrom === "to" ? m.to[0] ?? null : m.from;
                 return (
                   <div
                     key={m.id}
+                    data-row={m.id}
                     role="option"
                     aria-selected={selected}
                     className={mergeClasses(s.item, selected && s.selected, !m.isRead && s.unreadBar)}
@@ -351,7 +355,7 @@ export function MessageList(p: MessageListProps) {
                       <div className={s.row}>
                         <span className={mergeClasses(s.subject, !m.isRead && s.brand)}>{m.subject || tl("(Kein Betreff)")}</span>
                         {p.conversations && (p.threadCounts?.[m.threadKey ?? ""] ?? 0) > 1 && (
-                          <span className={s.count} title={tl("Nachrichten in dieser Unterhaltung")}>{p.threadCounts![m.threadKey!]}</span>
+                          <span className={s.count} title={tl("Nachrichten in dieser Unterhaltung")} data-pop={p.threadCounts![m.threadKey!]}>{p.threadCounts![m.threadKey!]}</span>
                         )}
                         <span className={mergeClasses(s.date, !m.isRead && s.brand)}>{listDate(m.date)}</span>
                       </div>

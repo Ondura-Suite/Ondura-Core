@@ -68,9 +68,9 @@ export function ChannelsView({ api, site }: { api: SitesApi; site: SiteDetails }
       {!channels && !error && <Spinner />}
       {channels?.length === 0 && <Text className={s.muted}>{tl("Diese Website hat noch keine Kanäle.")}</Text>}
       {!!channels?.length && (
-        <section className={s.card} style={{ gap: 0, padding: "6px 0" }}>
+        <section className={s.card} data-list="channels" style={{ gap: 0, padding: "6px 0" }}>
           {channels.map((c) => (
-            <div key={c.id} className={`${s.row} ${s.rowLink}`} style={{ flexWrap: "nowrap", padding: "8px 18px" }} onClick={() => void openChatInMeet(c.id)}>
+            <div key={c.id} data-row={c.id} className={`${s.row} ${s.rowLink}`} style={{ flexWrap: "nowrap", padding: "8px 18px" }} onClick={() => void openChatInMeet(c.id)}>
               <ChatMultiple20Regular />
               <div className={`${s.railText} ${s.grow}`}>
                 <Text weight={c.unread ? "bold" : "semibold"}># {c.name}</Text>
@@ -80,7 +80,11 @@ export function ChannelsView({ api, site }: { api: SitesApi; site: SiteDetails }
                   </Text>
                 )}
               </div>
-              {c.unread > 0 && <Badge appearance="filled">{c.unread}</Badge>}
+              {c.unread > 0 && (
+                <Badge appearance="filled" data-pop={c.unread}>
+                  {c.unread}
+                </Badge>
+              )}
               {site.role === "owner" && (
                 <Tooltip content={tl("Kanal löschen")} relationship="label">
                   <Button

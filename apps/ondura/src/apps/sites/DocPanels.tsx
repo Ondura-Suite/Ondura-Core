@@ -61,6 +61,7 @@ function MentionField({ accountKey, value, onChange, placeholder }: { accountKey
       {items.length > 0 && (
         <div
           role="listbox"
+          data-surface="menu"
           style={{
             position: "absolute",
             top: "100%",
@@ -159,7 +160,7 @@ export function CommentsPane({
 
   const threads = (comments ?? []).filter((c) => c.parent_id === null && (showResolved || !c.resolved)).sort((a, b) => a.start - b.start);
   return (
-    <div className={s.card} style={{ overflowY: "auto", minHeight: 400, gap: 12 }}>
+    <div className={s.card} data-list="comments" style={{ overflowY: "auto", minHeight: 400, gap: 12 }}>
       <Text className={s.cardTitle}>{tl("Kommentare")}</Text>
       {error && (
         <MessageBar intent="error">
@@ -183,7 +184,7 @@ export function CommentsPane({
       {threads.map((t) => {
         const thread = [t, ...(comments ?? []).filter((c) => c.parent_id === t.id).sort((a, b) => a.created - b.created)];
         return (
-          <div key={t.id} style={{ border: "1px solid var(--colorNeutralStroke2)", borderRadius: 8, padding: "8px 10px", opacity: t.resolved ? 0.65 : 1, display: "flex", flexDirection: "column", gap: 6 }}>
+          <div key={t.id} data-row={t.id} style={{ border: "1px solid var(--colorNeutralStroke2)", borderRadius: 8, padding: "8px 10px", opacity: t.resolved ? 0.65 : 1, display: "flex", flexDirection: "column", gap: 6 }}>
             {t.quote && (
               <div className={s.rowLink} onClick={() => onShow(t.start, t.end)} style={{ borderLeft: "3px solid #c19c00", paddingLeft: 8, fontStyle: "italic" }} title={tl("Im Text zeigen")}>
                 <Text size={200} className={s.ellipsis} block>
@@ -192,7 +193,7 @@ export function CommentsPane({
               </div>
             )}
             {thread.map((c) => (
-              <div key={c.id}>
+              <div key={c.id} data-row={`c${c.id}`}>
                 <div className={s.row} style={{ flexWrap: "nowrap" }}>
                   <Text weight="semibold" size={200} className={s.grow}>
                     {c.author || c.email}
@@ -241,7 +242,7 @@ export function HistoryPane({ api, docId, canEdit, revision, onRestore, account,
     );
   }, [api, docId, revision]);
   return (
-    <div className={s.card} style={{ overflowY: "auto", minHeight: 400, gap: 8 }}>
+    <div className={s.card} data-list="history" style={{ overflowY: "auto", minHeight: 400, gap: 8 }}>
       <Text className={s.cardTitle}>{tl("Versionsverlauf")}</Text>
       {error && (
         <MessageBar intent="error">
@@ -250,7 +251,7 @@ export function HistoryPane({ api, docId, canEdit, revision, onRestore, account,
       )}
       {!list && !error && <Spinner size="tiny" />}
       {open && (
-        <div style={{ border: "1px solid var(--colorNeutralStroke2)", borderRadius: 8, padding: 10, display: "flex", flexDirection: "column", gap: 8 }}>
+        <div data-row="open" data-frame={open.rev} style={{ border: "1px solid var(--colorNeutralStroke2)", borderRadius: 8, padding: 10, display: "flex", flexDirection: "column", gap: 8 }}>
           <div className={s.row}>
             <Text weight="semibold" className={s.grow}>
               {tl("Version {0}", open.rev)}
@@ -272,6 +273,7 @@ export function HistoryPane({ api, docId, canEdit, revision, onRestore, account,
       {list?.map((r, i) => (
         <div
           key={r.rev}
+          data-row={r.rev}
           className={s.rowLink}
           style={{ padding: "4px 2px" }}
           onClick={() =>

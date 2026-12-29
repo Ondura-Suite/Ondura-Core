@@ -75,7 +75,12 @@ async function run() {
   $("fill").className = "indeterminate";
   $("fill").style.width = "";
   const c = choice();
-  for (const el of document.querySelectorAll("[data-part]")) el.hidden = !c[el.dataset.part];
+  let n = 0;
+  for (const el of document.querySelectorAll("[data-part]")) {
+    el.hidden = !c[el.dataset.part];
+    // They come in one after another (setup.css).
+    if (!el.hidden) el.style.setProperty("--n", n++);
+  }
   $("launch").textContent = c.mail ? T("Ondura Mail öffnen") : T("Ondura öffnen");
   show("progress");
   try {

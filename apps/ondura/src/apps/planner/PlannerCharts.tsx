@@ -1,7 +1,7 @@
 // "Diagramme" of Ondura Planer: status of all tasks (donut), tasks per
 // bucket, per priority and per person (stacked by status).
 
-import { Text, makeStyles, tokens } from "@fluentui/react-components";
+import { Text, makeStyles, mergeClasses, tokens } from "@fluentui/react-components";
 import { tl } from "../../lib/i18n";
 import { PRIORITIES, byOrder, isLate, type Plan, type Task } from "./model";
 
@@ -26,9 +26,12 @@ const useStyles = makeStyles({
   bar: { display: "flex", height: "18px", borderRadius: "4px", overflow: "hidden", backgroundColor: tokens.colorNeutralBackground3 },
   name: { overflow: "hidden", textOverflow: "ellipsis", whiteSpace: "nowrap" },
   muted: { color: tokens.colorNeutralForeground3 },
+  // The ring closes when the page opens; the bars grow (.nx-grow).
+  ring: { animationName: { from: { strokeDasharray: `0 ${2 * Math.PI * 60}` } }, animationDuration: ".6s", animationTimingFunction: "cubic-bezier(.25, 1, .5, 1)", "@media (prefers-reduced-motion: reduce)": { animationName: "none" } },
 });
 
 function Donut({ counts }: { counts: Record<StatusKey, number> }) {
+  const s = useStyles();
   const total = Object.values(counts).reduce((a, b) => a + b, 0);
   const r = 60;
   const c = 2 * Math.PI * r;
@@ -39,7 +42,7 @@ function Donut({ counts }: { counts: Record<StatusKey, number> }) {
       {total > 0 &&
         STATUS.map((st) => {
           const len = (counts[st.key] / total) * c;
-          const el = len > 0 && <circle key={st.key} cx={80} cy={80} r={r} fill="none" stroke={st.color} strokeWidth={22} strokeDasharray={`${len} ${c - len}`} strokeDashoffset={-offset} transform="rotate(-90 80 80)" />;
+          const el = len > 0 && <circle key={st.key} className={s.ring} cx={80} cy={80} r={r} fill="none" stroke={st.color} strokeWidth={22} strokeDasharray={`${len} ${c - len}`} strokeDashoffset={-offset} transform="rotate(-90 80 80)" />;
           offset += len;
           return el;
         })}
@@ -82,7 +85,7 @@ export function PlannerCharts({ plan, tasks, nameOf }: { plan: Plan; tasks: Task
               <span className={s.name} title={r.name}>
                 {r.name}
               </span>
-              <div className={s.bar} style={{ width: `${(r.tasks.length / max) * 100}%`, minWidth: r.tasks.length ? 6 : 0 }}>
+              <div className={mergeClasses("nx-grow", s.bar)} style={{ width: `${(r.tasks.length / max) * 100}%`, minWidth: r.tasks.length ? 6 : 0 }}>
                 {STATUS.map((st) => c[st.key] > 0 && <span key={st.key} title={`${st.label()}: ${c[st.key]}`} style={{ flex: c[st.key], backgroundColor: st.color }} />)}
               </div>
               <span className={s.muted}>{r.tasks.length}</span>

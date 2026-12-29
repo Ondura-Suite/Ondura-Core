@@ -239,13 +239,14 @@ export function RecentCard() {
           {q.length >= 2 ? tl("Keine Dateien gefunden.") : tl("Hier erscheinen die Dokumente, die Sie zuletzt geöffnet haben.")}
         </Text>
       )}
-      <div className={s.list} style={shown?.length ? undefined : { display: "none" }}>
+      <div className={s.list} data-list={q.length >= 2 ? "search" : "recent"} style={shown?.length ? undefined : { display: "none" }}>
         {(shown ?? []).slice(0, q.length >= 2 ? 30 : 12).map((r) => {
           const app = r.app === "doc" ? null : suiteApp(r.app);
           const gone = !!r.local && missing.has(r.local);
           return (
             <div
               key={r.key}
+              data-row={r.key}
               className={mergeClasses(s.row, gone && s.missing)}
               onClick={() => void open(r)}
               onKeyDown={(e) => {

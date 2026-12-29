@@ -128,11 +128,12 @@ export function QuickAccessBar({ items, onRun, onRemove }: { items: QuickCommand
   const s = useStyles();
   if (!items.length) return null;
   return (
-    <div className={s.qat} role="toolbar" aria-label={tl("Symbolleiste für den Schnellzugriff")}>
+    <div className={s.qat} data-list="quick" data-moves="grid" role="toolbar" aria-label={tl("Symbolleiste für den Schnellzugriff")}>
       {items.map((q) => (
         <button
           key={`${q.tab}|${q.label}`}
-          className={s.qbtn}
+          data-row={`${q.tab}|${q.label}`}
+          className={mergeClasses("nx-press", s.qbtn)}
           title={q.label}
           aria-label={q.label}
           onClick={() => onRun(q)}
@@ -205,7 +206,7 @@ export function CommandSearch({ root, onRun }: { root: RefObject<HTMLElement | n
         }}
       />
       {open && query.trim() && (
-        <div className={s.list} role="listbox">
+        <div className={s.list} role="listbox" data-surface="menu">
           {results.length === 0 && <div className={s.item}>{tl("Kein passender Befehl.")}</div>}
           {results.map((c, i) => (
             <div

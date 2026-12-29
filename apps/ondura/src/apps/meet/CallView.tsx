@@ -2,7 +2,7 @@
 // beside the call, the lobby of a meeting; shrinks to a small window while
 // people keep working.
 
-import { forwardRef, useCallback, useEffect, useRef, useState, type ButtonHTMLAttributes, type ReactNode } from "react";
+import { forwardRef, useCallback, useEffect, useLayoutEffect, useRef, useState, type ButtonHTMLAttributes, type ReactNode } from "react";
 import {
   Avatar,
   Button,
@@ -102,6 +102,7 @@ import { invoke } from "@tauri-apps/api/core";
 import { listen } from "@tauri-apps/api/event";
 import { IS_MAC } from "../../lib/platform";
 import { WindowControls } from "../../shell/SuiteHeader";
+import { resize } from "../../shell/motion";
 import { RecipientInput } from "../mail/RecipientInput";
 import { addressesIn, suggestOnduraPeople } from "../../lib/onduraPeople";
 
@@ -237,7 +238,7 @@ function Audio({ stream, sink, muted }: { stream: MediaStream; sink: string; mut
 const ToolButton = forwardRef<HTMLButtonElement, ButtonHTMLAttributes<HTMLButtonElement> & { icon: ReactNode; label: string; on?: boolean }>(function ToolButton({ icon, label, on, className, ...rest }, ref) {
   const s = useStyles();
   return (
-    <button ref={ref} type="button" aria-pressed={on} {...rest} className={mergeClasses(s.tool, on && s.toolOn, className)}>
+    <button ref={ref} type="button" aria-pressed={on} data-sign {...rest} className={mergeClasses("nx-press", s.tool, on && s.toolOn, className)}>
       {icon}
       <span className={s.toolLabel}>{label}</span>
     </button>
@@ -426,13 +427,26 @@ export function CallView({ call, myName, meetingUrl, onLeave, onAdmit, onError, 
       onError(e);
     }
   };
-  const [mini, setMini] = useState(false);
+  const [mini, showMini] = useState(false);
+  // The window goes into its corner and comes back from there (shell/motion.ts).
+  const root = useRef<HTMLDivElement>(null);
+  const before = useRef<DOMRect | null>(null);
+  const setMini = (v: boolean) => {
+    before.current = root.current?.getBoundingClientRect() ?? null;
+    showMini(v);
+  };
+  useLayoutEffect(() => {
+    if (root.current && before.current) resize(root.current, before.current);
+    before.current = null;
+  }, [mini]);
   const [adding, setAdding] = useState(false);
   // The grid's size, so the 16:9 tiles fit without scrolling.
   const [area, setArea] = useState({ w: 0, h: 0 });
   const observer = useRef<ResizeObserver | null>(null);
+  const grid = useRef<HTMLDivElement | null>(null);
   const gridRef = (el: HTMLDivElement | null) => {
     observer.current?.disconnect();
+    grid.current = el;
     if (!el) return;
     observer.current = new ResizeObserver(([e]) => setArea({ w: e.contentRect.width, h: e.contentRect.height }));
     observer.current.observe(el);
@@ -472,7 +486,7 @@ export function CallView({ call, myName, meetingUrl, onLeave, onAdmit, onError, 
   }, []);
   const talkEnd = useRef<HTMLDivElement>(null);
   // Newer engines return a promise from scrollIntoView; an effect must return nothing.
-  useEffect(() => {
+  useLayoutEffect(() => {
     talkEnd.current?.scrollIntoView({ block: "end" });
   }, [call.talk.length, talkOpen]);
   const me = call.myState;
@@ -488,6 +502,12 @@ export function CallView({ call, myName, meetingUrl, onLeave, onAdmit, onError, 
   const chatOff = call.opts.chat === false && myRole !== "organizer";
   const floats = (who: number) => call.floats.filter((f) => f.who === who).map((f, i) => <span key={f.key} className={s.float} style={{ left: `${25 + ((f.key * 7 + i * 13) % 50)}%` }}>{f.emoji}</span>);
   const lobby = Object.entries(call.lobby);
+  const side = talkOpen || qaOpen || peopleOpen || lobby.length > 0;
+  // The pane at the side takes room from the pictures: they are fitted before the next one is drawn, not after it.
+  useLayoutEffect(() => {
+    const el = grid.current;
+    if (el) setArea({ w: el.clientWidth - 20, h: el.clientHeight - 20 });
+  }, [side]);
   const status = !call.answered && !peers.length ? tl("Es klingelt …") : duration(Date.now() - call.started);
   // One's own call (not a meeting) rings at the other side: the ringback,
   // for at most 45 seconds like the ringing there.
@@ -560,7 +580,7 @@ export function CallView({ call, myName, meetingUrl, onLeave, onAdmit, onError, 
   if (mini) {
     const first = peers.find((p) => hasVideo(p.stream));
     return (
-      <div className={s.mini} role="dialog" aria-label={call.title}>
+      <div ref={root} className={s.mini} data-surface="note" role="dialog" aria-label={call.title}>
         {audio}
         <div className={s.miniVideo}>{first ? <Video stream={first.stream} className={s.video} muted /> : <PersonAvatar email={peers[0] && call.emails[peers[0].id]} name={peers[0]?.name || call.title} size={56} />}</div>
         <div className={s.miniBar}>
@@ -591,7 +611,7 @@ export function CallView({ call, myName, meetingUrl, onLeave, onAdmit, onError, 
   const rows = Math.ceil(count / cols);
   const tileW = area.w ? Math.max(120, Math.min((area.w - (cols - 1) * 10) / cols, ((area.h - (rows - 1) * 10) / rows) * (16 / 9))) : 0;
   return (
-    <div className={s.full} role="dialog" aria-label={call.title}>
+    <div ref={root} className={s.full} data-surface="full" role="dialog" aria-label={call.title}>
       {audio}
       <div className={s.top} data-tauri-drag-region style={IS_MAC && isTauri ? { paddingLeft: 80 } : undefined}>
         <span className={s.title} data-tauri-drag-region>
@@ -646,7 +666,7 @@ export function CallView({ call, myName, meetingUrl, onLeave, onAdmit, onError, 
         )}
       </div>
       {(call.breakout || call.roomsLive) && (
-        <div className={s.banner}>
+        <div className={s.banner} data-surface="bar">
           <span style={{ flex: 1 }}>
             {call.breakout ? tl("Breakout-Raum „{0}“", call.breakout.name) : tl("Breakout-Räume sind offen")}
             {call.breakout?.until ? ` · ${tl("noch {0}", left(call.breakout.until))}` : ""}
@@ -664,15 +684,15 @@ export function CallView({ call, myName, meetingUrl, onLeave, onAdmit, onError, 
           )}
         </div>
       )}
-      <div className={s.body}>
+      <div className={s.body} data-list="call" data-moves="grid quiet sizes">
         {(() => {
           const mine = (
-            <div key="me" className={mergeClasses(s.tile, call.meSpeaking && s.speaking)}>
+            <div key="me" data-row="me" className={mergeClasses(s.tile, call.meSpeaking && s.speaking)}>
               {me.cam || me.screen ? <Video stream={me.screen ? call.local : (call.selfView ?? call.local)} muted mirror={!me.screen} className={s.video} /> : <PersonAvatar email={call.emails[call.me]} name={myName} size={96} />}
-              {call.hold && <span className={s.held}>{tl("Sie haben den Anruf gehalten")}</span>}
+              {call.hold && <span className={s.held} data-surface="veil">{tl("Sie haben den Anruf gehalten")}</span>}
               {(myRole === "organizer" && peers.length > 0) || call.spot === call.me ? <span className={s.flag}>{[call.spot === call.me && tl("Hervorgehoben"), myRole === "organizer" && peers.length > 0 && tl("Organisator")].filter(Boolean).join(" · ")}</span> : null}
               {floats(call.me)}
-              {me.hand && <span className={s.hand}>✋</span>}
+              {me.hand && <span className={s.hand} data-pop="1">✋</span>}
               <span className={s.label}>
                 {!me.mic && <MicOff16Filled />}
                 {tl("Sie")}
@@ -680,16 +700,16 @@ export function CallView({ call, myName, meetingUrl, onLeave, onAdmit, onError, 
             </div>
           );
           const tile = (p: (typeof peers)[number], big: boolean) => (
-            <div key={p.id} className={mergeClasses(s.tile, p.speaking && s.speaking, big && s.bigTile)} onDoubleClick={() => setPinned(focus === p.id ? null : p.id)}>
+            <div key={p.id} data-row={p.id} className={mergeClasses(s.tile, p.speaking && s.speaking, big && s.bigTile)} onDoubleClick={() => setPinned(focus === p.id ? null : p.id)}>
               {hasVideo(p.stream) && (p.state?.cam !== false || p.state?.screen) ? <Video stream={p.stream} muted className={mergeClasses(s.video, p.state?.screen && s.contain)} /> : <PersonAvatar email={call.emails[p.id]} name={p.name} size={96} />}
-              {p.state?.hold && <span className={s.held}>{tl("Gehalten")}</span>}
+              {p.state?.hold && <span className={s.held} data-surface="veil">{tl("Gehalten")}</span>}
               {(() => {
                 const flags = [call.spot === p.id ? tl("Hervorgehoben") : pinned === p.id ? tl("Angeheftet") : "", call.role(p.id) === "organizer" ? tl("Organisator") : ""].filter(Boolean);
                 return flags.length ? <span className={s.flag}>{flags.join(" · ")}</span> : null;
               })()}
               {floats(p.id)}
               {p.state?.hand && (
-                <span className={s.hand}>
+                <span className={s.hand} data-pop="1">
                   <HandRight16Filled />
                 </span>
               )}
@@ -721,8 +741,8 @@ export function CallView({ call, myName, meetingUrl, onLeave, onAdmit, onError, 
             </div>
           );
         })()}
-        {(talkOpen || qaOpen || peopleOpen || lobby.length > 0) && (
-          <aside className={s.side}>
+        {side && (
+          <aside className={s.side} data-surface="side" data-frame={peopleOpen ? "people" : qaOpen ? "qa" : talkOpen ? "talk" : "lobby"}>
             {peopleOpen && (
               <>
                 <div className={s.sideHead} style={{ display: "flex", alignItems: "center" }}>
@@ -772,20 +792,20 @@ export function CallView({ call, myName, meetingUrl, onLeave, onAdmit, onError, 
                     </Tooltip>
                   </span>
                 </div>
-                <div className={s.talk}>
+                <div className={s.talk} data-list="talk" data-moves="talk quiet">
                   {call.talk.length === 0 && <Text style={{ color: "#999" }}>{tl("Nachrichten sehen nur die Personen im Anruf, solange er läuft.")}</Text>}
                   {call.talk.map((l, i) => {
                     const poll = l.poll ? call.polls.find((x) => x.id === l.poll) : undefined;
                     if (l.poll && !poll) return null;
                     return poll ? (
-                      <div key={i} className={s.talkLine}>
+                      <div key={i} data-row={i} className={s.talkLine}>
                         <b>{l.from === call.me ? tl("Sie") : l.name}</b>
                         <div className={s.pollBox}>
                           <PollCard poll={pollView(poll, call.me)} names={(u) => (u === call.me ? myName : (call.names[u] ?? ""))} canEnd={poll.from === call.me} onVote={(c) => call.vote(poll.id, c)} onEnd={() => call.endPoll(poll.id)} />
                         </div>
                       </div>
                     ) : (
-                      <div key={i} className={s.talkLine}>
+                      <div key={i} data-row={i} className={s.talkLine}>
                         <b>{l.from === call.me ? tl("Sie") : l.name}</b> {l.text}
                       </div>
                     );
@@ -812,7 +832,7 @@ export function CallView({ call, myName, meetingUrl, onLeave, onAdmit, onError, 
               .filter(([, c]) => Date.now() - c.at < 5000 && c.text)
               .slice(-3)
               .map(([uid, c]) => (
-                <div key={uid} className={s.caption}>
+                <div key={uid} className={s.caption} data-surface="bar">
                   <b>{+uid === call.me ? tl("Sie") : c.name}:</b> {c.text}
                 </div>
               ))}

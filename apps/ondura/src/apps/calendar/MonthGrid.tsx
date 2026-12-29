@@ -71,7 +71,7 @@ export function MonthGrid({ month, events, colorOf, onDay, onNew, onEvent, onEve
           <span key={d} className={s.dow}>{d}</span>
         ))}
       </div>
-      <div className={s.grid}>
+      <div className={s.grid} data-part data-list="events" data-moves="grid">
         {days.map((d) => {
           const dayEvents = events
             .filter((e) => {
@@ -119,6 +119,7 @@ export function MonthGrid({ month, events, colorOf, onDay, onNew, onEvent, onEve
                 return (
                   <span
                     key={e.id}
+                    data-row={`${e.id}/${d.getTime()}`}
                     className={s.chip}
                     draggable={!!onMoveDays && (!canEdit || canEdit(e))}
                     onDragStart={(ev) => {

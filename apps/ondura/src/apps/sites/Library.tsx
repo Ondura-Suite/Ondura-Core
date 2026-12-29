@@ -373,7 +373,7 @@ export function LibraryPage({ api, account, drive, name, role, onOpenDoc, syncNa
             <Spinner size="small" />
           </div>
         ) : (
-          <table className={s.table}>
+          <table className={s.table} data-list={`${drive}/${folder ?? ""}/${viewId ?? ""}`}>
             <thead>
               <tr>
                 <th onClick={() => setSpec((x) => sortBy(x, "name"))}>{tl("Name") + sortMark("name")}</th>
@@ -389,7 +389,7 @@ export function LibraryPage({ api, account, drive, name, role, onOpenDoc, syncNa
             </thead>
             <tbody>
               {(shown ?? []).map((e) => (
-                <tr key={e.id} className={s.rowLink} onDoubleClick={() => open(e)}>
+                <tr key={e.id} data-row={e.id} className={s.rowLink} onDoubleClick={() => open(e)}>
                   <td onClick={() => open(e)}>
                     <span className={s.row} style={{ flexWrap: "nowrap" }}>
                       <FileIcon name={e.name} folder={e.kind === "folder"} doc={e.kind === "doc"} />
@@ -725,99 +725,105 @@ export function DocEditor({ api, account, entry, onClose }: { api: SitesApi; acc
           <MessageBarBody>{error}</MessageBarBody>
         </MessageBar>
       )}
-      {text === null ? (
-        <Spinner />
-      ) : (
-        <>
-          {canEdit && (
-            <div className={s.toolbar}>
-              <Tooltip content={tl("Fett")} relationship="label">
-                <Button appearance="subtle" icon={<TextBold20Regular />} onClick={() => fmt("**")} />
-              </Tooltip>
-              <Tooltip content={tl("Kursiv")} relationship="label">
-                <Button appearance="subtle" icon={<TextItalic20Regular />} onClick={() => fmt("*")} />
-              </Tooltip>
-              <Tooltip content={tl("Überschrift")} relationship="label">
-                <Button appearance="subtle" icon={<TextHeader120Regular />} onClick={() => fmt("## ", "", true)} />
-              </Tooltip>
-              <Tooltip content={tl("Aufzählung")} relationship="label">
-                <Button appearance="subtle" icon={<TextBulletListLtr20Regular />} onClick={() => fmt("- ", "", true)} />
-              </Tooltip>
-              <Tooltip content={tl("Nummerierung")} relationship="label">
-                <Button appearance="subtle" icon={<TextNumberListLtr20Regular />} onClick={() => fmt("1. ", "", true)} />
-              </Tooltip>
-              <Tooltip content={tl("Aufgabe")} relationship="label">
-                <Button appearance="subtle" icon={<TaskListLtr20Regular />} onClick={() => fmt("- [ ] ", "", true)} />
-              </Tooltip>
-              <Tooltip content={tl("Zitat")} relationship="label">
-                <Button appearance="subtle" icon={<TextQuote20Regular />} onClick={() => fmt("> ", "", true)} />
-              </Tooltip>
-              <Tooltip content={tl("Code")} relationship="label">
-                <Button appearance="subtle" icon={<Code20Regular />} onClick={() => fmt("`")} />
-              </Tooltip>
-              <Tooltip content={tl("Link")} relationship="label">
-                <Button appearance="subtle" icon={<Link20Regular />} onClick={() => fmt("[", "](https://)")} />
-              </Tooltip>
-              <span className={s.grow} />
-              <ToggleButton appearance="subtle" icon={<Eye20Regular />} checked={preview} onClick={() => setPreview((p) => !p)}>
-                {tl("Vorschau")}
-              </ToggleButton>
-            </div>
-          )}
-          <div style={{ display: "grid", gridTemplateColumns: [canEdit ? "1fr" : "", !canEdit || preview ? "1fr" : "", side ? "320px" : ""].filter(Boolean).join(" "), gap: 16, flex: 1, minHeight: 0 }}>
+      <div style={{ display: "contents" }} data-frame={text === null ? "" : "text"}>
+        {text === null ? (
+          <Spinner />
+        ) : (
+          <>
             {canEdit && (
-              <textarea
-                ref={area}
-                className={s.textarea}
-                style={{ height: "100%", minHeight: 400, resize: "none", padding: 12, borderRadius: 8, border: "1px solid var(--colorNeutralStroke1)", background: "var(--colorNeutralBackground1)", color: "var(--colorNeutralForeground1)" }}
-                value={text}
-                onChange={(e) => change(e.target.value)}
-                spellCheck
-              />
-            )}
-            {(!canEdit || preview) && (
-              <div className={s.card} style={{ overflowY: "auto", minHeight: 400 }}>
-                {text.trim() ? <Markdown text={text} account={account.key} server={account.server} /> : <Text className={s.muted}>{tl("Dieses Dokument ist leer.")}</Text>}
+              <div className={s.toolbar}>
+                <Tooltip content={tl("Fett")} relationship="label">
+                  <Button appearance="subtle" icon={<TextBold20Regular />} onClick={() => fmt("**")} />
+                </Tooltip>
+                <Tooltip content={tl("Kursiv")} relationship="label">
+                  <Button appearance="subtle" icon={<TextItalic20Regular />} onClick={() => fmt("*")} />
+                </Tooltip>
+                <Tooltip content={tl("Überschrift")} relationship="label">
+                  <Button appearance="subtle" icon={<TextHeader120Regular />} onClick={() => fmt("## ", "", true)} />
+                </Tooltip>
+                <Tooltip content={tl("Aufzählung")} relationship="label">
+                  <Button appearance="subtle" icon={<TextBulletListLtr20Regular />} onClick={() => fmt("- ", "", true)} />
+                </Tooltip>
+                <Tooltip content={tl("Nummerierung")} relationship="label">
+                  <Button appearance="subtle" icon={<TextNumberListLtr20Regular />} onClick={() => fmt("1. ", "", true)} />
+                </Tooltip>
+                <Tooltip content={tl("Aufgabe")} relationship="label">
+                  <Button appearance="subtle" icon={<TaskListLtr20Regular />} onClick={() => fmt("- [ ] ", "", true)} />
+                </Tooltip>
+                <Tooltip content={tl("Zitat")} relationship="label">
+                  <Button appearance="subtle" icon={<TextQuote20Regular />} onClick={() => fmt("> ", "", true)} />
+                </Tooltip>
+                <Tooltip content={tl("Code")} relationship="label">
+                  <Button appearance="subtle" icon={<Code20Regular />} onClick={() => fmt("`")} />
+                </Tooltip>
+                <Tooltip content={tl("Link")} relationship="label">
+                  <Button appearance="subtle" icon={<Link20Regular />} onClick={() => fmt("[", "](https://)")} />
+                </Tooltip>
+                <span className={s.grow} />
+                <ToggleButton appearance="subtle" icon={<Eye20Regular />} checked={preview} onClick={() => setPreview((p) => !p)}>
+                  {tl("Vorschau")}
+                </ToggleButton>
               </div>
             )}
-            {side === "comments" && (
-              <CommentsPane
-                api={api}
-                docId={id}
-                me={account.email}
-                canEdit={canEdit}
-                revision={revTick}
-                account={account.key}
-                selection={() => {
-                  const el = area.current;
-                  if (!el || text === null) return null;
-                  return { start: el.selectionStart, end: el.selectionEnd, quote: text.slice(el.selectionStart, el.selectionEnd) };
-                }}
-                onShow={(start, end) => {
-                  const el = area.current;
-                  if (!el) return;
-                  el.focus();
-                  el.setSelectionRange(start, end);
-                }}
-              />
-            )}
-            {side === "history" && (
-              <HistoryPane
-                api={api}
-                docId={id}
-                canEdit={canEdit}
-                revision={revTick}
-                account={account.key}
-                server={account.server}
-                onRestore={(content) => {
-                  change(content);
-                  void flush();
-                }}
-              />
-            )}
-          </div>
-        </>
-      )}
+            <div style={{ display: "grid", gridTemplateColumns: [canEdit ? "1fr" : "", !canEdit || preview ? "1fr" : "", side ? "320px" : ""].filter(Boolean).join(" "), gap: 16, flex: 1, minHeight: 0 }}>
+              {canEdit && (
+                <textarea
+                  ref={area}
+                  className={s.textarea}
+                  style={{ height: "100%", minHeight: 400, resize: "none", padding: 12, borderRadius: 8, border: "1px solid var(--colorNeutralStroke1)", background: "var(--colorNeutralBackground1)", color: "var(--colorNeutralForeground1)" }}
+                  value={text}
+                  onChange={(e) => change(e.target.value)}
+                  spellCheck
+                />
+              )}
+              {(!canEdit || preview) && (
+                <div className={s.card} data-surface="card" style={{ overflowY: "auto", minHeight: 400 }}>
+                  {text.trim() ? <Markdown text={text} account={account.key} server={account.server} /> : <Text className={s.muted}>{tl("Dieses Dokument ist leer.")}</Text>}
+                </div>
+              )}
+              {side && (
+                <div data-surface="side" data-frame={side} style={{ display: "grid", minWidth: 0, minHeight: 0 }}>
+                  {side === "comments" && (
+                    <CommentsPane
+                      api={api}
+                      docId={id}
+                      me={account.email}
+                      canEdit={canEdit}
+                      revision={revTick}
+                      account={account.key}
+                      selection={() => {
+                        const el = area.current;
+                        if (!el || text === null) return null;
+                        return { start: el.selectionStart, end: el.selectionEnd, quote: text.slice(el.selectionStart, el.selectionEnd) };
+                      }}
+                      onShow={(start, end) => {
+                        const el = area.current;
+                        if (!el) return;
+                        el.focus();
+                        el.setSelectionRange(start, end);
+                      }}
+                    />
+                  )}
+                  {side === "history" && (
+                    <HistoryPane
+                      api={api}
+                      docId={id}
+                      canEdit={canEdit}
+                      revision={revTick}
+                      account={account.key}
+                      server={account.server}
+                      onRestore={(content) => {
+                        change(content);
+                        void flush();
+                      }}
+                    />
+                  )}
+                </div>
+              )}
+            </div>
+          </>
+        )}
+      </div>
     </div>
   );
 }

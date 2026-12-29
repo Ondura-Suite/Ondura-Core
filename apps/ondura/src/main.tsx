@@ -15,6 +15,7 @@ import { CropPictureHost } from "./shell/cropPicture";
 import { ConfirmHost } from "./shell/confirm";
 import { DropReporter, guardFileDrops } from "./shell/fileDrop";
 import { guardWheelZoom } from "./shell/wheelZoom";
+import { fade, startMotion } from "./shell/motion";
 import "./styles.css";
 import { tl } from "./lib/i18n";
 
@@ -71,12 +72,14 @@ function Root() {
   // Follow the system's light/dark switch, and changes made in other windows.
   useEffect(() => {
     const mq = window.matchMedia?.("(prefers-color-scheme: dark)");
-    const onSys = () => setSysMode(systemMode());
+    const onSys = () => fade(() => setSysMode(systemMode()));
     mq?.addEventListener("change", onSys);
     const onStorage = (e: StorageEvent) => {
       if (e.key && !THEME_KEYS.includes(e.key)) return;
-      setChoiceState(loadThemeChoice());
-      setAccentState(loadAccent());
+      fade(() => {
+        setChoiceState(loadThemeChoice());
+        setAccentState(loadAccent());
+      });
     };
     window.addEventListener("storage", onStorage);
     return () => {
@@ -90,10 +93,15 @@ function Root() {
   useEffect(() => {
     const current = (): Look => ({ choice: loadThemeChoice(), accent: loadAccent() });
     const apply = (l: Look) => {
+      const old = current();
       saveThemeChoice(l.choice);
       saveAccent(l.accent);
-      setChoiceState(l.choice);
-      setAccentState(l.accent);
+      const show = () => {
+        setChoiceState(l.choice);
+        setAccentState(l.accent);
+      };
+      if (old.choice !== l.choice || old.accent !== l.accent) fade(show);
+      else show();
     };
     const pull = (force = false) => void pullLook(current, apply, force);
     const onFocus = () => pull();
@@ -132,7 +140,7 @@ function Root() {
     };
     const setChoice = (c: ThemeChoice) => {
       saveThemeChoice(c);
-      setChoiceState(c);
+      fade(() => setChoiceState(c));
       chosen({ choice: c, accent: accentId });
     };
     return {
@@ -143,7 +151,7 @@ function Root() {
       accent: accentId,
       setAccent: (id: string) => {
         saveAccent(id);
-        setAccentState(id);
+        fade(() => setAccentState(id));
         chosen({ choice, accent: id });
       },
     };
@@ -308,6 +316,7 @@ function Root() {
 
 guardFileDrops();
 guardWheelZoom();
+startMotion();
 createRoot(document.getElementById("root")!).render(
   <StrictMode>
     <Root />

@@ -22,7 +22,9 @@ function Shell({ title, onClose, children, actions, wide }: { title: string; onC
       <DialogSurface style={{ maxWidth: wide ? 640 : 520, width: "100%" }}>
         <DialogBody>
           <DialogTitle>{title}</DialogTitle>
-          <DialogContent style={{ display: "flex", flexDirection: "column", gap: 10, maxHeight: "65vh", overflowY: "auto" }}>{children}</DialogContent>
+          <DialogContent data-list="rows" style={{ display: "flex", flexDirection: "column", gap: 10, maxHeight: "65vh", overflowY: "auto" }}>
+            {children}
+          </DialogContent>
           <DialogActions>
             {actions}
             <Button onClick={onClose}>{tl("Schließen")}</Button>
@@ -83,7 +85,7 @@ export function TrashDialog({ api, drive, writable, onClose, onChanged }: { api:
       {!items && <Spinner size="small" />}
       {items?.length === 0 && <Text className={s.muted}>{tl("Der Papierkorb ist leer.")}</Text>}
       {items?.map((e) => (
-        <div key={e.id} className={s.row} style={{ flexWrap: "nowrap" }}>
+        <div key={e.id} data-row={e.id} className={s.row} style={{ flexWrap: "nowrap" }}>
           {icon(e)}
           <span className={`${s.grow} ${s.ellipsis}`}>{e.name}</span>
           <Text size={200} className={s.muted}>
@@ -145,7 +147,7 @@ export function VersionsDialog({ api, entry, writable, onClose, onChanged }: { a
       {!list && <Spinner size="small" />}
       {list?.length === 0 && <Text className={s.muted}>{tl("Keine früheren Versionen.")}</Text>}
       {list?.map((v) => (
-        <div key={v.id} className={s.row} style={{ flexWrap: "nowrap" }}>
+        <div key={v.id} data-row={v.id} className={s.row} style={{ flexWrap: "nowrap" }}>
           <div className={s.grow}>
             <Text block>{fmtDateTime(v.created)}</Text>
             <Text size={200} className={s.muted}>
@@ -245,7 +247,7 @@ export function ShareDialog({ api, account, entry, onClose }: { api: SitesApi; a
       {!links && <Spinner size="tiny" />}
       {links?.length === 0 && <Text className={s.muted}>{tl("Noch keine Links.")}</Text>}
       {links?.map((l) => (
-        <div key={l.token} className={s.row} style={{ flexWrap: "nowrap" }}>
+        <div key={l.token} data-row={l.token} className={s.row} style={{ flexWrap: "nowrap" }}>
           <div className={s.grow} style={{ minWidth: 0 }}>
             <Text block className={s.ellipsis}>
               {url(l.token)}
@@ -369,7 +371,7 @@ export function PermissionsDialog({ api, entry, onClose, onChanged }: { api: Sit
               )}
               {perm.entries.length === 0 && <Text className={s.muted}>{tl("Noch niemand hat Zugriff auf diesen Ordner.")}</Text>}
               {perm.entries.map((m) => (
-                <div key={m.id} className={s.row} style={{ flexWrap: "nowrap" }}>
+                <div key={m.id} data-row={m.id} className={s.row} style={{ flexWrap: "nowrap" }}>
                   <div className={`${s.railText} ${s.grow}`}>
                     <Text weight="semibold">{m.name || m.email}</Text>
                     <Text size={200} className={s.muted}>
@@ -484,7 +486,7 @@ export function LibrarySettingsDialog({ api, drive, columns, requireApproval, on
       <DialogSurface style={{ maxWidth: 560 }}>
         <DialogBody>
           <DialogTitle>{tl("Bibliothekseinstellungen")}</DialogTitle>
-          <DialogContent style={{ display: "flex", flexDirection: "column", gap: 12 }}>
+          <DialogContent data-list="columns" style={{ display: "flex", flexDirection: "column", gap: 12 }}>
             {error && (
               <MessageBar intent="error">
                 <MessageBarBody>{error}</MessageBarBody>
@@ -504,7 +506,7 @@ export function LibrarySettingsDialog({ api, drive, columns, requireApproval, on
               {tl("Eigene Spalten für alle Dateien der Bibliothek, z. B. Kunde, Status oder Ablaufdatum.")}
             </Text>
             {columns.map((c) => (
-              <div key={c.id} className={s.row}>
+              <div key={c.id} data-row={c.id} className={s.row}>
                 <Text style={{ flex: 1 }}>
                   {c.name} <span className={s.muted}>· {KIND_NAMES[c.kind]?.() ?? c.kind}</span>
                 </Text>
@@ -526,7 +528,7 @@ export function LibrarySettingsDialog({ api, drive, columns, requireApproval, on
               </Field>
             </div>
             {kind === "choice" && (
-              <Field label={tl("Auswahlwerte, einer pro Zeile")}>
+              <Field label={tl("Auswahlwerte, einer pro Zeile")} data-surface="bar">
                 <Textarea rows={3} value={choices} onChange={(_, d) => setChoices(d.value)} />
               </Field>
             )}

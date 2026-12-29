@@ -1471,7 +1471,7 @@ export function PdfApp() {
       </div>
       <div className={s.main}>
         {thumbsOpen && bytes && (
-          <div className={s.panel}>
+          <div className={s.panel} data-surface="side">
             <div className={s.panelHead}>
               <span>{tl("Seiten")}</span>
               <Text size={200} className={s.muted}>
@@ -1480,6 +1480,8 @@ export function PdfApp() {
             </div>
             <div
               className={s.thumbs}
+              data-list="pages"
+              data-moves="grid"
               onDragOver={(e) => e.preventDefault()}
               onDrop={(e) => {
                 e.preventDefault();
@@ -1490,6 +1492,7 @@ export function PdfApp() {
               {Array.from({ length: pages }, (_, i) => (
                 <button
                   key={i}
+                  data-row={i}
                   className={mergeClasses(s.thumb, page === i + 1 && s.thumbCurrent, dropAt === i && s.dropBefore)}
                   onClick={(e) => clickThumb(i, e)}
                   draggable
@@ -1519,6 +1522,7 @@ export function PdfApp() {
           {compare && <ComparePanel current={compare.current} currentName={name} other={compare.bytes} otherName={compare.name} onClose={() => setCompare(null)} />}
           <div
             ref={container}
+            data-still
             className={mergeClasses(s.container, AREA_TOOLS.includes(tool) && s.areaMode, tool === "edittext" && s.editTextMode)}
             onPointerDownCapture={(e) => {
               if (AREA_TOOLS.includes(tool)) {
@@ -1565,7 +1569,7 @@ export function PdfApp() {
             </div>
           </div>
           {!bytes && !busy && (
-            <div className={s.empty}>
+            <div className={s.empty} data-surface="veil">
               <DocumentPdf24Regular style={{ width: 56, height: 56, color: COLOR }} />
               <Text size={500} weight="semibold">
                 {tl("Kein PDF geöffnet")}
@@ -1576,7 +1580,7 @@ export function PdfApp() {
             </div>
           )}
           {busy && (
-            <div className={s.empty} style={{ background: "transparent", pointerEvents: "none" }}>
+            <div className={s.empty} data-surface="veil" style={{ background: "transparent", pointerEvents: "none" }}>
               <Spinner label={busy} />
             </div>
           )}
@@ -1599,7 +1603,7 @@ export function PdfApp() {
             </MessageBar>
           )}
           {find && (
-            <div className={s.find}>
+            <div className={s.find} data-surface="card">
               <Input
                 autoFocus
                 size="small"
@@ -1622,7 +1626,7 @@ export function PdfApp() {
           )}
         </div>
         {sidePanel && bytes && (
-          <div className={s.side}>
+          <div className={s.side} data-surface="side">
             <div className={s.panelHead}>
               <span>{tl("Signaturen")}</span>
               <Button size="small" appearance="subtle" icon={<Dismiss24Regular />} aria-label={tl("Schließen")} onClick={() => setSidePanel(false)} />

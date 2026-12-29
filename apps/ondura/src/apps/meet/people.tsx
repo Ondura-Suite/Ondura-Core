@@ -240,7 +240,7 @@ export function MeetSearch({
       />
       {show && at && (
         <Portal>
-          <div className={s.drop} style={{ left: at.left, top: at.top, width: at.width }} onMouseDown={(e) => e.preventDefault()}>
+          <div className={s.drop} data-surface="menu" style={{ left: at.left, top: at.top, width: at.width }} onMouseDown={(e) => e.preventDefault()}>
             {people.length > 0 && (
               <>
                 <div className={s.head}>{query ? tl("Personen") : tl("Zuletzt gesucht")}</div>
@@ -428,7 +428,7 @@ export function ProfileDialog({
               <Tab value="contact">{tl("Kontakt")}</Tab>
               <Tab value="org">{tl("Organisation")}</Tab>
             </TabList>
-            <div className={s.body}>
+            <div className={s.body} data-frame={`|${["overview", "contact", "org"].indexOf(tab)}`} data-way="x">
               {tab !== "org" && (
                 <section className={s.section}>
                   <Text className={s.sectionHead}>{tl("Kontaktinformationen")}</Text>

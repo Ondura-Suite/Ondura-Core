@@ -306,7 +306,7 @@ export function ChatStatusNote({ id, name }: { id?: number; name: string }) {
   const note = host.notes[id];
   if (oof)
     return (
-      <div className={mergeClasses(s.banner, s.oof)}>
+      <div className={mergeClasses(s.banner, s.oof)} data-surface="bar">
         <CalendarCancel16Regular />
         <span>
           <b>{name}</b> {tlc("presence", "ist außer Haus")}
@@ -316,7 +316,7 @@ export function ChatStatusNote({ id, name }: { id?: number; name: string }) {
     );
   if (!note?.show || !note.text) return null;
   return (
-    <div className={s.banner}>
+    <div className={s.banner} data-surface="bar">
       <Comment16Regular />
       <span>
         <b>{name}:</b> {note.text}

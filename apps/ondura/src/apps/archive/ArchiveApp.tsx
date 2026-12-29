@@ -119,9 +119,13 @@ const useStyles = makeStyles({
   nav: { ...PANE, padding: "10px 8px", overflowY: "auto", display: "flex", flexDirection: "column", gap: "8px", minHeight: 0 },
   navItem: {
     display: "flex", alignItems: "center", gap: "8px", width: "100%", border: "none", background: "none", textAlign: "left", fontFamily: "inherit", fontSize: tokens.fontSizeBase300,
-    color: tokens.colorNeutralForeground1, padding: "6px 8px", borderRadius: tokens.borderRadiusMedium, cursor: "pointer", ":hover": { backgroundColor: tokens.colorNeutralBackground1Hover },
+    color: tokens.colorNeutralForeground1, padding: "6px 8px", borderRadius: tokens.borderRadiusMedium, cursor: "pointer", position: "relative", ":hover": { backgroundColor: tokens.colorNeutralBackground1Hover },
   },
-  navOn: { backgroundColor: tokens.colorBrandBackground2, color: tokens.colorBrandForeground2, fontWeight: tokens.fontWeightSemibold, ":hover": { backgroundColor: tokens.colorBrandBackground2Hover } },
+  // The pane behind what is shown glides there (shell/motion.ts).
+  navOn: {
+    color: tokens.colorBrandForeground2, fontWeight: tokens.fontWeightSemibold, ":hover": { backgroundColor: "transparent" }, ":hover::after": { backgroundColor: tokens.colorBrandBackground2Hover },
+    "::after": { content: '""', position: "absolute", inset: 0, zIndex: -1, borderRadius: "inherit", backgroundColor: tokens.colorBrandBackground2 },
+  },
   navName: { flex: 1, minWidth: 0, overflow: "hidden", textOverflow: "ellipsis", whiteSpace: "nowrap" },
   navCount: { fontSize: tokens.fontSizeBase200, color: tokens.colorNeutralForeground3 },
   groupHead: { display: "flex", alignItems: "center", justifyContent: "space-between", padding: "6px 8px 2px", fontSize: tokens.fontSizeBase100, fontWeight: tokens.fontWeightSemibold, textTransform: "uppercase", letterSpacing: "0.04em", color: tokens.colorNeutralForeground3 },
@@ -230,6 +234,8 @@ function ArchiveMain({ account }: { account: OnduraAccount }) {
   const [sort, setSort] = useState<Sort>("created");
   const [asc, setAsc] = useState(false);
   const [docs, setDocs] = useState<Doc[] | null>(null);
+  /** The view the documents on the page belong to. */
+  const [loaded, setLoaded] = useState("");
   const [total, setTotal] = useState(0);
   const [error, setError] = useState<string | null>(null);
   const [sel, setSel] = useState<Set<number>>(new Set());
@@ -277,10 +283,12 @@ function ArchiveMain({ account }: { account: OnduraAccount }) {
       try {
         if (view === "shared") {
           const r = await api.sharedDocs();
+          setLoaded("shared");
           setDocs(r.docs);
           setTotal(r.total);
         } else {
           const r = await api.docs({ ...query, offset: more ? (docs?.length ?? 0) : 0, limit: more ? PAGE : Math.min(500, Math.max(PAGE, shown.current.count)) });
+          setLoaded(`${owner} ${view}`);
           setDocs((d) => {
             const next = more ? [...(d ?? []), ...r.docs] : r.docs;
             shown.current.count = next.length;
@@ -294,7 +302,7 @@ function ArchiveMain({ account }: { account: OnduraAccount }) {
         if (!more) setDocs([]);
       }
     },
-    [api, query, view, docs?.length],
+    [api, owner, query, view, docs?.length],
   );
 
   useEffect(() => void loadArchives(), [loadArchives]);
@@ -427,7 +435,8 @@ function ArchiveMain({ account }: { account: OnduraAccount }) {
       const key = k === "correspondent" ? "correspondent" : "type";
       return { ...f, [key]: f[key] === id ? undefined : id };
     });
-  const filtered = filter.correspondent !== undefined || filter.type !== undefined || filter.tags.length > 0;
+  const chosen = (filter.correspondent === undefined ? 0 : 1) + (filter.type === undefined ? 0 : 1) + filter.tags.length;
+  const filtered = chosen > 0;
 
   const leave = async () => {
     if (!(await askUser(tl("Dieses Archiv verlassen? Sie können seine Dokumente dann nicht mehr öffnen."), tl("Verlassen")))) return;
@@ -443,6 +452,7 @@ function ArchiveMain({ account }: { account: OnduraAccount }) {
   const title = view === "inbox" ? tl("Posteingang") : view === "dups" ? tl("Duplikate") : view === "trash" ? tl("Papierkorb") : view === "shared" ? tl("Mit mir geteilt") : tl("Alle Dokumente");
   const navItem = (key: View, icon: ReactNode, label: string, count?: number) => (
     <button
+      data-on={(view === key && !filtered) || undefined}
       className={mergeClasses(s.navItem, view === key && !filtered && s.navOn)}
       onClick={() => {
         setView(key);
@@ -451,12 +461,16 @@ function ArchiveMain({ account }: { account: OnduraAccount }) {
     >
       {icon}
       <span className={s.navName}>{label}</span>
-      {count ? <span className={s.navCount}>{plural(count)}</span> : null}
+      {count ? (
+        <span className={s.navCount} data-pop={count}>
+          {plural(count)}
+        </span>
+      ) : null}
     </button>
   );
   const group = (k: Kind) => (
     <div>
-      <div className={s.groupHead}>
+      <div className={s.groupHead} data-row={k}>
         <span>{KIND_TITLE[k]()}</span>
         {canWrite && (
           <Tooltip content={tl("Neu")} relationship="label">
@@ -470,6 +484,8 @@ function ArchiveMain({ account }: { account: OnduraAccount }) {
         return (
           <button
             key={l.id}
+            data-row={l.id}
+            data-on={(on && chosen === 1) || undefined}
             className={mergeClasses(s.navItem, on && s.navOn)}
             onClick={() => {
               if (view === "shared" || view === "trash") setView("all");
@@ -546,7 +562,7 @@ function ArchiveMain({ account }: { account: OnduraAccount }) {
         }}
       />
       <div className={mergeClasses(s.grid, openId !== null && s.gridDoc)}>
-        <nav className={s.nav}>
+        <nav className={s.nav} data-mark="::after" data-list={`labels ${owner}`} data-moves="quiet">
           {archives.length > 1 && (
             <Dropdown
               value={owner === account.userId ? tl("Mein Archiv") : tl("Archiv von {0}", arch?.ownerName || arch?.ownerEmail || "")}
@@ -598,73 +614,77 @@ function ArchiveMain({ account }: { account: OnduraAccount }) {
 
         <main className={s.main} {...drop.props}>
           {drop.over && <DropOverlay label={tl("Im Archiv ablegen")} />}
-          <div className={s.bar}>
-            {canWrite && view !== "shared" && (docs?.length ?? 0) > 0 && (
-              <Tooltip content={allSelected ? tl("Auswahl aufheben") : tl("Alle auswählen")} relationship="label">
-                <Checkbox checked={allSelected ? true : sel.size > 0 ? "mixed" : false} onChange={() => void selectAll()} />
-              </Tooltip>
-            )}
-            <span className={s.h1}>{title}</span>
-            {view !== "shared" && (
-              <>
-                <Dropdown style={{ minWidth: 150 }} value={sortOptions.find(([k]) => k === sort)?.[1]} selectedOptions={[sort]} onOptionSelect={(_, d) => setSort(d.optionValue as Sort)}>
-                  {sortOptions.map(([k, label]) => (
-                    <Option key={k} value={k}>
-                      {label}
-                    </Option>
-                  ))}
-                </Dropdown>
-                <Tooltip content={asc ? tl("Aufsteigend") : tl("Absteigend")} relationship="label">
-                  <Button appearance="subtle" icon={asc ? <ArrowSortUp20Regular /> : <ArrowSortDown20Regular />} onClick={() => setAsc(!asc)} />
+          <div style={{ display: "contents" }} data-frame={`${owner} ${view}`}>
+            <div className={s.bar}>
+              {canWrite && view !== "shared" && (docs?.length ?? 0) > 0 && (
+                <Tooltip content={allSelected ? tl("Auswahl aufheben") : tl("Alle auswählen")} relationship="label">
+                  <Checkbox checked={allSelected ? true : sel.size > 0 ? "mixed" : false} onChange={() => void selectAll()} />
                 </Tooltip>
-                <Tooltip content={cards ? tl("Als Liste anzeigen") : tl("Als Kacheln anzeigen")} relationship="label">
-                  <Button appearance="subtle" icon={cards ? <TextBulletListLtr20Regular /> : <Grid20Regular />} onClick={() => setCards(!cards)} />
-                </Tooltip>
-              </>
+              )}
+              <span className={s.h1} data-part="">
+                {title}
+              </span>
+              {view !== "shared" && (
+                <>
+                  <Dropdown style={{ minWidth: 150 }} value={sortOptions.find(([k]) => k === sort)?.[1]} selectedOptions={[sort]} onOptionSelect={(_, d) => setSort(d.optionValue as Sort)}>
+                    {sortOptions.map(([k, label]) => (
+                      <Option key={k} value={k}>
+                        {label}
+                      </Option>
+                    ))}
+                  </Dropdown>
+                  <Tooltip content={asc ? tl("Aufsteigend") : tl("Absteigend")} relationship="label">
+                    <Button appearance="subtle" icon={asc ? <ArrowSortUp20Regular /> : <ArrowSortDown20Regular />} onClick={() => setAsc(!asc)} />
+                  </Tooltip>
+                  <Tooltip content={cards ? tl("Als Liste anzeigen") : tl("Als Kacheln anzeigen")} relationship="label">
+                    <Button appearance="subtle" icon={cards ? <TextBulletListLtr20Regular /> : <Grid20Regular />} onClick={() => setCards(!cards)} />
+                  </Tooltip>
+                </>
+              )}
+              {view === "dups" && canWrite && (docs?.length ?? 0) > 0 && (
+                <Button
+                  icon={<Delete20Regular />}
+                  onClick={async () => {
+                    if (!(await askUser(tl("{0} Duplikate in den Papierkorb verschieben? Die älteste Kopie jeder Datei bleibt.", total)))) return;
+                    try {
+                      const r = await api.deleteDuplicates(owner);
+                      notify(tl("{0} in den Papierkorb verschoben", r.removed), undefined, "success");
+                      setOpenId(null);
+                    } catch (e) {
+                      notify(tl("Das hat nicht geklappt"), errorMessage(e), "error");
+                    }
+                    refresh();
+                  }}
+                >
+                  {tl("Duplikate löschen")}
+                </Button>
+              )}
+              {view === "trash" && role === "owner" && (docs?.length ?? 0) > 0 && (
+                <Button
+                  icon={<Delete20Regular />}
+                  onClick={async () => {
+                    if (!(await askUser(tl("Den Papierkorb des Archivs endgültig leeren?"), tl("Papierkorb leeren")))) return;
+                    await api.emptyTrash(owner).catch((e) => notify(tl("Das hat nicht geklappt"), errorMessage(e), "error"));
+                    refresh();
+                  }}
+                >
+                  {tl("Papierkorb leeren")}
+                </Button>
+              )}
+            </div>
+            {view === "dups" && (docs?.length ?? 0) > 0 && (
+              <div className={s.hint} data-part="">{tl("Diese Dateien sind mehrfach im Archiv. Die älteste Kopie steht nicht in der Liste und bleibt, wenn Sie die Duplikate löschen.")}</div>
             )}
-            {view === "dups" && canWrite && (docs?.length ?? 0) > 0 && (
-              <Button
-                icon={<Delete20Regular />}
-                onClick={async () => {
-                  if (!(await askUser(tl("{0} Duplikate in den Papierkorb verschieben? Die älteste Kopie jeder Datei bleibt.", total)))) return;
-                  try {
-                    const r = await api.deleteDuplicates(owner);
-                    notify(tl("{0} in den Papierkorb verschoben", r.removed), undefined, "success");
-                    setOpenId(null);
-                  } catch (e) {
-                    notify(tl("Das hat nicht geklappt"), errorMessage(e), "error");
-                  }
-                  refresh();
-                }}
-              >
-                {tl("Duplikate löschen")}
-              </Button>
-            )}
-            {view === "trash" && role === "owner" && (docs?.length ?? 0) > 0 && (
-              <Button
-                icon={<Delete20Regular />}
-                onClick={async () => {
-                  if (!(await askUser(tl("Den Papierkorb des Archivs endgültig leeren?"), tl("Papierkorb leeren")))) return;
-                  await api.emptyTrash(owner).catch((e) => notify(tl("Das hat nicht geklappt"), errorMessage(e), "error"));
-                  refresh();
-                }}
-              >
-                {tl("Papierkorb leeren")}
-              </Button>
-            )}
+            {view === "inbox" && <div className={s.hint} data-part="">{tl("Neue Dokumente warten hier. Prüfen Sie die Zuordnung und klicken Sie auf „Erledigt“: Daraus lernt das Archiv.")}</div>}
           </div>
-          {view === "dups" && (docs?.length ?? 0) > 0 && (
-            <div className={s.hint}>{tl("Diese Dateien sind mehrfach im Archiv. Die älteste Kopie steht nicht in der Liste und bleibt, wenn Sie die Duplikate löschen.")}</div>
-          )}
-          {view === "inbox" && <div className={s.hint}>{tl("Neue Dokumente warten hier. Prüfen Sie die Zuordnung und klicken Sie auf „Erledigt“: Daraus lernt das Archiv.")}</div>}
           {filtered && (
-            <div className={s.chips}>
+            <div className={s.chips} data-surface="bar" data-list="filters" data-moves="grid">
               {[filter.correspondent, filter.type, ...filter.tags]
                 .filter((id): id is number => id !== undefined)
                 .map((id) => {
                   const l = byId.get(id);
                   return (
-                    <Button key={id} size="small" shape="circular" icon={<Dismiss12Regular />} iconPosition="after" onClick={() => l && pickFilter(l.kind, id)}>
+                    <Button key={id} data-row={id} size="small" shape="circular" icon={<Dismiss12Regular />} iconPosition="after" onClick={() => l && pickFilter(l.kind, id)}>
                       {l?.name ?? "?"}
                     </Button>
                   );
@@ -672,12 +692,12 @@ function ArchiveMain({ account }: { account: OnduraAccount }) {
             </div>
           )}
           {busy && (
-            <div className={s.hint}>
+            <div className={s.hint} data-surface="bar">
               <Spinner size="extra-tiny" label={busy} labelPosition="after" />
             </div>
           )}
-          {error && <div className={s.hint} style={{ color: tokens.colorPaletteRedForeground1 }}>{error}</div>}
-          <div className={mergeClasses(s.list, cards && s.cards)}>
+          {error && <div className={s.hint} data-surface="bar" style={{ color: tokens.colorPaletteRedForeground1 }}>{error}</div>}
+          <div className={mergeClasses(s.list, cards && s.cards)} data-list={`${loaded} ${cards ? "cards" : "rows"}`} data-moves={cards ? "grid" : undefined}>
             {docs === null ? (
               <Spinner style={{ marginTop: 40 }} />
             ) : docs.length === 0 ? (
@@ -704,13 +724,13 @@ function ArchiveMain({ account }: { account: OnduraAccount }) {
               ))
             )}
             {docs && docs.length < total && view !== "shared" && (
-              <div style={{ display: "flex", justifyContent: "center", padding: 12, gridColumn: "1 / -1" }}>
+              <div data-row="more" style={{ display: "flex", justifyContent: "center", padding: 12, gridColumn: "1 / -1" }}>
                 <Button onClick={() => void loadDocs(true)}>{tl("Mehr anzeigen ({0})", plural(total - docs.length))}</Button>
               </div>
             )}
           </div>
           {sel.size > 0 && (
-            <div className={s.selBar}>
+            <div className={s.selBar} data-surface="note">
               <Text weight="semibold">{tl("{0} ausgewählt", sel.size)}</Text>
               {!allSelected && (
                 <Button size="small" appearance="transparent" onClick={() => void selectAll()}>
@@ -758,17 +778,19 @@ function ArchiveMain({ account }: { account: OnduraAccount }) {
         </main>
 
         {openId !== null && (
-          <DocPane
-            key={`${openId}-${paneTick}`}
-            id={openId}
-            onOpen={setOpenId}
-            api={api}
-            labels={labels}
-            onClose={() => setOpenId(null)}
-            onChanged={refresh}
-            onNewLabel={(k) => setDialog({ kind: "label", label: { kind: k } })}
-            onShare={(d) => setDialog({ kind: "share", doc: d.id, title: d.title })}
-          />
+          <section className={s.doc} data-surface="side" data-frame={openId}>
+            <DocPane
+              key={`${openId}-${paneTick}`}
+              id={openId}
+              onOpen={setOpenId}
+              api={api}
+              labels={labels}
+              onClose={() => setOpenId(null)}
+              onChanged={refresh}
+              onNewLabel={(k) => setDialog({ kind: "label", label: { kind: k } })}
+              onShare={(d) => setDialog({ kind: "share", doc: d.id, title: d.title })}
+            />
+          </section>
         )}
       </div>
 
@@ -816,11 +838,11 @@ function Thumb({ account, doc, big }: { account: OnduraAccount; doc: Doc; big?: 
   return <span className={mergeClasses(s.thumb, big && s.thumbBig)}>{url ? <img className={s.thumbImg} src={url} alt="" /> : <FileIcon name={doc.fileName} size={big ? 44 : 22} />}</span>;
 }
 
-function Chip({ label, onRemove }: { label: Pick<Label, "name" | "color">; onRemove?: () => void }) {
+function Chip({ label, onRemove }: { label: Pick<Label, "id" | "name" | "color">; onRemove?: () => void }) {
   const s = useStyles();
   const c = label.color || "#5f6673";
   return (
-    <span className={s.chip} style={{ color: asText(c), backgroundColor: `color-mix(in srgb, ${c} 14%, transparent)`, border: `1px solid color-mix(in srgb, ${c} 35%, transparent)` }}>
+    <span className={s.chip} data-row={onRemove ? label.id : undefined} style={{ color: asText(c), backgroundColor: `color-mix(in srgb, ${c} 14%, transparent)`, border: `1px solid color-mix(in srgb, ${c} 35%, transparent)` }}>
       {label.name}
       {onRemove && (
         <button className={s.chipX} onClick={onRemove} aria-label={tl("Entfernen")}>
@@ -840,7 +862,7 @@ function DocRow({ doc, account, byId, open, selected, selectable, onToggle, onOp
   const inInbox = doc.tags.some((t) => byId.get(t)?.inbox);
   const automatic = inInbox && (auto.correspondent || auto.type || auto.tags?.length);
   return (
-    <div className={mergeClasses(s.row, card && s.card, (open || selected) && s.rowOn, card && (open || selected) && s.cardOn)} onClick={onOpen}>
+    <div data-row={doc.id} className={mergeClasses(s.row, card && s.card, card && "nx-lift", (open || selected) && s.rowOn, card && (open || selected) && s.cardOn)} onClick={onOpen}>
       {selectable && (
         <Checkbox
           className={card ? mergeClasses("archive-card-ck", s.cardCk, (selected || selecting) && s.cardCkOn) : undefined}
@@ -921,9 +943,9 @@ function DocPane({ id, api, labels, onOpen, onClose, onChanged, onNewLabel, onSh
 
   if (!doc)
     return (
-      <section className={s.doc}>
+      <div style={{ display: "contents" }} data-frame="">
         <Spinner style={{ marginTop: 60 }} />
-      </section>
+      </div>
     );
 
   const write = doc.role !== "viewer" && !doc.deleted;
@@ -1005,7 +1027,7 @@ function DocPane({ id, api, labels, onOpen, onClose, onChanged, onNewLabel, onSh
   const tagLabels = cur.tags.map((t) => labels.find((l) => l.id === t) ?? doc.names?.tags.find((x) => x.id === t)).filter((l): l is Label => !!l);
 
   return (
-    <section className={s.doc}>
+    <div style={{ display: "contents" }} data-frame={doc.id}>
       <div className={s.docHead}>
         <Input
           appearance="filled-lighter"
@@ -1062,7 +1084,7 @@ function DocPane({ id, api, labels, onOpen, onClose, onChanged, onNewLabel, onSh
         </div>
         <div className={s.fields}>
           {doc.dupOf ? (
-            <div className={s.dupNote}>
+            <div className={s.dupNote} data-surface="bar">
               <DocumentCopy20Regular />
               <Text style={{ flex: 1, minWidth: 160 }}>{tl("Diese Datei ist schon im Archiv. Sie können diese Kopie löschen.")}</Text>
               <Button size="small" onClick={() => onOpen(doc.dupOf!)}>
@@ -1076,7 +1098,7 @@ function DocPane({ id, api, labels, onOpen, onClose, onChanged, onNewLabel, onSh
             </div>
           ) : null}
           {inInbox && full && (
-            <div className={s.inbox}>
+            <div className={s.inbox} data-surface="bar">
               <MailInbox20Regular />
               <Text style={{ flex: 1 }}>{tl("Im Posteingang: Zuordnung prüfen und bestätigen.")}</Text>
               <Button appearance="primary" icon={<Checkmark20Regular />} disabled={saving} onClick={() => void done()}>
@@ -1085,7 +1107,7 @@ function DocPane({ id, api, labels, onOpen, onClose, onChanged, onNewLabel, onSh
             </div>
           )}
           {inInbox && autoText && (
-            <div className={s.autoLine}>
+            <div className={s.autoLine} data-surface="bar">
               <Sparkle12Filled style={{ marginTop: 2, color: tokens.colorPaletteMarigoldForeground2 }} />
               <span>
                 {tl("Automatisch zugeordnet:")} {autoText}
@@ -1095,7 +1117,7 @@ function DocPane({ id, api, labels, onOpen, onClose, onChanged, onNewLabel, onSh
           {labelPicker("correspondent")}
           {labelPicker("type")}
           <Field label={tl("Tags")}>
-            <div className={s.tags}>
+            <div className={s.tags} data-list="tags" data-moves="grid">
               {tagLabels.map((l) => (
                 <Chip key={l.id} label={l} onRemove={full ? () => setEdit({ ...edit, tags: cur.tags.filter((t) => t !== l.id) }) : undefined} />
               ))}
@@ -1146,7 +1168,7 @@ function DocPane({ id, api, labels, onOpen, onClose, onChanged, onNewLabel, onSh
             <Textarea value={cur.note} readOnly={!write} resize="vertical" onChange={(_, d) => setEdit({ ...edit, note: d.value })} />
           </Field>
           {dirty && (
-            <div style={{ display: "flex", justifyContent: "flex-end", gap: 8 }}>
+            <div data-surface="bar" style={{ display: "flex", justifyContent: "flex-end", gap: 8 }}>
               <Button onClick={() => setEdit({})}>{tl("Verwerfen")}</Button>
               <Button appearance="primary" disabled={saving} onClick={() => void save()}>
                 {tl("Speichern")}
@@ -1171,12 +1193,12 @@ function DocPane({ id, api, labels, onOpen, onClose, onChanged, onNewLabel, onSh
               <Button appearance="transparent" icon={<Info16Regular />} onClick={() => setShowText(!showText)}>
                 {tl("Text")}
               </Button>
-              {showText && <pre className={s.pre} style={{ maxHeight: 320, borderRadius: 8, backgroundColor: tokens.colorNeutralBackground3 }}>{doc.content || tl("In dieser Datei wurde kein Text gefunden.")}</pre>}
+              {showText && <pre className={s.pre} data-surface="bar" style={{ maxHeight: 320, borderRadius: 8, backgroundColor: tokens.colorNeutralBackground3 }}>{doc.content || tl("In dieser Datei wurde kein Text gefunden.")}</pre>}
             </div>
           )}
         </div>
       </div>
-    </section>
+    </div>
   );
 }
 
@@ -1208,7 +1230,9 @@ function Shell({ title, onClose, children, actions, wide }: { title: string; onC
       <DialogSurface style={{ maxWidth: wide ? 640 : 520, width: "100%" }}>
         <DialogBody>
           <DialogTitle>{title}</DialogTitle>
-          <DialogContent style={{ display: "flex", flexDirection: "column", gap: 10, maxHeight: "65vh", overflowY: "auto" }}>{children}</DialogContent>
+          <DialogContent data-list="rows" style={{ display: "flex", flexDirection: "column", gap: 10, maxHeight: "65vh", overflowY: "auto" }}>
+            {children}
+          </DialogContent>
           <DialogActions>
             {actions}
             <Button onClick={onClose}>{tl("Schließen")}</Button>
@@ -1255,7 +1279,7 @@ function LabelsDialog({ api, archive, labels, onEdit, onChanged, onClose }: { ap
           {labels
             .filter((l) => l.kind === k)
             .map((l) => (
-              <div key={l.id} className={s.labelRow}>
+              <div key={l.id} data-row={l.id} className={s.labelRow}>
                 {k === "tag" && <span className={s.dot} style={{ backgroundColor: l.color || "#5f6673" }} />}
                 <div style={{ flex: 1, minWidth: 0 }}>
                   <div>
@@ -1309,7 +1333,7 @@ function LabelDialog({ api, archive, label, onDelete, onClose }: { api: ArchiveA
                 <Field label={tl("Farbe")}>
                   <div style={{ display: "flex", gap: 8, flexWrap: "wrap" }}>
                     {TAG_COLORS.map((c) => (
-                      <button key={c} className={mergeClasses(s.swatch, c === color && s.swatchOn)} style={{ backgroundColor: c }} aria-label={c} onClick={() => setColor(c)} />
+                      <button key={c} className={mergeClasses(s.swatch, "nx-press", c === color && s.swatchOn)} style={{ backgroundColor: c }} aria-label={c} onClick={() => setColor(c)} />
                     ))}
                   </div>
                 </Field>
@@ -1326,12 +1350,12 @@ function LabelDialog({ api, archive, label, onDelete, onClose }: { api: ArchiveA
               </Dropdown>
             </Field>
             {algorithm !== "none" && (
-              <>
+              <div data-surface="bar" style={{ display: "flex", flexDirection: "column", gap: 12 }}>
                 <Field label={algorithm === "auto" ? tl("Startwörter") : tl("Wörter oder Muster")}>
                   <Input value={match} maxLength={1000} onChange={(_, d) => setMatch(d.value)} />
                 </Field>
                 <Checkbox checked={insensitive} onChange={(_, d) => setInsensitive(!!d.checked)} label={tl("Groß- und Kleinschreibung ignorieren")} />
-              </>
+              </div>
             )}
           </DialogContent>
           <DialogActions>
@@ -1386,52 +1410,54 @@ function LearningDialog({ api, archive, canWrite, ocr, onClose }: { api: Archive
       }
     >
       <Text className={s.muted}>{tl("Jedes Dokument, das Sie aus dem Posteingang nehmen, bringt dem Archiv etwas bei. Was auf „Auto“ steht, ordnet es neuen Dokumenten dann selbst zu.")}</Text>
-      {!l ? (
-        <Spinner />
-      ) : (
-        <>
-          <div className={s.stats}>
-            <div className={s.stat}>
-              <span className={s.statNum}>{plural(l.docs)}</span>
-              <Text size={200} className={s.muted}>
-                {tl("Dokumente gelernt")}
-              </Text>
-            </div>
-            <div className={s.stat}>
-              <span className={s.statNum}>{reviewed ? `${Math.round((100 * l.hits) / reviewed)} %` : "–"}</span>
-              <Text size={200} className={s.muted}>
-                {tl("der automatischen Zuordnungen behalten ({0} geprüft)", reviewed)}
-              </Text>
-            </div>
-            <div className={s.stat}>
-              <span className={s.statNum}>{plural(l.pending)}</span>
-              <Text size={200} className={s.muted}>
-                {tl("warten aufs Lesen")}
-              </Text>
-            </div>
-          </div>
-          {l.active ? (
-            <div>
-              <div className={s.learnRow} style={{ borderTop: "none" }}>
-                <span />
+      <div style={{ display: "contents" }} data-frame={l ? "learned" : ""} data-step={30}>
+        {!l ? (
+          <Spinner />
+        ) : (
+          <>
+            <div className={s.stats}>
+              <div className={s.stat}>
+                <span className={s.statNum}>{plural(l.docs)}</span>
                 <Text size={200} className={s.muted}>
-                  {tl("gelernt")}
-                </Text>
-                <Text size={200} className={s.muted}>
-                  {tl("Trefferquote")}
+                  {tl("Dokumente gelernt")}
                 </Text>
               </div>
-              {row(tl("Korrespondenten"), l.correspondent)}
-              {row(tl("Dokumenttypen"), l.type)}
-              {row(tl("Tags"), l.tags)}
+              <div className={s.stat}>
+                <span className={s.statNum}>{reviewed ? `${Math.round((100 * l.hits) / reviewed)} %` : "–"}</span>
+                <Text size={200} className={s.muted}>
+                  {tl("der automatischen Zuordnungen behalten ({0} geprüft)", reviewed)}
+                </Text>
+              </div>
+              <div className={s.stat}>
+                <span className={s.statNum}>{plural(l.pending)}</span>
+                <Text size={200} className={s.muted}>
+                  {tl("warten aufs Lesen")}
+                </Text>
+              </div>
             </div>
-          ) : (
-            <Text>{tl("Es ordnet von selbst zu, sobald {0} Dokumente geprüft sind (bisher {1}).", l.minDocs, l.docs)}</Text>
-          )}
-          <Text className={s.muted}>{l.trained ? tl("Zuletzt gelernt am {0}", stamp(l.trained)) : tl("Noch nichts gelernt.")}</Text>
-          {!ocr && <Text className={s.muted}>{tl("Dieser Server kann keine Scans lesen (kein OCR installiert). Scans werden ohne Text abgelegt; der Administrator kann Tesseract installieren.")}</Text>}
-        </>
-      )}
+            {l.active ? (
+              <div>
+                <div className={s.learnRow} style={{ borderTop: "none" }}>
+                  <span />
+                  <Text size={200} className={s.muted}>
+                    {tl("gelernt")}
+                  </Text>
+                  <Text size={200} className={s.muted}>
+                    {tl("Trefferquote")}
+                  </Text>
+                </div>
+                {row(tl("Korrespondenten"), l.correspondent)}
+                {row(tl("Dokumenttypen"), l.type)}
+                {row(tl("Tags"), l.tags)}
+              </div>
+            ) : (
+              <Text>{tl("Es ordnet von selbst zu, sobald {0} Dokumente geprüft sind (bisher {1}).", l.minDocs, l.docs)}</Text>
+            )}
+            <Text className={s.muted}>{l.trained ? tl("Zuletzt gelernt am {0}", stamp(l.trained)) : tl("Noch nichts gelernt.")}</Text>
+            {!ocr && <Text className={s.muted}>{tl("Dieser Server kann keine Scans lesen (kein OCR installiert). Scans werden ohne Text abgelegt; der Administrator kann Tesseract installieren.")}</Text>}
+          </>
+        )}
+      </div>
     </Shell>
   );
 }
@@ -1466,7 +1492,7 @@ function ShareDialog({ api, accountKey, doc, title, onClose }: { api: ArchiveApi
         <Text className={s.muted}>{tl("Noch mit niemandem geteilt")}</Text>
       ) : (
         shares.map((sh) => (
-          <div key={sh.userId} className={s.labelRow}>
+          <div key={sh.userId} data-row={sh.userId} className={s.labelRow}>
             <div style={{ flex: 1, minWidth: 0 }}>
               <div>{sh.name || sh.email}</div>
               <Text size={200} className={s.muted}>

@@ -125,13 +125,13 @@ export function AccessibilityPane({ issues, onClose, onRefresh }: { issues: A11y
   }, [issues, picked]);
 
   return (
-    <aside className={s.pane} aria-label={tl("Barrierefreiheit")}>
+    <aside className={s.pane} data-surface="side" aria-label={tl("Barrierefreiheit")}>
       <div className={s.head}>
         <span className={s.title}>{tl("Barrierefreiheit")}</span>
         <Button size="small" appearance="subtle" icon={<ArrowClockwise16Regular />} aria-label={tl("Erneut prüfen")} title={tl("Erneut prüfen")} onClick={onRefresh} />
         <Button size="small" appearance="subtle" icon={<Dismiss16Regular />} aria-label={tl("Schließen")} onClick={onClose} />
       </div>
-      <div className={s.body}>
+      <div className={s.body} data-list="issues">
         {issues.length === 0 ? (
           <div className={s.ok}>
             <CheckmarkCircle24Regular color={tokens.colorPaletteGreenForeground1} />
@@ -145,7 +145,7 @@ export function AccessibilityPane({ issues, onClose, onRefresh }: { issues: A11y
             const rules = [...new Set(list.map((i) => i.rule))];
             return (
               <div key={severity} className={s.section}>
-                <button className={s.sectionHead} aria-expanded={open[severity]} onClick={() => setOpen((o) => ({ ...o, [severity]: !o[severity] }))}>
+                <button className={s.sectionHead} data-row={`/${severity}`} aria-expanded={open[severity]} onClick={() => setOpen((o) => ({ ...o, [severity]: !o[severity] }))}>
                   {open[severity] ? <ChevronDown16Regular /> : <ChevronRight16Regular />}
                   {icon}
                   {label} <span className={s.count}>({list.length})</span>
@@ -157,7 +157,7 @@ export function AccessibilityPane({ issues, onClose, onRefresh }: { issues: A11y
                       {list
                         .filter((i) => i.rule === rule)
                         .map((i) => (
-                          <div key={i.id}>
+                          <div key={i.id} data-row={i.id}>
                             <button
                               className={`${s.item} ${picked === i.id ? s.picked : ""}`}
                               onClick={() => {
@@ -168,7 +168,7 @@ export function AccessibilityPane({ issues, onClose, onRefresh }: { issues: A11y
                               {i.where}
                             </button>
                             {picked === i.id && (
-                              <div className={s.help}>
+                              <div className={s.help} data-surface="bar">
                                 <span>{i.help}</span>
                                 {i.fix && (
                                   <Button size="small" appearance="primary" onClick={i.fix.run}>

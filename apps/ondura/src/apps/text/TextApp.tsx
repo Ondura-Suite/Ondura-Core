@@ -1,6 +1,7 @@
 import { setWindowFullscreen } from "../../lib/fullscreen";
-import { useCallback, useEffect, useLayoutEffect, useMemo, useRef, useState } from "react";
+import { useCallback, useEffect, useLayoutEffect, useMemo, useRef, useState, type SetStateAction } from "react";
 import { openDropped, useFileDrop } from "../../shell/fileDrop";
+import { fade } from "../../shell/motion";
 import { createPortal } from "react-dom";
 import { EditorContent, useEditor, useEditorState, type Editor } from "@tiptap/react";
 import { EditorState, TextSelection } from "@tiptap/pm/state";
@@ -224,7 +225,8 @@ export function TextApp() {
   const painterRef = useRef<CopiedFormat | null>(null);
   painterRef.current = painter;
   const [showMarks, setShowMarks] = useState(false);
-  const [viewMode, setViewMode] = useState<"print" | "web" | "draft">("print");
+  const [viewMode, showView] = useState<"print" | "web" | "draft">("print");
+  const setViewMode = (v: typeof viewMode) => fade(() => showView(v));
   const viewModeRef = useRef(viewMode);
   viewModeRef.current = viewMode;
   const [markup, setMarkup] = useState<"all" | "simple" | "none" | "original">("all");
@@ -330,7 +332,8 @@ export function TextApp() {
   const [speaking, setSpeaking] = useState(false);
   const [dictation, setDictation] = useState<null | (() => void)>(null);
   const [outline, setOutline] = useState(false);
-  const [readMode, setReadMode] = useState(false);
+  const [readMode, showReading] = useState(false);
+  const setReadMode = (v: SetStateAction<boolean>) => fade(() => showReading(v));
 
   // Page setups of the sections (the last one is `page`), cached per document.
   const setupCache = useRef<{ doc: unknown; page: PageSetup | null; setups: PageSetup[] }>({ doc: null, page: null, setups: [] });
@@ -1400,7 +1403,8 @@ export function TextApp() {
   }, [readMode]);
 
   // Fokus (Ansicht): only the document, the window in full screen; Esc ends it.
-  const [focusMode, setFocusMode] = useState(false);
+  const [focusMode, showFocus] = useState(false);
+  const setFocusMode = (v: SetStateAction<boolean>) => fade(() => showFocus(v));
   useEffect(() => {
     if (!focusMode) return;
     void setWindowFullscreen(true);
@@ -1759,7 +1763,7 @@ export function TextApp() {
           {tl("Fokus beenden (Esc)")}
         </Button>
       ) : readMode ? (
-        <div className="nx-reading-bar">
+        <div className="nx-reading-bar" data-surface="bar">
           <Text weight="semibold">{tl("Lesemodus")}</Text>
           <Button size="small" onClick={() => setReadMode(false)}>{tl("Lesemodus beenden (Esc)")}</Button>
         </div>
@@ -1860,7 +1864,7 @@ export function TextApp() {
         />
       )}
       {protection && !readMode && (
-        <div className="nx-protect-bar">
+        <div className="nx-protect-bar" data-surface="bar">
           <Text size={200}>{tl("Bearbeitung eingeschränkt: {0}", PROTECTION_LABEL[protection.edit])}</Text>
           <Button size="small" appearance="subtle" onClick={() => setToolDialog("protect")}>{tl("Schutz aufheben…")}</Button>
         </div>
@@ -1868,7 +1872,7 @@ export function TextApp() {
       <div className={s.work}>
         {find && editor && <FindBar editor={editor} replace={find.replace} onClose={() => (setFind(null), setSearch(editor, "", false), editor.commands.focus())} />}
         {loading && (
-          <div className={s.loading}>
+          <div className={s.loading} data-surface="veil">
             <Spinner label={tl("Dokument wird geöffnet…")} />
           </div>
         )}
@@ -1878,6 +1882,7 @@ export function TextApp() {
             <div className="nx-zoom" style={flow ? { zoom, display: "flex", alignItems: "flex-start" } : { transform: `scale(${zoom})`, width: pW + (showComments ? PANE_W : 0), display: "flex", alignItems: "flex-start" }}>
               <div
                 ref={paper}
+                data-still
                 className={`nx-paper${mergeHighlight ? " nx-merge-highlight" : ""}${outline ? " nx-outline" : ""}${docLayout.hyphenation ? " nx-hyphenate" : ""}${showMarks ? " nx-show-marks" : ""}${gridlines ? " nx-gridlines" : ""}${markup !== "all" ? ` nx-markup-${markup}` : ""}${painter ? " nx-painter" : ""}`}
                 onMouseDown={(e) => placeCaret(e)}
                 onMouseUp={() => {
@@ -2400,7 +2405,7 @@ function FindBar({ editor, replace, onClose }: { editor: import("@tiptap/react")
   useEffect(() => setShowReplace(replace), [replace]);
   useEffect(() => setSearch(editor, query, caseSensitive), [editor, query, caseSensitive]);
   return (
-    <div className={s.find} onKeyDown={(e) => e.key === "Escape" && onClose()}>
+    <div className={s.find} data-surface="card" onKeyDown={(e) => e.key === "Escape" && onClose()}>
       <div className={s.findRow}>
         <Input
           autoFocus
@@ -2417,7 +2422,7 @@ function FindBar({ editor, replace, onClose }: { editor: import("@tiptap/react")
         <Button size="small" appearance="subtle" icon={<Dismiss16Regular />} aria-label={tl("Schließen")} onClick={onClose} />
       </div>
       {showReplace && (
-        <div className={s.findRow}>
+        <div className={s.findRow} data-surface="bar">
           <Input size="small" style={{ flex: 1 }} placeholder={tl("Ersetzen durch")} value={replacement} onChange={(_, d) => setReplacement(d.value)} onKeyDown={(e) => e.key === "Enter" && replaceCurrent(editor, replacement)} />
           <Button size="small" onClick={() => replaceCurrent(editor, replacement)} disabled={!st.n}>
             {tl("Ersetzen")}
@@ -2459,7 +2464,7 @@ function NavigationPane({ editor, onClose }: { editor: Editor; onClose: () => vo
   const [q, setQ] = useState("");
   const entries = useEditorState({ editor, selector: ({ editor: e }) => (e ? tocEntries(e) : []), equalityFn: (a, b) => JSON.stringify(a) === JSON.stringify(b) }) ?? [];
   return (
-    <div className="nx-nav-pane">
+    <div className="nx-nav-pane" data-surface="side">
       <div className="nx-nav-head">
         <Text weight="semibold">{tl("Navigation")}</Text>
         <Button size="small" appearance="subtle" icon={<Dismiss16Regular />} aria-label={tl("Schließen")} onClick={onClose} />

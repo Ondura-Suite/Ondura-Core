@@ -3,7 +3,7 @@
 // the question, the options with their votes and who voted, unless the poll
 // is anonymous.
 
-import { useState } from "react";
+import { useState, type CSSProperties } from "react";
 import { Button, Checkbox, Dialog, DialogActions, DialogBody, DialogContent, DialogSurface, DialogTitle, Field, Input, Text, Textarea, Tooltip, makeStyles, mergeClasses, tokens } from "@fluentui/react-components";
 import { tl } from "../../lib/i18n";
 import { askUser } from "../../shell/confirm";
@@ -57,7 +57,7 @@ const useStyles = makeStyles({
     ":disabled": { cursor: "default" },
   },
   on: { border: `1px solid ${tokens.colorBrandStroke1}` },
-  bar: { position: "absolute", inset: "0 auto 0 0", backgroundColor: tokens.colorBrandBackground2, zIndex: 0 },
+  bar: { position: "absolute", inset: 0, backgroundColor: tokens.colorBrandBackground2, zIndex: 0 },
   text: { position: "relative", zIndex: 1, flex: 1, minWidth: 0 },
   count: { position: "relative", zIndex: 1, fontWeight: tokens.fontWeightSemibold },
   foot: { display: "flex", alignItems: "center", justifyContent: "space-between", gap: "8px" },
@@ -79,8 +79,8 @@ export function PollCard({ poll, names, canEnd, onVote, onEnd }: { poll: PollVie
       {poll.opts.map((o, i) => {
         const who = poll.who?.[i]?.map(names).filter(Boolean).join(", ");
         const button = (
-          <button key={i} className={mergeClasses(s.opt, poll.mine.includes(i) && s.on)} disabled={poll.closed} onClick={() => onVote(pollChoose(poll, i))}>
-            <span className={s.bar} style={{ width: `${Math.round(((poll.counts[i] ?? 0) / top) * 100)}%` }} />
+          <button key={i} className={mergeClasses("nx-press", s.opt, poll.mine.includes(i) && s.on)} disabled={poll.closed} onClick={() => onVote(pollChoose(poll, i))}>
+            <span className={mergeClasses("nx-fill", s.bar)} style={{ "--n": (poll.counts[i] ?? 0) / top } as CSSProperties} />
             <span className={s.text}>
               {poll.multi ? (poll.mine.includes(i) ? "☑ " : "☐ ") : poll.mine.includes(i) ? "◉ " : "○ "}
               {o}

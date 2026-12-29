@@ -85,6 +85,8 @@ export function MailApp() {
   const [settings, setSettings] = useState<AppSettings | null>(null);
   const [folderId, setFolderId] = useState<string | null>(null);
   const [messages, setMessages] = useState<MessageSummary[]>([]);
+  // The folder (and tab) or search the messages in the list belong to.
+  const [listed, setListed] = useState("");
   const [limit, setLimit] = useState(PAGE);
   const [olderState, setOlderState] = useState<"idle" | "loading" | "done">("idle");
   const [listLoading, setListLoading] = useState(false);
@@ -203,6 +205,7 @@ export function MailApp() {
       if (seq !== loadSeq.current) return;
       const gone = goneRef.current;
       setMessages(gone.size ? list.filter((m) => !gone.has(m.id)) : list);
+      setListed(queryRef.current.trim() ? "search" : `${fid}/${focusRef.current}`);
     };
     if (queryRef.current.trim()) {
       apply(await api.search(queryRef.current.trim()));
@@ -1245,7 +1248,7 @@ export function MailApp() {
       onClose={() => setCompose(null)}
     />
   ) : multi ? (
-    <div className={s.multi}>
+    <div className={s.multi} data-surface="card">
       <Text size={500} weight="semibold">
         {tl("{0} Elemente ausgewählt", pickedMessages.length)}
       </Text>
@@ -1287,7 +1290,7 @@ export function MailApp() {
       />
       <div className={s.body}>
         <AppRail current="mail" />
-        <div className={s.main}>
+        <div className={s.main} data-part>
           {accounts && accounts.length === 0 ? (
             <div className={s.welcome}>
               <AppTile app={mailApp} size={72} />
@@ -1488,6 +1491,7 @@ export function MailApp() {
                 <div className={s.content} style={{ flexDirection: readingPane === "bottom" ? "column" : "row" }}>
                   <div style={readingPane === "bottom" ? { height: "40%", display: "flex" } : readingPane === "off" && !compose ? { flex: 1, display: "flex" } : { width: 380, flexShrink: 0, display: "flex" }}>
                     <MessageList
+                      shows={listed}
                       sort={sort}
                       showPreview={showPreview}
                       compact={compact}
@@ -1520,7 +1524,7 @@ export function MailApp() {
                       serverSearchState={serverSearch}
                     />
                   </div>
-                  {(readingPane !== "off" || compose) && <div style={{ flex: 1, display: "flex", minWidth: 0, minHeight: 0, zoom: readZoom !== 1 && !compose ? readZoom : undefined }}>{right}</div>}
+                  {(readingPane !== "off" || compose) && <div data-surface="side" style={{ flex: 1, display: "flex", minWidth: 0, minHeight: 0, zoom: readZoom !== 1 && !compose ? readZoom : undefined }}>{right}</div>}
                 </div>
               </div>
             </>

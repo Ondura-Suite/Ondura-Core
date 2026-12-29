@@ -287,9 +287,9 @@ export function ScheduledStrip(p: { items: ScheduledMessage[]; onNow: (m: Schedu
   const s = useStyles();
   if (!p.items.length) return null;
   return (
-    <div className={s.strip}>
+    <div className={s.strip} data-surface="bar" data-list="scheduled">
       {p.items.map((m) => (
-        <div key={m.id} className={s.stripRow}>
+        <div key={m.id} data-row={m.id} className={s.stripRow}>
           <CalendarClock16Regular style={{ flexShrink: 0 }} />
           <Text size={200} weight="semibold" style={{ flexShrink: 0 }}>
             {tl("Geplant für {0}", scheduledWhen(m.at))}
@@ -349,7 +349,7 @@ export function LinkPreviewCard({ api, url, onOpen, onShown }: { api: MeetApi; u
     /* keep empty */
   }
   return (
-    <div className={s.card} role="link" tabIndex={0} onClick={() => onOpen(url)} onKeyDown={(e) => e.key === "Enter" && onOpen(url)}>
+    <div className={s.card} data-surface="card" role="link" tabIndex={0} onClick={() => onOpen(url)} onKeyDown={(e) => e.key === "Enter" && onOpen(url)}>
       {p.image && <img className={s.cardImg} src={p.image} alt="" />}
       <span className={s.cardText}>
         <Text weight="semibold" className={s.clamp}>

@@ -117,9 +117,14 @@
   cursor: pointer;
   border-radius: 0 0 6px 6px;
   white-space: nowrap;
+  position: relative;
+  box-shadow: inset 0 -3px 0 var(--tab, transparent);
 }
 .nx-tab:hover { background: var(--colorSubtleBackgroundHover); }
-.nx-tab-active { background: var(--colorNeutralBackground1); color: var(--colorBrandForeground1); font-weight: 600; box-shadow: inset 0 -3px 0 var(--nx-tint); }
+.nx-tab-active { color: var(--colorBrandForeground1); font-weight: 600; }
+.nx-tab-active:hover { background: transparent; }
+/* The pane behind the open sheet's tab glides there (shell/motion.ts). */
+.nx-tab-active::after { content: ""; position: absolute; inset: 0; z-index: -1; border-radius: inherit; background: var(--colorNeutralBackground1); box-shadow: inset 0 -3px 0 var(--tab, var(--nx-tint)); }
 .nx-tab-input { width: 120px; border: 1px solid var(--nx-tint); border-radius: 4px; font: inherit; font-size: 13px; padding: 0 6px; margin: 4px 0; }
 
 /* Printing renders a plain table. */
@@ -242,6 +247,7 @@
 .nx-object.nx-object-shape, .nx-object.nx-object-slicer { background: transparent; border-color: transparent; }
 .nx-object.nx-object-shape.selected, .nx-object.nx-object-slicer.selected { border-color: var(--nx-tint); }
 .nx-tab.nx-tab-grouped { background: color-mix(in srgb, var(--nx-tint) 14%, transparent); }
+.nx-tab-grouped.nx-tab-active::after { background: transparent; }
 
 /* ---- Excel ribbon parity ---- */
 .nx-menu-heading { padding: 6px 10px 2px; font-size: 11px; font-weight: 600; color: var(--colorNeutralForeground3, #666); background: var(--colorNeutralBackground2, #f5f5f5); }

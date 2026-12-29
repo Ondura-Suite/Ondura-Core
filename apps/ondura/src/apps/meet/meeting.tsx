@@ -164,14 +164,14 @@ export function PeoplePanel({ call, myName, meet, pinned, onPin, onAdd, onAdmit,
           )}
         </div>
       )}
-      <div className={s.list}>
+      <div className={s.list} data-list="people">
         {lobby.length > 0 && (
           <>
-            <div className={s.sec}>
+            <div className={s.sec} data-row="/lobby">
               {tl("Im Wartebereich")} ({lobby.length})
             </div>
             {lobby.map(([id, name]) => (
-              <div key={`l${id}`} className={s.row}>
+              <div key={`l${id}`} data-row={`l${id}`} className={s.row}>
                 <Avatar name={name} size={28} color="colorful" />
                 <Text className={s.who} truncate wrap={false} style={{ color: "#fff" }}>
                   {name}
@@ -186,7 +186,7 @@ export function PeoplePanel({ call, myName, meet, pinned, onPin, onAdd, onAdmit,
             ))}
           </>
         )}
-        <div className={s.sec}>
+        <div className={s.sec} data-row="/in">
           {tl("In dieser Besprechung")} ({ids.length})
         </div>
         {ids.map((id) => {
@@ -194,7 +194,7 @@ export function PeoplePanel({ call, myName, meet, pinned, onPin, onAdd, onAdmit,
           const st = me ? call.myState : call.states[id];
           const name = me ? `${myName} (${tl("Sie")})` : (call.names[id] ?? "");
           return (
-            <div key={id} className={s.row}>
+            <div key={id} data-row={id} className={s.row}>
               <PersonAvatar email={call.emails[id] ?? null} name={me ? myName : name} size={32} />
               <span className={s.who}>
                 <Text truncate wrap={false} style={{ color: "#fff" }}>

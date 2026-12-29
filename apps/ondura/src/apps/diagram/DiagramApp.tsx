@@ -90,8 +90,9 @@ const useStyles = makeStyles({
   stage: { flex: 1, minWidth: 0, display: "flex", flexDirection: "column", borderRadius: tokens.borderRadiusLarge, backgroundColor: tokens.colorNeutralBackground1, boxShadow: tokens.shadow4, overflow: "hidden" },
   scroll: { flex: 1, overflow: "auto", position: "relative", backgroundColor: "#ffffff", outline: "none" },
   pages: { display: "flex", alignItems: "center", gap: "2px", padding: "2px 8px", borderTop: `1px solid ${tokens.colorNeutralStroke2}`, backgroundColor: tokens.colorNeutralBackground2, overflowX: "auto" },
-  pageTab: { border: "none", background: "none", padding: "5px 12px", borderRadius: tokens.borderRadiusMedium, cursor: "pointer", fontFamily: "inherit", fontSize: tokens.fontSizeBase200, color: tokens.colorNeutralForeground2, whiteSpace: "nowrap", ":hover": { backgroundColor: tokens.colorNeutralBackground2Hover } },
-  pageOn: { backgroundColor: tokens.colorNeutralBackground1, color: tokens.colorNeutralForeground1, fontWeight: tokens.fontWeightSemibold, boxShadow: tokens.shadow2 },
+  pageTab: { position: "relative", border: "none", background: "none", padding: "5px 12px", borderRadius: tokens.borderRadiusMedium, cursor: "pointer", fontFamily: "inherit", fontSize: tokens.fontSizeBase200, color: tokens.colorNeutralForeground2, whiteSpace: "nowrap", ":hover": { backgroundColor: tokens.colorNeutralBackground2Hover } },
+  // The pane behind the open page's tab glides there (shell/motion.ts).
+  pageOn: { color: tokens.colorNeutralForeground1, fontWeight: tokens.fontWeightSemibold, ":hover": { backgroundColor: "transparent" }, "::after": { content: '""', position: "absolute", inset: 0, zIndex: -1, borderRadius: "inherit", backgroundColor: tokens.colorNeutralBackground1, boxShadow: tokens.shadow2 } },
   format: { width: "260px", flexShrink: 0, display: "flex", flexDirection: "column", gap: "10px", padding: "12px", borderRadius: tokens.borderRadiusLarge, backgroundColor: tokens.colorNeutralBackground1, boxShadow: tokens.shadow4, overflowY: "auto" },
   formatTitle: { fontWeight: tokens.fontWeightSemibold },
   swatches: { display: "grid", gridTemplateColumns: "repeat(8, 1fr)", gap: "4px" },
@@ -1208,7 +1209,7 @@ export function DiagramApp() {
           <div style={{ padding: "8px 8px 0" }}>
             <SearchBox size="small" placeholder={tl("Formen suchen")} value={stencilFilter} onChange={(_, d) => setStencilFilter(d.value)} style={{ width: "100%" }} />
           </div>
-          <div className={s.panelScroll}>
+          <div className={s.panelScroll} data-list="stencils" data-moves="grid quiet">
             {STENCILS.map((g) => {
               const items = g.items.filter((it) => !q || it.label().toLowerCase().includes(q));
               if (!items.length) return null;
@@ -1219,7 +1220,8 @@ export function DiagramApp() {
                     {items.map((it, i) => (
                       <Tooltip key={i} content={it.label()} relationship="label">
                         <button
-                          className={s.stencil}
+                          className={mergeClasses("nx-press", s.stencil)}
+                          data-row={`${g.group()}/${it.label()}`}
                           draggable
                           onDragStart={(e) => e.dataTransfer.setData("application/x-ondura-shape", JSON.stringify({ kind: it.kind, text: it.text?.() ?? "" }))}
                           onClick={() => addShape(it.kind, it.text?.() ?? "")}
@@ -1238,6 +1240,8 @@ export function DiagramApp() {
           <div
             className={s.scroll}
             ref={scroller}
+            data-frame={page.id}
+            data-moves="fade"
             tabIndex={0}
             onDragOver={(e) => e.dataTransfer.types.includes("application/x-ondura-shape") && e.preventDefault()}
             onDrop={(e) => {
@@ -1251,6 +1255,7 @@ export function DiagramApp() {
           >
             <svg
               ref={svgRef}
+              data-still
               width={vb.w * zoom}
               height={vb.h * zoom}
               viewBox={`${vb.x} ${vb.y} ${vb.w} ${vb.h}`}
@@ -1313,10 +1318,12 @@ export function DiagramApp() {
               />
             )}
           </div>
-          <div className={s.pages}>
+          <div className={s.pages} data-list="tabs" data-moves="quiet" data-mark="::after">
             {doc.pages.map((p, i) => (
               <button
                 key={p.id}
+                data-row={p.id}
+                data-on={i === pageIdx || undefined}
                 className={mergeClasses(s.pageTab, i === pageIdx && s.pageOn)}
                 onClick={() => (setPageIdx(i), setSel([]))}
                 onDoubleClick={() => renamePage(i)}
@@ -1336,15 +1343,15 @@ export function DiagramApp() {
             </Tooltip>
           </div>
           {startOpen && (
-            <div className={s.start}>
+            <div className={s.start} data-surface="sheet">
               <Text size={600} weight="semibold">
                 {tl("Neues Diagramm")}
               </Text>
-              <div className={s.tpls}>
+              <div className={s.tpls} data-list="templates" data-moves="grid">
                 {TEMPLATES.map((t) => {
                   const d = t.make();
                   return (
-                    <button key={t.id} className={s.tpl} onClick={() => void newFrom(t.id)}>
+                    <button key={t.id} data-row={t.id} className={mergeClasses("nx-lift", s.tpl)} onClick={() => void newFrom(t.id)}>
                       <div className={s.tplThumb} dangerouslySetInnerHTML={{ __html: d.pages[0].shapes.length ? svgMarkup(d.pages[0], 1).replace(/width="[\d.]+" height="[\d.]+"/, 'width="170" height="120"') : "" }} />
                       <Text>{t.label()}</Text>
                     </button>
@@ -1367,7 +1374,9 @@ export function DiagramApp() {
             </div>
           )}
         </div>
-        <div className={s.format}>{format}</div>
+        <div className={s.format} data-frame={selShapes.length ? "shapes" : edge ? "line" : "page"} data-moves="fade">
+          {format}
+        </div>
       </div>
       <StatusBar>
         <span>{tl("Seite {0} von {1}", pageIdx + 1, doc.pages.length)}</span>

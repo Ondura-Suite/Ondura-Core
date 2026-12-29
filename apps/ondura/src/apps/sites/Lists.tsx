@@ -98,13 +98,18 @@ export function ListPage({ api, listId, onChanged, onDeleted }: { api: SitesApi;
   }, [load]);
 
   const rows = useMemo(() => (data ? applyView(data.items, data.list.columns, spec) : []), [data, spec]);
-  if (error && !data)
+  if (!data)
     return (
-      <MessageBar intent="error">
-        <MessageBarBody>{error}</MessageBarBody>
-      </MessageBar>
+      <div data-frame="">
+        {error ? (
+          <MessageBar intent="error">
+            <MessageBarBody>{error}</MessageBarBody>
+          </MessageBar>
+        ) : (
+          <Spinner />
+        )}
+      </div>
     );
-  if (!data) return <Spinner />;
   const { list, role } = data;
   const cols = list.columns.filter((c) => (spec.columns.length ? spec.columns.includes(c.id) : c.kind !== "note"));
   const writable = canWrite(role);
@@ -115,7 +120,7 @@ export function ListPage({ api, listId, onChanged, onDeleted }: { api: SitesApi;
   const choiceCols = list.columns.filter((c) => c.kind === "choice" || c.kind === "yesno");
 
   return (
-    <div className={s.narrow}>
+    <div className={s.narrow} data-frame={listId}>
       <div className={s.row}>
         <Text size={600} weight="semibold" className={s.grow}>
           {list.name}
@@ -208,7 +213,7 @@ export function ListPage({ api, listId, onChanged, onDeleted }: { api: SitesApi;
         </Button>
       </div>
       <div className={s.card} style={{ padding: 0, overflowX: "auto" }}>
-        <table className={s.table}>
+        <table className={s.table} data-list={viewId ?? 0}>
           <thead>
             <tr>
               <th onClick={() => sortBy("title")}>
@@ -228,14 +233,14 @@ export function ListPage({ api, listId, onChanged, onDeleted }: { api: SitesApi;
             {groups.map(([g, its]) => (
               <Fragment key={g}>
                 {groupCol && (
-                  <tr>
+                  <tr data-row={`group ${g}`}>
                     <td colSpan={cols.length + 2} style={{ fontWeight: 600, background: "var(--colorNeutralBackground3)" }}>
                       {g} ({its.length})
                     </td>
                   </tr>
                 )}
                 {its.map((it) => (
-                  <tr key={it.id} className={s.rowLink} onClick={() => setOpen(it)}>
+                  <tr key={it.id} data-row={it.id} className={s.rowLink} onClick={() => setOpen(it)}>
                     <td>
                       <span style={{ fontWeight: 600 }}>{it.title}</span>
                       {(it.comments > 0 || it.files > 0) && (
@@ -448,7 +453,7 @@ function ItemDialog({ api, list, item, writable, onClose }: { api: SitesApi; lis
       <DialogSurface style={{ maxWidth: 640, width: "100%" }}>
         <DialogBody>
           <DialogTitle>{item ? item.title : tl("Neues Element in „{0}“", list.name)}</DialogTitle>
-          <DialogContent style={{ display: "flex", flexDirection: "column", gap: 10, maxHeight: "65vh", overflowY: "auto" }}>
+          <DialogContent data-list={tab} style={{ display: "flex", flexDirection: "column", gap: 10, maxHeight: "65vh", overflowY: "auto" }}>
             {item && (
               <TabList selectedValue={tab} onTabSelect={(_, d) => setTab(d.value as typeof tab)} size="small">
                 <Tab value="fields">{tl("Felder")}</Tab>
@@ -466,157 +471,159 @@ function ItemDialog({ api, list, item, writable, onClose }: { api: SitesApi; lis
                 <MessageBarBody>{error}</MessageBarBody>
               </MessageBar>
             )}
-            {tab === "fields" && (
-              <>
-                <Field label={tl("Titel")} required>
-                  <Input value={title} readOnly={!writable} onChange={(_, d) => setTitle(d.value)} autoFocus={!item} />
-                </Field>
-                {list.columns.map((c) => {
-                  if (!fieldShown(list.columns, c, values)) return null;
-                  const head = c.section && c.section !== lastSection ? c.section : null;
-                  if (c.section) lastSection = c.section;
-                  return (
-                    <Fragment key={c.id}>
-                      {head && (
-                        <Text weight="semibold" style={{ marginTop: 6 }}>
-                          {head}
+            <div style={{ display: "contents" }} data-frame={`|${["fields", "comments", "files", "history"].indexOf(tab)}`} data-way="x">
+              {tab === "fields" && (
+                <>
+                  <Field label={tl("Titel")} required>
+                    <Input value={title} readOnly={!writable} onChange={(_, d) => setTitle(d.value)} autoFocus={!item} />
+                  </Field>
+                  {list.columns.map((c) => {
+                    if (!fieldShown(list.columns, c, values)) return null;
+                    const head = c.section && c.section !== lastSection ? c.section : null;
+                    if (c.section) lastSection = c.section;
+                    return (
+                      <Fragment key={c.id}>
+                        {head && (
+                          <Text weight="semibold" style={{ marginTop: 6 }}>
+                            {head}
+                          </Text>
+                        )}
+                        <ColumnField column={c} value={values[c.id]} readOnly={!writable} onChange={(v) => set(c.id, v)} />
+                      </Fragment>
+                    );
+                  })}
+                  {item && (
+                    <Text size={200} className={s.muted}>
+                      {tl("Erstellt am {0} von {1} · geändert am {2} von {3}", fmtDateTime(item.created), item.createdBy, fmtDateTime(item.updated), item.updatedBy)}
+                    </Text>
+                  )}
+                </>
+              )}
+              {tab === "comments" && extra && (
+                <>
+                  {extra.comments.length === 0 && <Text className={s.muted}>{tl("Noch keine Kommentare.")}</Text>}
+                  {extra.comments.map((c) => (
+                    <div key={c.id} data-row={c.id} className={s.card} style={{ boxShadow: "none", background: "var(--colorNeutralBackground3)", padding: "8px 12px" }}>
+                      <div className={s.row}>
+                        <Text weight="semibold">{c.author}</Text>
+                        <Text size={200} className={mergeClasses(s.muted, s.grow)}>
+                          {fmtDateTime(c.created)}
                         </Text>
-                      )}
-                      <ColumnField column={c} value={values[c.id]} readOnly={!writable} onChange={(v) => set(c.id, v)} />
-                    </Fragment>
-                  );
-                })}
-                {item && (
-                  <Text size={200} className={s.muted}>
-                    {tl("Erstellt am {0} von {1} · geändert am {2} von {3}", fmtDateTime(item.created), item.createdBy, fmtDateTime(item.updated), item.updatedBy)}
-                  </Text>
-                )}
-              </>
-            )}
-            {tab === "comments" && extra && (
-              <>
-                {extra.comments.length === 0 && <Text className={s.muted}>{tl("Noch keine Kommentare.")}</Text>}
-                {extra.comments.map((c) => (
-                  <div key={c.id} className={s.card} style={{ boxShadow: "none", background: "var(--colorNeutralBackground3)", padding: "8px 12px" }}>
-                    <div className={s.row}>
-                      <Text weight="semibold">{c.author}</Text>
-                      <Text size={200} className={mergeClasses(s.muted, s.grow)}>
-                        {fmtDateTime(c.created)}
+                        {(c.authorId === extra.me || extra.canModerate) && (
+                          <Button
+                            size="small"
+                            appearance="subtle"
+                            icon={<Dismiss16Regular />}
+                            aria-label={tl("Löschen")}
+                            onClick={() =>
+                              void api.deleteComment(c.id).then(
+                                (comments) => (setExtra({ ...extra, comments }), setChanged(true)),
+                                (e) => setError(errorMessage(e)),
+                              )
+                            }
+                          />
+                        )}
+                      </div>
+                      <Text style={{ whiteSpace: "pre-wrap" }}>{c.body}</Text>
+                    </div>
+                  ))}
+                  <Textarea value={comment} onChange={(_, d) => setComment(d.value)} placeholder={tl("Kommentar schreiben …")} resize="vertical" />
+                  <div>
+                    <Button
+                      appearance="primary"
+                      disabled={!comment.trim()}
+                      onClick={() =>
+                        item &&
+                        void api.comment(item.id, comment.trim()).then(
+                          (comments) => (setExtra({ ...extra, comments }), setComment(""), setChanged(true)),
+                          (e) => setError(errorMessage(e)),
+                        )
+                      }
+                    >
+                      {tl("Kommentieren")}
+                    </Button>
+                  </div>
+                </>
+              )}
+              {tab === "files" && extra && (
+                <>
+                  {extra.files.length === 0 && <Text className={s.muted}>{tl("Keine Anlagen.")}</Text>}
+                  {extra.files.map((f) => (
+                    <div key={f.id} data-row={f.id} className={s.row} style={{ flexWrap: "nowrap" }}>
+                      <Attach16Regular />
+                      <span className={`${s.grow} ${s.ellipsis}`}>{f.name}</span>
+                      <Text size={200} className={s.muted}>
+                        {formatSize(f.size)}
                       </Text>
-                      {(c.authorId === extra.me || extra.canModerate) && (
+                      <Button size="small" appearance="subtle" icon={<ArrowDownload16Regular />} aria-label={tl("Herunterladen")} onClick={() => void download(f)} />
+                      {writable && (
                         <Button
                           size="small"
                           appearance="subtle"
-                          icon={<Dismiss16Regular />}
+                          icon={<Delete16Regular />}
                           aria-label={tl("Löschen")}
                           onClick={() =>
-                            void api.deleteComment(c.id).then(
-                              (comments) => (setExtra({ ...extra, comments }), setChanged(true)),
+                            void api.deleteFile(f.id).then(
+                              (files) => (setExtra({ ...extra, files }), setChanged(true)),
                               (e) => setError(errorMessage(e)),
                             )
                           }
                         />
                       )}
                     </div>
-                    <Text style={{ whiteSpace: "pre-wrap" }}>{c.body}</Text>
-                  </div>
-                ))}
-                <Textarea value={comment} onChange={(_, d) => setComment(d.value)} placeholder={tl("Kommentar schreiben …")} resize="vertical" />
-                <div>
-                  <Button
-                    appearance="primary"
-                    disabled={!comment.trim()}
-                    onClick={() =>
-                      item &&
-                      void api.comment(item.id, comment.trim()).then(
-                        (comments) => (setExtra({ ...extra, comments }), setComment(""), setChanged(true)),
-                        (e) => setError(errorMessage(e)),
-                      )
-                    }
-                  >
-                    {tl("Kommentieren")}
-                  </Button>
-                </div>
-              </>
-            )}
-            {tab === "files" && extra && (
-              <>
-                {extra.files.length === 0 && <Text className={s.muted}>{tl("Keine Anlagen.")}</Text>}
-                {extra.files.map((f) => (
-                  <div key={f.id} className={s.row} style={{ flexWrap: "nowrap" }}>
-                    <Attach16Regular />
-                    <span className={`${s.grow} ${s.ellipsis}`}>{f.name}</span>
-                    <Text size={200} className={s.muted}>
-                      {formatSize(f.size)}
-                    </Text>
-                    <Button size="small" appearance="subtle" icon={<ArrowDownload16Regular />} aria-label={tl("Herunterladen")} onClick={() => void download(f)} />
-                    {writable && (
+                  ))}
+                  {writable && item && (
+                    <div>
                       <Button
-                        size="small"
-                        appearance="subtle"
-                        icon={<Delete16Regular />}
-                        aria-label={tl("Löschen")}
-                        onClick={() =>
-                          void api.deleteFile(f.id).then(
-                            (files) => (setExtra({ ...extra, files }), setChanged(true)),
-                            (e) => setError(errorMessage(e)),
-                          )
-                        }
-                      />
-                    )}
-                  </div>
-                ))}
-                {writable && item && (
-                  <div>
-                    <Button
-                      icon={<Attach16Regular />}
-                      onClick={() => {
-                        const input = document.createElement("input");
-                        input.type = "file";
-                        input.multiple = true;
-                        input.onchange = async () => {
-                          for (const file of Array.from(input.files ?? [])) {
-                            try {
-                              const files = await api.attach(item.id, file);
-                              setExtra((x) => (x ? { ...x, files } : x));
-                              setChanged(true);
-                            } catch (e) {
-                              setError(errorMessage(e));
+                        icon={<Attach16Regular />}
+                        onClick={() => {
+                          const input = document.createElement("input");
+                          input.type = "file";
+                          input.multiple = true;
+                          input.onchange = async () => {
+                            for (const file of Array.from(input.files ?? [])) {
+                              try {
+                                const files = await api.attach(item.id, file);
+                                setExtra((x) => (x ? { ...x, files } : x));
+                                setChanged(true);
+                              } catch (e) {
+                                setError(errorMessage(e));
+                              }
                             }
-                          }
-                        };
-                        input.click();
-                      }}
-                    >
-                      {tl("Datei anhängen …")}
-                    </Button>
-                  </div>
-                )}
-              </>
-            )}
-            {tab === "history" && extra && (
-              <>
-                {extra.history.map((h, i) => (
-                  <div key={i}>
-                    <Text weight="semibold">
-                      {h.by} · {fmtDateTime(h.at)}
-                    </Text>
-                    {h.created && <div className={s.muted}>{tl("Element erstellt")}</div>}
-                    {h.changes.map((c, j) => {
-                      const col = list.columns.find((x) => x.id === c.field);
-                      const name = col?.name ?? (c.field === "title" ? tl("Titel") : c.field);
-                      const show = (v: unknown) => (col ? showValue(col, v) : valueText(undefined, v)) || "–";
-                      return (
-                        <div key={j} className={s.small}>
-                          {name}: <s className={s.muted}>{show(c.from)}</s> → {show(c.to)}
-                        </div>
-                      );
-                    })}
-                  </div>
-                ))}
-              </>
-            )}
-            {item && !extra && tab !== "fields" && <Spinner size="small" />}
+                          };
+                          input.click();
+                        }}
+                      >
+                        {tl("Datei anhängen …")}
+                      </Button>
+                    </div>
+                  )}
+                </>
+              )}
+              {tab === "history" && extra && (
+                <>
+                  {extra.history.map((h, i) => (
+                    <div key={i}>
+                      <Text weight="semibold">
+                        {h.by} · {fmtDateTime(h.at)}
+                      </Text>
+                      {h.created && <div className={s.muted}>{tl("Element erstellt")}</div>}
+                      {h.changes.map((c, j) => {
+                        const col = list.columns.find((x) => x.id === c.field);
+                        const name = col?.name ?? (c.field === "title" ? tl("Titel") : c.field);
+                        const show = (v: unknown) => (col ? showValue(col, v) : valueText(undefined, v)) || "–";
+                        return (
+                          <div key={j} className={s.small}>
+                            {name}: <s className={s.muted}>{show(c.from)}</s> → {show(c.to)}
+                          </div>
+                        );
+                      })}
+                    </div>
+                  ))}
+                </>
+              )}
+              {item && !extra && tab !== "fields" && <Spinner size="small" />}
+            </div>
           </DialogContent>
           <DialogActions>
             {item && writable && (
@@ -697,7 +704,7 @@ export function ListEditor({ api, site, list, onClose }: { api: SitesApi; site: 
       <DialogSurface style={{ maxWidth: 760, width: "100%" }}>
         <DialogBody>
           <DialogTitle>{list ? tl("Liste bearbeiten") : tl("Neue Liste")}</DialogTitle>
-          <DialogContent style={{ display: "flex", flexDirection: "column", gap: 10, maxHeight: "65vh", overflowY: "auto" }}>
+          <DialogContent data-list="columns" style={{ display: "flex", flexDirection: "column", gap: 10, maxHeight: "65vh", overflowY: "auto" }}>
             {error && (
               <MessageBar intent="error">
                 <MessageBarBody>{error}</MessageBarBody>
@@ -711,7 +718,7 @@ export function ListEditor({ api, site, list, onClose }: { api: SitesApi; site: 
               {tl("Jedes Element hat einen Titel; dazu kommen diese Spalten.")}
             </Text>
             {cols.map((c, i) => (
-              <div key={c.id} className={s.card} style={{ boxShadow: "none", border: "1px solid var(--colorNeutralStroke2)", padding: "10px 12px", gap: 8 }}>
+              <div key={c.id} data-row={c.id} className={s.card} style={{ boxShadow: "none", border: "1px solid var(--colorNeutralStroke2)", padding: "10px 12px", gap: 8 }}>
                 <div className={s.row}>
                   <Input value={c.name} placeholder={tl("Spaltenname")} onChange={(_, d) => update(i, { name: d.value })} style={{ flex: 1, minWidth: 160 }} />
                   <Dropdown value={KINDS.find(([k]) => k === c.kind)?.[1]() ?? ""} selectedOptions={[c.kind]} onOptionSelect={(_, d) => update(i, { kind: d.optionValue as ColumnKind })} style={{ minWidth: 150 }}>
@@ -727,7 +734,7 @@ export function ListEditor({ api, site, list, onClose }: { api: SitesApi; site: 
                   <Button size="small" appearance="subtle" icon={<Delete16Regular />} aria-label={tl("Spalte entfernen")} onClick={() => setCols((cs) => cs.filter((_, j) => j !== i))} />
                 </div>
                 {c.kind === "choice" && (
-                  <Field label={tl("Auswahlmöglichkeiten (eine pro Zeile)")}>
+                  <Field label={tl("Auswahlmöglichkeiten (eine pro Zeile)")} data-surface="bar">
                     <Textarea value={c.choices.join("\n")} onChange={(_, d) => update(i, { choices: d.value.split("\n") })} resize="vertical" />
                   </Field>
                 )}
@@ -737,7 +744,7 @@ export function ListEditor({ api, site, list, onClose }: { api: SitesApi; site: 
                 </div>
               </div>
             ))}
-            <div>
+            <div data-row="add">
               <Button icon={<Add20Regular />} onClick={() => setCols((cs) => [...cs, { id: newColumnId(cs), name: "", kind: "text", choices: [], required: false }])}>
                 {tl("Spalte hinzufügen")}
               </Button>

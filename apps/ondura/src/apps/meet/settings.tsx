@@ -240,18 +240,18 @@ export function MeetSettings({ api, rulesReceipts, onOpenCalls, report, notify }
   const local = (k: LocalKey, label: string, hint: string | undefined, onWhen: boolean) => row(label, hint, <LocalSwitch k={k} onWhen={onWhen} onSaved={() => notify(tl("Gespeichert"))} />);
   return (
     <section className={s.page} aria-label={tl("Einstellungen")}>
-      <nav className={s.nav}>
+      <nav className={s.nav} data-mark="::after">
         <Text size={500} weight="semibold" className={s.navTitle}>
           {tl("Einstellungen")}
         </Text>
         {tabs.map(([k, ic, l]) => (
-          <button key={k} className={mergeClasses(s.navBtn, tab === k && s.navOn)} onClick={() => setTab(k)} aria-current={tab === k}>
+          <button key={k} data-on={tab === k || undefined} className={mergeClasses(s.navBtn, tab === k && s.navOn)} onClick={() => setTab(k)} aria-current={tab === k}>
             {ic}
             <span>{l}</span>
           </button>
         ))}
       </nav>
-      <div className={s.pane}>
+      <div className={s.pane} data-frame={prefs || tab === "keys" || tab === "devices" || tab === "general" ? tab : ""} data-step={16}>
         <Text size={500} weight="semibold" block style={{ marginBottom: 12 }}>
           {tabs.find((x) => x[0] === tab)![2]}
         </Text>
@@ -540,6 +540,7 @@ const useStyles = makeStyles({
   nav: { borderRight: `1px solid ${tokens.colorNeutralStroke2}`, padding: "14px 10px", display: "flex", flexDirection: "column", gap: "2px", overflowY: "auto" },
   navTitle: { margin: "0 8px 12px" },
   navBtn: {
+    position: "relative",
     display: "flex",
     alignItems: "center",
     gap: "10px",
@@ -555,7 +556,14 @@ const useStyles = makeStyles({
     "& svg": { flexShrink: 0, color: tokens.colorNeutralForeground3 },
     ":hover": { backgroundColor: tokens.colorSubtleBackgroundHover },
   },
-  navOn: { backgroundColor: tokens.colorBrandBackground2, color: tokens.colorBrandForeground1, fontWeight: tokens.fontWeightSemibold, "& svg": { color: tokens.colorBrandForeground1 } },
+  // The pane behind the open page glides there (shell/motion.ts).
+  navOn: {
+    color: tokens.colorBrandForeground1,
+    fontWeight: tokens.fontWeightSemibold,
+    "& svg": { color: tokens.colorBrandForeground1 },
+    ":hover": { backgroundColor: "transparent" },
+    "::after": { content: '""', position: "absolute", inset: 0, zIndex: -1, borderRadius: "inherit", backgroundColor: tokens.colorBrandBackground2 },
+  },
   pane: { overflowY: "auto", padding: "18px 28px 40px", maxWidth: "760px" },
   h3: { marginTop: "20px", marginBottom: "6px" },
   row: { display: "flex", alignItems: "center", gap: "14px", padding: "10px 0", borderBottom: `1px solid ${tokens.colorNeutralStroke2}` },

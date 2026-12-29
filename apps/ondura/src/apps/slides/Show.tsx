@@ -522,7 +522,7 @@ export function SlideShow({ pres, start, presenter, onExit: exitShow, rehearse }
     const next = order[pos + 1];
     const mainW = view.w * 0.6;
     return (
-      <div className="nx-show nx-presenter">
+      <div className="nx-show nx-presenter" data-surface="veil">
         <div className="nx-pres-top">
           <Text weight="semibold" style={{ color: "#fff" }}>
             {tl("Folie")} {pos + 1} {tl("von")} {order.length}
@@ -575,7 +575,7 @@ export function SlideShow({ pres, start, presenter, onExit: exitShow, rehearse }
   }
 
   return (
-    <div className="nx-show" style={{ cursor: cursor || tool !== "none" ? "default" : "none" }} onClick={() => (ended ? void onExit() : goOn(1))} onContextMenu={(e) => (e.preventDefault(), go(-1))}>
+    <div className="nx-show" data-surface="veil" style={{ cursor: cursor || tool !== "none" ? "default" : "none" }} onClick={() => (ended ? void onExit() : goOn(1))} onContextMenu={(e) => (e.preventDefault(), go(-1))}>
       {recBadge}
       {ended ? (
         <div className="nx-show-end">{tl("Ende der Bildschirmpräsentation. Zum Beenden klicken.")}</div>
@@ -586,7 +586,7 @@ export function SlideShow({ pres, start, presenter, onExit: exitShow, rehearse }
       )}
       {captions && !ended && <Captions lines={said} interim={speech.line} error={speech.error} />}
       {cursor && !ended && (
-        <div className="nx-show-bar" onClick={(e) => e.stopPropagation()}>
+        <div className="nx-show-bar" data-surface="card" onClick={(e) => e.stopPropagation()}>
           <Button size="small" appearance="subtle" icon={<ArrowLeft24Regular />} onClick={() => go(-1)} />
           <span>
             {pos + 1} / {order.length}

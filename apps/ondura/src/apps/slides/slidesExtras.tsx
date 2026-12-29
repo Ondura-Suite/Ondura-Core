@@ -129,6 +129,7 @@ import { SlideThumb, SlideView } from "./SlideView";
 import type { Stroke } from "./ink";
 import { tl, LOCALE } from "../../lib/i18n";
 import { PANE } from "../../shell/theme";
+import { useRowIds } from "../../shell/motion";
 
 const useStyles = makeStyles({
   col: { display: "flex", flexDirection: "column", gap: "10px" },
@@ -372,15 +373,15 @@ export function DesignerPane({ slide, width, height, theme, onApply, onClose }: 
   const s = useStyles();
   const ideas = useMemo(() => designIdeas(slide, width, height, theme), [slide, width, height, theme]);
   return (
-    <div className={s.pane}>
+    <div className={s.pane} data-surface="side">
       <div className={s.head}>
         <Text weight="semibold">{tl("Designer")}</Text>
         <Button size="small" appearance="subtle" icon={<Dismiss16Regular />} aria-label={tl("Schließen")} onClick={onClose} />
       </div>
-      <div className={s.list}>
+      <div className={s.list} data-list="ideas">
         {!ideas.length && <Text size={200}>{tl("Fügen Sie einen Titel, Text oder ein Bild hinzu, um Designideen zu erhalten.")}</Text>}
         {ideas.map((d) => (
-          <button key={d.name} className={s.design} title={d.name} onClick={() => onApply(d.slide)}>
+          <button key={d.name} data-row={d.name} className={mergeClasses("nx-lift", s.design)} title={d.name} onClick={() => onApply(d.slide)}>
             <SlideThumb slide={d.slide} width={244} presWidth={width} presHeight={height} />
             <Text size={200} style={{ display: "block", marginTop: 2 }}>{d.name}</Text>
           </button>
@@ -430,6 +431,7 @@ export function SlideCommentsPane({ comments, author, onChange, onClose }: { com
   const [draft, setDraft] = useState("");
   const [reply, setReply] = useState<Record<number, string>>({});
   const now = () => new Date().toISOString().replace(/\.\d+Z$/, "Z");
+  const ids = useRowIds(comments);
   const roots = comments.map((c, i) => [c, i] as const).filter(([c]) => c.parent == null);
   const repliesOf = (i: number) => comments.map((c, j) => [c, j] as const).filter(([c]) => c.parent === i);
   const remove = (i: number) => {
@@ -447,12 +449,12 @@ export function SlideCommentsPane({ comments, author, onChange, onClose }: { com
     </div>
   );
   return (
-    <div className={s.pane}>
+    <div className={s.pane} data-surface="side">
       <div className={s.head}>
         <Text weight="semibold">{tl("Kommentare")}</Text>
         <Button size="small" appearance="subtle" icon={<Dismiss16Regular />} aria-label={tl("Schließen")} onClick={onClose} />
       </div>
-      <div className={s.list}>
+      <div className={s.list} data-list="comments">
         <div className={s.col}>
           <Textarea placeholder={tl("Neuer Kommentar zu dieser Folie…")} value={draft} onChange={(_, d) => setDraft(d.value)} />
           <Button
@@ -464,7 +466,7 @@ export function SlideCommentsPane({ comments, author, onChange, onClose }: { com
           </Button>
         </div>
         {roots.map(([c, i]) => (
-          <div key={i} className={s.comment}>
+          <div key={i} data-row={ids[i]} className={s.comment}>
             <div className={s.row} style={{ justifyContent: "space-between", alignItems: "flex-start" }}>
               {entry(c, i)}
               <Button size="small" appearance="subtle" icon={<Delete16Regular />} title={tl("Unterhaltung löschen")} onClick={() => remove(i)} />

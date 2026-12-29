@@ -51,7 +51,12 @@
     if (done) return;
     done = true;
     el.classList.add("hide");
-    setTimeout(function () { el.remove(); }, 250);
+    setTimeout(function () { el.remove(); }, 300);
+    // The app comes a little closer while the start screen fades.
+    var root = document.getElementById("root");
+    if (root && root.animate && !matchMedia("(prefers-reduced-motion: reduce)").matches) {
+      root.animate([{ transform: "scale(.98)" }, { transform: "none" }], { duration: 360, easing: "cubic-bezier(.25, 1, .5, 1)" });
+    }
   };
   // Never hide the app behind the splash for long if something goes wrong.
   setTimeout(w.__onduraSplashDone, 20000);

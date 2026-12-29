@@ -1,6 +1,6 @@
 import { useEffect, useState } from "react";
 import { splashDone } from "../../shell/splash";
-import { Badge, Text, Tooltip, makeStyles, tokens } from "@fluentui/react-components";
+import { Badge, Text, Tooltip, makeStyles, mergeClasses, tokens } from "@fluentui/react-components";
 import { AppTile, SUITE_APPS, suiteApp } from "../../suite";
 import { api } from "../../lib/api";
 import { SuiteHeader } from "../../shell/SuiteHeader";
@@ -72,10 +72,10 @@ export function Launcher() {
       <main className={s.main}>
         <Text className={s.hello}>{greeting}</Text>
         <WelcomeCard />
-        <div className={s.grid}>
+        <div className={s.grid} data-list="apps" data-moves="grid">
           {apps.map((app) => (
             <Tooltip key={app.id} relationship="description" withArrow content={`${app.name}: ${app.description}`}>
-              <button className={s.card} disabled={!app.available} onClick={() => api.openApp(app.id)} aria-label={app.name}>
+              <button className={mergeClasses("nx-lift", s.card)} data-row={app.id} disabled={!app.available} onClick={() => api.openApp(app.id)} aria-label={app.name}>
                 <AppTile app={app} size={54} />
                 <span className={s.name}>{app.short}</span>
                 {!app.available && (

@@ -95,7 +95,7 @@ export function RoomsDialog({ api, call, me, onClose }: { api: MeetApi; call: Ca
       <DialogSurface style={{ maxWidth: 560 }}>
         <DialogBody>
           <DialogTitle>{tl("Breakout-Räume")}</DialogTitle>
-          <DialogContent style={{ display: "flex", flexDirection: "column", gap: 12, maxHeight: "65vh", overflowY: "auto" }}>
+          <DialogContent data-frame={!rooms ? "" : live ? "live" : "plan"} style={{ display: "flex", flexDirection: "column", gap: 12, maxHeight: "65vh", overflowY: "auto" }}>
             {error && (
               <MessageBar intent="error">
                 <MessageBarBody>{error}</MessageBarBody>

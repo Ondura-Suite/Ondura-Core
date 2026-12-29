@@ -162,10 +162,10 @@ export function MeetRail({ section, unread, teams, activity, onSection, me }: { 
   const s = useStyles();
   const item = (id: MeetSection, label: string, key: string, on: ReactNode, off: ReactNode, badge?: number) => (
     <Tooltip content={`${label} (${tl("Strg")}+${key})`} relationship="description" positioning="after">
-      <button className={mergeClasses(s.railBtn, section === id && s.railOn)} onClick={() => onSection(id)} aria-pressed={section === id}>
+      <button className={mergeClasses("nx-press", s.railBtn, section === id && s.railOn)} data-on={section === id || undefined} onClick={() => onSection(id)} aria-pressed={section === id}>
         {section === id ? on : off}
         <span>{label}</span>
-        {!!badge && <CounterBadge className={s.railBadge} count={badge} size="small" color="danger" overflowCount={99} />}
+        {!!badge && <CounterBadge className={s.railBadge} count={badge} data-pop={badge} size="small" color="danger" overflowCount={99} />}
       </button>
     </Tooltip>
   );
@@ -182,7 +182,7 @@ export function MeetRail({ section, unread, teams, activity, onSection, me }: { 
     return () => window.removeEventListener("keydown", key);
   }, [onSection]);
   return (
-    <nav className={s.rail} aria-label={tl("Meet")}>
+    <nav className={s.rail} data-mark="::before" aria-label={tl("Meet")}>
       {item("activity", tl("Aktivität"), "1", <Alert24Filled />, <Alert24Regular />, activity)}
       {item("chat", tl("Chat"), "2", <Chat24Filled />, <Chat24Regular />, unread)}
       {item("teams", tl("Teams"), "3", <PeopleTeam24Filled />, <PeopleTeam24Regular />, teams)}
@@ -190,7 +190,7 @@ export function MeetRail({ section, unread, teams, activity, onSection, me }: { 
       {item("calls", tl("Anrufe"), "5", <Call24Filled />, <Call24Regular />)}
       <span style={{ flex: 1 }} />
       <Tooltip content={`${tl("Einstellungen")} (${tl("Strg")}+,)`} relationship="description" positioning="after">
-        <button className={mergeClasses(s.railBtn, section === "settings" && s.railOn)} onClick={() => onSection("settings")} aria-pressed={section === "settings"}>
+        <button className={mergeClasses("nx-press", s.railBtn, section === "settings" && s.railOn)} data-on={section === "settings" || undefined} onClick={() => onSection("settings")} aria-pressed={section === "settings"}>
           {section === "settings" ? <Settings24Filled /> : <Settings24Regular />}
           <span>{tl("Einstell.")}</span>
         </button>
@@ -337,120 +337,123 @@ export function MeetCalendar({ api, onJoin, onJoinId, onMeetNow, onChatWith, bus
           </Tooltip>
         ))}
       </div>
-      {mode === "month" ? (
-        <div className={s.month}>
-          {dayList.slice(0, 7).map((d) => (
-            <span key={`h${d.getDay()}`} className={s.monthDow}>
-              {d.toLocaleDateString(LOCALE, { weekday: "short" })}
-            </span>
-          ))}
-          {dayList.map((d) => {
-            const ds = Math.floor(d.getTime() / 1000);
-            const evs = (events ?? []).filter((e) => e.start < ds + 86_400 && e.end > ds).sort((a, b) => a.start - b.start);
-            const other = d.getMonth() !== ref.getMonth();
-            return (
-              <div key={ds} className={mergeClasses(s.monthCell, other && s.monthOther)} onDoubleClick={() => setCreate(ds + 9 * 3600)}>
-                <button className={mergeClasses(s.monthNum, d.toDateString() === todayKey && s.monthToday)} onClick={() => (setRef(d), setMode("day"))}>
-                  {d.getDate()}
-                </button>
-                {evs.slice(0, 4).map((e) => (
-                  <div key={`${e.id}-${e.start}`} className={mergeClasses(s.monthEv, look(e))} title={e.subject} {...evProps(e)}>
-                    {e.allDay ? "" : `${fmtTime(e.start)} `}
-                    {e.subject || tl("Besprechung")}
-                  </div>
-                ))}
-                {evs.length > 4 && (
-                  <button className={s.monthMore} onClick={() => (setRef(d), setMode("day"))}>
-                    {tl("{0} weitere", evs.length - 4)}
-                  </button>
-                )}
-              </div>
-            );
-          })}
-          {events === null && <Spinner size="small" style={{ position: "absolute", top: 12, left: "50%" }} />}
-        </div>
-      ) : (
-        <>
-          <div className={s.calHead} style={{ gridTemplateColumns: cols }}>
-            <span />
-            {dayList.map((d) => (
-              <span key={d.toDateString()} className={mergeClasses(s.dayHead, d.toDateString() === todayKey && s.today)} onClick={() => (setRef(d), setMode("day"))}>
+      <div style={{ display: "contents" }} data-frame={`${mode}|${from}`} data-way="x">
+        {mode === "month" ? (
+          <div className={s.month} data-list={from} data-moves="grid quiet">
+            {dayList.slice(0, 7).map((d) => (
+              <span key={`h${d.getDay()}`} className={s.monthDow}>
                 {d.toLocaleDateString(LOCALE, { weekday: "short" })}
-                <span className={mergeClasses(s.dayNum, d.toDateString() === todayKey && s.today)}>{d.getDate()}</span>
               </span>
             ))}
-          </div>
-          <div className={s.calBody} ref={body}>
+            {dayList.map((d) => {
+              const ds = Math.floor(d.getTime() / 1000);
+              const evs = (events ?? []).filter((e) => e.start < ds + 86_400 && e.end > ds).sort((a, b) => a.start - b.start);
+              const other = d.getMonth() !== ref.getMonth();
+              return (
+                <div key={ds} className={mergeClasses(s.monthCell, other && s.monthOther)} onDoubleClick={() => setCreate(ds + 9 * 3600)}>
+                  <button className={mergeClasses(s.monthNum, d.toDateString() === todayKey && s.monthToday)} onClick={() => (setRef(d), setMode("day"))}>
+                    {d.getDate()}
+                  </button>
+                  {evs.slice(0, 4).map((e) => (
+                    <div key={`${e.id}-${e.start}`} data-row={`${e.id}-${e.start}-${ds}`} className={mergeClasses(s.monthEv, look(e))} title={e.subject} {...evProps(e)}>
+                      {e.allDay ? "" : `${fmtTime(e.start)} `}
+                      {e.subject || tl("Besprechung")}
+                    </div>
+                  ))}
+                  {evs.length > 4 && (
+                    <button className={s.monthMore} onClick={() => (setRef(d), setMode("day"))}>
+                      {tl("{0} weitere", evs.length - 4)}
+                    </button>
+                  )}
+                </div>
+              );
+            })}
             {events === null && <Spinner size="small" style={{ position: "absolute", top: 12, left: "50%" }} />}
-            <div className={s.calCols} style={{ gridTemplateColumns: cols }}>
-              <div>
-                {Array.from({ length: 24 }, (_, h) => (
-                  <div key={h} className={s.hour}>
-                    {h ? `${String(h).padStart(2, "0")}:00` : ""}
-                  </div>
-                ))}
-              </div>
-              {dayList.map((d) => {
-                const ds = Math.floor(d.getTime() / 1000);
-                const de = ds + 86_400;
-                const evs = (events ?? []).filter((e) => !e.allDay && e.start < de && e.end > ds).sort((a, b) => a.start - b.start);
-                // Overlapping events side by side.
-                const lanes: number[] = [];
-                const placed = evs.map((e) => {
-                  let lane = lanes.findIndex((end) => end <= e.start);
-                  if (lane < 0) lane = lanes.push(e.end) - 1;
-                  else lanes[lane] = e.end;
-                  return { e, lane };
-                });
-                const n = Math.max(1, lanes.length);
-                return (
-                  <div
-                    key={ds}
-                    className={s.day}
-                    style={{ height: 24 * HOUR }}
-                    onDoubleClick={(ev) => {
-                      const y = ev.clientY - ev.currentTarget.getBoundingClientRect().top;
-                      setCreate(ds + Math.floor(y / (HOUR / 2)) * 1800);
-                    }}
-                  >
-                    {placed.map(({ e, lane }) => {
-                      const st = Math.max(e.start, ds);
-                      const en = Math.min(Math.max(e.end, e.start + 900), de);
-                      const join = e.meetUrl && e.end > now && e.response !== "declined";
-                      return (
-                        <div
-                          key={`${e.id}-${e.start}`}
-                          className={mergeClasses(s.ev, look(e))}
-                          title={e.subject}
-                          {...evProps(e)}
-                          style={{ top: ((st - ds) / 3600) * HOUR, height: Math.max(((en - st) / 3600) * HOUR - 2, 20), left: `calc(${(lane * 100) / n}% + 3px)`, width: `calc(${100 / n}% - 6px)`, right: "auto", paddingRight: join ? 92 : 6, cursor: "pointer" }}
-                        >
-                          <Text block weight="semibold" size={200} truncate wrap={false}>
-                            {e.subject || tl("Besprechung")}
-                          </Text>
-                          <Text block size={100} truncate wrap={false}>
-                            {fmtTime(e.start)} – {fmtTime(e.end)}
-                            {e.location && !e.meetUrl ? ` · ${e.location}` : ""}
-                            {e.organizer?.name && e.response !== "organizer" ? ` · ${e.organizer.name}` : ""}
-                          </Text>
-                          {join && (
-                            <Tooltip content={tl("An dieser Besprechung teilnehmen")} relationship="description">
-                              <Button className={s.evJoin} size="small" appearance="primary" disabled={busy} onClick={(ev) => (ev.stopPropagation(), onJoin(e.meetUrl!))}>
-                                {tl("Teilnehmen")}
-                              </Button>
-                            </Tooltip>
-                          )}
-                        </div>
-                      );
-                    })}
-                    {now >= ds && now < de && <div className={s.now} style={{ top: ((now - ds) / 3600) * HOUR }} />}
-                  </div>
-                );
-              })}
-            </div>
           </div>
-        </>
-      )}
+        ) : (
+          <>
+            <div className={s.calHead} style={{ gridTemplateColumns: cols }}>
+              <span />
+              {dayList.map((d) => (
+                <span key={d.toDateString()} className={mergeClasses(s.dayHead, d.toDateString() === todayKey && s.today)} onClick={() => (setRef(d), setMode("day"))}>
+                  {d.toLocaleDateString(LOCALE, { weekday: "short" })}
+                  <span className={mergeClasses(s.dayNum, d.toDateString() === todayKey && s.today)}>{d.getDate()}</span>
+                </span>
+              ))}
+            </div>
+            <div className={s.calBody} ref={body}>
+              {events === null && <Spinner size="small" style={{ position: "absolute", top: 12, left: "50%" }} />}
+              <div className={s.calCols} data-list={from} data-moves="grid quiet" style={{ gridTemplateColumns: cols }}>
+                <div>
+                  {Array.from({ length: 24 }, (_, h) => (
+                    <div key={h} className={s.hour}>
+                      {h ? `${String(h).padStart(2, "0")}:00` : ""}
+                    </div>
+                  ))}
+                </div>
+                {dayList.map((d) => {
+                  const ds = Math.floor(d.getTime() / 1000);
+                  const de = ds + 86_400;
+                  const evs = (events ?? []).filter((e) => !e.allDay && e.start < de && e.end > ds).sort((a, b) => a.start - b.start);
+                  // Overlapping events side by side.
+                  const lanes: number[] = [];
+                  const placed = evs.map((e) => {
+                    let lane = lanes.findIndex((end) => end <= e.start);
+                    if (lane < 0) lane = lanes.push(e.end) - 1;
+                    else lanes[lane] = e.end;
+                    return { e, lane };
+                  });
+                  const n = Math.max(1, lanes.length);
+                  return (
+                    <div
+                      key={ds}
+                      className={s.day}
+                      style={{ height: 24 * HOUR }}
+                      onDoubleClick={(ev) => {
+                        const y = ev.clientY - ev.currentTarget.getBoundingClientRect().top;
+                        setCreate(ds + Math.floor(y / (HOUR / 2)) * 1800);
+                      }}
+                    >
+                      {placed.map(({ e, lane }) => {
+                        const st = Math.max(e.start, ds);
+                        const en = Math.min(Math.max(e.end, e.start + 900), de);
+                        const join = e.meetUrl && e.end > now && e.response !== "declined";
+                        return (
+                          <div
+                            key={`${e.id}-${e.start}`}
+                            data-row={`${e.id}-${e.start}-${ds}`}
+                            className={mergeClasses(s.ev, look(e))}
+                            title={e.subject}
+                            {...evProps(e)}
+                            style={{ top: ((st - ds) / 3600) * HOUR, height: Math.max(((en - st) / 3600) * HOUR - 2, 20), left: `calc(${(lane * 100) / n}% + 3px)`, width: `calc(${100 / n}% - 6px)`, right: "auto", paddingRight: join ? 92 : 6, cursor: "pointer" }}
+                          >
+                            <Text block weight="semibold" size={200} truncate wrap={false}>
+                              {e.subject || tl("Besprechung")}
+                            </Text>
+                            <Text block size={100} truncate wrap={false}>
+                              {fmtTime(e.start)} – {fmtTime(e.end)}
+                              {e.location && !e.meetUrl ? ` · ${e.location}` : ""}
+                              {e.organizer?.name && e.response !== "organizer" ? ` · ${e.organizer.name}` : ""}
+                            </Text>
+                            {join && (
+                              <Tooltip content={tl("An dieser Besprechung teilnehmen")} relationship="description">
+                                <Button className={s.evJoin} size="small" appearance="primary" disabled={busy} onClick={(ev) => (ev.stopPropagation(), onJoin(e.meetUrl!))}>
+                                  {tl("Teilnehmen")}
+                                </Button>
+                              </Tooltip>
+                            )}
+                          </div>
+                        );
+                      })}
+                      {now >= ds && now < de && <div className={s.now} style={{ top: ((now - ds) / 3600) * HOUR }} />}
+                    </div>
+                  );
+                })}
+              </div>
+            </div>
+          </>
+        )}
+      </div>
       {ctx && (
         <Menu open onOpenChange={(_, d) => !d.open && setCtx(null)} positioning={{ target: { getBoundingClientRect: () => ({ x: ctx.x, y: ctx.y, left: ctx.x, top: ctx.y, right: ctx.x, bottom: ctx.y, width: 0, height: 0 }) as DOMRect } }}>
           <MenuPopover>
@@ -546,32 +549,34 @@ function EventDialog({ api, ev, busy, onClose, onJoin, onChat, onRespond, report
                 </Button>
               </div>
             )}
-            {d === null ? (
-              <Spinner size="tiny" />
-            ) : (
-              <>
-                {!!people.length && (
-                  <div>
-                    <Text weight="semibold" size={200}>
-                      {tl("Teilnehmer ({0})", people.length)}
+            <div style={{ display: "contents" }} data-frame={d ? ev.id : ""}>
+              {d === null ? (
+                <Spinner size="tiny" />
+              ) : (
+                <>
+                  {!!people.length && (
+                    <div>
+                      <Text weight="semibold" size={200}>
+                        {tl("Teilnehmer ({0})", people.length)}
+                      </Text>
+                      {people.map((p) => (
+                        <div key={p.email} style={{ display: "flex", justifyContent: "space-between", gap: 12, padding: "3px 0" }}>
+                          <Text truncate wrap={false}>{p.name || p.email}</Text>
+                          <Text size={200} className={s.muted}>
+                            {p.status && RESPONSE_LABEL[p.status] ? RESPONSE_LABEL[p.status]() : tl("Keine Antwort")}
+                          </Text>
+                        </div>
+                      ))}
+                    </div>
+                  )}
+                  {d.event.body && (
+                    <Text size={200} style={{ whiteSpace: "pre-wrap" }}>
+                      {d.event.body}
                     </Text>
-                    {people.map((p) => (
-                      <div key={p.email} style={{ display: "flex", justifyContent: "space-between", gap: 12, padding: "3px 0" }}>
-                        <Text truncate wrap={false}>{p.name || p.email}</Text>
-                        <Text size={200} className={s.muted}>
-                          {p.status && RESPONSE_LABEL[p.status] ? RESPONSE_LABEL[p.status]() : tl("Keine Antwort")}
-                        </Text>
-                      </div>
-                    ))}
-                  </div>
-                )}
-                {d.event.body && (
-                  <Text size={200} style={{ whiteSpace: "pre-wrap" }}>
-                    {d.event.body}
-                  </Text>
-                )}
-              </>
-            )}
+                  )}
+                </>
+              )}
+            </div>
           </DialogContent>
           <DialogActions>
             {ev.hasAttendees && (
@@ -741,7 +746,7 @@ function Thumb({ api, file, onOpen }: { api: MeetApi; file: ChatFile; onOpen: (f
   const s = useStyles();
   const url = useBlobUrl(() => api.thumb(file), `t${file.id}`);
   return (
-    <button className={s.photo} onClick={() => onOpen(file)} title={file.name}>
+    <button className={mergeClasses("nx-lift", s.photo)} data-row={file.id} onClick={() => onOpen(file)} title={file.name}>
       {url ? <img src={url} alt={file.name} className={s.photoImg} loading="lazy" /> : <Spinner size="tiny" />}
     </button>
   );
@@ -776,7 +781,7 @@ export function ChatFilesTab({ api, chat, pictures, onPicture, onSave, report }:
     );
   const when = (t: number) => new Date(t * 1000).toLocaleDateString(LOCALE, { day: "2-digit", month: "2-digit", year: "numeric" });
   return (
-    <div className={s.files}>
+    <div className={s.files} data-list={chat} data-moves={pictures ? "grid" : undefined}>
       {pictures ? (
         <div className={s.photos}>
           {list.map((m) => m.file && <Thumb key={m.id} api={api} file={m.file} onOpen={onPicture} />)}
@@ -794,7 +799,7 @@ export function ChatFilesTab({ api, chat, pictures, onPicture, onSave, report }:
           {list.map(
             (m) =>
               m.file && (
-                <div key={m.id} className={s.fileRow}>
+                <div key={m.id} data-row={m.id} className={s.fileRow}>
                   <FileIcon name={m.file.name} />
                   <Text truncate wrap={false} className={s.ellipsis}>
                     {m.file.name}
@@ -854,12 +859,14 @@ export function EmojiButton({ onPick, disabled, label, icon, small }: { onPick: 
             </button>
           ))}
         </div>
-        <div className={s.emojiGrid}>
-          {EMOJIS[cats[cat]].split(" ").map((e) => (
-            <button key={e} className={s.emoji} onClick={() => onPick(e)}>
-              {e}
-            </button>
-          ))}
+        <div data-frame={`|${cat}`} data-way="x">
+          <div className={s.emojiGrid}>
+            {EMOJIS[cats[cat]].split(" ").map((e) => (
+              <button key={e} className={mergeClasses("nx-press", s.emoji)} onClick={() => onPick(e)}>
+                {e}
+              </button>
+            ))}
+          </div>
         </div>
       </PopoverSurface>
     </Popover>
@@ -872,7 +879,7 @@ function GifCell({ api, gif, onPick }: { api: MeetApi; gif: Gif; onPick: () => v
   const s = useStyles();
   const url = useBlobUrl(() => api.gifPreview(gif.id), gif.id);
   return (
-    <button className={s.gifCell} style={{ aspectRatio: `${gif.width}/${gif.height}` }} title={gif.title} onClick={onPick}>
+    <button className={s.gifCell} data-row={gif.id} style={{ aspectRatio: `${gif.width}/${gif.height}` }} title={gif.title} onClick={onPick}>
       {url && <img src={url} alt={gif.title} style={{ width: "100%", height: "100%", objectFit: "cover", display: "block" }} />}
     </button>
   );
@@ -966,7 +973,7 @@ export function GifButton({ api, chat, disabled, takeText, sendFile, onSent, rep
           ) : (
             <>
               {state?.search !== false && <Input value={q} onChange={(_, d) => setQ(d.value)} contentBefore={<Search16Regular />} placeholder={tl("GIFs suchen")} autoFocus />}
-              <div className={s.gifGrid} style={state?.search === false ? { height: "auto", maxHeight: 300 } : undefined} onScroll={(e) => more(e.currentTarget)}>
+              <div className={s.gifGrid} data-list={gifs ? q.trim() : "/"} data-moves="grid" style={state?.search === false ? { height: "auto", maxHeight: 300 } : undefined} onScroll={(e) => more(e.currentTarget)}>
                 {!q.trim() && recent.length > 0 && (
                   <>
                     <div className={s.gifSec}>{tl("In diesem Chat gesendet")}</div>

@@ -6,7 +6,7 @@
 // side passes the call as `__ONDURA_RING__`; answering opens the Meet
 // window, which joins the call.
 
-import { useEffect } from "react";
+import { useEffect, type CSSProperties } from "react";
 import { Button, Text, Tooltip, makeStyles, mergeClasses, tokens } from "@fluentui/react-components";
 import { Call20Filled, CallEnd20Filled, Dismiss16Regular, Video20Filled } from "@fluentui/react-icons";
 import { invoke } from "@tauri-apps/api/core";
@@ -67,7 +67,7 @@ export function RingWindow() {
           <Button appearance="transparent" size="small" className={s.close} icon={<Dismiss16Regular />} onClick={dismiss} />
         </Tooltip>
       </div>
-      <div className={s.middle}>
+      <div className={mergeClasses("nx-in", s.middle)}>
         <PersonAvatar email={ring.email || null} name={ring.name} size={72} className={s.ringed} />
         <Text size={400} weight="semibold" className={s.name}>
           {who}
@@ -76,7 +76,7 @@ export function RingWindow() {
           {sub}
         </Text>
       </div>
-      <div className={s.buttons}>
+      <div className={mergeClasses("nx-in", s.buttons)} style={{ "--wait": "90ms" } as CSSProperties}>
         <Tooltip content={tl("Mit Video annehmen")} relationship="label">
           <Button appearance="transparent" className={mergeClasses(s.btn, s.ok)} icon={<Video20Filled />} onClick={() => answer(true)} />
         </Tooltip>

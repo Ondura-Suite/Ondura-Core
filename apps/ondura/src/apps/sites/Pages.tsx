@@ -15,6 +15,7 @@ import { Confirm, fmtDate, fmtDateTime, fmtTime, Markdown, openExternal, Person,
 import { RecipientInput } from "../mail/RecipientInput";
 import { addressesIn } from "../../lib/onduraPeople";
 import { FileIcon } from "../../shell/fileIcon";
+import { useRowIds } from "../../shell/motion";
 import { table } from "../../lib/table";
 
 const GRID: Record<PageSection["kind"], string> = table({ one: "1fr", two: "1fr 1fr", three: "1fr 1fr 1fr", left: "2fr 1fr", right: "1fr 2fr" });
@@ -61,26 +62,33 @@ export function PageView({ ctx, pageId, onDeleted, onSaved }: { ctx: Ctx; pageId
     setEditing(false);
     void load();
   }, [pageId]);
-  if (error && !page)
+  if (!page)
     return (
-      <MessageBar intent="error">
-        <MessageBarBody>{error}</MessageBarBody>
-      </MessageBar>
+      <div data-frame="">
+        {error ? (
+          <MessageBar intent="error">
+            <MessageBarBody>{error}</MessageBarBody>
+          </MessageBar>
+        ) : (
+          <Spinner />
+        )}
+      </div>
     );
-  if (!page) return <Spinner />;
   if (editing)
     return (
-      <PageEditor
-        ctx={ctx}
-        page={page}
-        onClose={(saved) => {
-          setEditing(false);
-          if (saved) void load().then(onSaved);
-        }}
-      />
+      <div data-frame="edit">
+        <PageEditor
+          ctx={ctx}
+          page={page}
+          onClose={(saved) => {
+            setEditing(false);
+            if (saved) void load().then(onSaved);
+          }}
+        />
+      </div>
     );
   return (
-    <div className={s.narrow}>
+    <div className={s.narrow} data-frame={page.id} data-step={30}>
       <div className={s.row}>
         <div className={s.grow}>
           <Text size={700} weight="semibold" block>
@@ -339,7 +347,7 @@ function Thumb({ ctx, e }: { ctx: Ctx; e: DriveEntry }) {
   useEffect(() => {
     void onduraImageUrl(ctx.account.key, `/cloud/thumb/${e.id}`).then(setUrl);
   }, [ctx.account.key, e.id]);
-  return <div style={{ aspectRatio: "1", borderRadius: 8, background: url ? `center / cover no-repeat url(${url})` : "var(--colorNeutralBackground3)", cursor: "pointer" }} title={e.name} onClick={() => void openEntry(ctx.api, e)} />;
+  return <div className="nx-lift" style={{ aspectRatio: "1", borderRadius: 8, background: url ? `center / cover no-repeat url(${url})` : "var(--colorNeutralBackground3)", cursor: "pointer" }} title={e.name} onClick={() => void openEntry(ctx.api, e)} />;
 }
 
 function GalleryPart({ ctx, part, limit }: { ctx: Ctx; part: WebPart; limit: number }) {
@@ -405,6 +413,10 @@ export function PageEditor({ ctx, page, onClose }: { ctx: Ctx; page: Page; onClo
   const [sections, setSections] = useState<PageSection[] | null>(() => (page.layout?.sections.length ? structuredClone(page.layout.sections) : null));
   const [error, setError] = useState<string | null>(null);
   const [busy, setBusy] = useState(false);
+  // Sections and parts have no ids: names for their movement (shell/motion.ts).
+  const sectionIds = useRowIds(sections ?? []);
+  const parts = (sections ?? []).flatMap((sec) => sec.columns.flat());
+  const partIds = useRowIds(parts);
 
   const save = async () => {
     setBusy(true);
@@ -428,7 +440,7 @@ export function PageEditor({ ctx, page, onClose }: { ctx: Ctx; page: Page; onClo
     });
 
   return (
-    <div className={s.narrow}>
+    <div className={s.narrow} data-list="sections">
       <div className={s.row}>
         <Text size={600} weight="semibold" className={s.grow}>
           {page.id ? tl("Seite bearbeiten") : news ? tl("Neue Neuigkeit") : tl("Neue Seite")}
@@ -453,14 +465,14 @@ export function PageEditor({ ctx, page, onClose }: { ctx: Ctx; page: Page; onClo
         </div>
       </div>
       {!sections && (
-        <div className={s.card}>
+        <div className={s.card} data-row="text">
           <Field label={tl("Inhalt")} hint={tl("In Markdown schreiben: # Überschrift, **fett**, - Liste, [Link](https://…).")}>
             <Textarea className={s.textarea} value={body} onChange={(_, d) => setBody(d.value)} resize="vertical" rows={16} />
           </Field>
         </div>
       )}
       {sections?.map((sec, i) => (
-        <div key={i} className={s.card} style={{ border: "1px dashed var(--colorNeutralStroke1)" }}>
+        <div key={i} data-row={`s${sectionIds[i]}`} className={s.card} style={{ border: "1px dashed var(--colorNeutralStroke1)" }}>
           <div className={s.row}>
             <Text weight="semibold" className={s.grow}>
               {tl("Abschnitt {0}", i + 1)}
@@ -497,6 +509,7 @@ export function PageEditor({ ctx, page, onClose }: { ctx: Ctx; page: Page; onClo
                 {col.map((p, k) => (
                   <PartEditor
                     key={k}
+                    row={`p${partIds[parts.indexOf(p)]}`}
                     ctx={ctx}
                     part={p}
                     onChange={(patch) => setPart(i, c, k, patch)}
@@ -536,7 +549,7 @@ export function PageEditor({ ctx, page, onClose }: { ctx: Ctx; page: Page; onClo
         </div>
       ))}
       {sections && (
-        <div>
+        <div data-row="add">
           <Button icon={<Add20Regular />} onClick={() => setSections((ss) => [...(ss ?? []), { kind: "one", emphasis: false, columns: [[]] }])}>
             {tl("Abschnitt hinzufügen")}
           </Button>
@@ -546,7 +559,7 @@ export function PageEditor({ ctx, page, onClose }: { ctx: Ctx; page: Page; onClo
   );
 }
 
-function PartEditor({ ctx, part, onChange, onRemove, onMove }: { ctx: Ctx; part: WebPart; onChange: (p: Partial<WebPart>) => void; onRemove: () => void; onMove: (d: number) => void }) {
+function PartEditor({ row, ctx, part, onChange, onRemove, onMove }: { row: string; ctx: Ctx; part: WebPart; onChange: (p: Partial<WebPart>) => void; onRemove: () => void; onMove: (d: number) => void }) {
   const s = useSiteStyles();
   const [docs, setDocs] = useState<(DriveEntry & { path?: string })[] | null>(null);
   const [notebooks, setNotebooks] = useState<{ id: number; name: string; siteId: number }[] | null>(null);
@@ -574,7 +587,7 @@ function PartEditor({ ctx, part, onChange, onRemove, onMove }: { ctx: Ctx; part:
     </Field>
   );
   return (
-    <div className={s.card} style={{ boxShadow: "none", border: "1px solid var(--colorNeutralStroke2)", gap: 8, padding: "10px 12px" }}>
+    <div data-row={row} className={s.card} style={{ boxShadow: "none", border: "1px solid var(--colorNeutralStroke2)", gap: 8, padding: "10px 12px" }}>
       <div className={s.row} style={{ flexWrap: "nowrap" }}>
         <Text weight="semibold" className={s.grow}>
           {partName(part.kind)}

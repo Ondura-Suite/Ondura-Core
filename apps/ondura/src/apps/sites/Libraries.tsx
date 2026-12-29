@@ -60,13 +60,13 @@ export function Libraries({ api, account }: { api: SitesApi; account: OnduraAcco
 
   if (doc)
     return (
-      <div className={s.scroll}>
+      <div className={s.scroll} data-frame={`doc${doc.id}`}>
         <DocEditor key={doc.id} api={api} account={account} entry={doc} onClose={() => setDoc(null)} />
       </div>
     );
   return (
-    <div className={s.scroll}>
-      <div className={s.narrow}>
+    <div className={s.scroll} data-frame="libraries">
+      <div className={s.narrow} data-frame={open ? `library${open.id}` : list ? "all" : ""}>
         {error && (
           <MessageBar intent="error">
             <MessageBarBody>{error}</MessageBarBody>
@@ -124,10 +124,10 @@ export function Libraries({ api, account }: { api: SitesApi; account: OnduraAcco
             {list?.length === 0 && <Text className={s.muted}>{tl("Sie sind noch in keiner Bibliothek Mitglied.")}</Text>}
             {!!list?.length && (
               <section className={s.card} style={{ padding: 0 }}>
-                <table className={s.table}>
+                <table className={s.table} data-list="libraries">
                   <tbody>
                     {list.map((l) => (
-                      <tr key={l.id} className={s.rowLink} onClick={() => setOpen(l)}>
+                      <tr key={l.id} data-row={l.id} className={s.rowLink} onClick={() => setOpen(l)}>
                         <td>
                           <span className={s.row} style={{ flexWrap: "nowrap" }}>
                             <Library20Regular />
@@ -219,7 +219,7 @@ function MembersDialog({ account, library, onClose }: { account: OnduraAccount; 
       <DialogSurface style={{ maxWidth: 560 }}>
         <DialogBody>
           <DialogTitle>{tl("Mitglieder von „{0}“", library.name)}</DialogTitle>
-          <DialogContent style={{ display: "flex", flexDirection: "column", gap: 12 }}>
+          <DialogContent data-list="members" style={{ display: "flex", flexDirection: "column", gap: 12 }}>
             <div style={{ display: "flex", gap: 8, alignItems: "flex-end" }}>
               <Field label={tl("Person")} style={{ flex: 1 }}>
                 <RecipientInput appearance="outline" value={email} onChange={setEmail} />
@@ -237,7 +237,7 @@ function MembersDialog({ account, library, onClose }: { account: OnduraAccount; 
             </div>
             {!list && !error && <Spinner size="small" />}
             {list?.map((m) => (
-              <div key={m.id} style={{ display: "flex", alignItems: "center", gap: 8 }}>
+              <div key={m.id} data-row={m.id} style={{ display: "flex", alignItems: "center", gap: 8 }}>
                 <span style={{ flex: 1, minWidth: 0 }}>
                   <Person name={m.name || m.email} email={m.email} />
                 </span>

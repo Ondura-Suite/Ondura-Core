@@ -1,5 +1,6 @@
 import { useCallback, useEffect, useLayoutEffect, useMemo, useRef, useState } from "react";
 import { openDropped, useFileDrop } from "../../shell/fileDrop";
+import { useRowIds } from "../../shell/motion";
 import { createPortal } from "react-dom";
 import { useEditorState } from "@tiptap/react";
 import { Button, Menu, MenuDivider, MenuItem, MenuList, MenuPopover, Spinner, Text, makeStyles, tokens } from "@fluentui/react-components";
@@ -1722,10 +1723,11 @@ function SlidesEditor() {
   const virtualTarget = (x: number, y: number) => ({ getBoundingClientRect: () => ({ x, y, left: x, top: y, right: x, bottom: y, width: 0, height: 0, toJSON: () => ({}) }) as DOMRect });
   const handleSize = 10 / scale;
 
+  const ids = useRowIds(pres.slides);
   const thumbs = useMemo(
     () =>
       pres.slides.map((sl, i) => (
-        <div key={i}>
+        <div key={i} data-row={ids[i]}>
           {(pres.sections ?? []).filter((sec) => sec.start === i).map((sec) => (
             <div key={`sec${i}`} className="nx-section" onDoubleClick={() => setSectionEdit({ index: i, name: sec.name })} onClick={() => goSlide(i)} title={tl("Doppelklicken zum Umbenennen")}>
               {sec.name}
@@ -1889,7 +1891,7 @@ function SlidesEditor() {
           mediaInput.current.click();
         }}
       />
-      <div className={s.main}>
+      <div className={s.main} data-frame={editMaster ? "master" : viewMode}>
         {a11yOpen && <AccessibilityPane issues={a11yIssues} onClose={() => setA11yOpen(false)} onRefresh={() => setA11yTick((n) => n + 1)} />}
         <AltTextDialog
           open={!!altFor}
@@ -1904,7 +1906,7 @@ function SlidesEditor() {
         {viewMode === "outline" && !editMaster ? (
           <OutlineView pres={pres} index={index} onGo={(i) => (setIndex(i), setSelected([]))} />
         ) : viewMode !== "sorter" && (
-        <div className="nx-thumbs" onDragLeave={() => setDropAt(null)}>
+        <div className="nx-thumbs" data-part data-list="slides" data-moves="quiet" onDragLeave={() => setDropAt(null)}>
           {editMaster ? (
             <div className="nx-thumb nx-thumb-active">
               <span className="nx-thumb-num">M</span>
@@ -1922,7 +1924,7 @@ function SlidesEditor() {
         )}
         {viewMode === "sorter" && !editMaster && <SorterView pres={pres} index={index} onGo={(i) => (setIndex(i), setSelected([]))} onOpen={(i) => (setIndex(i), setViewMode("normal"))} />}
         {viewMode === "notes" && !editMaster && <NotesPageView pres={pres} slide={slide} onNotes={(v) => setPresState((p) => ({ ...p, slides: p.slides.map((sl, i) => (i === index ? { ...sl, notes: v } : sl)) }))} />}
-        <div className={s.editor} {...imageDrop.props} style={(viewMode === "sorter" || viewMode === "notes") && !editMaster ? { display: "none" } : undefined}>
+        <div className={s.editor} {...imageDrop.props} data-part style={(viewMode === "sorter" || viewMode === "notes") && !editMaster ? { display: "none" } : undefined}>
           <div ref={canvasRef} className="nx-slide-canvas" style={{ display: "flex" }} onPointerDownCapture={() => (focusArea.current = "slide")} onMouseDown={(e) => e.target === canvasRef.current && (editingId !== null ? stopEditing() : setSelected([]))}>
             <div ref={stageRef} className="nx-stage" style={{ width: pres.width * scale, height: pres.height * scale, flexShrink: 0 }} onMouseDown={onStageDown} onContextMenu={onStageMenu}>
               <div style={{ transform: `scale(${scale})`, transformOrigin: "0 0", width: pres.width, height: pres.height, position: "relative", filter: colorMode === "gray" ? "grayscale(1)" : colorMode === "bw" ? "grayscale(1) contrast(8)" : undefined }}>
@@ -2031,7 +2033,7 @@ function SlidesEditor() {
               </div>
             </div>
             {loading && (
-              <div className={s.loading}>
+              <div className={s.loading} data-surface="veil">
                 <Spinner label={tl("Präsentation wird geöffnet…")} />
               </div>
             )}
@@ -2039,6 +2041,7 @@ function SlidesEditor() {
           {showNotes && (
             <textarea
               className="nx-notes"
+              data-surface="bar"
               placeholder={tl("Klicken Sie, um Notizen hinzuzufügen")}
               value={slide.notes}
               onChange={(e) => {

@@ -1,4 +1,5 @@
 import { makeStyles, mergeClasses, shorthands, tokens, type FluentProviderCustomStyleHooks } from "@fluentui/react-components";
+import { POP } from "./motion";
 
 // Fluent controls get the material of the logos: the accent button is the
 // coloured shape itself (a diagonal gradient in the app's tones with a light
@@ -25,27 +26,66 @@ const useStyles = makeStyles({
   // Narrow comboboxes (font size) must not push their chevron out of the box.
   comboInput: { minWidth: 0, width: "100%" },
   comboRoot: { boxSizing: "border-box" },
+  // A button gives way a little when pressed and springs back.
+  press: {
+    transitionProperty: "background, border, color, box-shadow, scale",
+    transitionDuration: "0.14s, 0.14s, 0.14s, 0.2s, 0.26s",
+    transitionTimingFunction: `ease, ease, ease, ease, ${POP}`,
+    ":hover:active": { scale: "0.95", transitionDuration: "0.14s, 0.14s, 0.14s, 0.2s, 0.07s" },
+    "@media (prefers-reduced-motion: reduce)": { transitionDuration: "0.01ms", ":hover:active": { scale: "none", transitionDuration: "0.01ms" } },
+  },
+  field: {
+    transitionProperty: "border-color, box-shadow, background-color",
+    transitionDuration: "0.16s",
+    "@media (prefers-reduced-motion: reduce)": { transitionDuration: "0.01ms" },
+  },
 });
 
 function useButtonGlass(state: unknown) {
   const s = useStyles();
   const st = state as { appearance?: string; disabled?: boolean; disabledFocusable?: boolean; root: { className?: string } };
   if (st.disabled || st.disabledFocusable) return;
-  if (st.appearance === "primary") st.root.className = mergeClasses(st.root.className, s.primary);
-  else if (st.appearance === "secondary") st.root.className = mergeClasses(st.root.className, s.secondary);
+  st.root.className = mergeClasses(st.root.className, s.press, st.appearance === "primary" && s.primary, st.appearance === "secondary" && s.secondary);
 }
 
 function useInputGlass(state: unknown) {
   const s = useStyles();
   const st = state as { root: { className?: string } };
-  st.root.className = mergeClasses(st.root.className, s.input);
+  st.root.className = mergeClasses(st.root.className, s.input, s.field);
+  showsList(state);
 }
 
 function useComboGlass(state: unknown) {
   const s = useStyles();
   const st = state as { root: { className?: string }; input?: { className?: string } };
-  st.root.className = mergeClasses(st.root.className, s.input, s.comboRoot);
+  st.root.className = mergeClasses(st.root.className, s.input, s.field, s.comboRoot);
   if (st.input) st.input.className = mergeClasses(st.input.className, s.comboInput);
+  showsList(state);
+}
+
+// Surfaces that Fluent hides before it takes them out of the page say so:
+// that is the moment they leave (motion.ts).
+const shown = (slot: object | undefined, is: boolean) => slot && Object.assign(slot, { "data-shown": is });
+
+function showsList(state: unknown) {
+  const st = state as { listbox?: object; open?: boolean };
+  shown(st.listbox, !!st.open);
+}
+
+function useDialogShown(state: unknown) {
+  const st = state as { root: object; backdrop?: object; open: boolean };
+  shown(st.root, st.open);
+  shown(st.backdrop, st.open);
+}
+
+function useTooltipShown(state: unknown) {
+  const st = state as { content: object; visible: boolean };
+  shown(st.content, st.visible);
+}
+
+function useToastShown(state: unknown) {
+  const st = state as { root: object; visible: boolean };
+  shown(st.root, st.visible);
 }
 
 export const glassStyleHooks: FluentProviderCustomStyleHooks = {
@@ -55,4 +95,7 @@ export const glassStyleHooks: FluentProviderCustomStyleHooks = {
   useInputStyles_unstable: useInputGlass,
   useComboboxStyles_unstable: useComboGlass,
   useDropdownStyles_unstable: useInputGlass,
+  useDialogSurfaceStyles_unstable: useDialogShown,
+  useTooltipStyles_unstable: useTooltipShown,
+  useToastContainerStyles_unstable: useToastShown,
 };

@@ -116,12 +116,13 @@ export function CommentsPane({
   const replies = (id: number) => comments.filter((c) => c.parent === id);
   const fmt = (d: string) => (d ? new Date(d).toLocaleString(LOCALE, { day: "2-digit", month: "2-digit", year: "numeric", hour: "2-digit", minute: "2-digit" }) : "");
   return (
-    <div className={s.pane}>
+    <div className={s.pane} data-surface="side">
       {comments
         .filter((c) => ranges.has(c.id) && c.parent == null)
         .map((c) => (
           <div
             key={c.id}
+            data-surface="card"
             ref={(el) => {
               cards.current[c.id] = el;
             }}

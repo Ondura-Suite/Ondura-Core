@@ -32,6 +32,7 @@ import {
   Text,
   Textarea,
   Tooltip,
+  mergeClasses,
   tokens,
 } from "@fluentui/react-components";
 import {
@@ -179,16 +180,22 @@ function Sites({ account }: { account: OnduraAccount }) {
     <div className={s.root}>
       <SuiteHeader appName={tl("Sites")} logo="/sites.svg" searchPlaceholder={tl("Websites suchen")} onSearch={setFilter} />
       <div className={s.main}>
-        <nav className={s.rail}>
+        <nav className={s.rail} data-mark="::after">
           <div style={{ padding: "12px 12px 6px" }}>
             <Button appearance="primary" icon={<Add20Regular />} style={{ width: "100%" }} onClick={() => setNewSite(true)}>
               {tl("Website erstellen")}
             </Button>
           </div>
-          <div className={s.railList}>
+          <div className={s.railList} data-list="sites">
             {!sites && !error && <Spinner size="small" />}
             {shown.map((x) => (
-              <button key={x.id} className={`${s.railItem} ${x.id === current && !myFiles ? s.railActive : ""}`} onClick={() => (setCurrent(x.id), setMyFiles(false))}>
+              <button
+                key={x.id}
+                data-row={x.id}
+                data-on={(x.id === current && !myFiles) || undefined}
+                className={mergeClasses(s.railItem, x.id === current && !myFiles && s.railActive)}
+                onClick={() => (setCurrent(x.id), setMyFiles(false))}
+              >
                 <SiteLogo name={x.name} size={32} />
                 <span className={s.railText}>
                   <span className={s.ellipsis} style={{ fontWeight: 600 }}>
@@ -205,17 +212,17 @@ function Sites({ account }: { account: OnduraAccount }) {
             )}
           </div>
           <div style={{ padding: "6px 8px 10px", borderTop: "1px solid var(--colorNeutralStroke2)" }}>
-            <button className={`${s.railItem} ${myFiles === "files" ? s.railActive : ""}`} onClick={() => setMyFiles("files")}>
+            <button data-on={myFiles === "files" || undefined} className={mergeClasses(s.railItem, myFiles === "files" && s.railActive)} onClick={() => setMyFiles("files")}>
               <Folder20Regular />
               <span>{tl("Meine Dateien")}</span>
             </button>
-            <button className={`${s.railItem} ${myFiles === "libraries" ? s.railActive : ""}`} onClick={() => setMyFiles("libraries")}>
+            <button data-on={myFiles === "libraries" || undefined} className={mergeClasses(s.railItem, myFiles === "libraries" && s.railActive)} onClick={() => setMyFiles("libraries")}>
               <Library20Regular />
               <span>{tl("Bibliotheken")}</span>
             </button>
           </div>
         </nav>
-        <div className={s.content}>
+        <div className={s.content} data-frame={handed ? `doc${handed.id}` : myFiles || (current ? `site${current}` : sites ? "none" : "")}>
           {error && (
             <MessageBar intent="error">
               <MessageBarBody>{error}</MessageBarBody>
@@ -289,12 +296,16 @@ function SiteView({ api, account, siteId, onSitesChanged, onDeleted }: { api: Si
   useEffect(() => void load(), [load]);
 
   if (!site)
-    return error ? (
-      <MessageBar intent="error">
-        <MessageBarBody>{error}</MessageBarBody>
-      </MessageBar>
-    ) : (
-      <Spinner style={{ marginTop: 40 }} />
+    return (
+      <div style={{ display: "contents" }} data-frame="">
+        {error ? (
+          <MessageBar intent="error">
+            <MessageBarBody>{error}</MessageBarBody>
+          </MessageBar>
+        ) : (
+          <Spinner style={{ marginTop: 40 }} />
+        )}
+      </div>
     );
 
   const owner = site.role === "owner";
@@ -319,7 +330,7 @@ function SiteView({ api, account, siteId, onSitesChanged, onDeleted }: { api: Si
   const home = site.pages.filter((p) => !p.news).sort((a, b) => a.created - b.created)[0];
 
   return (
-    <>
+    <div style={{ display: "contents" }} data-frame={siteId}>
       <header className={s.siteHead}>
         <div className={s.siteTitleRow}>
           <SiteLogo name={site.site.name} />
@@ -421,7 +432,7 @@ function SiteView({ api, account, siteId, onSitesChanged, onDeleted }: { api: Si
           <Tab value="members">{tl("Mitglieder")}</Tab>
         </TabList>
       </header>
-      <div className={s.scroll}>
+      <div className={s.scroll} data-frame={view.kind === "doc" ? `doc${view.entry.id}` : "id" in view ? `${view.kind}${view.id}` : view.kind}>
         {error && (
           <MessageBar intent="error" style={{ marginBottom: 12 }}>
             <MessageBarBody>{error}</MessageBarBody>
@@ -456,7 +467,7 @@ function SiteView({ api, account, siteId, onSitesChanged, onDeleted }: { api: Si
       {newList && <ListEditor api={api} site={site.site.id} list={null} onClose={(changed, id) => (setNewList(false), changed && (void load(), id && setView({ kind: "list", id })))} />}
       {newLibrary && <LibraryDialog api={api} site={site.site.id} onClose={(id) => (setNewLibrary(false), id && (void load(), setView({ kind: "library", id })))} />}
       <Confirm text={ask?.text ?? null} onAnswer={(yes) => (yes && ask?.then(), setAsk(null))} />
-    </>
+    </div>
   );
 }
 
@@ -501,7 +512,7 @@ function PageListView({ ctx, news, writable, onNew }: { ctx: Ctx; news: boolean;
   const s = useSiteStyles();
   const pages = ctx.site.pages.filter((p) => p.news === news).sort((a, b) => (news ? b.created - a.created : a.title.localeCompare(b.title)));
   return (
-    <div className={s.narrow}>
+    <div className={s.narrow} data-list={news ? "news" : "pages"}>
       <div className={s.row}>
         <Text size={600} weight="semibold" className={s.grow}>
           {news ? tl("Neuigkeiten") : tl("Seiten")}
@@ -514,7 +525,7 @@ function PageListView({ ctx, news, writable, onNew }: { ctx: Ctx; news: boolean;
       </div>
       {pages.length === 0 && <Text className={s.muted}>{news ? tl("Noch keine Neuigkeiten.") : tl("Noch keine Seiten.")}</Text>}
       {pages.map((p) => (
-        <section key={p.id} className={`${s.card} ${s.rowLink}`} onClick={() => ctx.onOpenPage(p.id)}>
+        <section key={p.id} data-row={p.id} className={`${s.card} ${s.rowLink} nx-lift`} onClick={() => ctx.onOpenPage(p.id)}>
           <Text weight="semibold" size={400}>
             {p.title}
           </Text>
@@ -606,13 +617,13 @@ function MyFiles({ api, account }: { api: SitesApi; account: OnduraAccount }) {
   };
   if (doc)
     return (
-      <div className={s.scroll}>
+      <div className={s.scroll} data-frame={`doc${doc.id}`}>
         <DocEditor key={doc.id} api={api} account={account} entry={doc} onClose={() => setDoc(null)} />
       </div>
     );
   return (
-    <div className={s.scroll}>
-      <div className={s.narrow}>
+    <div className={s.scroll} data-frame="files">
+      <div className={s.narrow} data-frame={tab === "files" ? (drive ? tab : "") : folder ? `folder${folder.id}` : list ? tab : ""}>
         <div className={s.row}>
           <TabList selectedValue={tab} onTabSelect={(_, d) => (setTab(d.value as typeof tab), setQuery(""))} className={s.grow}>
             <Tab value="files">{tl("Meine Dateien")}</Tab>
@@ -629,29 +640,29 @@ function MyFiles({ api, account }: { api: SitesApi; account: OnduraAccount }) {
           </MessageBar>
         )}
         {tab === "files" && drive && (
-          <div style={{ width: "100%" }}>
+          <div style={{ width: "100%" }} data-part>
             <LibraryPage api={api} account={account} drive={drive.id} name={drive.name} role="owner" onOpenDoc={setDoc} />
           </div>
         )}
         {tab !== "files" && folder && (
           <>
-            <div>
+            <div data-part>
               <Button appearance="subtle" icon={<ArrowLeft20Regular />} onClick={() => setFolder(null)}>
                 {tl("Zurück")}
               </Button>
             </div>
-            <div style={{ width: "100%" }}>
+            <div style={{ width: "100%" }} data-part>
               <LibraryPage api={api} account={account} drive={folder.drive} name={folder.name} role="editor" folder={folder.id} onOpenDoc={setDoc} />
             </div>
           </>
         )}
         {tab !== "files" && !folder && !list && !error && <Spinner size="small" />}
         {tab !== "files" && !folder && list?.length === 0 && (
-          <Text className={s.muted}>{tab === "search" ? tl("Nichts gefunden.") : tab === "recent" ? tl("Noch keine Dateien.") : tab === "favorites" ? tl("Noch keine Favoriten. Markieren Sie Dateien über ihr Menü „⋯“ als Favorit.") : tl("Noch hat niemand etwas mit Ihnen geteilt.")}</Text>
+          <Text className={s.muted} data-part="">{tab === "search" ? tl("Nichts gefunden.") : tab === "recent" ? tl("Noch keine Dateien.") : tab === "favorites" ? tl("Noch keine Favoriten. Markieren Sie Dateien über ihr Menü „⋯“ als Favorit.") : tl("Noch hat niemand etwas mit Ihnen geteilt.")}</Text>
         )}
         {tab !== "files" && !folder && !!list?.length && (
-          <section className={s.card} style={{ padding: 0, overflowX: "auto" }}>
-            <table className={s.table}>
+          <section className={s.card} style={{ padding: 0, overflowX: "auto" }} data-part>
+            <table className={s.table} data-list={tab}>
               <thead>
                 <tr>
                   <th style={{ cursor: "default" }}>{tl("Name")}</th>
@@ -662,7 +673,7 @@ function MyFiles({ api, account }: { api: SitesApi; account: OnduraAccount }) {
               </thead>
               <tbody>
                 {list.map((f) => (
-                  <tr key={`${f.kind}-${f.id}`} className={s.rowLink} onClick={() => open(f)}>
+                  <tr key={`${f.kind}-${f.id}`} data-row={`${f.kind}-${f.id}`} className={s.rowLink} onClick={() => open(f)}>
                     <td>
                       <span className={s.row} style={{ flexWrap: "nowrap" }}>
                         <FileIcon name={f.name} folder={f.kind === "folder"} doc={f.kind === "doc"} />
@@ -720,6 +731,8 @@ function CalendarView({ api, site, server, writable, onChanged }: { api: SitesAp
     return Math.floor(d.getTime() / 1000);
   });
   const [events, setEvents] = useState<SiteEvent[] | null>(null);
+  /** The first day of the events on the page. */
+  const [shown, setShown] = useState(from);
   const [error, setError] = useState<string | null>(null);
   const [open, setOpen] = useState<SiteEvent | "new" | null>(null);
   const [copied, setCopied] = useState(false);
@@ -737,7 +750,7 @@ function CalendarView({ api, site, server, writable, onChanged }: { api: SitesAp
   const load = useCallback(
     () =>
       api.events(site.site.id, from, from + 60 * day).then(
-        (r) => setEvents(r.events.sort((a, b) => a.start - b.start)),
+        (r) => (setEvents(r.events.sort((a, b) => a.start - b.start)), setShown(from)),
         (e) => setError(errorMessage(e)),
       ),
     [api, site.site.id, from],
@@ -776,30 +789,32 @@ function CalendarView({ api, site, server, writable, onChanged }: { api: SitesAp
         </MessageBar>
       )}
       {!events && <Spinner />}
-      {events?.length === 0 && <Text className={s.muted}>{tl("Keine Termine in diesem Zeitraum.")}</Text>}
-      {[...byDay.entries()].map(([k, list]) => (
-        <section key={k} className={s.card}>
-          <Text weight="semibold">{new Date(list[0].start * 1000).toLocaleDateString(LOCALE, { weekday: "long", day: "numeric", month: "long", year: "numeric" })}</Text>
-          {list.map((e) => (
-            <div key={`${e.id}-${e.start}`} className={`${s.row} ${s.rowLink}`} style={{ flexWrap: "nowrap", padding: "4px 0" }} onClick={() => setOpen(e)}>
-              <Text className={s.muted} style={{ width: 110, flexShrink: 0 }}>
-                {e.allDay ? tl("Ganztägig") : `${fmtTime(e.start)}–${fmtTime(e.end)}`}
-              </Text>
-              <div className={s.railText}>
-                <Text weight="semibold">
-                  {e.title}
-                  {e.recurrence || e.seriesStart ? " ↻" : ""}
+      <div style={{ display: "contents" }} data-frame={events ? `days|${shown}` : ""} data-way="x" data-step={20}>
+        {events?.length === 0 && <Text className={s.muted}>{tl("Keine Termine in diesem Zeitraum.")}</Text>}
+        {[...byDay.entries()].map(([k, list]) => (
+          <section key={k} className={s.card}>
+            <Text weight="semibold">{new Date(list[0].start * 1000).toLocaleDateString(LOCALE, { weekday: "long", day: "numeric", month: "long", year: "numeric" })}</Text>
+            {list.map((e) => (
+              <div key={`${e.id}-${e.start}`} className={`${s.row} ${s.rowLink}`} style={{ flexWrap: "nowrap", padding: "4px 0" }} onClick={() => setOpen(e)}>
+                <Text className={s.muted} style={{ width: 110, flexShrink: 0 }}>
+                  {e.allDay ? tl("Ganztägig") : `${fmtTime(e.start)}–${fmtTime(e.end)}`}
                 </Text>
-                {e.location && (
-                  <Text size={200} className={s.muted}>
-                    {e.location}
+                <div className={s.railText}>
+                  <Text weight="semibold">
+                    {e.title}
+                    {e.recurrence || e.seriesStart ? " ↻" : ""}
                   </Text>
-                )}
+                  {e.location && (
+                    <Text size={200} className={s.muted}>
+                      {e.location}
+                    </Text>
+                  )}
+                </div>
               </div>
-            </div>
-          ))}
-        </section>
-      ))}
+            ))}
+          </section>
+        ))}
+      </div>
       {open && (
         <EventDialog
           api={api}
@@ -1010,9 +1025,9 @@ export function MembersView({ api, site, onChanged }: { api: SitesApi; site: Sit
           </div>
         </section>
       )}
-      <section className={s.card}>
+      <section className={s.card} data-list="members">
         {site.members.map((m) => (
-          <div key={m.userId} className={s.row} style={{ flexWrap: "nowrap" }}>
+          <div key={m.userId} data-row={m.userId} className={s.row} style={{ flexWrap: "nowrap" }}>
             <div className={s.grow}>
               <Person name={m.name} email={m.email} size={32} />
             </div>

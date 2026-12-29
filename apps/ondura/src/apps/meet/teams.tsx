@@ -108,10 +108,12 @@ const useStyles = makeStyles({
     fontSize: tokens.fontSizeBase300,
     cursor: "pointer",
     textAlign: "left",
+    position: "relative",
     ":hover": { backgroundColor: tokens.colorNeutralBackground1Hover },
     ":hover .teams-menu": { opacity: 1 },
   },
-  channelOn: { backgroundColor: tokens.colorNeutralBackground1Selected, color: tokens.colorNeutralForeground1 },
+  // The pane behind the open channel glides there (shell/motion.ts).
+  channelOn: { color: tokens.colorNeutralForeground1, ":hover": { backgroundColor: "transparent" }, "::after": { content: '""', position: "absolute", inset: 0, zIndex: -1, borderRadius: "inherit", backgroundColor: tokens.colorNeutralBackground1Selected } },
   channelName: { flex: 1, minWidth: 0, overflow: "hidden", textOverflow: "ellipsis", whiteSpace: "nowrap" },
   unread: { fontWeight: tokens.fontWeightBold, color: tokens.colorNeutralForeground1 },
   menu: { opacity: 0, flexShrink: 0 },
@@ -252,8 +254,8 @@ export function TeamsPane(p: { api: MeetApi; account: OnduraAccount; chats: Chat
           </MenuPopover>
         </Menu>
       </div>
-      {find !== null && <Input className={s.search} value={find} onChange={(_, d) => setFind(d.value)} placeholder={tl("Teams und Kanäle suchen")} contentBefore={<Search16Regular />} autoFocus />}
-      <div className={s.scroll}>
+      {find !== null && <div data-surface="bar" className={s.search} style={{ display: "grid" }}><Input value={find} onChange={(_, d) => setFind(d.value)} placeholder={tl("Teams und Kanäle suchen")} contentBefore={<Search16Regular />} autoFocus /></div>}
+      <div className={s.scroll} data-list="teams" data-mark="::after">
         {!data && !error && <Spinner size="small" style={{ marginTop: 24 }} />}
         {error && (
           <MessageBar intent="warning" style={{ margin: 12 }}>
@@ -275,7 +277,7 @@ export function TeamsPane(p: { api: MeetApi; account: OnduraAccount; chats: Chat
           const closed = !!folded[t.id] && !q;
           return (
             <div key={t.id}>
-              <div role="button" tabIndex={0} className={s.team} onClick={() => fold(t.id)} onKeyDown={(e) => e.key === "Enter" && fold(t.id)} onContextMenu={(e) => openContextMenu(e, teamMenu(t))} aria-expanded={!closed} title={t.description || t.name}>
+              <div role="button" tabIndex={0} data-row={`/${t.id}`} className={s.team} onClick={() => fold(t.id)} onKeyDown={(e) => e.key === "Enter" && fold(t.id)} onContextMenu={(e) => openContextMenu(e, teamMenu(t))} aria-expanded={!closed} title={t.description || t.name}>
                 <span className={s.chev}>{closed ? <ChevronRight12Regular /> : <ChevronDown12Regular />}</span>
                 <SiteLogo name={t.name} size={28} />
                 <span className={mergeClasses(s.teamName, closed && t.channels.some((c) => c.unread && !c.muted) && s.unread)}>{t.name}</span>
@@ -283,10 +285,10 @@ export function TeamsPane(p: { api: MeetApi; account: OnduraAccount; chats: Chat
               </div>
               {!closed &&
                 chans.map((c) => (
-                  <div role="button" tabIndex={0} key={c.id} className={mergeClasses(s.channel, c.id === p.current && s.channelOn)} onClick={() => p.onOpen(c.id)} onKeyDown={(e) => e.key === "Enter" && p.onOpen(c.id)} onContextMenu={(e) => openContextMenu(e, channelMenu(t, c))} title={c.name}>
+                  <div role="button" tabIndex={0} key={c.id} data-row={c.id} data-on={c.id === p.current || undefined} className={mergeClasses(s.channel, c.id === p.current && s.channelOn)} onClick={() => p.onOpen(c.id)} onKeyDown={(e) => e.key === "Enter" && p.onOpen(c.id)} onContextMenu={(e) => openContextMenu(e, channelMenu(t, c))} title={c.name}>
                     <span className={mergeClasses(s.channelName, c.unread > 0 && !c.muted && s.unread)}>{c.name}</span>
                     {c.muted && <AlertOff16Regular className={s.muted} />}
-                    {c.unread > 0 && !c.muted && <CounterBadge count={c.unread} size="small" overflowCount={99} />}
+                    {c.unread > 0 && !c.muted && <CounterBadge count={c.unread} data-pop={c.unread} size="small" overflowCount={99} />}
                     {menuButton(() => channelMenu(t, c))}
                   </div>
                 ))}

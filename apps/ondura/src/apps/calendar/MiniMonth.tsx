@@ -34,7 +34,7 @@ export function MiniMonth({ selected, rangeStart, rangeEnd, onSelect }: { select
   const days = Array.from({ length: 42 }, (_, i) => addDays(first, i));
 
   return (
-    <div className={s.root}>
+    <div className={s.root} data-frame={`month|${month.getTime()}`} data-way="x">
       <div className={s.head}>
         <span>{fmtMonth(month)}</span>
         <span>
@@ -42,7 +42,7 @@ export function MiniMonth({ selected, rangeStart, rangeEnd, onSelect }: { select
           <Button size="small" appearance="subtle" icon={<ChevronRight16Regular />} aria-label={tl("Nächster Monat")} onClick={() => setMonth(addMonths(month, 1))} />
         </span>
       </div>
-      <div className={s.grid}>
+      <div className={s.grid} data-part>
         {WEEKDAYS_SHORT.map((d) => (
           <span key={d} className={s.dow}>{d}</span>
         ))}
