@@ -5,6 +5,7 @@
 import { invoke } from "@tauri-apps/api/core";
 import { isTauri } from "./api";
 import { tl } from "./i18n";
+import { forgetPictures, type Picture } from "./pictures";
 
 export interface CloudAccount {
   key: string;
@@ -81,11 +82,9 @@ const delay = (ms: number) => new Promise((r) => setTimeout(r, ms));
 
 // ------------------------------------------------------------------ API --
 
-const photoCache = new Map<string, Promise<string | null>>();
-
 /** Tell every window that accounts were added or removed. */
 export function accountsChanged() {
-  photoCache.clear();
+  forgetPictures();
   try {
     localStorage.setItem("ondura.accounts.changed", String(Date.now()));
   } catch {
@@ -141,19 +140,10 @@ export const cloud = {
     }
     return invoke("cloud_sign_out", { key, app: currentApp() });
   },
-  /** Profile picture (data URL), cached for the session. */
-  async photo(key: string): Promise<string | null> {
-    if (!isTauri) return null;
-    const hit = photoCache.get(key);
-    if (hit) return hit;
-    const p = invoke<string | null>("cloud_photo", { key }).catch(() => null);
-    photoCache.set(key, p);
-    // No picture (or the server was not reachable yet): ask again in a
-    // minute rather than showing initials for the rest of the session.
-    void p.then((src) => {
-      if (!src) setTimeout(() => photoCache.get(key) === p && photoCache.delete(key), 60_000);
-    });
-    return p;
+  /** Profile picture of an account; `kept`: only what this computer has. */
+  async photo(key: string, kept: boolean): Promise<Picture> {
+    if (!isTauri) return { src: null, fresh: true };
+    return invoke("cloud_photo", { key, kept });
   },
   async locations(key: string): Promise<DriveInfo[]> {
     if (!isTauri) return [{ id: "d1", name: tl("OneDrive") }, { id: "d2", name: tl("Dokumente"), site: tl("Team MirraNET") }];

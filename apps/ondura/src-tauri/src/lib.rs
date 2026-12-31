@@ -49,7 +49,7 @@ mod windows;
 use std::sync::Arc;
 use std::sync::atomic::{AtomicBool, AtomicU32, Ordering};
 
-use ondura_mail_core::{SecretStore, Store, SyncEngine, SyncEvent};
+use ondura_mail_core::{PhotoCache, SecretStore, Store, SyncEngine, SyncEvent};
 use ondura_pim_core::{PimEngine, PimEvent, PimStore};
 use tauri::menu::{Menu, MenuItem, PredefinedMenuItem};
 use tauri::tray::{MouseButton, MouseButtonState, TrayIconBuilder, TrayIconEvent};
@@ -173,10 +173,11 @@ pub fn run() -> i32 {
                 ondura_i18n::set_language(l);
             }
             ondura_mail_core::net::set_trusted_certificates(commands::load_trusted(&store, &ondura_servers(&store)));
-            let engine = SyncEngine::new(Arc::clone(&store));
+            let photos = Arc::new(PhotoCache::open(&data_dir.join("photos.sqlite")));
+            let engine = SyncEngine::with_photos(Arc::clone(&store), Arc::clone(&photos));
             let pim = PimEngine::new(Arc::new(PimStore::open(data_dir.join("pim.sqlite"))?))?;
             smime::load(&store, secrets.as_ref());
-            cloud::init(Arc::clone(&store), Arc::clone(&secrets));
+            cloud::init(Arc::clone(&store), Arc::clone(&secrets), photos);
             ondura_account::init(Arc::clone(&store), Arc::clone(&secrets));
             ondura_mail_core::net::set_client_device(ondura_mail_core::net::ClientDevice { id: ondura_account::device_id(&store), name: ondura_account::device_name() });
             appdata::init(data_dir.clone());

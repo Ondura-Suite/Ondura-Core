@@ -13,6 +13,7 @@ use serde::Deserialize;
 use tauri::{AppHandle, State};
 use tauri_plugin_opener::OpenerExt;
 
+use crate::cloud::Picture;
 use crate::state::{AppSettings, AppState};
 use crate::windows;
 
@@ -411,6 +412,7 @@ pub fn remove_account(state: State<'_, AppState>, account_id: String) -> CmdResu
         crate::ondura_account::mail_account_removed(&account);
     }
     state.engine.unregister(&account_id);
+    crate::cloud::forget(&format!("m-{account_id}"));
     state.pim.unregister(&account_id).map_err(err)?;
     let _ = state.secrets.delete(&password_key(&account_id));
     let _ = state.secrets.delete(&refresh_token_key(&account_id));
@@ -492,18 +494,18 @@ pub fn flagged_messages(state: State<'_, AppState>) -> CmdResult<Vec<MessageSumm
     state.engine.flagged(500).map_err(err)
 }
 
-/// Profile picture of a person (from an Ondura Server account) as `data:` URL.
+/// Profile picture of a person (from an Ondura Server account); with `kept`
+/// only what this computer has, at once.
 #[tauri::command]
-pub async fn person_photo(state: State<'_, AppState>, email: String) -> CmdResult<Option<String>> {
-    use base64::Engine;
-    Ok(state.engine.person_photo(&email).await.map(|p| format!("data:{};base64,{}", p.content_type, base64::engine::general_purpose::STANDARD.encode(&p.data))))
+pub async fn person_photo(state: State<'_, AppState>, email: String, kept: bool) -> CmdResult<Picture> {
+    Ok(if kept { state.engine.kept_person_photo(&email) } else { state.engine.person_photo(&email).await }.into())
 }
 
-/// BIMI logo of a sender domain (from an Ondura Server account) as `data:` URL.
+/// BIMI logo of a sender domain (from an Ondura Server account), like
+/// [`person_photo`].
 #[tauri::command]
-pub async fn sender_logo(state: State<'_, AppState>, domain: String) -> CmdResult<Option<String>> {
-    use base64::Engine;
-    Ok(state.engine.sender_logo(&domain).await.map(|p| format!("data:{};base64,{}", p.content_type, base64::engine::general_purpose::STANDARD.encode(&p.data))))
+pub async fn sender_logo(state: State<'_, AppState>, domain: String, kept: bool) -> CmdResult<Picture> {
+    Ok(if kept { state.engine.kept_sender_logo(&domain) } else { state.engine.sender_logo(&domain).await }.into())
 }
 
 /// Sets (`data` = base64 image) or removes the account's own profile picture.

@@ -289,6 +289,20 @@ impl Request<'_> {
         Ok((ct, resp.bytes().await.map_err(failed)?.to_vec()))
     }
 
+    /// A picture of the server, `None` if it has none (which is not an error
+    /// like a server that can't be reached).
+    pub async fn picture(&self, path: &str) -> CmdResult<Option<(String, Vec<u8>)>> {
+        let resp = Self::ask(self.builder(reqwest::Method::GET, path, "")?).await?;
+        if resp.status() == reqwest::StatusCode::NOT_FOUND {
+            return Ok(None);
+        }
+        let resp = Self::answer(Some(&self.account.server), resp).await?;
+        let ct = resp.headers().get(reqwest::header::CONTENT_TYPE).and_then(|v| v.to_str().ok()).unwrap_or_default().to_string();
+        // The server takes pictures of up to 1 MiB.
+        let data = ondura_mail_core::net::read_up_to(resp, 4 * 1024 * 1024).await.map_err(|e| e.to_string())?;
+        Ok(data.map(|data| (ct, data)))
+    }
+
     /// The server's small preview of a file in the drive, `None` if it has
     /// none; an error is the status of the answer, 0 without one.
     #[cfg_attr(not(windows), allow(dead_code))]

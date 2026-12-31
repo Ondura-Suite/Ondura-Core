@@ -33,7 +33,7 @@ Ondura-Core/
 
 ## Architecture
 
-- **Local first.** The UI reads only from local SQLite stores (`mail.sqlite`, `pim.sqlite`). `SyncEngine` and `PimEngine` mirror server state into them.
+- **Local first.** The UI reads only from local SQLite stores (`mail.sqlite`, `pim.sqlite`). `SyncEngine` and `PimEngine` mirror server state into them. `photos.sqlite` keeps profile pictures and sender logos for all apps: shown at once, checked with the server in the background (at most every 30 minutes); it can be deleted at any time.
 - **Action queue.** User actions (read, flag, move, delete, send, save draft) change the store immediately and are queued in `pending_ops`. A background flusher sends them in order and retries with backoff (15 s up to 15 min) while the server is unreachable. A sync that runs before a queued change reached the server does not undo it locally. Messages the server refuses stay in the outbox.
 - **Push.** IMAP keeps an IDLE connection on the inbox; EWS uses streaming notifications; Graph polls the inbox every minute (change notifications would need a public webhook). All folders are synced every few minutes.
 - **Separate connections.** IMAP uses one connection for background sync, one for user actions and one for IDLE, so opening a message never waits behind a sync. Every operation has a timeout; broken connections are re-established.

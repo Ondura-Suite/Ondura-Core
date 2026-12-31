@@ -11,6 +11,7 @@ pub mod archive;
 mod mimeparts;
 pub mod model;
 pub mod net;
+pub mod photos;
 pub mod preview;
 pub mod provider;
 pub mod secrets;
@@ -22,6 +23,7 @@ pub mod xml;
 
 pub use error::{Error, Result};
 pub use model::*;
+pub use photos::PhotoCache;
 pub use provider::{FetchedBody, FolderChanges, ImportMeta, MailProvider, Recipients, RemoteFolder, RemoteMessage, ServerScheduled};
 pub use secrets::{MemorySecretStore, SecretStore};
 pub use store::Store;

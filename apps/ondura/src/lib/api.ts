@@ -1,4 +1,5 @@
 import type { CertificateInfo, ProbeMode } from "./certs";
+import type { Picture } from "./pictures";
 // Thin wrapper around the Tauri commands in src-tauri/src/commands.rs.
 // Falls back to an in-memory demo backend when not running inside Tauri.
 
@@ -448,16 +449,17 @@ export const api = {
     return invoke("flagged_messages");
   },
 
-  /** Profile picture of a person (Ondura Server accounts) as `data:` URL. */
-  async personPhoto(email: string): Promise<string | null> {
-    if (!isTauri) return null;
-    return invoke("person_photo", { email });
+  /** Profile picture of a person (Ondura Server accounts); `kept`: only what
+   *  this computer has, without asking the server. */
+  async personPhoto(email: string, kept: boolean): Promise<Picture> {
+    if (!isTauri) return { src: null, fresh: true };
+    return invoke("person_photo", { email, kept });
   },
 
-  /** BIMI logo of a sender domain (Ondura Server accounts) as `data:` URL. */
-  async senderLogo(domain: string): Promise<string | null> {
-    if (!isTauri) return null;
-    return invoke("sender_logo", { domain });
+  /** BIMI logo of a sender domain (Ondura Server accounts), like `personPhoto`. */
+  async senderLogo(domain: string, kept: boolean): Promise<Picture> {
+    if (!isTauri) return { src: null, fresh: true };
+    return invoke("sender_logo", { domain, kept });
   },
 
   /** Sets (base64 image) or removes (`null`) the account's own profile picture. */

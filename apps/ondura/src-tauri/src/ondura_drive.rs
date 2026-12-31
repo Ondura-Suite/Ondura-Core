@@ -241,10 +241,8 @@ pub async fn photo(key: &str) -> CmdResult<Option<(String, Vec<u8>)>> {
     let (a, pw) = req(key)?;
     // Accounts saved without their id (older sign-ins) are found by address.
     let who = if a.user_id > 0 { a.user_id.to_string() } else { a.email.replace('/', "") };
-    match (Request { account: &a, password: pw }).bytes(&format!("/avatar/{who}"), "").await {
-        Ok((ct, data)) if !data.is_empty() && ct.starts_with("image/") => Ok(Some((ct, data))),
-        _ => Ok(None),
-    }
+    let found = Request { account: &a, password: pw }.picture(&format!("/avatar/{who}")).await?;
+    Ok(found.filter(|(ct, data)| !data.is_empty() && ct.starts_with("image/")))
 }
 
 fn mime_guess(name: &str) -> &'static str {

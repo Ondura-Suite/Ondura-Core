@@ -24,6 +24,7 @@ use tracing::{debug, info, warn};
 
 use crate::error::{Error, Result};
 use crate::model::*;
+use crate::photos::{Kept, PhotoCache};
 use crate::preview::attachment_bytes;
 use crate::provider::{MailProvider, RemoteFolder, ServerScheduled};
 use crate::store::Store;
@@ -136,12 +137,9 @@ pub struct SyncEngine {
     flush: Notify,
     events: broadcast::Sender<SyncEvent>,
     /// Profile pictures by lower-case address (also "has none").
-    photos: Mutex<HashMap<String, (std::time::Instant, Option<crate::model::Photo>)>>,
+    photos: Arc<PhotoCache>,
 }
 
-/// How long a looked-up profile picture (or its absence) is kept.
-const PHOTO_TTL: Duration = Duration::from_secs(30 * 60);
-const MAX_PHOTOS: usize = 2_000;
 
 fn to_remote(folder: &Folder) -> RemoteFolder {
     RemoteFolder {
@@ -204,8 +202,24 @@ fn guess_content_type(name: &str) -> &'static str {
     }
 }
 
+/// Name of a person's picture in the cache: the address.
+pub fn photo_key(email: &str) -> Option<String> {
+    let key = email.trim().to_ascii_lowercase();
+    key.contains('@').then_some(key)
+}
+
+fn logo_key(domain: &str) -> Option<String> {
+    let domain = domain.trim().trim_end_matches('.').to_ascii_lowercase();
+    domain.contains('.').then(|| format!("bimi:{domain}"))
+}
+
 impl SyncEngine {
     pub fn new(store: Arc<Store>) -> Arc<Self> {
+        Self::with_photos(store, Arc::new(PhotoCache::in_memory()))
+    }
+
+    /// With the pictures kept in `photos` (a file all apps share).
+    pub fn with_photos(store: Arc<Store>, photos: Arc<PhotoCache>) -> Arc<Self> {
         let (events, _) = broadcast::channel(512);
         Arc::new(Self {
             store,
@@ -216,7 +230,7 @@ impl SyncEngine {
             watchers: Mutex::default(),
             flush: Notify::new(),
             events,
-            photos: Mutex::default(),
+            photos,
         })
     }
 
@@ -1153,92 +1167,77 @@ impl SyncEngine {
         self.store.flagged(limit)
     }
 
-    fn remember_photo(&self, key: String, photo: Option<crate::model::Photo>) {
-        let mut photos = self.photos.lock().unwrap();
-        // One entry per sender ever seen: drop what is outdated anyway.
-        if photos.len() >= MAX_PHOTOS {
-            photos.retain(|_, (at, _)| at.elapsed() < PHOTO_TTL);
-            if photos.len() >= MAX_PHOTOS {
-                photos.clear();
-            }
-        }
-        photos.insert(key, (std::time::Instant::now(), photo));
-    }
-
     /// Profile picture of `email` from any account's server that has one
-    /// (Ondura Server); cached for a while, also when there is none.
-    pub async fn person_photo(&self, email: &str) -> Option<crate::model::Photo> {
-        let key = email.trim().to_ascii_lowercase();
-        if !key.contains('@') {
-            return None;
-        }
-        if let Some((at, photo)) = self.photos.lock().unwrap().get(&key)
-            && at.elapsed() < PHOTO_TTL
-        {
-            return photo.clone();
-        }
-        let providers: Vec<Arc<dyn MailProvider>> = self.providers.read().unwrap().values().cloned().collect();
-        let mut found = None;
-        let mut answered = false;
-        for p in providers {
-            match p.person_photo(&key).await {
-                Ok(Some(photo)) => {
-                    found = Some(photo);
-                    answered = true;
-                    break;
-                }
-                Ok(None) => answered = true,
-                Err(Error::Unsupported(_)) => {}
-                Err(e) => debug!(error = %e, "profile picture lookup failed"),
-            }
-        }
-        // Only remember an answer: a server that could not be asked is asked again.
-        if answered {
-            self.remember_photo(key, found.clone());
-        }
-        found
+    /// (Ondura Server). `None`: no server could be asked and nothing is kept.
+    pub async fn person_photo(&self, email: &str) -> Option<Kept> {
+        let key = photo_key(email)?;
+        self.look_up_photo(&key).await
     }
 
     /// BIMI logo of a sender domain, from an account's server that looks it
     /// up (Ondura Server); only asked for mail the server marked
-    /// `sender_verified`. Cached like profile pictures.
-    pub async fn sender_logo(&self, domain: &str) -> Option<crate::model::Photo> {
-        let domain = domain.trim().trim_end_matches('.').to_ascii_lowercase();
-        if !domain.contains('.') {
-            return None;
-        }
-        let key = format!("bimi:{domain}");
-        if let Some((at, logo)) = self.photos.lock().unwrap().get(&key)
-            && at.elapsed() < PHOTO_TTL
-        {
-            return logo.clone();
+    /// `sender_verified`. Kept like profile pictures.
+    pub async fn sender_logo(&self, domain: &str) -> Option<Kept> {
+        let key = logo_key(domain)?;
+        self.look_up_photo(&key).await
+    }
+
+    /// What is kept on this computer, without asking a server.
+    pub fn kept_person_photo(&self, email: &str) -> Option<Kept> {
+        self.photos.get(&photo_key(email)?)
+    }
+
+    pub fn kept_sender_logo(&self, domain: &str) -> Option<Kept> {
+        self.photos.get(&logo_key(domain)?)
+    }
+
+    async fn look_up_photo(&self, key: &str) -> Option<Kept> {
+        let kept = self.photos.get(key);
+        if kept.as_ref().is_some_and(|k| k.fresh) {
+            return kept;
         }
         let providers: Vec<Arc<dyn MailProvider>> = self.providers.read().unwrap().values().cloned().collect();
-        let mut found = None;
-        let mut answered = false;
+        let (mut asked, mut answered, mut failed) = (false, false, false);
         for p in providers {
-            match p.sender_logo(&domain).await {
-                Ok(Some(logo)) => {
-                    found = Some(logo);
-                    answered = true;
-                    break;
+            asked = true;
+            let answer = match key.strip_prefix("bimi:") {
+                Some(domain) => p.sender_logo(domain).await,
+                None => p.person_photo(key).await,
+            };
+            match answer {
+                Ok(Some(photo)) => {
+                    self.photos.put(key, Some(&photo));
+                    return Some(Kept { photo: Some(photo), fresh: true });
                 }
                 Ok(None) => answered = true,
                 Err(Error::Unsupported(_)) => {}
-                Err(e) => debug!(error = %e, "sender logo lookup failed"),
+                Err(e) => {
+                    failed = true;
+                    debug!(error = %e, "picture lookup failed");
+                }
             }
         }
-        if answered {
-            self.remember_photo(key, found.clone());
+        // The server that has the picture may be the one that could not be
+        // asked: what is kept stays until all of them say there is none.
+        if failed && kept.as_ref().is_some_and(|k| k.photo.is_some()) {
+            return kept;
         }
-        found
+        if answered {
+            self.photos.put(key, None);
+            return Some(Kept { photo: None, fresh: true });
+        }
+        // Only accounts that know no pictures: nothing more to find out.
+        if asked && !failed {
+            return Some(Kept { photo: kept.and_then(|k| k.photo), fresh: true });
+        }
+        kept
     }
 
     /// Sets or removes the profile picture of an account's own mailbox.
-    pub async fn set_photo(&self, account_id: &str, photo: Option<&crate::model::Photo>) -> Result<()> {
+    pub async fn set_photo(&self, account_id: &str, photo: Option<&Photo>) -> Result<()> {
         self.provider(account_id)?.set_photo(photo).await?;
         if let Ok(account) = self.store.get_account(account_id) {
-            self.remember_photo(account.email.to_ascii_lowercase(), photo.cloned());
+            self.photos.put(&account.email.trim().to_ascii_lowercase(), photo);
         }
         Ok(())
     }
@@ -2002,6 +2001,97 @@ mod tests {
         async fn save_draft(&self, _m: &OutgoingMessage, _a: &[ResolvedAttachment]) -> Result<Option<String>> {
             Ok(None)
         }
+    }
+
+    /// A server with one picture, which can be out of reach.
+    struct Pictures {
+        photo: Mutex<Result<Option<Photo>>>,
+        asked: std::sync::atomic::AtomicU32,
+    }
+
+    #[async_trait::async_trait]
+    impl MailProvider for Pictures {
+        async fn list_folders(&self) -> Result<Vec<RemoteFolder>> {
+            Ok(vec![])
+        }
+        async fn sync_folder(&self, _f: &RemoteFolder, _s: Option<&str>) -> Result<FolderChanges> {
+            Ok(FolderChanges::default())
+        }
+        async fn fetch_body(&self, _f: &str, _m: &str) -> Result<FetchedBody> {
+            Err(Error::NotFound("body".into()))
+        }
+        async fn fetch_older(&self, _f: &RemoteFolder, _k: &HashSet<String>, _d: Option<DateTime<Utc>>, _l: usize) -> Result<Vec<RemoteMessage>> {
+            Ok(vec![])
+        }
+        async fn fetch_attachment(&self, _f: &str, _m: &str, _a: &str) -> Result<Vec<u8>> {
+            Err(Error::NotFound("attachment".into()))
+        }
+        async fn set_flags(&self, _f: &str, m: &str, _r: Option<bool>, _fl: Option<bool>) -> Result<()> {
+            panic!("{m}")
+        }
+        async fn mark_folder_read(&self, _f: &str) -> Result<()> {
+            Ok(())
+        }
+        async fn empty_folder(&self, _f: &str, _t: Option<&str>) -> Result<()> {
+            Ok(())
+        }
+        async fn move_message(&self, _f: &str, _m: &str, _t: &str) -> Result<Option<String>> {
+            Ok(None)
+        }
+        async fn delete_message(&self, _f: &str, _m: &str) -> Result<()> {
+            Ok(())
+        }
+        async fn send(&self, _m: &OutgoingMessage, _a: &[ResolvedAttachment]) -> Result<()> {
+            Ok(())
+        }
+        async fn save_draft(&self, _m: &OutgoingMessage, _a: &[ResolvedAttachment]) -> Result<Option<String>> {
+            Ok(None)
+        }
+        async fn person_photo(&self, _email: &str) -> Result<Option<Photo>> {
+            self.asked.fetch_add(1, std::sync::atomic::Ordering::Relaxed);
+            match &*self.photo.lock().unwrap() {
+                Ok(p) => Ok(p.clone()),
+                Err(_) => Err(Error::Network("offline".into())),
+            }
+        }
+    }
+
+    #[tokio::test]
+    async fn pictures_are_there_before_the_server_answers() {
+        let photo = |d: &str| Photo { content_type: "image/png".into(), data: d.into() };
+        let server = Arc::new(Pictures { photo: Mutex::new(Ok(Some(photo("one")))), asked: Default::default() });
+        let dir = std::env::temp_dir().join(format!("ondura-engine-photos-{}", uuid::Uuid::new_v4()));
+        std::fs::create_dir_all(&dir).unwrap();
+        let path = dir.join("photos.sqlite");
+        let start = |known: bool| {
+            let engine = SyncEngine::with_photos(Arc::new(Store::open_in_memory().unwrap()), Arc::new(PhotoCache::open(&path)));
+            if known {
+                engine.register("a", server.clone(), false);
+            }
+            engine
+        };
+        let kept = |p: Option<Photo>, fresh| Some(Kept { photo: p, fresh });
+        assert_eq!(start(true).kept_person_photo("a@b.c"), None);
+        assert_eq!(start(true).person_photo("A@b.c ").await, kept(Some(photo("one")), true));
+        // The next start has it without asking, even before the accounts are ready.
+        assert_eq!(start(false).kept_person_photo("a@b.c"), kept(Some(photo("one")), true));
+        assert_eq!(start(true).person_photo("a@b.c").await, kept(Some(photo("one")), true));
+        assert_eq!(server.asked.load(std::sync::atomic::Ordering::Relaxed), 1);
+
+        let age = || rusqlite::Connection::open(&path).unwrap().execute("UPDATE photos SET checked = 0", []).unwrap();
+        // Out of reach: the picture stays, and is asked for again.
+        age();
+        *server.photo.lock().unwrap() = Err(Error::Network("offline".into()));
+        assert_eq!(start(true).person_photo("a@b.c").await, kept(Some(photo("one")), false));
+        assert_eq!(start(false).person_photo("a@b.c").await, kept(Some(photo("one")), false));
+        // Changed, then removed.
+        *server.photo.lock().unwrap() = Ok(Some(photo("two")));
+        assert_eq!(start(true).person_photo("a@b.c").await, kept(Some(photo("two")), true));
+        age();
+        *server.photo.lock().unwrap() = Ok(None);
+        assert_eq!(start(true).person_photo("a@b.c").await, kept(None, true));
+        assert_eq!(start(false).kept_person_photo("a@b.c"), kept(None, true));
+        let _ = std::fs::remove_dir_all(dir);
     }
 
     async fn setup(provider: Arc<Flaky>) -> (Arc<SyncEngine>, Arc<Store>, MessageId) {

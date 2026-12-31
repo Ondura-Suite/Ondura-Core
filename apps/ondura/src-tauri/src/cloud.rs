@@ -15,7 +15,9 @@ use std::sync::{Arc, Mutex, OnceLock};
 
 use ondura_mail_core::model::AccountKind;
 use ondura_mail_core::secrets::refresh_token_key;
-use ondura_mail_core::{Error, SecretStore, Store};
+use ondura_mail_core::photos::Kept;
+use ondura_mail_core::sync::photo_key;
+use ondura_mail_core::{Error, Photo, PhotoCache, SecretStore, Store};
 use ondura_mail_graph::drive::{DriveAccess, DriveClient, DriveInfo, DriveItem, DriveVersion, OFFICE_LOGIN_SCOPES_PERSONAL, OFFICE_LOGIN_SCOPES_WORK};
 use serde::{Deserialize, Serialize};
 use tauri::{AppHandle, State};
@@ -76,14 +78,15 @@ pub struct CloudAccount {
 struct Hub {
     store: Arc<Store>,
     secrets: Arc<dyn SecretStore>,
+    photos: Arc<PhotoCache>,
     clients: Mutex<HashMap<String, Arc<DriveClient>>>,
 }
 
 static HUB: OnceLock<Hub> = OnceLock::new();
 
 /// Called once at startup.
-pub fn init(store: Arc<Store>, secrets: Arc<dyn SecretStore>) {
-    let _ = HUB.set(Hub { store, secrets, clients: Mutex::default() });
+pub fn init(store: Arc<Store>, secrets: Arc<dyn SecretStore>, photos: Arc<PhotoCache>) {
+    let _ = HUB.set(Hub { store, secrets, photos, clients: Mutex::default() });
 }
 
 fn hub() -> CmdResult<&'static Hub> {
@@ -185,6 +188,7 @@ fn ondura(key: &str) -> bool {
 pub fn forget(key: &str) {
     if let Some(h) = HUB.get() {
         h.clients.lock().unwrap().remove(key);
+        h.photos.clear();
     }
 }
 
@@ -309,7 +313,7 @@ pub fn cloud_sign_out(key: String, app: Option<String>) -> CmdResult<()> {
     list.retain(|a| a.key != key);
     save_stored(&h.store, &list)?;
     let _ = h.secrets.delete(&secret_key(&key));
-    h.clients.lock().unwrap().remove(&key);
+    forget(&key);
     Ok(())
 }
 
@@ -426,12 +430,55 @@ pub async fn cloud_info(path: String) -> CmdResult<DriveItem> {
     client(&key)?.item(&drive, &item).await.map_err(err)
 }
 
-/// Profile picture of an account as `data:` URL (`None` without one).
+/// A picture as the windows show it.
+#[derive(Debug, Clone, Default, Serialize)]
+pub struct Picture {
+    /// `data:` URL; `None`: has none, or nothing is known.
+    src: Option<String>,
+    /// The server said so lately; else it is worth asking again.
+    fresh: bool,
+}
+
+impl From<Option<Kept>> for Picture {
+    fn from(kept: Option<Kept>) -> Self {
+        use base64::Engine;
+        let Some(kept) = kept else { return Self::default() };
+        let src = kept.photo.map(|p| format!("data:{};base64,{}", p.content_type, base64::engine::general_purpose::STANDARD.encode(&p.data)));
+        Self { src, fresh: kept.fresh }
+    }
+}
+
+/// Profile picture of an account; with `kept` only what this computer has.
 #[tauri::command]
-pub async fn cloud_photo(key: String) -> CmdResult<Option<String>> {
-    use base64::Engine;
-    let photo = if ondura(&key) { crate::ondura_drive::photo(&key).await? } else { client(&key)?.photo().await.map_err(err)? };
-    Ok(photo.map(|(mime, data)| format!("data:{mime};base64,{}", base64::engine::general_purpose::STANDARD.encode(data))))
+pub async fn cloud_photo(key: String, kept: bool) -> CmdResult<Picture> {
+    let photos = &hub()?.photos;
+    // The own picture is also the one mails and chats show for the address.
+    let address = crate::ondura_account::accounts().into_iter().find(|a| a.key == key).and_then(|a| photo_key(&a.email));
+    let name = address.unwrap_or_else(|| format!("account:{key}"));
+    let have = photos.get(&name);
+    if kept || have.as_ref().is_some_and(|k| k.fresh) {
+        return Ok(have.into());
+    }
+    let answer = if ondura(&key) {
+        crate::ondura_drive::photo(&key).await
+    } else {
+        match client(&key) {
+            Ok(c) => c.photo().await.map_err(err),
+            Err(e) => Err(e),
+        }
+    };
+    Ok(match answer {
+        Ok(photo) => {
+            let photo = photo.map(|(content_type, data)| Photo { content_type, data });
+            photos.put(&name, photo.as_ref());
+            Some(Kept { photo, fresh: true })
+        }
+        Err(e) => {
+            tracing::debug!(error = %e, "account picture lookup failed");
+            have
+        }
+    }
+    .into())
 }
 
 /// Version history of a cloud file.
