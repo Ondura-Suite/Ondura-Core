@@ -266,6 +266,7 @@ async fn many_messages_and_paging() {
 #[ignore]
 async fn profile_pictures() {
     use ondura_mail_core::model::Photo;
+    use ondura_mail_core::photos::Kept;
     let (engine, _, me) = engine_for("test@example.com");
     let anna = provider("anna@example.com");
     // A 1×1 PNG.
@@ -274,12 +275,12 @@ async fn profile_pictures() {
     me.set_photo(Some(&photo)).await.unwrap();
     // Everyone on the server sees it.
     assert_eq!(anna.person_photo("Test@Example.com").await.unwrap(), Some(photo.clone()));
-    assert_eq!(engine.person_photo("test@example.com").await, Some(photo.clone()));
+    assert_eq!(engine.person_photo("test@example.com").await, Some(Kept { photo: Some(photo.clone()), fresh: true }));
     // Unknown addresses and mailboxes without a picture: none.
     assert_eq!(anna.person_photo("nobody@other.org").await.unwrap(), None);
     // Through the engine, removing updates its cache at once.
     engine.set_photo("acc", None).await.unwrap();
-    assert_eq!(engine.person_photo("test@example.com").await, None);
+    assert_eq!(engine.person_photo("test@example.com").await, Some(Kept { photo: None, fresh: true }));
     assert_eq!(anna.person_photo("test@example.com").await.unwrap(), None);
     // Not an image: refused by the server.
     assert!(me.set_photo(Some(&Photo { content_type: "text/plain".into(), data: b"x".to_vec() })).await.is_err());
